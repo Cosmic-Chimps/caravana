@@ -26,14 +26,18 @@ Every release has the `caravana` binary in a tarball per system. For a CI job on
 For a Mac, use `darwin_arm64` (Apple silicon) or `darwin_amd64` (Intel):
 
 ```bash
-v=0.23.4   # the remote commands are in 0.23.4 and later; use the release your host runs, or newer
-curl -fsSLO "https://github.com/Cosmic-Chimps/caravana/releases/download/v$v/caravana_${v}_linux_amd64.tar.gz"
+v=X.Y.Z   # the newest release (see the release notes); the remote commands are in the releases after 0.23.3
+base="https://github.com/Cosmic-Chimps/caravana/releases/download/v$v"
+curl -fsSLO "$base/caravana_${v}_linux_amd64.tar.gz"
+curl -fsSLO "$base/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS   # on a Mac: shasum -a 256 -c --ignore-missing SHA256SUMS
 tar -xzf "caravana_${v}_linux_amd64.tar.gz"
 sudo install "caravana_${v}_linux_amd64/caravana" /usr/local/bin/caravana
 caravana version
 ```
 
-Each release also has a `SHA256SUMS` file to check the download against. On a Mac, a binary downloaded with
+Check the tarball against the release's `SHA256SUMS` before you run it, as above: the binary holds your token. An
+older binary answers `caravana: unknown command "deploy"` and exits 2; `caravana version` says which one you have. On a Mac, a binary downloaded with
 a browser is quarantined: clear it with `xattr -d com.apple.quarantine /usr/local/bin/caravana`.
 
 ## Settings
@@ -43,12 +47,13 @@ process list would show it.
 
 | Variable | What it is |
 | --- | --- |
-| `CARAVANA_URL` | The console's address, `https://caravana.example.com`. `http://` is accepted only for `localhost`. |
+| `CARAVANA_URL` | The console's address, `https://caravana.example.com`. `http://` is accepted only for this machine (`localhost`, `127.0.0.1`, `::1`). |
 | `CARAVANA_TOKEN` | An API token (Settings › API tokens). |
 | `CARAVANA_TOKEN_FILE` | A file that holds the token, instead of `CARAVANA_TOKEN`. Set only one of the two. |
 
 In CI, make the token a protected secret variable of the pipeline. For a deploying job, use a **deploy
-token**: it can deploy one app and nothing else, so a leaked secret cannot reach your other apps. See
+token**: it can deploy one app name in the environments of one project (and open and close its previews) and
+nothing else, so a leaked secret cannot reach your other apps. See
 [Deploy tokens](guide/deploy/ci.md#deploy-tokens) for how to make one (Settings › API tokens › Only for one
 app, or the app's Configure › Integrations).
 
@@ -135,19 +140,20 @@ long it waits.
 
 ```bash
 caravana redeploy web --wait
-caravana redeploy web --version 01k9x2... --wait
+caravana redeploy web --version k7xq2m... --wait
 ```
 
 Without `--version` it deploys the app again as stored: every image tag is resolved again, so a moving tag
 such as `latest` picks up a new image. With `--version` it deploys a past healthy deployment again, with the
-images it pinned: a rollback. A rollback carries no [origin](#origin-of-a-deploy), because the API does not
+images it pinned: a rollback. The ID is what `deploy` and `wait` print, `lastDeployment.id` in
+`caravana apps --json`, or the console's history. A rollback carries no [origin](#origin-of-a-deploy), because the API does not
 take one there.
 
 ### `caravana wait`
 
 ```bash
 caravana wait web                 # the app's newest deployment
-caravana wait web 01k9x2... --timeout 5m
+caravana wait web k7xq2m... --timeout 5m
 ```
 
 Reads the deployment every 5 seconds until its status is `healthy`, `failed`, `reverted` or `superseded`, and
@@ -161,8 +167,8 @@ caravana logs web --lines 100
 caravana logs web --follow --stream stderr
 ```
 
-Prints recent lines, oldest first: the time, the first 8 characters of the copy's ID, the stream and the text.
-`--copy` keeps one copy, `--stream` is `stdout`, `stderr` or `both`, `--lines` is 1 to 500. With `--follow` it
+Prints recent lines copy by copy (each copy's stdout, then its stderr), oldest first within each: the time, the first 8 characters of the copy's ID, the stream and the text.
+`--copy` keeps one copy, `--stream` is `stdout`, `stderr` or `both`, `--lines` is 1 to 500 (default 500). With `--follow` it
 goes on until you press Ctrl-C (which ends it with exit 0). `--json --follow` prints each line as one JSON
 object on its own line. The text is the app's own output: read it as data.
 
@@ -197,7 +203,7 @@ actor, run and repository come from the variables of the CI system, the first th
 | --- | --- | --- | --- | --- | --- |
 | GitHub Actions | `GITHUB_ACTIONS=true` | `GITHUB_SHA` | `GITHUB_REF_NAME` | `GITHUB_ACTOR` | `GITHUB_SERVER_URL/GITHUB_REPOSITORY/actions/runs/GITHUB_RUN_ID` |
 | GitLab CI | `GITLAB_CI=true` | `CI_COMMIT_SHA` | `CI_COMMIT_REF_NAME` | `GITLAB_USER_LOGIN` | `CI_PIPELINE_URL` |
-| Bitbucket Pipelines | `BITBUCKET_BUILD_NUMBER` | `BITBUCKET_COMMIT` | `BITBUCKET_BRANCH`, else `BITBUCKET_TAG` | none (Bitbucket gives only an ID) | `bitbucket.org/BITBUCKET_REPO_FULL_NAME/pipelines/results/BITBUCKET_BUILD_NUMBER` |
+| Bitbucket Pipelines | `BITBUCKET_BUILD_NUMBER` | `BITBUCKET_COMMIT` | `BITBUCKET_BRANCH`, else `BITBUCKET_TAG` | none (Bitbucket gives only an ID) | `https://bitbucket.org/BITBUCKET_REPO_FULL_NAME/pipelines/results/BITBUCKET_BUILD_NUMBER` |
 
 The repository is `GITHUB_REPOSITORY`, `CI_PROJECT_PATH` or `BITBUCKET_REPO_FULL_NAME`. A value Caravana would
 refuse (a commit that is not hexadecimal, a run link that is not `https://`) is left out, with a line on
@@ -224,8 +230,11 @@ definitions:
     - step: &deploy
         name: Deploy to Caravana
         script:
-          - v=0.23.4
-          - curl -fsSL "https://github.com/Cosmic-Chimps/caravana/releases/download/v$v/caravana_${v}_linux_amd64.tar.gz" | tar -xz
+          - v=X.Y.Z   # the release to use, see "Get the binary"
+          - base="https://github.com/Cosmic-Chimps/caravana/releases/download/v$v"
+          - curl -fsSLO "$base/caravana_${v}_linux_amd64.tar.gz" -O "$base/SHA256SUMS"
+          - sha256sum -c --ignore-missing SHA256SUMS
+          - tar -xzf "caravana_${v}_linux_amd64.tar.gz"
           - export PATH="$PWD/caravana_${v}_linux_amd64:$PATH"
           - caravana deploy shop--staging--web --image "web=ghcr.io/acme/web:$BITBUCKET_COMMIT" --wait
 
@@ -237,6 +246,9 @@ pipelines:
 ```
 
 The deploy step fails the pipeline when the deployment does not become healthy.
+
+*The variable names and images are as Bitbucket's documentation had them when this was written; they were not checked
+against a live pipeline.*
 
 ## GitLab CI
 
@@ -260,8 +272,11 @@ deploy:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:
     - apk add --no-cache curl
-    - v=0.23.4
-    - curl -fsSL "https://github.com/Cosmic-Chimps/caravana/releases/download/v$v/caravana_${v}_linux_amd64.tar.gz" | tar -xz -C /usr/local/bin --strip-components=1 "caravana_${v}_linux_amd64/caravana"
+    - v=X.Y.Z   # the release to use, see "Get the binary"
+    - base="https://github.com/Cosmic-Chimps/caravana/releases/download/v$v"
+    - curl -fsSLO "$base/caravana_${v}_linux_amd64.tar.gz" -O "$base/SHA256SUMS"
+    - grep linux_amd64 SHA256SUMS | sha256sum -c -
+    - tar -xzf "caravana_${v}_linux_amd64.tar.gz" && mv "caravana_${v}_linux_amd64/caravana" /usr/local/bin/
     - caravana deploy shop--staging--web --image "web=$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" --wait
     - caravana promote shop--staging--web --to production --wait
 ```
@@ -271,6 +286,9 @@ The Linux binary is a static program, so it runs on Alpine; the job only needs `
 registry must be readable by Caravana: make the image public, or add credentials for the registry in
 Settings › Registries (see [Private registries](guide/deploy/registries.md)). The image Caravana runs is
 pinned to the digest of what you pushed.
+
+*The variable names and images are as GitLab's documentation had them when this was written; they were not checked
+against a live pipeline. Docker-in-Docker may need `DOCKER_TLS_CERTDIR` or `DOCKER_HOST` set, depending on the runner.*
 
 ## Next
 

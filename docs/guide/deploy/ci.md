@@ -13,7 +13,7 @@ This page covers four ways to do it, from the most guided to the most plain:
 1. New app › **From a GitHub repository**, which sets everything up for GitHub Actions.
 2. The GitHub Action `Cosmic-Chimps/caravana-action`, by hand.
 3. The app's **webhook**, when a call with no image is enough.
-4. Plain `curl`, for any other CI system.
+4. The `caravana` command or plain `curl`, for any other CI system.
 
 All of them use a **deploy token** or the webhook's own token, so start there.
 
@@ -221,7 +221,11 @@ An app built from Git also uses this webhook as the repository's push webhook; s
 
 ## Other CI systems
 
-Anything that can run `curl` can deploy, because the action is only a client of the [HTTP API](../reference/api.md). The
+The `caravana` binary does this in one line, `caravana deploy <app> --image web=<image> --wait`, and fails the job when
+the deployment does not become healthy. [The remote CLI](../../cli.md) has it, with Bitbucket Pipelines and GitLab CI
+examples.
+
+Without it, anything that can run `curl` can deploy, because the action is only a client of the [HTTP API](../reference/api.md). The
 action's script (`caravana-deploy.sh` in its repository) can be run as it is from another system. A minimal deploy of one
 image, in shell:
 

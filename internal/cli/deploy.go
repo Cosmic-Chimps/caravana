@@ -253,7 +253,8 @@ Deploys the app again as it is stored: every image tag is resolved again, so a
 moving tag such as latest picks up a new image. With --version, deploys a past
 healthy deployment again, with the images it pinned (a rollback).
 
-  --version ID   a past deployment's ID (caravana app, or the console's history)
+  --version ID   a past deployment's ID (what deploy and wait print, or the
+                 console's history)
   --wait         wait until the deployment ends; exit 0 only if it is healthy
   --timeout 10m  how long --wait waits
   --no-origin    don't send the CI run's commit, branch and link

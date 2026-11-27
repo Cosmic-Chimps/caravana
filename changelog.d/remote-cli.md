@@ -7,5 +7,5 @@
 
 ### Fixed
 - **An app checked over TCP can be deployed back as it reads.** `getApp` left out a service's empty health
-  check (`"health": {}`, which Compose gives a service with ports and no health path), so sending the app back
+  check (`"health": {}`, which Compose gives a service with ports and no health check in the overlay), so sending the app back
   with a new image, as `caravana mcp`'s `deploy_image` and CI scripts do, was refused for want of a health check.
