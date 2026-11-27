@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/cosmic-chimps/caravana/internal/apiclient"
 	"github.com/cosmic-chimps/caravana/internal/mcpserver"
 )
 
@@ -41,7 +42,7 @@ func runMCP(ctx context.Context, args []string, getenv func(string) string,
 			return exitOK
 		}
 		fmt.Fprintf(stderr, "caravana mcp: %v\n\n%s", err, mcpUsage)
-		var usage *mcpserver.UsageError
+		var usage *apiclient.UsageError
 		if errors.As(err, &usage) {
 			return exitUsage
 		}

@@ -13,8 +13,7 @@ import (
 func TestDeployAppImagesOnlyKeepsFile(t *testing.T) {
 	e := newTestEnv(t, "")
 	e.Registry.AddIndex("traefik/whoami", "v1.10", whoamiDigest)
-	// The app has a health check, which a deploy from a definition needs (the stored app is
-	// what the client sends back).
+	// An HTTP health check here; TestGetAppKeepsTheEmptyHealthCheck has the TCP one.
 	first := composeBody(t, keptFile, map[string]any{
 		"web": map[string]any{"health": map[string]any{"path": "/", "interval": "10s"}},
 	})
@@ -69,5 +68,35 @@ func TestDeployAppImagesOnlyKeepsFile(t *testing.T) {
 	}
 	if d := decodeAs[deployment](t, raw); d.ComposeKept {
 		t.Errorf("composeKept = true after an env change, want false (%s)", raw)
+	}
+}
+
+// An app whose service is checked over TCP (its health is the empty check, `{}`, as Compose
+// makes it for a service with ports and no overlay health) reads back with that check, so the
+// stored app sent back with a new image deploys. The API encodes with encoding/json/v2, where
+// omitempty would leave the empty object out and the deploy would be refused for want of a
+// health check.
+func TestGetAppKeepsTheEmptyHealthCheck(t *testing.T) {
+	e := newTestEnv(t, "")
+	e.Registry.AddIndex("traefik/whoami", "v1.10", whoamiDigest)
+	status, _, raw := call(t, http.MethodPost, e.URL+"/v1/apps/whoami/compose", "application/json",
+		composeBody(t, keptFile, nil))
+	if status != http.StatusAccepted {
+		t.Fatalf("deployCompose: status %d: %s", status, raw)
+	}
+	waitHealthy(t, e, "whoami", decodeAs[deployment](t, raw).ID)
+
+	_, _, raw = call(t, http.MethodGet, e.URL+"/v1/apps/whoami", "", "")
+	if !strings.Contains(string(raw), `"health":{}`) {
+		t.Fatalf("getApp lost the empty health check: %s", raw)
+	}
+	next := decodeAs[struct {
+		App map[string]any `json:"app"`
+	}](t, raw).App
+	next["services"].([]any)[0].(map[string]any)["image"] = "traefik/whoami:v1.10"
+	body, _ := json.Marshal(next)
+	status, _, raw = call(t, http.MethodPost, e.URL+"/v1/apps/whoami/deployments", "application/json", string(body))
+	if status != http.StatusAccepted {
+		t.Fatalf("deploying the app as read back: status %d body %s, want 202", status, raw)
 	}
 }

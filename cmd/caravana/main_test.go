@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cosmic-chimps/caravana/internal/cli"
 	"github.com/cosmic-chimps/caravana/internal/httpx"
 	"github.com/cosmic-chimps/caravana/internal/store/storetest"
 )
@@ -304,6 +305,43 @@ func TestUnknownCommandIsAUsageError(t *testing.T) {
 		}
 		if stdout.Len() != 0 {
 			t.Errorf("run(%q) wrote to stdout: %q", args, stdout.String())
+		}
+	}
+}
+
+// The remote commands (task jpb5) are dispatched to internal/cli: without the address and the
+// token they end with a usage error, and never start a server.
+func TestRemoteCommandsNeedSettings(t *testing.T) {
+	for _, name := range cli.Commands() {
+		args := []string{name}
+		switch name {
+		case "app", "wait", "logs":
+			args = append(args, "web")
+		case "deploy":
+			args = append(args, "web", "--image", "x")
+		case "redeploy":
+			args = append(args, "web")
+		case "promote":
+			args = append(args, "web", "--to", "production")
+		}
+		var stdout, stderr bytes.Buffer
+		code := run(context.Background(), args, func(string) string { return "" }, strings.NewReader(""), &stdout, &stderr)
+		if code != 2 {
+			t.Errorf("run(%q) = %d, want 2", args, code)
+		}
+		if !strings.Contains(stderr.String(), "CARAVANA_URL is required") || !strings.Contains(stderr.String(), "usage: caravana "+name) {
+			t.Errorf("run(%q) stderr = %q, want the missing setting and the usage", args, stderr.String())
+		}
+		if stdout.Len() != 0 {
+			t.Errorf("run(%q) wrote to stdout: %q", args, stdout.String())
+		}
+	}
+}
+
+func TestRootUsageNamesTheRemoteCommands(t *testing.T) {
+	for _, name := range cli.Commands() {
+		if !strings.Contains(rootUsage, "\n  "+name+" ") {
+			t.Errorf("rootUsage doesn't list %q", name)
 		}
 	}
 }

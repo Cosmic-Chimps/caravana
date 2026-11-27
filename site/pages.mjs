@@ -69,6 +69,7 @@ export const pages = [
   // Reference
   ['reference/settings', 'docs/guide/reference/settings.md'],
   ['reference/cli', 'docs/guide/reference/cli.md'],
+  ['reference/remote-cli', 'docs/cli.md'],
   ['reference/api', 'docs/guide/reference/api.md'],
   ['reference/mcp', 'docs/mcp.md'],
   ['release-notes', 'CHANGELOG.md', { title: 'Release notes' }],

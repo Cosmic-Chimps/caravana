@@ -11,7 +11,8 @@ choose. Nothing is installed or opened on the host.
 ## Get the binary
 
 Each release has the `caravana` binary for macOS (`darwin_arm64` for Apple silicon,
-`darwin_amd64` for Intel) and Linux (the `linux_*` tarballs, which also hold the host's files):
+`darwin_amd64` for Intel) and Linux (the `linux_*` tarballs, which also hold the host's files). The same
+binary has the [remote commands](cli.md) (`caravana deploy`, `wait`, `logs`, ...) for CI and scripts:
 
 ```bash
 v=0.10.0   # the release your host runs, or newer

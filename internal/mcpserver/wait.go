@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/cosmic-chimps/caravana/internal/apiclient"
 )
 
 // finalStatuses are the deployment statuses that don't change any more.
@@ -48,13 +50,13 @@ func (h *handler) waitForDeployment(ctx context.Context, req *mcp.CallToolReques
 	token := req.Params.GetProgressToken()
 
 	for reads := 1; ; reads++ {
-		r, err := h.api.do(ctx, call{op: opGetDeployment, params: []string{"id", in.App, "deploymentId", in.Deployment}})
+		r, err := h.api.Do(ctx, apiclient.Call{Op: apiclient.OpGetDeployment, Params: []string{"id", in.App, "deploymentId", in.Deployment}})
 		if err != nil {
 			return "", err
 		}
 		var view deploymentView
-		if err := json.Unmarshal(r.body, &view); err != nil {
-			return "", &toolError{Code: "bad_answer", Text: "Caravana's answer for the deployment was not JSON"}
+		if err := json.Unmarshal(r.Body, &view); err != nil {
+			return "", apiclient.BadAnswerf("Caravana's answer for the deployment was not JSON")
 		}
 		if token != nil {
 			// Best effort: a client that went away ends the wait through ctx.
@@ -65,7 +67,7 @@ func (h *handler) waitForDeployment(ctx context.Context, req *mcp.CallToolReques
 			})
 		}
 		if slices.Contains(finalStatuses, view.Status) {
-			return withField(r.body, "waitEnded", "final")
+			return withField(r.Body, "waitEnded", "final")
 		}
 
 		pause := time.NewTimer(h.tuning.poll)
@@ -75,7 +77,7 @@ func (h *handler) waitForDeployment(ctx context.Context, req *mcp.CallToolReques
 			return "", ctx.Err()
 		case <-deadline.C:
 			pause.Stop()
-			return withField(r.body, "waitEnded", "timeout")
+			return withField(r.Body, "waitEnded", "timeout")
 		case <-pause.C:
 		}
 	}

@@ -12,7 +12,8 @@ import (
 
 // TestImports: the server is an API client only (constitution V). It may not
 // import the service, the store, the deploy engine, the translator or anything
-// of Nomad's. The one Caravana package it may use is internal/app.
+// of Nomad's. The Caravana packages it may use are internal/app and the shared
+// API client, internal/apiclient.
 func TestImports(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -34,7 +35,7 @@ func TestImports(t *testing.T) {
 			if strings.Contains(path, "nomad") {
 				t.Errorf("%s imports %s: Nomad is reached through the API only", name, path)
 			}
-			if rest, ok := strings.CutPrefix(path, module); ok && rest != "internal/app" {
+			if rest, ok := strings.CutPrefix(path, module); ok && rest != "internal/app" && rest != "internal/apiclient" {
 				t.Errorf("%s imports %s: this package is an API client only", name, path)
 			}
 		}

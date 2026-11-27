@@ -9,6 +9,8 @@ import (
 	"unicode"
 
 	"github.com/google/jsonschema-go/jsonschema"
+
+	"github.com/cosmic-chimps/caravana/internal/apiclient"
 )
 
 // The alphabets of the inputs. An app ID is a lowercase DNS label, or the
@@ -134,7 +136,7 @@ type validator interface {
 }
 
 func invalidInput(format string, args ...any) error {
-	return &toolError{Code: "invalid_input", Text: fmt.Sprintf(format, args...)}
+	return apiclient.InvalidInputf(format, args...)
 }
 
 func checkApp(s string) error {

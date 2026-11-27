@@ -45,7 +45,7 @@
 #   caravana_<VERSION>_linux_arm64.tar.gz   the files deploy/install/install.sh needs on the host,
 #                                           the root updater and the units of the server agent among them
 #   caravana_<VERSION>_darwin_amd64.tar.gz  the binary alone, for a Mac where an agent runs
-#   caravana_<VERSION>_darwin_arm64.tar.gz  `caravana mcp` (docs/mcp.md)
+#   caravana_<VERSION>_darwin_arm64.tar.gz  `caravana mcp` (docs/mcp.md) or the remote commands (docs/cli.md)
 #   install.sh                              the installer, with CARAVANA_VERSION set
 #   SHA256SUMS                              sha256sum lines for the five files above
 #
@@ -110,8 +110,9 @@ build() {
     fi
   done
 
-  # The binary alone for a Mac, where an agent runs `caravana mcp` (feature 026.5). No host
-  # files: a Mac is never a host.
+  # The binary alone for a Mac, where an agent runs `caravana mcp` (feature 026.5) or the remote
+  # commands (docs/cli.md) run. No host files: a Mac is never a host. A CI job on Linux takes the
+  # linux tarball above, which holds the same static binary.
   for arch in amd64 arm64; do
     local name="caravana_${version}_darwin_${arch}" dir="$tmp/caravana_${version}_darwin_${arch}"
     mkdir -p "$dir"

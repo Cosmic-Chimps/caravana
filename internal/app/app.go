@@ -129,8 +129,12 @@ type Service struct {
 	// the environment's defaults.
 	Resources Resources `json:"resources,omitzero"`
 	// Health is the health check. Required when the service has ports, not
-	// allowed when it has none. nil means no check.
-	Health *HealthCheck `json:"health,omitempty"`
+	// allowed when it has none. nil means no check. omitzero, not omitempty:
+	// the API's encoding/json/v2 leaves out an empty object under omitempty,
+	// and an empty check ({}: TCP on the domains' or the only port) must read
+	// back as one, or an app read and deployed again loses it. encoding/json
+	// (the store) writes it the same either way, so no revision moves.
+	Health *HealthCheck `json:"health,omitzero"`
 	// StopTimeout is how many seconds Nomad waits after the stop signal
 	// before it kills the container, on a deploy, a restart, a stop and a
 	// volume backup. 0 uses the default: VolumeStopTimeout for a service with
