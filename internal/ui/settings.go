@@ -260,6 +260,15 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, entry st
 		data.Dest = destinationSection(now, facts, states[entryBackupStorage], data.Dest)
 	case entryNotifications:
 		data.Notifications = notificationsSection(now, facts, states[entryNotifications], data.Notifications)
+		load, err := s.loadAlertsSection(r.Context(), data.Notifications.Load)
+		if err != nil {
+			s.serverError(w, r, "read the server load settings", err)
+			return
+		}
+		data.Notifications.Load = load
+		if len(load.Errors) > 0 {
+			status = http.StatusUnprocessableEntity
+		}
 	case entryCertificates:
 		cert, err := s.certificatesSection(r.Context(), now, facts, data.Certificates)
 		if err != nil {

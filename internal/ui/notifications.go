@@ -367,6 +367,8 @@ type notificationsData struct {
 	// Notified is the ID of the channel whose test result to announce.
 	Saved    bool
 	Notified string
+	// Load is the Server load form under the channels (loadalerts.go).
+	Load loadAlertsData
 }
 
 // formEvents are the three event checkboxes of a form, in the order the
@@ -479,6 +481,7 @@ func (s *server) showNotifications(w http.ResponseWriter, r *http.Request, sessi
 	q := r.URL.Query()
 	s.renderSettings(w, r, entryNotifications, settingsData{Notifications: notificationsData{
 		Saved: q.Get("notifications") == "saved", Notified: q.Get("notified"),
+		Load: loadAlertsData{Saved: q.Get("saved") == "1"},
 	}})
 }
 

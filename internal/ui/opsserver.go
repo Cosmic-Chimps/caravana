@@ -597,7 +597,7 @@ func (s *server) hostItemsFor(now time.Time, att service.Attention, name string,
 			continue
 		}
 		switch it.Kind {
-		case service.AttentionDiskNearlyFull:
+		case service.AttentionDiskNearlyFull, service.AttentionServerCPUHigh, service.AttentionServerMemoryHigh:
 			if (it.Server == "" && !isLocal) || (it.Server != "" && it.Server != name) {
 				continue
 			}
@@ -612,7 +612,7 @@ func (s *server) hostItemsFor(now time.Time, att service.Attention, name string,
 		}
 		row := s.attentionRow(now, it, places{}, nil)
 		b := srvBanner{Mark: row.Mark, Line: row.Text, Action: row.Action, Href: row.Href}
-		if it.Kind == service.AttentionServerCertExpiring {
+		if it.Kind == service.AttentionServerCertExpiring || it.Kind == service.AttentionServerCPUHigh || it.Kind == service.AttentionServerMemoryHigh {
 			b.Action, b.Href = "", "" // the page is the server's own
 		}
 		if it.Kind == service.AttentionDiskNearlyFull {
@@ -627,7 +627,8 @@ func (s *server) hostItemsFor(now time.Time, att service.Attention, name string,
 // them here lets their banners appear as soon as the list has them.
 func isHostItem(kind service.AttentionKind) bool {
 	switch kind {
-	case service.AttentionDiskNearlyFull, "os_reboot_required", "os_security_updates", service.AttentionServerCertExpiring:
+	case service.AttentionDiskNearlyFull, service.AttentionServerCPUHigh, service.AttentionServerMemoryHigh,
+		"os_reboot_required", "os_security_updates", service.AttentionServerCertExpiring:
 		return true
 	}
 	return false

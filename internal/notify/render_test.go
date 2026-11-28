@@ -173,6 +173,21 @@ var diskNearlyFull = Event{
 	At:          fixedNow,
 }
 
+// serverLoad is a problem about a server's CPU (feature 031's servers): no app, the server's name, how
+// full it is and the line the owner set.
+var serverLoad = Event{
+	Type:        EventProblemOpened,
+	Kind:        "server_cpu_high",
+	Title:       "High CPU on fsn-2: 94%",
+	Text:        "Server fsn-2's CPU has been at 94% for 12 minutes (alert at 90%).",
+	Server:      "fsn-2",
+	UsedPercent: 94.3,
+	Threshold:   90,
+	Level:       "warning",
+	URL:         "https://caravana.example.com/ops/servers/fsn-2",
+	At:          fixedNow,
+}
+
 // newRelease is a newer Caravana release (feature 027): not a problem, so the
 // title and the sentence are the whole message, and its link is the release's.
 var newRelease = Event{
@@ -238,6 +253,8 @@ func TestRender(t *testing.T) {
 		{"slack-disk", Channel{Kind: KindSlack, Address: "https://hooks.slack.com/services/T000/B000/XXXX", Secret: ""}, diskNearlyFull},
 		{"discord-disk", Channel{Kind: KindDiscord, Address: "https://discord.com/api/webhooks/123/abc", Secret: ""}, diskNearlyFull},
 		{"ntfy-disk", Channel{Kind: KindNtfy, Address: "https://ntfy.sh/my-topic", Secret: ""}, diskNearlyFull},
+		{"webhook-load", Channel{Kind: KindWebhook, Address: "https://hooks.example.com/caravana", Secret: "whsec_test"}, serverLoad},
+		{"ntfy-load", Channel{Kind: KindNtfy, Address: "https://ntfy.sh/my-topic", Secret: ""}, serverLoad},
 		{"webhook-release", Channel{Kind: KindWebhook, Address: "https://hooks.example.com/caravana", Secret: "whsec_test"}, newRelease},
 		{"slack-release", Channel{Kind: KindSlack, Address: "https://hooks.slack.com/services/T000/B000/XXXX", Secret: ""}, newRelease},
 		{"discord-release", Channel{Kind: KindDiscord, Address: "https://discord.com/api/webhooks/123/abc", Secret: ""}, newRelease},
@@ -611,6 +628,27 @@ func TestRenderImageVulnerable(t *testing.T) {
 	for _, key := range []string{"package", "packageVersion", "fixedIn", "advisory", "severity", "image"} {
 		if strings.Contains(string(raw), `"`+key+`"`) {
 			t.Errorf("an event of another kind has %q: %s", key, raw)
+		}
+	}
+}
+
+func TestLoadSentence(t *testing.T) {
+	for _, tc := range []struct {
+		server, resource string
+		pct              float64
+		minutes          int
+		threshold        float64
+		want             string
+	}{
+		{"fsn-2", "CPU", 94.9, 12, 90, "Server fsn-2's CPU has been at 94% for 12 minutes (alert at 90%)."},
+		{"", "memory", 91, 10, 90, "The server's memory has been at 91% for 10 minutes (alert at 90%)."},
+		{"", "CPU", 80, 1, 80, "The server's CPU has been at 80% for 1 minute (alert at 80%)."},
+		{"one", "CPU", 99, 119, 95, "Server one's CPU has been at 99% for 119 minutes (alert at 95%)."},
+		{"one", "CPU", 99, 120, 95, "Server one's CPU has been at 99% for 2 hours (alert at 95%)."},
+		{"one", "CPU", 99, 48 * 60, 95, "Server one's CPU has been at 99% for 2 days (alert at 95%)."},
+	} {
+		if got := LoadSentenceOn(tc.server, tc.resource, tc.pct, tc.minutes, tc.threshold); got != tc.want {
+			t.Errorf("LoadSentenceOn(%q, %q, %v, %d, %v) = %q, want %q", tc.server, tc.resource, tc.pct, tc.minutes, tc.threshold, got, tc.want)
 		}
 	}
 }

@@ -110,6 +110,8 @@ func (s *server) routes() []route {
 		{http.MethodGet, "/v1/volumes/{name}/deletions/{id}", s.getVolumeDeletion, false, false},
 		{http.MethodGet, "/v1/cleanup/settings", s.getCleanupSettings, false, false},
 		{http.MethodPut, "/v1/cleanup/settings", s.putCleanupSettings, false, false},
+		{http.MethodGet, "/v1/alerts/settings", s.getAlertSettings, false, false},
+		{http.MethodPut, "/v1/alerts/settings", s.putAlertSettings, false, false},
 		{http.MethodGet, "/v1/projects", s.listProjects, false, false},
 		{http.MethodPost, "/v1/projects", s.createProject, false, false},
 		{http.MethodGet, "/v1/projects/{project}", s.getProject, false, false},

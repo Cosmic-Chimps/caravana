@@ -42,6 +42,11 @@ const (
 	// AttentionCaravanaUpdateFailed: the newest update of Caravana that finished didn't go through
 	// (rolled back, failed, refused or lost) and the running version is still older (feature 030).
 	AttentionCaravanaUpdateFailed AttentionKind = "caravana_update_failed"
+	// AttentionServerCPUHigh and AttentionServerMemoryHigh: a server's CPU or memory has stayed at or
+	// above the owner's threshold (90 % by default) for 10 minutes: a warning, one item per server and
+	// kind (metrics.LoadRun, derived from the host samples like the disk kind).
+	AttentionServerCPUHigh    AttentionKind = "server_cpu_high"
+	AttentionServerMemoryHigh AttentionKind = "server_memory_high"
 	// AttentionServerDown: a server that was ready has a Nomad node that is down, disconnected or gone
 	// (feature 031). AttentionServerCertExpiring: a joining or ready server's Nomad certificate ends in
 	// under 14 days and its agent hasn't renewed it.
@@ -137,8 +142,15 @@ type AttentionItem struct {
 	// carries the server's name, while the local server's keeps the key it had with one server. Server
 	// (below) is set for a disk item only when the cluster has more than one server.
 	Remote bool
-	// node is the Nomad node ID of a disk item, until diskItems has named its server.
+	// node is the Nomad node ID of a disk or load item, until diskItems or loadItems has named its
+	// server.
 	node string
+	// Threshold and HeldMinutes are the load items' facts (server_cpu_high, server_memory_high):
+	// the percent the owner set, and how long the samples have been at or above it as of the newest
+	// one. UsedPercent is the newest sample; Server is set when the cluster has more than one server
+	// (Remote and the key are as a disk's, see problemKey); Level is warning.
+	Threshold   float64
+	HeldMinutes int
 	// InstalledKernel, RunningKernel and Packages are the reboot item's facts
 	// (os_reboot_required): the newest installed kernel release, the node's, and
 	// the packages that asked for the reboot. Updates and Security are the
@@ -194,11 +206,15 @@ type Attention struct {
 	// DisksUnknown says the host wasn't sampled in the last 5 minutes (or
 	// ever): the disk kind is missing because it couldn't be judged, not
 	// because the disks are fine, so the notifier sends no "resolved" for it.
+	// The two load kinds (server_cpu_high, server_memory_high) come from the same host samples and
+	// are judged under the same conditions, so this and DisksUnjudged cover them too; the names are
+	// the API's (`disksUnknown`) and stay.
 	DisksUnknown bool
-	// DisksUnjudged names the servers whose disks weren't judged: their newest host sample is over 5
-	// minutes old or there is none (feature 031). "" is the server Caravana runs on, else the server's
-	// name; it is the second part of a disk item's key. A problem of such a server is neither opened nor
-	// resolved. DisksUnknown is true when no server was judged.
+	// DisksUnjudged names the servers whose host samples weren't judged: their newest host sample is
+	// over 5 minutes old or there is none (feature 031). "" is the server Caravana runs on, else the
+	// server's name; it is the third part of a disk item's key and the last part of a load item's. A
+	// problem of such a server is neither opened nor resolved. DisksUnknown is true when no server was
+	// judged.
 	DisksUnjudged []string
 
 	// OSUnknown says the host's OS files weren't read in the last 5 minutes (or
@@ -248,12 +264,21 @@ func (s *Service) Attention(ctx context.Context) (Attention, error) {
 		s.log.Warn("can't read copies from Nomad; the needs-you list leaves them out", "error", copiesErr)
 	}
 	out := attentionOf(time.Now(), apps, latest, copies, copiesErr, backups, restores, destErr == nil, scheds, domains)
-	disks, known, unjudged, err := s.diskItems(ctx, s.clock.Now().UTC())
+	hj, err := s.judgeHosts(ctx, s.clock.Now().UTC())
 	if err != nil {
 		return Attention{}, fmt.Errorf("attention: %w", err)
 	}
-	out.DisksUnknown, out.DisksUnjudged = !known, unjudged
+	disks, err := s.diskItems(ctx, s.clock.Now().UTC(), hj)
+	if err != nil {
+		return Attention{}, fmt.Errorf("attention: %w", err)
+	}
+	out.DisksUnknown, out.DisksUnjudged = !hj.known, hj.unjudged
 	out.Items = append(out.Items, disks...)
+	load, err := s.loadItems(ctx, s.clock.Now().UTC(), hj)
+	if err != nil {
+		return Attention{}, fmt.Errorf("attention: %w", err)
+	}
+	out.Items = append(out.Items, load...)
 	osItems, osKnown := s.osItems(s.clock.Now().UTC())
 	out.OSUnknown = !osKnown
 	if dir, err := s.directory(ctx); err == nil && dir.multi() {
@@ -317,105 +342,130 @@ func (s *Service) Attention(ctx context.Context) (Attention, error) {
 	return out, nil
 }
 
-// diskItems is the disk kind (feature 025, ruling 8), derived from the stored
-// host rows on every read like the rest of the list, one item per server and
-// mount (feature 031). A server is judged when its newest host sample is under 5
-// minutes old: one that is older, or that has none, is not judged, and neither
-// is another server's disks affected. known is false when no server could be
-// judged, and the list then has no disk item either way. unjudged names the
-// servers that weren't (see Attention.DisksUnjudged). The history is read only
-// for a filesystem that is at 83 % or more in the newest sample, since an item
-// can't be open below that.
-func (s *Service) diskItems(ctx context.Context, now time.Time) (items []AttentionItem, known bool, unjudged []string, err error) {
+// hostJudging is what the kinds derived from the host samples (disks, CPU and memory) share: which
+// servers' newest host sample is fresh enough to judge (feature 025, 031).
+type hostJudging struct {
+	dir serverDirectory
+	// fresh is the newest host row of each server that is judged: under 5 minutes old and named.
+	fresh []store.HostSample
+	// latest is the newest of their times.
+	latest time.Time
+	// known is false when no server could be judged, and the list then has no such item either way.
+	known bool
+	// unjudged names the servers that weren't judged (see Attention.DisksUnjudged).
+	unjudged []string
+}
+
+// slotOf says where a node's items sit: slot is the server part of the item's key ("" for the server
+// Caravana runs on, else the server's name), remote that it is another server, and ok false for a server
+// that is gone, which nothing is judged for.
+func (h hostJudging) slotOf(nodeID string) (slot string, remote, ok bool) {
+	n, found := h.dir.byID(nodeID)
+	switch {
+	case !found && len(h.dir.nodes) == 0:
+		return "", false, true // with no directory the one node sampled is the server Caravana runs on
+	case !found:
+		return "", false, false
+	case n.Local:
+		return "", false, true
+	}
+	return n.Name, true, true
+}
+
+// serverName is the name an item says its server by: only a cluster of several servers names one.
+func (h hostJudging) serverName(nodeID string) string {
+	if !h.dir.multi() {
+		return ""
+	}
+	n, _ := h.dir.byID(nodeID)
+	return n.Name
+}
+
+// judgeHosts reads the newest host sample of every server and sorts the servers into judged (fresh) and
+// not: one whose newest sample is over 5 minutes old, or that was never sampled, is not judged, and
+// neither is another server's judging affected.
+func (s *Service) judgeHosts(ctx context.Context, now time.Time) (hostJudging, error) {
 	hosts, err := s.store.NewestHosts(ctx)
 	if err != nil {
-		return nil, false, nil, err
+		return hostJudging{}, err
 	}
 	if len(hosts) == 0 {
-		return nil, false, nil, nil
+		return hostJudging{}, nil
 	}
 	dir, err := s.directory(ctx)
 	if err != nil {
-		return nil, false, nil, err
+		return hostJudging{}, err
 	}
 	if len(dir.nodes) == 0 && len(hosts) > 1 {
-		return nil, false, nil, nil // several nodes were sampled and none can be named: judge nothing
+		return hostJudging{}, nil // several nodes were sampled and none can be named: judge nothing
 	}
-	// With no directory the one node sampled is the server Caravana runs on.
-	slotOf := func(nodeID string) (slot string, remote, ok bool) {
-		n, found := dir.byID(nodeID)
-		switch {
-		case !found && len(dir.nodes) == 0:
-			return "", false, true
-		case !found:
-			return "", false, false // a server that is gone: nothing is judged for it
-		case n.Local:
-			return "", false, true
-		}
-		return n.Name, true, true
-	}
-
-	var newest []store.DiskSample
-	var latest time.Time
-	fresh := map[string]bool{} // node IDs judged
-	for _, h := range hosts {
-		slot, _, ok := slotOf(h.Node)
+	h := hostJudging{dir: dir}
+	for _, row := range hosts {
+		slot, _, ok := h.slotOf(row.Node)
 		if !ok {
 			continue
 		}
-		if metrics.Stale(h.TS, now) {
-			unjudged = append(unjudged, slot)
+		if metrics.Stale(row.TS, now) {
+			h.unjudged = append(h.unjudged, slot)
 			continue
 		}
-		fresh[h.Node] = true
-		if h.TS.After(latest) {
-			latest = h.TS
+		h.fresh = append(h.fresh, row)
+		if row.TS.After(h.latest) {
+			h.latest = row.TS
 		}
-		rows, err := s.store.DiskRows(ctx, store.MinuteRes, h.TS, h.TS.Add(time.Second))
+	}
+	// A server of the directory that was never sampled isn't judged either: nothing is known of it.
+	sampled := map[string]bool{}
+	for _, row := range hosts {
+		sampled[row.Node] = true
+	}
+	for _, n := range dir.nodes {
+		if !sampled[n.ID] {
+			slot, _, _ := h.slotOf(n.ID)
+			h.unjudged = append(h.unjudged, slot)
+		}
+	}
+	h.known = len(h.fresh) > 0
+	return h, nil
+}
+
+// diskItems is the disk kind (feature 025, ruling 8), derived from the stored
+// host rows on every read like the rest of the list, one item per server and
+// mount (feature 031). hj says which servers are judged. The history is read only
+// for a filesystem that is at 83 % or more in the newest sample, since an item
+// can't be open below that.
+func (s *Service) diskItems(ctx context.Context, now time.Time, hj hostJudging) ([]AttentionItem, error) {
+	if !hj.known {
+		return nil, nil
+	}
+	var newest []store.DiskSample
+	for _, row := range hj.fresh {
+		rows, err := s.store.DiskRows(ctx, store.MinuteRes, row.TS, row.TS.Add(time.Second))
 		if err != nil {
-			return nil, false, nil, err
+			return nil, err
 		}
 		for _, d := range rows {
-			if d.Node == h.Node {
+			if d.Node == row.Node {
 				newest = append(newest, d)
 			}
 		}
 	}
-	// A server of the directory that was never sampled isn't judged either: nothing is known of its disks.
-	sampled := map[string]bool{}
-	for _, h := range hosts {
-		sampled[h.Node] = true
-	}
-	for _, n := range dir.nodes {
-		if !sampled[n.ID] {
-			slot, _, _ := slotOf(n.ID)
-			unjudged = append(unjudged, slot)
-		}
-	}
-	if len(fresh) == 0 {
-		return nil, false, unjudged, nil
-	}
-	history, err := s.diskHistory(ctx, now, latest, newest)
+	history, err := s.diskHistory(ctx, now, hj.latest, newest)
 	if err != nil {
-		return nil, false, nil, err
+		return nil, err
 	}
+	var items []AttentionItem
 	for _, it := range diskItemsOf(newest, history) {
-		slot, remote, ok := slotOf(it.node)
+		_, remote, ok := hj.slotOf(it.node)
 		if !ok {
 			continue
 		}
 		it.Remote = remote
-		if dir.multi() {
-			it.Server = slot
-			if slot == "" {
-				n, _ := dir.byID(it.node)
-				it.Server = n.Name
-			}
-		}
+		it.Server = hj.serverName(it.node)
 		it.Detail = notify.DiskSentenceOn(it.Server, it.Mount, it.UsedPercent, it.FreeBytes)
 		items = append(items, it)
 	}
-	return items, true, unjudged, nil
+	return items, nil
 }
 
 // diskHistory reads the disk rows that decide whether an item is open: the

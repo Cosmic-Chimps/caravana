@@ -38,7 +38,7 @@ func itemFor(kind service.AttentionKind, elsewhere bool) service.AttentionItem {
 		InstalledKernel: "7.0.0-40-generic", RunningKernel: "7.0.0-38-generic", Packages: []string{"libc6", "linux-base"},
 		Updates: 14, Security: 9,
 		UpdateRunID: "3f6c0d2a9b7e41c58d0f2e6a1b9c7d40", UpdateVersion: "0.17.0", UpdateFrom: "0.16.0", UpdateState: store.UpdateRolledBack,
-		Server: "fsn-2", Count: 3, Destination: "offsite"}
+		Server: "fsn-2", Count: 3, Destination: "offsite", Threshold: 90, HeldMinutes: 12}
 	if elsewhere {
 		it.AppID, it.Project, it.Environment = "shop--staging--web", "shop", "staging"
 		it.AppName = "web"
@@ -55,7 +55,8 @@ func itemFor(kind service.AttentionKind, elsewhere bool) service.AttentionItem {
 	}
 	switch kind {
 	case service.AttentionNoBackupDestination, service.AttentionDiskNearlyFull, service.AttentionOSRebootRequired, service.AttentionOSSecurityUpdates,
-		service.AttentionCaravanaUpdateFailed, service.AttentionServerDown, service.AttentionServerCertExpiring:
+		service.AttentionCaravanaUpdateFailed, service.AttentionServerDown, service.AttentionServerCertExpiring,
+		service.AttentionServerCPUHigh, service.AttentionServerMemoryHigh:
 		it.AppID, it.Project, it.Environment, it.AppName, it.Service = "", "", "", "", ""
 	}
 	return it

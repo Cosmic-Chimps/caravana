@@ -102,7 +102,19 @@ The body is one JSON object. Some fields are always there: `id`, `type`, `title`
 }
 ```
 
-`title` and `text` are the console's own wording. A `detail` field, when there is one, is the raw reason (the registry's or Nomad's message). (The body is sent as a single line; it is laid out here to read.) For a problem, `kind` is the needs-you kind (`deploy_failed`, `backup_failed`, `disk_nearly_full` and so on) and some kinds add their own fields (`schedule` and `exitCode`, `domain`, `server`, `mount`, `destination`, and others). Receivers should accept kinds and fields they don't know. The full list is the `NotificationEvent` schema in [`api/openapi.yaml`](https://github.com/Cosmic-Chimps/caravana/blob/main/api/openapi.yaml).
+`title` and `text` are the console's own wording. A `detail` field, when there is one, is the raw reason (the registry's or Nomad's message). (The body is sent as a single line; it is laid out here to read.) For a problem, `kind` is the needs-you kind (`deploy_failed`, `backup_failed`, `disk_nearly_full` and so on) and some kinds add their own fields (`schedule` and `exitCode`, `domain`, `server`, `mount`, `destination`, `threshold`, and others). Receivers should accept kinds and fields they don't know. The full list is the `NotificationEvent` schema in [`api/openapi.yaml`](https://github.com/Cosmic-Chimps/caravana/blob/main/api/openapi.yaml).
+
+## Server load
+
+A server whose CPU or memory stays near its limit is a problem on the [needs-you list](monitoring.md#the-needs-you-list), so a channel with **Problems** ticked is told about it: "Server one's CPU has been at 94% for 12 minutes (alert at 90%)." It is a warning, and one item is open at a time for each server and each of CPU and memory.
+
+Under the channels, **Server load** sets the limits: one for CPU and one for memory, each from 50 to 99 percent (90 by default). Memory is what the operating system counts as in use, once free, buffer and cache memory are taken out.
+
+- The item opens when the readings have been at or above the limit for 10 minutes, with none under it in between. If Caravana or its sampler was down for more than 3 minutes, the 10 minutes start again.
+- It stays open while the readings are at or above the limit less 5 points, and closes at the first reading under that. A load that wobbles around the line sends one "opened", not many.
+- A server whose readings are older than 5 minutes isn't judged: its item is neither opened nor resolved.
+
+A change of the limits applies at the next check; there is nothing to restart. Only admins can change them. The same limits are `GET` and `PUT /v1/alerts/settings`.
 
 ## Timing, and links in messages
 

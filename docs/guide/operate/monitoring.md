@@ -92,6 +92,7 @@ A failed (red) mark means something is broken; a warning (amber) mark means it n
 | **Shop › production › web: the certificate for shop.example.com expires in 6 days and hasn't been renewed.** (**Open domain**) | A domain's certificate is near its end (a warning). | Check the domain's state and that ports 80 and 443 reach the host. |
 | **The uploaded certificate for *.example.com expires in 5 days…** (**Open certificates**) | A certificate you uploaded is near its end (a warning; it turns red once it has ended). | Upload its replacement in Settings › Certificates. See [Certificates](../../certificates.md). |
 | **The disk at /opt/nomad is 87% full: 12 GB left.** (**Free up space** or **Open monitoring**) | A watched disk of a server is 85 % full (red from 95 %). It closes below 83 %. | Free space. See [Reclaim space](../../reclaim-space.md). |
+| **The server's CPU has been at 94% for 12 minutes (alert at 90%).** (or **Server server-two's memory has been at …**) (**Open server**) | A server's CPU or memory has stayed at or above your limit for 10 minutes (a warning). It closes when the reading falls 5 points under the limit. | Look at what uses it on the server's page, move work off it or add a server. Change the limits in [Settings › Notifications](notifications.md#server-load). |
 | **This server needs a reboot…** (**Open updates**) | An OS update wants a reboot (a kernel, or packages). | Reboot when it suits you. See [Upgrade](../host/upgrade.md). |
 | **14 updates are waiting, 9 of them security updates.** (**Open updates**) | Security updates are pending (a warning). It appears at once when automatic updates are off, else after they have waited 24 hours. | Apply them on the host. See [Upgrade](../host/upgrade.md). |
 | **caravana 0.17.0 didn't start, so 0.16.0 runs again.** / **The update to caravana … failed: …** (**Open updates**) | A Caravana update from the console was rolled back, failed, was refused or didn't finish. It stays until a later update succeeds. | Read the run on Operator › Updates. See [Upgrade](../host/upgrade.md). |
@@ -101,7 +102,7 @@ A failed (red) mark means something is broken; a warning (amber) mark means it n
 | **Shop › production › web/web: 2 copies can't be placed: no server that accepts work matches its placement rules, or none has room.** (**Open placement**) | A service with placement rules has copies waiting. | Loosen the rules, free memory or add a server. |
 | **Shop › production › web/web: at its maximum of 3 copies and still over its target. Raise the maximum, give it more CPU, or add a server.** (**Open scaling**) | Autoscaling can't add more (a warning). | See [Autoscaling](../../autoscaling.md). |
 
-An app in Default › production is named by its ID alone (`web/web`); every other app is named with its project and environment, as above. The items about OS updates, a server and a disk name the server once you have more than one.
+An app in Default › production is named by its ID alone (`web/web`); every other app is named with its project and environment, as above. The items about OS updates, a server's load and a disk name the server once you have more than one.
 
 ### Image findings
 

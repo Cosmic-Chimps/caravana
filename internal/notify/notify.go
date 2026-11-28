@@ -104,6 +104,11 @@ type Event struct {
 	UsedPercent float64  `json:"usedPercent,omitempty"`
 	FreeBytes   *int64   `json:"freeBytes,omitempty"`
 	Level       string   `json:"level,omitempty"`
+	// Threshold is the percent the owner set for a problem about a server's load (server_cpu_high,
+	// server_memory_high) when it opens: UsedPercent is then the newest reading and Level "warning". Such
+	// an event has no app, project or environment; Server names the server when the cluster has more
+	// than one.
+	Threshold float64 `json:"threshold,omitempty"`
 	// Server is the name of the server of a problem about a server (feature 031: server_down,
 	// server_certificate_expiring) when it opens; ExpiresAt is then, for the certificate, when it
 	// ends. Such an event has no app, project or environment.

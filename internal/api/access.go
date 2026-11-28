@@ -401,6 +401,8 @@ var accessRules = map[string]accessRule{
 	"GET /v1/volumes/{name}/deletions/{id}":          admin(),
 	"GET /v1/cleanup/settings":                       admin(),
 	"PUT /v1/cleanup/settings":                       admin(),
+	"GET /v1/alerts/settings":                        admin(),
+	"PUT /v1/alerts/settings":                        admin(),
 	"GET /v1/backups/destination":                    admin(),
 	"PUT /v1/backups/destination":                    admin(),
 	"GET /v1/backups/destinations":                   admin(),

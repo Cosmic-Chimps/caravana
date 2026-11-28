@@ -370,6 +370,7 @@ func (s *server) routeTable() []route {
 		{"POST", "/settings/secret-providers/test", s.protected(s.requireSession(s.testSecretProvider))},
 		{"POST", "/settings/secret-providers/remove", s.protected(s.requireSession(s.removeSecretProvider))},
 		{"POST", "/settings/notifications", s.protected(s.requireSession(s.addNotification))},
+		{"POST", "/settings/notifications/alerts", s.protected(s.requireSession(s.saveLoadAlerts))},
 		{"POST", "/settings/notifications/{id}", s.protected(s.requireSession(s.updateNotification))},
 		{"POST", "/settings/notifications/{id}/test", s.protected(s.requireSession(s.testNotification))},
 		{"POST", "/settings/notifications/{id}/secret", s.protected(s.requireSession(s.rotateNotification))},

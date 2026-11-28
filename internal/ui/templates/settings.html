@@ -1044,6 +1044,24 @@
   <h2 class="cv-label cv-addhead">Add a channel</h2>
   {{template "notify-rows" (notifyForm .Add "notify-add" false "" false)}}
 </form>
+
+<section aria-labelledby="alerts-heading" class="cv-pgsec" id="alerts">
+  <h2 id="alerts-heading" class="cv-label">Server load</h2>
+  {{with .Load}}
+  {{if .Saved}}<div role="status" class="cv-notice"><span class="cv-mark cv-mark-healthy" aria-hidden="true"></span><span>Saved. The new limits apply at the next check.</span></div>{{end}}
+  <form method="post" action="/settings/notifications/alerts" class="cv-panel" autocomplete="off">
+    <p class="cv-setrow-hint">Tell me when a server's CPU or memory stays at or above a limit for 10 minutes. It clears when the reading is 5 points under it.</p>
+    {{range .Inputs}}
+    {{$id := .ID}}
+    {{template "srow-open" (srow .Label .Hint .ID)}}
+    <span class="cv-field cv-field-box cv-field-mono"><input class="cv-field-input" id="{{.ID}}" type="text" inputmode="numeric" name="{{.Name}}" value="{{.Value}}" spellcheck="false"{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error" autofocus{{else}} aria-describedby="{{.ID}}-hint"{{end}}><span class="cv-affix cv-affix-suf">%</span></span>
+    {{with .Error}}<span id="{{$id}}-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{.}}</span></span>{{end}}
+    {{template "srow-close"}}
+    {{end}}
+    <div class="cv-setrow"><div class="cv-setrow-text"></div><div class="cv-setrow-ctl"><button type="submit" class="cv-btn cv-btn-primary cv-btn-sm">Save limits</button></div></div>
+  </form>
+  {{end}}
+</section>
 {{end}}
 {{end}}
 

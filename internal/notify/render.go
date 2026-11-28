@@ -487,6 +487,42 @@ func DiskNowSentence(mount string, usedPercent float64, freeBytes int64) string 
 	return "The disk at " + mount + " is now" + strings.TrimPrefix(DiskTail(usedPercent, freeBytes), " is")
 }
 
+// LoadTail is " has been at 94% for 12 minutes (alert at 90%)." The percent is cut down, not rounded,
+// so a load at 89.6 % is never called 90 %, the line where the item opens.
+func LoadTail(usedPercent float64, minutes int, threshold float64) string {
+	return fmt.Sprintf(" has been at %d%% for %s (alert at %d%%).", int(usedPercent), LoadDuration(minutes), int(threshold))
+}
+
+// LoadDuration says how long a load has been high: minutes up to two hours, then hours up to two days,
+// then days. It is cut down, like the rest.
+func LoadDuration(minutes int) string {
+	plural := func(n int, unit string) string {
+		if n == 1 {
+			return "1 " + unit
+		}
+		return fmt.Sprintf("%d %ss", n, unit)
+	}
+	switch {
+	case minutes < 120:
+		return plural(minutes, "minute")
+	case minutes < 48*60:
+		return plural(minutes/60, "hour")
+	}
+	return plural(minutes/(24*60), "day")
+}
+
+// LoadSentenceOn is the one wording of a server whose CPU or memory stays high, in the console, the
+// API's detail, the activity feed and every notification: "Server fsn-2's CPU has been at 94% for 12
+// minutes (alert at 90%)." resource is "CPU" or "memory"; a cluster of one server has no name to say:
+// "The server's memory has been at ...".
+func LoadSentenceOn(server, resource string, usedPercent float64, minutes int, threshold float64) string {
+	lead := "The server's " + resource
+	if server != "" {
+		lead = "Server " + server + "'s " + resource
+	}
+	return lead + LoadTail(usedPercent, minutes, threshold)
+}
+
 // Size writes a number of bytes as the console does: "11 GB", "3.5 GB",
 // "620 MB", with 1024 as the unit (Nomad's megabytes are mebibytes).
 func Size(n int64) string {

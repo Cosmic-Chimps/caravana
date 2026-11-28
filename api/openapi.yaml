@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.71.0
+  version: 0.72.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -445,7 +445,8 @@ paths:
 
         A disk's `state` is `ok` below 85 % used, `warning` from 85 % and `failed` from 95 %
         (what `df` prints: used over used plus free). A disk at `warning` or beyond is also an
-        item on `listAttention` (`disk_nearly_full`).
+        item on `listAttention` (`disk_nearly_full`). A CPU or memory reading that stays at or above the
+        owner's threshold for 10 minutes is one too (`server_cpu_high`, `server_memory_high`).
 
         `room.count` is `floor(min(free memory ÷ X's memory, free CPU ÷ X's CPU))` where X is the
         running app whose memory reservation is the median; `limitedBy` says which resource ran
@@ -1314,6 +1315,69 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CleanupSettings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "413":
+          $ref: "#/components/responses/BodyTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /v1/alerts/settings:
+    get:
+      operationId: getAlertSettings
+      summary: Read the thresholds of the server load alerts.
+      description: "Answers are `Cache-Control: no-store`. Admins only."
+      tags: [servers]
+      responses:
+        "200":
+          description: The thresholds.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenScope"
+        "500":
+          $ref: "#/components/responses/Internal"
+    put:
+      operationId: putAlertSettings
+      summary: Set when a server's CPU or memory becomes a needs-you item.
+      description: |
+        A server whose CPU (used over total MHz) or memory (used over total, the operating system's own
+        reading) stays at or above its threshold for 10 minutes is an item on `listAttention`
+        (`server_cpu_high`, `server_memory_high`). Each threshold is 50 to 99 percent (90 by default); an
+        open item stays open until the readings fall 5 points under it. Both fields are required: a
+        missing one is a 400, and a number out of range is a 400 naming `cpuPercent` or `memoryPercent`.
+        A change applies at the next read; it needs no restart. Answers the thresholds as they are now,
+        `Cache-Control: no-store`. Admins only.
+      tags: [servers]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertSettings"
+      responses:
+        "200":
+          description: The thresholds, changed.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertSettings"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -10287,6 +10351,8 @@ components:
             `domain_cert_expiring` (a domain's certificate is near its end and not renewed),
             `certificate_expiring` (an uploaded certificate is near its end or has ended; nothing
             renews it) or `disk_nearly_full` (a filesystem of the host is 85 % full or more),
+            `server_cpu_high` or `server_memory_high` (a server's CPU or memory has been at or above the
+            owner's threshold for 10 minutes; "High CPU on fsn-2: 94%", "High memory: 91%"),
             `os_reboot_required` (the host needs a reboot), `os_security_updates` (security
             updates are waiting; a warning) or `caravana_update_failed` (an update of Caravana was
             rolled back, failed, was refused or got lost), `server_down` (a server's node is
@@ -10380,7 +10446,7 @@ components:
           description: "`problem.opened` of `certificate_expiring`: the DNS names the certificate covers."
         server:
           type: string
-          description: "`problem.opened` of `server_down` and `server_certificate_expiring`: the server's name, and of `disk_nearly_full` when the cluster has more than one server. Such an event has no app, project or environment."
+          description: "`problem.opened` of `server_down` and `server_certificate_expiring`: the server's name, and of `disk_nearly_full`, `server_cpu_high` and `server_memory_high` when the cluster has more than one server. Such an event has no app, project or environment."
         mount:
           type: string
           description: "`problem.opened` of `disk_nearly_full`: the filesystem's mount point."
@@ -10390,7 +10456,10 @@ components:
           description: "`problem.opened` of `disk_nearly_full`: what is on it."
         usedPercent:
           type: number
-          description: "`problem.opened` of `disk_nearly_full`: how full it is."
+          description: "`problem.opened` of `disk_nearly_full`: how full it is. Of `server_cpu_high` and `server_memory_high`: the newest reading, in percent."
+        threshold:
+          type: number
+          description: "`problem.opened` of `server_cpu_high` and `server_memory_high`: the percent the owner set (`getAlertSettings`)."
         freeBytes:
           type: integer
           description: "`problem.opened` of `disk_nearly_full`: what is left, in bytes."
@@ -10433,7 +10502,7 @@ components:
         level:
           type: string
           enum: [warning, failed]
-          description: "`problem.opened` and `problem.worsened` of `disk_nearly_full`: `warning` from 85 % used, `failed` from 95 %; a `problem.worsened` is always `failed`."
+          description: "`problem.opened` and `problem.worsened` of `disk_nearly_full`: `warning` from 85 % used, `failed` from 95 %; a `problem.worsened` is always `failed`. `problem.opened` of `server_cpu_high` and `server_memory_high`: `warning`."
         url:
           type: string
           description: |
@@ -14712,6 +14781,21 @@ components:
           minimum: 1
           maximum: 10
           description: "How many of each app's newest healthy deployments keep their images. 3 by default."
+    AlertSettings:
+      type: object
+      additionalProperties: false
+      required: [cpuPercent, memoryPercent]
+      properties:
+        cpuPercent:
+          type: integer
+          minimum: 50
+          maximum: 99
+          description: "A server's CPU at or above this percent for 10 minutes is the needs-you item `server_cpu_high`. 90 by default."
+        memoryPercent:
+          type: integer
+          minimum: 50
+          maximum: 99
+          description: "A server's memory at or above this percent for 10 minutes is the needs-you item `server_memory_high`. 90 by default."
     NodeSpace:
       type: object
       additionalProperties: false
@@ -15093,6 +15177,7 @@ components:
           type: string
           enum: [deploy_failed, out_of_memory, restarting, unhealthy, backup_failed, backup_copy_failed, restore_failed, no_backup_destination,
             schedule_failed, schedule_skipping, domain_dns_elsewhere, domain_cert_expiring, disk_nearly_full,
+            server_cpu_high, server_memory_high,
             os_reboot_required, os_security_updates, caravana_update_failed, server_down, server_certificate_expiring,
             copies_unplaced, server_move_incomplete, scale_at_max, image_vulnerable, certificate_expiring,
             self_backup_no_key, self_backup_failed, self_backup_old]
@@ -15111,7 +15196,16 @@ components:
             it has no `appId`, and there is one item for each server and mount; `server` names the
             server when the cluster has more than one. It stays while the filesystem is at 83 % or
             more, and goes under that. A server whose newest sample is over 5 minutes old isn't
-            judged: its items stay as they are. `os_reboot_required`, a failure: the host needs a reboot, and `detail` says why
+            judged: its items stay as they are. `server_cpu_high` and `server_memory_high`, a warning
+            (`getAlertSettings`): a server's CPU or memory (used over total, the operating system's own
+            reading; memory used is the total less free, buffers and cache) has been at or above the
+            threshold the owner set (90 % by default) for 10 minutes, from the host samples. One item per
+            server and kind, with no `appId`; `server` names the server when the cluster has more than one, and
+            `usedPercent`, `threshold` and `heldMinutes` say how full it is now, the line and for how long.
+            `at` is when the run began. It stays while the readings are at or above the threshold less 5 points,
+            and goes at the first reading under that; a gap of more than 3 minutes between readings (Caravana or
+            the sampler was down) ends a run that hasn't opened yet. A server whose newest sample is over 5
+            minutes old isn't judged, as for the disk. `os_reboot_required`, a failure: the host needs a reboot, and `detail` says why
             ("This server needs a reboot: kernel 6.8.0-149 is installed, but 6.8.0-147 is still
             running." or "…: libc6 was updated and needs a reboot."); it goes when the host's marker
             does. `os_security_updates`, a warning: security updates are waiting ("14 updates are
@@ -15174,7 +15268,7 @@ components:
             copy was going to).
         appId:
           type: string
-          description: Absent for `no_backup_destination`, `disk_nearly_full`, `os_reboot_required`, `os_security_updates`, `caravana_update_failed`, `server_down`, `server_certificate_expiring`, `certificate_expiring` and the `self_backup_*` kinds, which are about the installation, the host or a server.
+          description: Absent for `no_backup_destination`, `disk_nearly_full`, `server_cpu_high`, `server_memory_high`, `os_reboot_required`, `os_security_updates`, `caravana_update_failed`, `server_down`, `server_certificate_expiring`, `certificate_expiring` and the `self_backup_*` kinds, which are about the installation, the host or a server.
         project:
           type: string
           description: The project of `appId`'s app. Absent when `appId` is.
@@ -15211,7 +15305,7 @@ components:
           description: For `certificate_expiring`, the DNS names the certificate covers.
         server:
           type: string
-          description: The server's name, for `server_down`, `server_certificate_expiring` and `server_move_incomplete` (`getServer`), and for `disk_nearly_full` when the cluster has more than one server.
+          description: The server's name, for `server_down`, `server_certificate_expiring` and `server_move_incomplete` (`getServer`), and for `disk_nearly_full`, `server_cpu_high` and `server_memory_high` when the cluster has more than one server.
         queued:
           type: integer
           minimum: 1
@@ -15235,7 +15329,14 @@ components:
             `docker` (the images), or both.
         usedPercent:
           type: number
-          description: For `disk_nearly_full`, how full it is (used over used plus free, as `df` prints it).
+          description: For `disk_nearly_full`, how full it is (used over used plus free, as `df` prints it). For `server_cpu_high` and `server_memory_high`, the newest reading, in percent of what the server has.
+        threshold:
+          type: number
+          description: For `server_cpu_high` and `server_memory_high`, the percent the owner set (`getAlertSettings`).
+        heldMinutes:
+          type: integer
+          minimum: 0
+          description: For `server_cpu_high` and `server_memory_high`, how long the readings have been at or above the threshold, as of the newest one, in minutes.
         freeBytes:
           type: integer
           minimum: 0
@@ -15243,7 +15344,7 @@ components:
         level:
           type: string
           enum: [warning, failed]
-          description: For `disk_nearly_full`, `warning` from 85 % used and `failed` from 95 %. For `caravana_update_failed`, `failed` for a run that failed and `warning` for the other states. For `server_down`, `failed`; for `server_certificate_expiring` and `server_move_incomplete`, `warning`. For `image_vulnerable`, `failed` when an advisory is critical, else `warning`. For `certificate_expiring`, `failed` once the certificate has ended, else `warning`. For `self_backup_failed`, `failed`; for the other `self_backup_*` kinds, `warning`.
+          description: For `disk_nearly_full`, `warning` from 85 % used and `failed` from 95 %. For `server_cpu_high` and `server_memory_high`, `warning`. For `caravana_update_failed`, `failed` for a run that failed and `warning` for the other states. For `server_down`, `failed`; for `server_certificate_expiring` and `server_move_incomplete`, `warning`. For `image_vulnerable`, `failed` when an advisory is critical, else `warning`. For `certificate_expiring`, `failed` once the certificate has ended, else `warning`. For `self_backup_failed`, `failed`; for the other `self_backup_*` kinds, `warning`.
         scheduleId:
           type: string
           description: The schedule's ID (`getSchedule`), for the schedule kinds.

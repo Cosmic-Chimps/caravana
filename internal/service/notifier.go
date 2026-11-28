@@ -66,6 +66,9 @@ func problemEvent(it AttentionItem, base string, at time.Time) notify.Event {
 		ev.Mount, ev.Holds, ev.UsedPercent, ev.FreeBytes, ev.Level =
 			it.Mount, it.Holds, it.UsedPercent, new(it.FreeBytes), string(it.Level)
 	}
+	if isLoadKind(it.Kind) {
+		ev.UsedPercent, ev.Threshold, ev.Level = it.UsedPercent, it.Threshold, string(it.Level)
+	}
 	n := len(it.Copies)
 
 	switch it.Kind {
@@ -118,6 +121,14 @@ func problemEvent(it AttentionItem, base string, at time.Time) notify.Event {
 		ev.Title = fmt.Sprintf("Disk nearly full: %s is %d%% full", it.Mount, int(it.UsedPercent))
 		if it.Server != "" {
 			ev.Title = fmt.Sprintf("Disk nearly full on %s: %s is %d%% full", it.Server, it.Mount, int(it.UsedPercent))
+		}
+		ev.Text, ev.Detail = it.Detail, "" // the sentence is the whole fact
+	case AttentionServerCPUHigh, AttentionServerMemoryHigh:
+		// The title leaves out how long it has been: the "resolved" message repeats it.
+		word := "High " + loadResourceWord(it.Kind)
+		ev.Title = fmt.Sprintf("%s: %d%%", word, int(it.UsedPercent))
+		if it.Server != "" {
+			ev.Title = fmt.Sprintf("%s on %s: %d%%", word, it.Server, int(it.UsedPercent))
 		}
 		ev.Text, ev.Detail = it.Detail, "" // the sentence is the whole fact
 	case AttentionOSRebootRequired, AttentionOSSecurityUpdates:
@@ -287,6 +298,11 @@ func problemPath(kind AttentionKind, appID, subject string) string {
 		return "/schedules#schedule-" + subject
 	case AttentionDiskNearlyFull:
 		return "/monitoring#host"
+	case AttentionServerCPUHigh, AttentionServerMemoryHigh:
+		if subject != "" { // a server other than the one Caravana runs on
+			return "/ops/servers/" + url.PathEscape(subject)
+		}
+		return "/monitoring#host"
 	case AttentionOSRebootRequired, AttentionOSSecurityUpdates, AttentionCaravanaUpdateFailed:
 		return "/ops/updates"
 	case AttentionServerDown, AttentionServerCertExpiring, AttentionServerMoveIncomplete:
@@ -413,6 +429,10 @@ func (s *Service) notifyDeploy(rec store.DeploymentRecord) {
 // service's place: disk_nearly_full||<server>|<mount>. The server Caravana runs on keeps
 // disk_nearly_full|||<mount>, so a problem sent before there were servers isn't resolved and
 // opened again by the upgrade.
+//
+// The two load kinds (server_cpu_high, server_memory_high) put the server in the subject: the local
+// server's key is kind||| and another's kind|||<server>, so a server's key doesn't change when a second
+// server joins (problemSubject).
 func problemKey(it AttentionItem) string {
 	service := it.Service
 	if it.Kind == AttentionDiskNearlyFull && it.Remote {
@@ -432,6 +452,12 @@ func problemSubject(it AttentionItem) string {
 	}
 	if it.Kind == AttentionDiskNearlyFull {
 		return it.Mount
+	}
+	if isLoadKind(it.Kind) {
+		if it.Remote {
+			return it.Server
+		}
+		return "" // the server Caravana runs on, whatever its name
 	}
 	if it.Kind == AttentionImageVulnerable {
 		return it.Package // one problem per package, whichever advisory is the worst now
@@ -472,8 +498,9 @@ func problemSubject(it AttentionItem) string {
 // read, and so is server_move_incomplete (feature 042). copies_unplaced (feature 042) comes from Nomad's job
 // summaries and is judged with the copy kinds.
 //
-// A disk problem is also not judged while its own server isn't (feature 031): DisksUnjudged names the
-// servers whose newest host sample is too old, "" being the one Caravana runs on.
+// A disk or load problem is also not judged while its own server isn't (feature 031): DisksUnjudged names the
+// servers whose newest host sample is too old, "" being the one Caravana runs on. The two load kinds
+// (server_cpu_high, server_memory_high) come from the same host samples as the disks.
 type judged struct {
 	Copies, Disks, OS, Servers bool
 	// Scans is true while the image scanner is installed (feature 044): image_vulnerable is judged
@@ -482,19 +509,26 @@ type judged struct {
 	DisksUnjudged []string
 }
 
-// problemDiskSlot is the server part of a disk problem's key: "" for the server Caravana runs on, else
-// the server's name (the key's third part). ok is false for a key that has none.
-func problemDiskSlot(key string) (slot string, ok bool) {
+// problemHostSlot is the server part of the key of a problem derived from the host samples: "" for the
+// server Caravana runs on, else the server's name. A disk's is the key's third part, a load kind's the
+// fourth. ok is false for a kind that has none, or a key that doesn't read.
+func problemHostSlot[K ~string](kind K, key string) (slot string, ok bool) {
 	parts := strings.SplitN(key, "|", 4)
 	if len(parts) != 4 {
 		return "", false
 	}
-	return parts[2], true
+	switch AttentionKind(kind) {
+	case AttentionDiskNearlyFull:
+		return parts[2], true
+	case AttentionServerCPUHigh, AttentionServerMemoryHigh:
+		return parts[3], true
+	}
+	return "", false
 }
 
-// diskUnjudged says a disk problem's server wasn't judged by this check.
-func diskUnjudged(key string, j judged) bool {
-	slot, ok := problemDiskSlot(key)
+// hostSlotUnjudged says the server of a disk or load problem wasn't judged by this check.
+func hostSlotUnjudged[K ~string](kind K, key string, j judged) bool {
+	slot, ok := problemHostSlot(kind, key)
 	return ok && slices.Contains(j.DisksUnjudged, slot)
 }
 
@@ -508,7 +542,7 @@ func notJudged[K ~string](kind K, j judged) bool {
 	switch AttentionKind(kind) {
 	case AttentionOutOfMemory, AttentionRestarting, AttentionUnhealthy, AttentionCopiesUnplaced:
 		return !j.Copies
-	case AttentionDiskNearlyFull:
+	case AttentionDiskNearlyFull, AttentionServerCPUHigh, AttentionServerMemoryHigh:
 		return !j.Disks
 	case AttentionOSRebootRequired, AttentionOSSecurityUpdates:
 		return !j.OS
@@ -564,7 +598,7 @@ func diffProblems(prev []store.SentProblem, now []AttentionItem, j judged, apps 
 			continue
 		case notJudged(it.Kind, j):
 			continue
-		case it.Kind == AttentionDiskNearlyFull && diskUnjudged(key, j):
+		case hostSlotUnjudged(it.Kind, key, j):
 			continue
 		}
 		present[key] = true
@@ -583,7 +617,7 @@ func diffProblems(prev []store.SentProblem, now []AttentionItem, j judged, apps 
 		case present[p.Key]:
 		case p.AppID != "" && !apps[p.AppID]:
 			out.Dropped = append(out.Dropped, p.Key)
-		case notJudged(p.Kind, j), AttentionKind(p.Kind) == AttentionDiskNearlyFull && diskUnjudged(p.Key, j):
+		case notJudged(p.Kind, j), hostSlotUnjudged(p.Kind, p.Key, j):
 			// Not judged: it may well still be there.
 		case at.Sub(p.LastSeenAt) >= resolveAfter:
 			out.Resolved = append(out.Resolved, p)
