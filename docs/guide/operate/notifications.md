@@ -4,7 +4,7 @@ Caravana tells you when something needs you, so you don't have to keep the conso
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/settings-notifications-dark.png">
-  <img alt="Settings, Notifications: two channels, a Slack one and an ntfy one, each with its last delivery and its Send a test, Pause, Edit and Remove buttons." src="../../images/settings-notifications-light.png" width="760">
+  <img alt="The Channels list of Settings, Notifications: a Gotify channel, an ntfy channel and a Microsoft Teams channel, each with its masked address, what it sends, when it last sent, and its Send a test, Pause, Edit and Remove buttons." src="../../images/settings-notifications-light.png" width="640">
 </picture>
 
 ## What is sent
@@ -19,6 +19,11 @@ A channel gets only the events ticked in its form: **Problems (opened and resolv
 ## Channels
 
 Open **Settings › Notifications** and use **Add a channel**. Choose a **Kind**, give it a **Name** (for example `phone`) and tick what it should **Send**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/settings-notifications-add-dark.png">
+  <img alt="The Add a channel form with Kind set to Gotify: Name, Server, Application token, Priority at 8 high (default), the Send checkboxes with Problems (opened and resolved) and Failed deploys ticked, and the Add channel button." src="../../images/settings-notifications-add-light.png" width="640">
+</picture>
 
 | Kind | What you enter | What you get |
 | --- | --- | --- |
@@ -109,6 +114,11 @@ The body is one JSON object. Some fields are always there: `id`, `type`, `title`
 A server whose CPU or memory stays near its limit is a problem on the [needs-you list](monitoring.md#the-needs-you-list), so a channel with **Problems (opened and resolved)** ticked is told about it: "The CPU on one has been at 94% for 12 minutes (limit 90%)." It is a warning, and one item is open at a time for each server and each of CPU and memory.
 
 Under the channels, **Server load** sets the limits: **CPU** and **Memory**, each from 50 to 99 percent (90 by default), then **Save limits**. There is no switch to turn them off; 99 is the quietest. Memory is what the operating system counts as in use, once free, buffer and cache memory are taken out.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/settings-notifications-load-dark.png">
+  <img alt="The Server load section of Settings, Notifications: CPU at 90 percent and Memory at 90 percent, each with its range of 50 to 99, and the Save limits button." src="../../images/settings-notifications-load-light.png" width="640">
+</picture>
 
 - The item opens when the readings have been at or above the limit for 10 minutes, with none under it in between. If Caravana or its sampler was down for more than 3 minutes, the 10 minutes start again.
 - It stays open while the readings are at or above the limit less 5 points, and closes at the first reading under that. A load that wobbles around the line sends one "opened", not many.
