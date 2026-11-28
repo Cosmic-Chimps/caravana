@@ -324,13 +324,42 @@ func (d *docsDemo) seedDocsSettings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateNotificationChannel: %v", err)
 	}
-	for i, title := range []string{"web v5 is live in shop › production", "api v3 is live in shop › production", "web v2 is live in shop › staging"} {
-		at := d.ago(time.Duration(3+i*17) * time.Hour)
+	// A Teams channel for the team and a Gotify server at home: made-up addresses, no secret, and a
+	// delivery each, so every row has a last delivery that went through.
+	teams, err := d.Svc.CreateNotificationChannel(ctx, service.NotificationChannelInput{Kind: "teams", Name: "Shop team",
+		URL: "https://flows.example.com/workflows/demo-flow/invoke?sig=demo", Events: []string{service.EventProblems, service.EventDeployFailed}})
+	if err != nil {
+		t.Fatalf("CreateNotificationChannel teams: %v", err)
+	}
+	gotifyPrio := 8
+	gotify, err := d.Svc.CreateNotificationChannel(ctx, service.NotificationChannelInput{Kind: "gotify", Name: "Homelab",
+		Gotify: &service.GotifySettings{ServerURL: "https://gotify.example.com", Priority: &gotifyPrio}, Token: "demo-gotify-token-not-real",
+		Events: []string{service.EventProblems, service.EventDeployFailed}})
+	if err != nil {
+		t.Fatalf("CreateNotificationChannel gotify: %v", err)
+	}
+	n := 0
+	for _, dl := range []struct {
+		ch    string
+		event string
+		title string
+		hours int
+	}{
+		{ch.ID, "deploy.succeeded", "web v5 is live in shop › production", 3},
+		{ch.ID, "deploy.succeeded", "api v3 is live in shop › production", 20},
+		{ch.ID, "deploy.succeeded", "web v2 is live in shop › staging", 37},
+		{teams.ID, "problem.resolved", "search: the daily snapshot is back", 9},
+		{teams.ID, "deploy.failed", "web v2 was reverted in shop › staging", 31},
+		{gotify.ID, "problem.resolved", "search: the daily snapshot is back", 9},
+		{gotify.ID, "deploy.failed", "web v2 was reverted in shop › staging", 31},
+	} {
+		at := d.ago(time.Duration(dl.hours) * time.Hour)
 		done := at.Add(900 * time.Millisecond)
-		if err := d.Store.EnqueueDelivery(ctx, store.Delivery{ID: fmt.Sprintf("ndl_demo%08d", i), ChannelID: ch.ID, EventType: "deploy.succeeded",
-			Title: title, Payload: "{}", Status: "sent", Attempts: 1, NextAt: at, CreatedAt: at, FinishedAt: &done}); err != nil {
+		if err := d.Store.EnqueueDelivery(ctx, store.Delivery{ID: fmt.Sprintf("ndl_demo%08d", n), ChannelID: dl.ch, EventType: dl.event,
+			Title: dl.title, Payload: "{}", Status: "sent", Attempts: 1, NextAt: at, CreatedAt: at, FinishedAt: &done}); err != nil {
 			t.Fatalf("EnqueueDelivery: %v", err)
 		}
+		n++
 	}
 
 	owner, err := d.Auth.ResolvePerson(ctx, "")
