@@ -1,8 +1,8 @@
 # The HTTP API
 
 Everything the console does is also in the HTTP API, and the console is one of its clients. Scripts, CI
-jobs, the [GitHub Action](../deploy/ci.md), the .NET Aspire publisher and [coding agents](../../mcp.md)
-use it too. This page is how to use it: authentication, errors, conditional deploys and following a
+jobs, the [GitHub Action](../deploy/ci.md), [the remote CLI](../../cli.md), the .NET Aspire publisher and
+[coding agents](../../mcp.md) use it too. This page is how to use it: authentication, errors, conditional deploys and following a
 deployment. The complete description of every operation, request and answer is the OpenAPI file,
 [api/openapi.yaml](../../../api/openapi.yaml).
 
@@ -236,5 +236,6 @@ request and answer schemas and error codes, and is what the clients are generate
 ## Next
 
 - [Deploy from CI](../deploy/ci.md): a workflow that uses a deploy token
+- [The remote CLI](../../cli.md): the API from a shell or any CI system, without `curl` and `jq`
 - [MCP for coding agents](../../mcp.md)
 - [How a deploy works, history and rollback](../deploy/rollback.md)

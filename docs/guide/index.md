@@ -30,8 +30,8 @@ Nomad.
   bucket.
 - **Logs, requests and monitoring.** Live output of every copy, the HTTP requests each app served,
   and memory, traffic and error charts against the same hour of the previous week.
-- **Ways in.** The web console, an HTTP API with tokens, webhooks, a GitHub Action, a .NET Aspire
-  publisher and an MCP server for coding agents. Everything the console does is also in the API.
+- **Ways in.** The web console, an HTTP API with tokens, webhooks, a GitHub Action, a command line
+  for CI and scripts, a .NET Aspire publisher and an MCP server for coding agents. Everything the console does is also in the API.
 - **More servers later.** Add a server with one command and the apps can spread across it, and
   three servers survive the loss of one.
 
@@ -93,6 +93,6 @@ Then pick what you need:
 - **Run the host:** [upgrade](host/upgrade.md), [add a server](host/servers.md),
   [sign-in](host/sign-in.md) and [troubleshooting](host/troubleshooting.md).
 - **Reference:** [settings](reference/settings.md), [the command line](reference/cli.md),
-  [the HTTP API](reference/api.md) and [MCP for coding agents](../mcp.md).
+  [the remote CLI](../cli.md), [the HTTP API](reference/api.md) and [MCP for coding agents](../mcp.md).
 
 What changed in each release is in the [release notes](../../CHANGELOG.md).

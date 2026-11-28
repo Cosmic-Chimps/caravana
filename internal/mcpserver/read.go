@@ -8,23 +8,25 @@ import (
 	"strconv"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/cosmic-chimps/caravana/internal/apiclient"
 )
 
 // answer makes the call and returns the API's answer body as it came. An
 // answer with no body (a 204) reads as a short confirmation.
-func (h *handler) answer(ctx context.Context, cl call) (string, error) {
-	r, err := h.api.do(ctx, cl)
+func (h *handler) answer(ctx context.Context, cl apiclient.Call) (string, error) {
+	r, err := h.api.Do(ctx, cl)
 	if err != nil {
 		return "", err
 	}
 	return bodyText(r), nil
 }
 
-func bodyText(r *reply) string {
-	if len(r.body) == 0 {
-		return fmt.Sprintf("done (HTTP %d, no body)", r.status)
+func bodyText(r *apiclient.Reply) string {
+	if len(r.Body) == 0 {
+		return fmt.Sprintf("done (HTTP %d, no body)", r.Status)
 	}
-	return string(r.body)
+	return string(r.Body)
 }
 
 // withField returns the JSON object in body with one more member. The member
@@ -32,7 +34,7 @@ func bodyText(r *reply) string {
 func withField(body []byte, name string, value any) (string, error) {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(body, &obj); err != nil {
-		return "", &toolError{Code: "bad_answer", Text: "Caravana's answer was not a JSON object, which this tool expects"}
+		return "", apiclient.BadAnswerf("Caravana's answer was not a JSON object, which this tool expects")
 	}
 	raw, err := json.Marshal(value)
 	if err != nil {
@@ -55,7 +57,7 @@ func (h *handler) addReadTools(srv *mcp.Server) {
 		"Returns the Caravana installation's version and health, and this MCP server's own version as \"mcp\". "+
 			"Use it to check the connection. API operation getHealth."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (string, error) {
-			r, err := h.api.do(ctx, call{op: opGetHealth})
+			r, err := h.api.Do(ctx, apiclient.Call{Op: apiclient.OpGetHealth})
 			if err != nil {
 				return "", err
 			}
@@ -63,7 +65,7 @@ func (h *handler) addReadTools(srv *mcp.Server) {
 			if version == "" {
 				version = "dev"
 			}
-			return withField(r.body, "mcp", version)
+			return withField(r.Body, "mcp", version)
 		})
 
 	addTool(h, srv, read("get_me",
@@ -72,54 +74,54 @@ func (h *handler) addReadTools(srv *mcp.Server) {
 			"own name and scope. Every tool is limited to what that person may do, so this says what to expect. "+
 			"API operation getMe."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (string, error) {
-			return h.answer(ctx, call{op: opGetMe})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpGetMe})
 		})
 
 	addTool(h, srv, read("list_projects",
 		"Lists the projects of the installation. API operation listProjects."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (string, error) {
-			return h.answer(ctx, call{op: opListProjects})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpListProjects})
 		})
 
 	addTool(h, srv, read("get_project",
 		"Returns one project and its environments (for example staging and production). API operation getProject."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in projectInput) (string, error) {
-			return h.answer(ctx, call{op: opGetProject, params: []string{"project", in.Project}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpGetProject, Params: []string{"project", in.Project}})
 		})
 
 	addTool(h, srv, read("list_apps",
 		"Lists every app with its current status: healthy or not, copies wanted and running, whether it is "+
 			"stopped or was never deployed. API operation listApps."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (string, error) {
-			return h.answer(ctx, call{op: opListApps})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpListApps})
 		})
 
 	addTool(h, srv, read("get_app",
 		"Returns one app: its stored definition (services, images, ports, domains, health checks, memory; "+
 			"secret names only, never values), its status and its `revision`. API operation getApp."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in appInput) (string, error) {
-			return h.answer(ctx, call{op: opGetApp, params: []string{"id", in.App}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpGetApp, Params: []string{"id", in.App}})
 		})
 
 	addTool(h, srv, read("list_recent_deployments",
 		"Lists the newest deployments across all apps, newest first, with status, warnings, origin (for "+
 			"example from CI) and the reason one failed. API operation listRecentDeployments."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (string, error) {
-			return h.answer(ctx, call{op: opListRecentDeployments})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpListRecentDeployments})
 		})
 
 	addTool(h, srv, read("list_deployments",
 		"Lists one app's deployments, newest first, with status, warnings, origin and the reason one failed. "+
 			"API operation listDeployments."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in appInput) (string, error) {
-			return h.answer(ctx, call{op: opListDeployments, params: []string{"id", in.App}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpListDeployments, Params: []string{"id", in.App}})
 		})
 
 	addTool(h, srv, read("get_deployment",
 		"Returns one deployment of an app: its status, the digests it pinned, warnings, origin, error and "+
 			"rollout progress. API operation getDeployment."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in deploymentInput) (string, error) {
-			return h.answer(ctx, call{op: opGetDeployment, params: []string{"id", in.App, "deploymentId", in.Deployment}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpGetDeployment, Params: []string{"id", in.App, "deploymentId", in.Deployment}})
 		})
 
 	addTool(h, srv, read("wait_for_deployment",
@@ -137,8 +139,8 @@ func (h *handler) addReadTools(srv *mcp.Server) {
 			if in.Usage != nil {
 				usage = *in.Usage
 			}
-			return h.answer(ctx, call{op: opListCopies, params: []string{"id", in.App},
-				query: url.Values{"usage": {strconv.FormatBool(usage)}}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpListCopies, Params: []string{"id", in.App},
+				Query: url.Values{"usage": {strconv.FormatBool(usage)}}})
 		})
 
 	addTool(h, srv, read("get_logs",
@@ -157,27 +159,27 @@ func (h *handler) addReadTools(srv *mcp.Server) {
 			if in.Stream != "" {
 				q.Set("stream", in.Stream)
 			}
-			return h.answer(ctx, call{op: opGetLogs, params: []string{"id", in.App}, query: q})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpGetLogs, Params: []string{"id", in.App}, Query: q})
 		})
 
 	addTool(h, srv, read("list_volumes",
 		"Lists an app's volumes: mount, size, and when each was last backed up. API operation listVolumes."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in appInput) (string, error) {
-			return h.answer(ctx, call{op: opListVolumes, params: []string{"id", in.App}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpListVolumes, Params: []string{"id", in.App}})
 		})
 
 	addTool(h, srv, read("list_backups",
 		"Lists an app's backups still in the backup destination, and its recent restores, newest first. "+
 			"API operation listBackups."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in appInput) (string, error) {
-			return h.answer(ctx, call{op: opListBackups, params: []string{"id", in.App}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpListBackups, Params: []string{"id", in.App}})
 		})
 
 	addTool(h, srv, read("list_app_actions",
 		"Lists an app's 20 most recent actions (restart, stop, start, commands run, terminals), with their "+
 			"outcome. It never holds a command's output. API operation listAppActions."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in appInput) (string, error) {
-			return h.answer(ctx, call{op: opListAppActions, params: []string{"id", in.App}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpListAppActions, Params: []string{"id", in.App}})
 		})
 
 	addTool(h, srv, read("get_needs_you",
@@ -185,7 +187,7 @@ func (h *handler) addReadTools(srv *mcp.Server) {
 			"out-of-memory kills, crash loops, unhealthy copies, failed backups). Empty when all is well. "+
 			"API operation listAttention."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (string, error) {
-			return h.answer(ctx, call{op: opListAttention})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpListAttention})
 		})
 
 	addTool(h, srv, read("preview_promotion",
@@ -193,7 +195,7 @@ func (h *handler) addReadTools(srv *mcp.Server) {
 			"now and the image it would run, the warnings, and the target's revision. Nothing is saved or "+
 			"deployed (the API operation previewPromotion is a POST that changes nothing)."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in promotionInput) (string, error) {
-			return h.answer(ctx, call{op: opPreviewPromotion, params: []string{"id", in.App}, body: map[string]string{"to": in.To}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpPreviewPromotion, Params: []string{"id", in.App}, Body: map[string]string{"to": in.To}})
 		})
 
 	addTool(h, srv, read("export_jobspec",
@@ -201,9 +203,9 @@ func (h *handler) addReadTools(srv *mcp.Server) {
 			"not JSON. API operation exportApp, or exportDeployment with a deployment."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in optionalDeploymentInput) (string, error) {
 			if in.Deployment != "" {
-				return h.answer(ctx, call{op: opExportDeployment, params: []string{"id", in.App, "deploymentId", in.Deployment}})
+				return h.answer(ctx, apiclient.Call{Op: apiclient.OpExportDeployment, Params: []string{"id", in.App, "deploymentId", in.Deployment}})
 			}
-			return h.answer(ctx, call{op: opExportApp, params: []string{"id", in.App}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpExportApp, Params: []string{"id", in.App}})
 		})
 
 	addTool(h, srv, read("get_compose_file",
@@ -212,9 +214,9 @@ func (h *handler) addReadTools(srv *mcp.Server) {
 			"operation getCompose, or getDeploymentCompose with a deployment."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in optionalDeploymentInput) (string, error) {
 			if in.Deployment != "" {
-				return h.answer(ctx, call{op: opGetDeploymentCompose, params: []string{"id", in.App, "deploymentId", in.Deployment}})
+				return h.answer(ctx, apiclient.Call{Op: apiclient.OpGetDeploymentCompose, Params: []string{"id", in.App, "deploymentId", in.Deployment}})
 			}
-			return h.answer(ctx, call{op: opGetCompose, params: []string{"id", in.App}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpGetCompose, Params: []string{"id", in.App}})
 		})
 
 	addTool(h, srv, read("get_app_scan",
@@ -224,7 +226,7 @@ func (h *handler) addReadTools(srv *mcp.Server) {
 			"`installed: false` means the owner hasn't installed the image scanner; a service with no `scan` "+
 			"hasn't been scanned yet. There is no tool to scan or to change the settings. API operation getAppScan."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in appInput) (string, error) {
-			return h.answer(ctx, call{op: opGetAppScan, params: []string{"id", in.App}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpGetAppScan, Params: []string{"id", in.App}})
 		})
 
 	addTool(h, srv, read("list_templates",
@@ -240,7 +242,7 @@ func (h *handler) addReadTools(srv *mcp.Server) {
 			if in.Tag != "" {
 				q.Set("tag", in.Tag)
 			}
-			return h.answer(ctx, call{op: opListTemplates, query: q})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpListTemplates, Query: q})
 		})
 
 	addTool(h, srv, read("get_server_space",
@@ -250,7 +252,7 @@ func (h *handler) addReadTools(srv *mcp.Server) {
 			"It only reads: cleaning up and deleting a volume are done in the console or with the API. "+
 			"API operation getServerSpace."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in serverInput) (string, error) {
-			return h.answer(ctx, call{op: opGetServerSpace, params: []string{"name", in.Server}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpGetServerSpace, Params: []string{"name", in.Server}})
 		})
 
 	addTool(h, srv, read("get_template",
@@ -258,6 +260,6 @@ func (h *handler) addReadTools(srv *mcp.Server) {
 			"are asked only for one choice, and the secrets Caravana generates, by name and size only), its "+
 			"services with the Compose file and placeholders, and its notes. API operation getTemplate."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in templateInput) (string, error) {
-			return h.answer(ctx, call{op: opGetTemplate, params: []string{"name", in.Name}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpGetTemplate, Params: []string{"name", in.Name}})
 		})
 }

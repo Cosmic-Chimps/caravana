@@ -22,6 +22,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/api"
 	"github.com/cosmic-chimps/caravana/internal/audit"
+	"github.com/cosmic-chimps/caravana/internal/cli"
 	"github.com/cosmic-chimps/caravana/internal/config"
 	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/dns"
@@ -51,6 +52,16 @@ commands:
   template  check and bundle an app template catalog (caravana template --help)
   version   print this build's version
   help      print this text
+
+remote commands, for CI and scripts: they call the API with a token (docs/cli.md)
+  apps      list the apps and their state
+  app       show one app
+  deploy    deploy new images or a Compose file (--wait for the result)
+  redeploy  deploy the app again, or an earlier version of it
+  wait      wait for a deployment to end
+  logs      read or follow an app's output
+  promote   deploy an app's newest version into another environment
+  status    what needs you
 `
 
 // shutdownTimeout is how long in-flight requests get to finish on SIGINT or
@@ -73,7 +84,7 @@ func main() {
 // run starts the control plane and blocks until ctx is cancelled or the
 // server fails. It returns the process exit code. `caravana admin ...` is the
 // host CLI instead (admin.go), `caravana mcp` the agent's MCP server
-// (mcp.go), `caravana node` the root agent of a server (node.go) and `caravana server` the
+// (mcp.go), the remote commands (`caravana deploy`, `wait`, ..., internal/cli), `caravana node` the root agent of a server (node.go) and `caravana server` the
 // installer's registration of the first server (server.go). Taking
 // its inputs as arguments lets tests run it in-process.
 func run(ctx context.Context, args []string, getenv func(string) string,
@@ -84,6 +95,10 @@ func run(ctx context.Context, args []string, getenv func(string) string,
 	}
 	if len(args) > 0 && args[0] == "mcp" {
 		return runMCP(ctx, args[1:], getenv, stdin, stdout, stderr)
+	}
+	if len(args) > 0 && cli.IsCommand(args[0]) {
+		return cli.Run(ctx, args, cli.Env{Version: version, Getenv: getenv, ReadFile: os.ReadFile,
+			Stdin: stdin, Stdout: stdout, Stderr: stderr})
 	}
 	if len(args) > 0 && args[0] == "template" {
 		return runTemplate(args[1:], stdout, stderr)

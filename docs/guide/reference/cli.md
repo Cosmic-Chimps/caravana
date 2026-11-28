@@ -1,8 +1,8 @@
 # The caravana command
 
 `caravana` is one binary. Run with no command it is the Caravana server. With a command it does a
-smaller job: managing the admin and tokens, running the server agent, serving coding agents, or
-checking a template catalog.
+smaller job: managing the admin and tokens, running the server agent, serving coding agents, checking
+a template catalog, or deploying and reading apps from CI or a script.
 
 `caravana help` prints:
 
@@ -18,6 +18,16 @@ commands:
   template  check and bundle an app template catalog (caravana template --help)
   version   print this build's version
   help      print this text
+
+remote commands, for CI and scripts: they call the API with a token (docs/cli.md)
+  apps      list the apps and their state
+  app       show one app
+  deploy    deploy new images or a Compose file (--wait for the result)
+  redeploy  deploy the app again, or an earlier version of it
+  wait      wait for a deployment to end
+  logs      read or follow an app's output
+  promote   deploy an app's newest version into another environment
+  status    what needs you
 ```
 
 A first argument that is not a flag and not one of these commands is a usage error: `caravana servr`
@@ -127,6 +137,17 @@ CARAVANA_URL=https://caravana.example.com CARAVANA_TOKEN_FILE=~/.config/caravana
 
 With `--allow-actions` it also offers the tools that change things. Setup, the token and the tools are
 in [MCP for coding agents](../../mcp.md).
+
+## The remote commands
+
+`apps`, `app`, `deploy`, `redeploy`, `wait`, `logs`, `promote` and `status` call the API with a token, from
+your machine or a CI job, and need only `CARAVANA_URL` and a token. They are for pipelines that have no GitHub
+Action and for scripts that would use `curl`. They are described in [The remote CLI](../../cli.md), with
+examples for Bitbucket Pipelines and GitLab CI.
+
+```bash
+caravana deploy web --image web=ghcr.io/acme/web:1.4.2 --wait
+```
 
 ## `caravana template`
 

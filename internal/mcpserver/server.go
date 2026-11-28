@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/cosmic-chimps/caravana/internal/apiclient"
 )
 
 // serverInstructions is what the agent's client shows the model about the
@@ -38,7 +40,7 @@ type tuning struct {
 // timings.
 type handler struct {
 	cfg    Config
-	api    *apiClient
+	api    *apiclient.Client
 	log    *slog.Logger
 	tuning tuning
 }
@@ -71,10 +73,11 @@ func newServer(cfg Config, hc *http.Client, log *slog.Logger, t tuning) (srv *mc
 	}
 	srv = mcp.NewServer(&mcp.Implementation{Name: "caravana", Version: version},
 		&mcp.ServerOptions{Instructions: serverInstructions})
-	h := &handler{cfg: cfg, api: newAPIClient(cfg, hc), log: log, tuning: t}
+	api := apiclient.New(apiclient.Config{URL: cfg.URL, Token: cfg.Token, Version: cfg.Version, Agent: "caravana-mcp"}, hc)
 	if t.callTimeout > 0 {
-		h.api.timeout = t.callTimeout
+		api.Timeout = t.callTimeout
 	}
+	h := &handler{cfg: cfg, api: api, log: log, tuning: t}
 	h.addReadTools(srv)
 	if cfg.AllowActions {
 		h.addActionTools(srv)
@@ -166,10 +169,10 @@ func addTool[In any](h *handler, srv *mcp.Server, spec toolSpec,
 		if err != nil {
 			return &mcp.CallToolResult{
 				IsError: true,
-				Content: []mcp.Content{&mcp.TextContent{Text: h.api.redact(err.Error())}},
+				Content: []mcp.Content{&mcp.TextContent{Text: h.api.Redact(err.Error())}},
 			}, nil, nil
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: h.api.redact(text)}}}, nil, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: h.api.Redact(text)}}}, nil, nil
 	})
 }
 
@@ -182,7 +185,7 @@ func (h *handler) logCall(tool string, err error, took time.Duration) {
 		return
 	}
 	attrs := []any{"tool", tool, "outcome", "error", "durationMs", took.Milliseconds()}
-	var te *toolError
+	var te *apiclient.Error
 	if errors.As(err, &te) {
 		attrs = append(attrs, "code", te.Code)
 		if te.Status != 0 {

@@ -4,11 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"net/http"
-	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/cosmic-chimps/caravana/internal/apiclient"
 )
 
 // The action tools send no Caravana-Origin-* header on purpose: a deploy the
@@ -29,7 +28,7 @@ func (h *handler) addActionTools(srv *mcp.Server) {
 			"latest picks up a new image. Changes a running app. Answers the new deployment; follow it with "+
 			"wait_for_deployment. API operation deployApp with an empty body.", false),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in appInput) (string, error) {
-			return h.answer(ctx, call{op: opDeployApp, params: []string{"id", in.App}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpDeployApp, Params: []string{"id", in.App}})
 		})
 
 	addTool(h, srv, act("deploy_image",
@@ -46,7 +45,7 @@ func (h *handler) addActionTools(srv *mcp.Server) {
 			"running app. Answers the new deployment; follow it with wait_for_deployment. API operation "+
 			"redeployDeployment.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in deploymentInput) (string, error) {
-			return h.answer(ctx, call{op: opRedeployDeployment, params: []string{"id", in.App, "deploymentId", in.Deployment}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpRedeployDeployment, Params: []string{"id", in.App, "deploymentId", in.Deployment}})
 		})
 
 	addTool(h, srv, act("promote_app",
@@ -62,20 +61,20 @@ func (h *handler) addActionTools(srv *mcp.Server) {
 			"unavailable for a while if it has one copy. Answers at once; the restart goes on in the "+
 			"background (see list_app_actions). API operation restartApp.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in appInput) (string, error) {
-			return h.answer(ctx, call{op: opRestartApp, params: []string{"id", in.App}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpRestartApp, Params: []string{"id", in.App}})
 		})
 
 	addTool(h, srv, act("stop_app",
 		"Stops the app: it serves nothing until start_app, and deploys are refused meanwhile. Its data and "+
 			"settings are kept. API operation stopApp.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in appInput) (string, error) {
-			return h.answer(ctx, call{op: opStopApp, params: []string{"id", in.App}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpStopApp, Params: []string{"id", in.App}})
 		})
 
 	addTool(h, srv, act("start_app",
 		"Starts a stopped app again, with the same job and images it had. API operation startApp.", false),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in appInput) (string, error) {
-			return h.answer(ctx, call{op: opStartApp, params: []string{"id", in.App}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpStartApp, Params: []string{"id", in.App}})
 		})
 
 	addTool(h, srv, act("back_up_now",
@@ -83,21 +82,8 @@ func (h *handler) addActionTools(srv *mcp.Server) {
 			"runs and starts it again. Runs in the background; list_backups shows it. API operation "+
 			"createBackup.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in backupInput) (string, error) {
-			return h.answer(ctx, call{op: opCreateBackup, params: []string{"id", in.App}, body: map[string]string{"service": in.Service}})
+			return h.answer(ctx, apiclient.Call{Op: apiclient.OpCreateBackup, Params: []string{"id", in.App}, Body: map[string]string{"service": in.Service}})
 		})
-}
-
-// ifMatchHeader is the If-Match header for a revision: one quoted value, as
-// getApp's ETag has it (the API refuses an unquoted one).
-func ifMatchHeader(revision string) map[string]string {
-	return map[string]string{"If-Match": `"` + revision + `"`}
-}
-
-// isAppChanged says whether err is the API's 412: the app changed since the
-// revision the call carried.
-func isAppChanged(err error) bool {
-	var te *toolError
-	return errors.As(err, &te) && te.Status == http.StatusPreconditionFailed && te.Code == "app_changed"
 }
 
 // promoteApp previews the promotion and promotes with the target's revision
@@ -105,23 +91,23 @@ func isAppChanged(err error) bool {
 // not overwritten.
 func (h *handler) promoteApp(ctx context.Context, _ *mcp.CallToolRequest, in promotionInput) (string, error) {
 	body := map[string]string{"to": in.To}
-	r, err := h.api.do(ctx, call{op: opPreviewPromotion, params: []string{"id", in.App}, body: body})
+	r, err := h.api.Do(ctx, apiclient.Call{Op: apiclient.OpPreviewPromotion, Params: []string{"id", in.App}, Body: body})
 	if err != nil {
 		return "", err
 	}
 	var preview struct {
 		TargetRevision string `json:"targetRevision"`
 	}
-	if err := json.Unmarshal(r.body, &preview); err != nil || preview.TargetRevision == "" {
-		return "", &toolError{Code: "bad_answer", Text: "Caravana's promotion preview had no targetRevision"}
+	if err := json.Unmarshal(r.Body, &preview); err != nil || preview.TargetRevision == "" {
+		return "", apiclient.BadAnswerf("Caravana's promotion preview had no targetRevision")
 	}
 
-	text, err := h.answer(ctx, call{op: opPromoteApp, params: []string{"id", in.App}, body: body,
-		header: ifMatchHeader(preview.TargetRevision)})
-	if isAppChanged(err) {
-		var te *toolError
+	text, err := h.answer(ctx, apiclient.Call{Op: apiclient.OpPromoteApp, Params: []string{"id", in.App}, Body: body,
+		Header: apiclient.IfMatchHeader(preview.TargetRevision)})
+	if apiclient.IsAppChanged(err) {
+		var te *apiclient.Error
 		errors.As(err, &te)
-		return "", &toolError{Code: te.Code, Status: te.Status,
+		return "", &apiclient.Error{Code: te.Code, Status: te.Status,
 			Text: te.Text + ": the target changed after the preview; call preview_promotion and promote again"}
 	}
 	return text, err
@@ -132,92 +118,21 @@ func (h *handler) promoteApp(ctx context.Context, _ *mcp.CallToolRequest, in pro
 // again and tries once more.
 func (h *handler) deployImage(ctx context.Context, _ *mcp.CallToolRequest, in deployImageInput) (string, error) {
 	text, err := h.deployImageOnce(ctx, in)
-	if isAppChanged(err) {
+	if apiclient.IsAppChanged(err) {
 		return h.deployImageOnce(ctx, in)
 	}
 	return text, err
 }
 
 func (h *handler) deployImageOnce(ctx context.Context, in deployImageInput) (string, error) {
-	r, err := h.api.do(ctx, call{op: opGetApp, params: []string{"id", in.App}})
+	r, err := h.api.Do(ctx, apiclient.Call{Op: apiclient.OpGetApp, Params: []string{"id", in.App}})
 	if err != nil {
 		return "", err
 	}
-	definition, revision, err := withImage(r.body, in.App, in.Service, in.Image)
+	definition, revision, err := apiclient.WithImage(r.Body, in.App, map[string]string{in.Service: in.Image})
 	if err != nil {
 		return "", err
 	}
-	return h.answer(ctx, call{op: opDeployApp, params: []string{"id", in.App}, raw: definition,
-		header: ifMatchHeader(revision)})
-}
-
-// withImage takes the answer of getApp and returns the app's definition (the
-// body deployApp takes) with the image of one service replaced, and the
-// revision that was read. Everything else is kept as the API sent it: the JSON
-// is handled as raw members, so no field is dropped or reinterpreted, whatever
-// this binary knows of them.
-func withImage(record []byte, appID, service, image string) (definition []byte, revision string, err error) {
-	var rec struct {
-		App      json.RawMessage `json:"app"`
-		Revision string          `json:"revision"`
-	}
-	if err := json.Unmarshal(record, &rec); err != nil || len(rec.App) == 0 || rec.Revision == "" {
-		return nil, "", &toolError{Code: "bad_answer", Text: "Caravana's answer for the app had no app or revision"}
-	}
-	var def map[string]json.RawMessage
-	var services []json.RawMessage
-	if err := json.Unmarshal(rec.App, &def); err != nil {
-		return nil, "", &toolError{Code: "bad_answer", Text: "Caravana's answer for the app was not an app"}
-	}
-	if err := json.Unmarshal(def["services"], &services); err != nil && def["services"] != nil {
-		return nil, "", &toolError{Code: "bad_answer", Text: "Caravana's answer for the app had no list of services"}
-	}
-
-	names := make([]string, len(services))
-	members := make([]map[string]json.RawMessage, len(services))
-	for i, s := range services {
-		if err := json.Unmarshal(s, &members[i]); err != nil {
-			return nil, "", &toolError{Code: "bad_answer", Text: "Caravana's answer for the app held a service that was not an object"}
-		}
-		if err := json.Unmarshal(members[i]["name"], &names[i]); err != nil {
-			return nil, "", &toolError{Code: "bad_answer", Text: "Caravana's answer for the app held a service with no name"}
-		}
-	}
-
-	idx, err := pickService(appID, service, names)
-	if err != nil {
-		return nil, "", err
-	}
-	if members[idx]["image"], err = json.Marshal(image); err != nil {
-		return nil, "", fmt.Errorf("encode the image: %w", err)
-	}
-	if services[idx], err = json.Marshal(members[idx]); err != nil {
-		return nil, "", fmt.Errorf("encode the service: %w", err)
-	}
-	if def["services"], err = json.Marshal(services); err != nil {
-		return nil, "", fmt.Errorf("encode the services: %w", err)
-	}
-	if definition, err = json.Marshal(def); err != nil {
-		return nil, "", fmt.Errorf("encode the app: %w", err)
-	}
-	return definition, rec.Revision, nil
-}
-
-// pickService says which service to change: the named one, or the only one.
-func pickService(appID, service string, names []string) (int, error) {
-	list := strings.Join(names, ", ")
-	switch {
-	case len(names) == 0:
-		return 0, invalidInput("app %s has no services yet: define it first (in the console's Configure), then deploy", appID)
-	case service == "" && len(names) > 1:
-		return 0, invalidInput("app %s has %d services (%s): say which one with `service`", appID, len(names), list)
-	case service == "":
-		return 0, nil
-	}
-	for i, n := range names {
-		if n == service {
-			return i, nil
-		}
-	}
-	return 0, invalidInput("app %s has no service %q; its services are: %s", appID, service, list)
+	return h.answer(ctx, apiclient.Call{Op: apiclient.OpDeployApp, Params: []string{"id", in.App}, Raw: definition,
+		Header: apiclient.IfMatchHeader(revision)})
 }

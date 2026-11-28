@@ -85,6 +85,7 @@ export const sidebar = [
     items: [
       { label: 'Settings', slug: 'reference/settings' },
       { label: 'The caravana command', slug: 'reference/cli' },
+      { label: 'The remote CLI', slug: 'reference/remote-cli' },
       { label: 'The HTTP API', slug: 'reference/api' },
       { label: 'The MCP server', slug: 'reference/mcp' },
       {

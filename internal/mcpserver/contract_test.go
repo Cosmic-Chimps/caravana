@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
+
+	"github.com/cosmic-chimps/caravana/internal/apiclient"
 )
 
 // loadContract reads api/openapi.yaml, the contract the API's clients are
@@ -20,27 +22,6 @@ func loadContract(t *testing.T) *openapi3.T {
 		t.Fatalf("load api/openapi.yaml: %v", err)
 	}
 	return doc
-}
-
-// TestOperationsAreInTheContract: each operation this package calls is in the
-// contract, with that ID, method and path.
-func TestOperationsAreInTheContract(t *testing.T) {
-	doc := loadContract(t)
-	for _, op := range allOperations {
-		item := doc.Paths.Value(op.Path)
-		if item == nil {
-			t.Errorf("%s: path %s is not in api/openapi.yaml", op.ID, op.Path)
-			continue
-		}
-		got := item.GetOperation(op.Method)
-		if got == nil {
-			t.Errorf("%s: %s %s is not in api/openapi.yaml", op.ID, op.Method, op.Path)
-			continue
-		}
-		if got.OperationID != op.ID {
-			t.Errorf("%s %s is operation %q in the contract, not %q", op.Method, op.Path, got.OperationID, op.ID)
-		}
-	}
 }
 
 // pathMatcher finds the contract's operation for a concrete request path by
@@ -148,7 +129,7 @@ func checkBodyAgainstContract(t *testing.T, op *openapi3.Operation, body string)
 // isn't an App, so passing it means something.
 func TestContractCheckIsNotVacuous(t *testing.T) {
 	doc := loadContract(t)
-	op := doc.Paths.Value(opDeployApp.Path).GetOperation(opDeployApp.Method)
+	op := doc.Paths.Value(apiclient.OpDeployApp.Path).GetOperation(apiclient.OpDeployApp.Method)
 	schema := op.RequestBody.Value.Content.Get("application/json").Schema.Value
 	if err := schema.VisitJSON(map[string]any{"id": "web", "revision": "0123456789abcdef"}); err == nil {
 		t.Error("an app with the record's fields and no services was accepted")
@@ -159,7 +140,7 @@ func TestContractCheckIsNotVacuous(t *testing.T) {
 // app, with fields the case table doesn't have) is an App of the contract.
 func TestDeployBodyMatchesTheContract(t *testing.T) {
 	doc := loadContract(t)
-	op := doc.Paths.Value(opDeployApp.Path).GetOperation(opDeployApp.Method)
+	op := doc.Paths.Value(apiclient.OpDeployApp.Path).GetOperation(apiclient.OpDeployApp.Method)
 
 	f := newFakeAPI(t)
 	f.reply("GET /v1/apps/web", 200, `{"app":{"id":"web","source":{"kind":"image"},"services":[`+
