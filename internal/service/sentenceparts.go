@@ -148,7 +148,7 @@ func ProblemParts(it AttentionItem, display func(string) string) []TextPart {
 	case AttentionServerCPUHigh, AttentionServerMemoryHigh:
 		lead := []TextPart{txt("The server's " + loadResourceWord(it.Kind))}
 		if it.Server != "" { // set when the cluster has more than one server
-			lead = parts("Server ", mono(it.Server), "'s "+loadResourceWord(it.Kind))
+			lead = parts("The "+loadResourceWord(it.Kind)+" on ", mono(it.Server))
 		}
 		return parts(lead, notify.LoadTail(it.UsedPercent, it.HeldMinutes, it.Threshold))
 	case AttentionOSRebootRequired:

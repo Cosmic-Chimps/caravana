@@ -66,7 +66,7 @@ func TestLoadItemsOfOneServer(t *testing.T) {
 		it.HeldMinutes != 12 || !it.When.Equal(t0) || it.AppID != "" {
 		t.Errorf("item = %+v", it)
 	}
-	want := "The server's CPU has been at 95% for 12 minutes (alert at 90%)."
+	want := "The server's CPU has been at 95% for 12 minutes (limit 90%)."
 	if it.Detail != want {
 		t.Errorf("detail = %q, want %q", it.Detail, want)
 	}
@@ -147,7 +147,7 @@ func TestLoadItemsFollowTheSettings(t *testing.T) {
 	if len(items) != 1 || items["server_cpu_high|||"].Threshold != 70 {
 		t.Fatalf("with 70 and 95: %+v, want only the CPU", items)
 	}
-	if got := items["server_cpu_high|||"].Detail; got != "The server's CPU has been at 72% for 12 minutes (alert at 70%)." {
+	if got := items["server_cpu_high|||"].Detail; got != "The server's CPU has been at 72% for 12 minutes (limit 70%)." {
 		t.Errorf("detail = %q", got)
 	}
 }
@@ -214,7 +214,7 @@ func TestCheckProblemsServerLoad(t *testing.T) {
 	ev := payloadOf(t, got[0])
 	if ev.Kind != "server_cpu_high" || ev.AppID != "" || ev.Level != "warning" || ev.UsedPercent != 95 || ev.Threshold != 90 ||
 		ev.URL != "https://caravana.example.com/monitoring#host" || ev.Title != "High CPU: 95%" ||
-		ev.Text != "The server's CPU has been at 95% for 10 minutes (alert at 90%)." || ev.Detail != "" || ev.Server != "" {
+		ev.Text != "The server's CPU has been at 95% for 10 minutes (limit 90%)." || ev.Detail != "" || ev.Server != "" {
 		t.Errorf("message = %+v", ev)
 	}
 	if keys := e.sentKeys(t); !slices.Equal(keys, []string{key}) {
@@ -305,11 +305,11 @@ func TestLoadItemsPerServer(t *testing.T) {
 		t.Fatalf("items = %+v, want two's CPU and the first server's memory", items)
 	}
 	if cpu.Server != "two" || !cpu.Remote || problemSubject(cpu) != "two" ||
-		cpu.Detail != "Server two's CPU has been at 99% for 20 minutes (alert at 90%)." {
+		cpu.Detail != "The CPU on two has been at 99% for 20 minutes (limit 90%)." {
 		t.Errorf("two's CPU = %+v", cpu)
 	}
 	if mem.Server != firstServerName || mem.Remote || problemSubject(mem) != "" ||
-		mem.Detail != "Server "+firstServerName+"'s memory has been at 92% for 20 minutes (alert at 90%)." {
+		mem.Detail != "The memory on "+firstServerName+" has been at 92% for 20 minutes (limit 90%)." {
 		t.Errorf("first server's memory = %+v", mem)
 	}
 	for _, it := range items {

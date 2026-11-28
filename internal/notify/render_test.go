@@ -179,7 +179,7 @@ var serverLoad = Event{
 	Type:        EventProblemOpened,
 	Kind:        "server_cpu_high",
 	Title:       "High CPU on fsn-2: 94%",
-	Text:        "Server fsn-2's CPU has been at 94% for 12 minutes (alert at 90%).",
+	Text:        "The CPU on fsn-2 has been at 94% for 12 minutes (limit 90%).",
 	Server:      "fsn-2",
 	UsedPercent: 94.3,
 	Threshold:   90,
@@ -640,12 +640,12 @@ func TestLoadSentence(t *testing.T) {
 		threshold        float64
 		want             string
 	}{
-		{"fsn-2", "CPU", 94.9, 12, 90, "Server fsn-2's CPU has been at 94% for 12 minutes (alert at 90%)."},
-		{"", "memory", 91, 10, 90, "The server's memory has been at 91% for 10 minutes (alert at 90%)."},
-		{"", "CPU", 80, 1, 80, "The server's CPU has been at 80% for 1 minute (alert at 80%)."},
-		{"one", "CPU", 99, 119, 95, "Server one's CPU has been at 99% for 119 minutes (alert at 95%)."},
-		{"one", "CPU", 99, 120, 95, "Server one's CPU has been at 99% for 2 hours (alert at 95%)."},
-		{"one", "CPU", 99, 48 * 60, 95, "Server one's CPU has been at 99% for 2 days (alert at 95%)."},
+		{"fsn-2", "CPU", 94.9, 12, 90, "The CPU on fsn-2 has been at 94% for 12 minutes (limit 90%)."},
+		{"", "memory", 91, 10, 90, "The server's memory has been at 91% for 10 minutes (limit 90%)."},
+		{"", "CPU", 80, 1, 80, "The server's CPU has been at 80% for 1 minute (limit 80%)."},
+		{"one", "CPU", 99, 119, 95, "The CPU on one has been at 99% for 119 minutes (limit 95%)."},
+		{"one", "CPU", 99, 120, 95, "The CPU on one has been at 99% for 2 hours (limit 95%)."},
+		{"one", "CPU", 99, 48 * 60, 95, "The CPU on one has been at 99% for 2 days (limit 95%)."},
 	} {
 		if got := LoadSentenceOn(tc.server, tc.resource, tc.pct, tc.minutes, tc.threshold); got != tc.want {
 			t.Errorf("LoadSentenceOn(%q, %q, %v, %d, %v) = %q, want %q", tc.server, tc.resource, tc.pct, tc.minutes, tc.threshold, got, tc.want)

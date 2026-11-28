@@ -34,8 +34,8 @@ type loadAlertsData struct {
 
 // loadAlertFields are the two thresholds, in the order they show.
 var loadAlertFields = []struct{ Name, Label, Hint string }{
-	{"cpuPercent", "CPU", "A server whose CPU stays at or above this for 10 minutes is a problem on the needs-you list, and goes to the channels above. 50 to 99."},
-	{"memoryPercent", "Memory", "The same for memory in use, as the operating system counts it: what is left once free, buffer and cache memory are taken out. 50 to 99."},
+	{"cpuPercent", "CPU", "50 to 99."},
+	{"memoryPercent", "Memory", "Memory in use, as the operating system counts it: without free, buffer and cache memory. 50 to 99."},
 }
 
 // loadAlertsSection fills in the form: the saved thresholds, or what a refused post typed.

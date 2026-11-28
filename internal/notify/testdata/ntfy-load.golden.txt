@@ -5,5 +5,5 @@ Priority: high
 Tags: warning
 Title: High CPU on fsn-2: 94%
 
-Server fsn-2's CPU has been at 94% for 12 minutes (alert at 90%).
+The CPU on fsn-2 has been at 94% for 12 minutes (limit 90%).
 Server: fsn-2
