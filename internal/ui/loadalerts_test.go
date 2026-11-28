@@ -69,7 +69,7 @@ func TestServerLoadRow(t *testing.T) {
 	it := service.AttentionItem{Kind: service.AttentionServerCPUHigh, Server: "fsn-2", UsedPercent: 94.3, Threshold: 90, HeldMinutes: 12,
 		Level: metrics.DiskWarning, When: now.Add(-12 * time.Minute)}
 	row := s.attentionRow(now, it, places{}, nil)
-	if got := monoWords(row.Text); got != "Server [fsn-2]'s CPU has been at 94% for 12 minutes (alert at 90%)." {
+	if got := monoWords(row.Text); got != "The CPU on [fsn-2] has been at 94% for 12 minutes (limit 90%)." {
 		t.Errorf("text = %q", got)
 	}
 	if row.Mark != "warning" || row.Action != "Open server" || row.Href != serverHref("fsn-2") {
@@ -77,7 +77,7 @@ func TestServerLoadRow(t *testing.T) {
 	}
 	it.Kind, it.Server = service.AttentionServerMemoryHigh, ""
 	row = s.attentionRow(now, it, places{}, nil)
-	if got := monoWords(row.Text); got != "The server's memory has been at 94% for 12 minutes (alert at 90%)." {
+	if got := monoWords(row.Text); got != "The server's memory has been at 94% for 12 minutes (limit 90%)." {
 		t.Errorf("text = %q", got)
 	}
 	if row.Mark != "warning" {

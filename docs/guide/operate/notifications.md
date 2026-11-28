@@ -28,16 +28,16 @@ Open **Settings › Notifications** and use **Add a channel**. Choose a **Kind**
 | **Webhook** | **URL**: where Caravana posts signed JSON. | The event as JSON, signed. See below. |
 | **Email** | **Mail server** and **Port**, **Security**, **User name** and **Password** if the server needs a login, **From** (one address) and **To** (one to ten addresses, separated by commas, spaces or line breaks). | A message with a plain-text part and an HTML part. |
 | **Telegram** | **Chat ID** (a number like `-1001234567890`, or a public channel's `@name`) and **Bot token** (the one BotFather gave). **Bot API server** only if you run your own. | A plain-text message. |
-| **Microsoft Teams** | **URL**: the address of a Workflows flow that starts with "When a Teams webhook request is received" and posts to a channel (in Teams, **Workflows › Post to a channel when a webhook request is received**). It is an `https` address with a `sig=` signature in it. | A card with a bold title, the text and an **Open in Caravana** button when Caravana knows its address. |
+| **Microsoft Teams** | **URL**: the address of a Workflows flow that starts with "When a Teams webhook request is received" and posts to a channel. In Teams, open the channel's **More options (…)**, choose **Workflows** and pick the template **Send webhook alerts to a channel** (Microsoft's name for it as of writing). It is an `https` address. | A card with a bold title, the text and an **Open in Caravana** button when Caravana knows its address. |
 | **Mattermost** | **URL**: an incoming webhook URL (in Mattermost, **Integrations › Incoming Webhooks**). | A short text message with the title in bold. |
-| **Gotify** | **Server**: your Gotify server's address, with its path if it has one, like `https://example.com/gotify`. **Application token**: the token of an application you made in Gotify. **Priority**, from 0 to 10 (8 by default). | A push message; tapping it opens the console. |
-| **Pushover** | **User or group key** (on your Pushover dashboard) and **API token** (the token of an application you made on pushover.net), both 30 letters and digits. **Priority**, from -2 to 1 (1 by default). | A push message with an **Open in Caravana** link. |
+| **Gotify** | **Server**: your Gotify server's address, with its path if it has one, like `https://example.com/gotify`. **Application token**: the token of an application you made in Gotify. **Priority**, from 0 to 10 (8 by default). | A push message; tapping it opens the console when Caravana knows its address. |
+| **Pushover** | **User or group key** (on your Pushover dashboard) and **API token** (the token of an application you made on pushover.net), both 30 letters and digits. **Priority**, from -2 to 1 (1 by default). | A push message with an **Open in Caravana** link when Caravana knows its address. |
 
 For email, **Security** is **STARTTLS (port 587)**, **TLS (port 465)** or **None, for a mail server on this host**. A login is only sent over TLS or to a server on the same host, and **None** is accepted only for a mail server on this host (localhost or a loopback address).
 
 ### Priorities of Gotify and Pushover
 
-The **Priority** you choose is the one used for what needs you: problems (opened or worsened), failed deploys and the test message. Calm messages (a problem resolved, a deploy that went well, a new release) are never louder than 4 on Gotify and 0 (normal) on Pushover, so a good night does not wake you with the news that it ended. Pushover's priority 2 (emergency) is not offered: it needs a retry and an expiry that Caravana doesn't send. Pushover cuts a title at 250 characters and a message at 1,024.
+The **Priority** you choose is the one used for what needs you: problems (opened or worsened), failed deploys and the test message. Resolved problems, successful deploys and new releases are sent at 4 or lower on Gotify (a sound, but no pop-up or vibration on Android) and at 0 or lower on Pushover (normal: silent during your quiet hours). Pushover's priority 2 (emergency) is not offered: it needs a retry and an expiry that Caravana doesn't send. For Pushover, Caravana cuts a title to 250 characters and a message to 1,024, Pushover's limits, and leaves out a link longer than 512.
 
 A Slack, Discord, Teams or Mattermost URL, an ntfy topic, tokens, a Pushover user key and passwords are secrets: Caravana stores them in Nomad's secret store, never shows them again, and an empty field in Edit keeps the saved one. A Pushover channel shows only the start and end of its user key (`user u…4f2a`) and a Teams channel only the host of its URL. A webhook's address and a Gotify server's address are shown in full.
 
@@ -106,9 +106,9 @@ The body is one JSON object. Some fields are always there: `id`, `type`, `title`
 
 ## Server load
 
-A server whose CPU or memory stays near its limit is a problem on the [needs-you list](monitoring.md#the-needs-you-list), so a channel with **Problems** ticked is told about it: "Server one's CPU has been at 94% for 12 minutes (alert at 90%)." It is a warning, and one item is open at a time for each server and each of CPU and memory.
+A server whose CPU or memory stays near its limit is a problem on the [needs-you list](monitoring.md#the-needs-you-list), so a channel with **Problems (opened and resolved)** ticked is told about it: "The CPU on one has been at 94% for 12 minutes (limit 90%)." It is a warning, and one item is open at a time for each server and each of CPU and memory.
 
-Under the channels, **Server load** sets the limits: one for CPU and one for memory, each from 50 to 99 percent (90 by default). Memory is what the operating system counts as in use, once free, buffer and cache memory are taken out.
+Under the channels, **Server load** sets the limits: **CPU** and **Memory**, each from 50 to 99 percent (90 by default), then **Save limits**. There is no switch to turn them off; 99 is the quietest. Memory is what the operating system counts as in use, once free, buffer and cache memory are taken out.
 
 - The item opens when the readings have been at or above the limit for 10 minutes, with none under it in between. If Caravana or its sampler was down for more than 3 minutes, the 10 minutes start again.
 - It stays open while the readings are at or above the limit less 5 points, and closes at the first reading under that. A load that wobbles around the line sends one "opened", not many.

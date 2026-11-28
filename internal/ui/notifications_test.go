@@ -159,12 +159,23 @@ func TestSettingsNotifications(t *testing.T) {
 		"Notifications",
 		"Where Caravana tells you about problems and how deploys end.",
 		"No channels yet. Add one and Caravana tells you when something needs you.",
-		"ntfy: the topic URL, like https://ntfy.sh/my-topic. Slack, Discord and Mattermost: the incoming webhook URL. Teams: the URL of a Workflows flow that posts to a channel when a webhook request is received. Webhook: where Caravana posts signed JSON.",
+		"The topic URL, like https://ntfy.sh/my-topic.", "The incoming webhook URL.",
+		"The URL of a Workflows flow that posts to a channel when a webhook request is received.", "Where Caravana posts signed JSON.",
 		"ntfy access token", "Only for a protected topic.",
 		"Problems (opened and resolved)", "Failed deploys", "Successful deploys", "Add channel",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Settings lacks %q:\n%s", want, got)
+		}
+	}
+	// Channels, then Server load, then the add form; one URL hint per group of kinds.
+	chansAt, loadAt, addAt := strings.Index(page, `id="channels-heading"`), strings.Index(page, `id="alerts"`), strings.Index(page, `id="add"`)
+	if chansAt < 0 || loadAt < chansAt || addAt < loadAt {
+		t.Errorf("section order: channels %d, server load %d, add form %d; want that order", chansAt, loadAt, addAt)
+	}
+	for _, class := range []string{"cv-nf-hint-ntfy", "cv-nf-hint-chat", "cv-nf-hint-teams", "cv-nf-hint-webhook"} {
+		if !strings.Contains(page, class) {
+			t.Errorf("the add form lacks the URL hint %s", class)
 		}
 	}
 	if !strings.Contains(page, `<form method="post" action="/settings/notifications" id="add"`) || !strings.Contains(page, `placeholder="phone"`) {

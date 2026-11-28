@@ -953,6 +953,12 @@
   [id=add]:has(select[name=kind] option[value=gotify]:checked) :is(.cv-nf-url, .cv-nf-ntfy, .cv-nf-email, .cv-nf-telegram, .cv-nf-pushover),
   [id=add]:has(select[name=kind] option[value=pushover]:checked) :is(.cv-nf-url, .cv-nf-ntfy, .cv-nf-email, .cv-nf-telegram, .cv-nf-gotify) { display: none; }
 
+  /* The add form's URL row has one hint per group of kinds; the selected kind's shows (without :has() all four do). */
+  [id=add]:has(select[name=kind] option[value=ntfy]:checked) :is(.cv-nf-hint-chat, .cv-nf-hint-teams, .cv-nf-hint-webhook),
+  [id=add]:has(select[name=kind] option[value=slack]:checked, select[name=kind] option[value=discord]:checked, select[name=kind] option[value=mattermost]:checked) :is(.cv-nf-hint-ntfy, .cv-nf-hint-teams, .cv-nf-hint-webhook),
+  [id=add]:has(select[name=kind] option[value=teams]:checked) :is(.cv-nf-hint-ntfy, .cv-nf-hint-chat, .cv-nf-hint-webhook),
+  [id=add]:has(select[name=kind] option[value=webhook]:checked) :is(.cv-nf-hint-ntfy, .cv-nf-hint-chat, .cv-nf-hint-teams) { display: none; }
+
   /* A secret shown once: the sentence, the value in a box, then the example. */
   .cv-once { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; }
   .cv-once-text { font-size: 14px; line-height: 1.5; color: var(--color-fg-1); text-wrap: pretty; }

@@ -96,7 +96,7 @@ func TestAttentionServerLoad(t *testing.T) {
 	if pct, _ := item["usedPercent"].(float64); pct < 95 || pct > 95.2 {
 		t.Errorf("usedPercent = %v", item["usedPercent"])
 	}
-	if got, _ := item["detail"].(string); !strings.HasPrefix(got, "The server's memory has been at 95% for 11 minutes (alert at 90%).") {
+	if got, _ := item["detail"].(string); !strings.HasPrefix(got, "The server's memory has been at 95% for 11 minutes (limit 90%).") {
 		t.Errorf("detail = %q", got)
 	}
 	for _, k := range []string{"appId", "project", "environment", "appName", "service", "mount", "server"} {

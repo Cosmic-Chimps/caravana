@@ -51,7 +51,8 @@ func TestSettingsMoreChannelKinds(t *testing.T) {
 	_, page := e.get(t, "/settings/notifications")
 	for _, want := range []string{">Microsoft Teams</option>", ">Mattermost</option>", ">Gotify</option>", ">Pushover</option>", "cv-nf-gotify", "cv-nf-pushover",
 		`name="gotifyUrl"`, `name="gotifyToken"`, `name="gotifyPriority"`, `name="userKey"`, `name="pushoverToken"`, `name="pushoverPriority"`,
-		"8 (high, the default)", "1 (high, the default: ignores quiet hours)", "Teams: the URL of a Workflows flow"} {
+		"8 high (default)", "\u22122 silent", "1 high (default)", "cv-nf-hint-teams", "The URL of a Workflows flow that posts to a channel when a webhook request is received.",
+		"Resolved problems and successful deploys go at 4 or lower.", "Priority 1 ignores the phone"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the add form lacks %s", want)
 		}

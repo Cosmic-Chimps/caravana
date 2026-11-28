@@ -36,8 +36,8 @@ changed something and then failed (an app saved, then its rollout refused) keeps
 
 ## What is never kept
 
-No entry holds a secret value, a token, a password, a private key, an access key's secret, a webhook or Slack/Discord
-address that is itself a secret, or a plain environment value. A change to such a field says only **`set`**, **`changed`**
+No entry holds a secret value, a token, a password, a private key, an access key's secret, a notification address that is
+itself a secret (Slack, Discord, Teams, Mattermost), a Pushover user key, or a plain environment value. A change to such a field says only **`set`**, **`changed`**
 or **`removed`**: `services[web].secrets[DB_PASSWORD].value: changed`. This is done twice: the service builds what it
 compares from views that never hold the values, and the diff hides any value under a key named `password`, `token`,
 `secret`, `secretAccessKey`, `privateKey`, `apiKey`, `signingSecret`, `hash` or `value`. A command run in a copy or on a

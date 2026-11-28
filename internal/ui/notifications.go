@@ -156,7 +156,7 @@ func priorityOptions(chosen string, def int, entries []kindOption) []kindOption 
 
 // GotifyPriorities lists the entries of a Gotify channel's priority select.
 func (v notifyFormView) GotifyPriorities() []kindOption {
-	labels := map[int]string{0: "0 (lowest)", 4: "4 (normal)", 8: "8 (high, the default)", 10: "10 (highest)"}
+	labels := map[int]string{0: "0 lowest", 4: "4 normal", 8: "8 high (default)", 10: "10 highest"}
 	var entries []kindOption
 	for n := 0; n <= 10; n++ {
 		label := labels[n]
@@ -168,14 +168,24 @@ func (v notifyFormView) GotifyPriorities() []kindOption {
 	return priorityOptions(v.Form.GotifyPriority, service.DefaultGotifyPriority, entries)
 }
 
+// GotifyPriorityHint is the hint under a Gotify channel's priority select.
+func (v notifyFormView) GotifyPriorityHint() string {
+	return "Used for problems, failed deploys and the test. Resolved problems and successful deploys go at 4 or lower."
+}
+
+// PushoverPriorityHint is the hint under a Pushover channel's priority select.
+func (v notifyFormView) PushoverPriorityHint() string {
+	return "Used for problems, failed deploys and the test. Resolved problems and successful deploys go at 0 or lower. Priority 1 ignores the phone's quiet hours."
+}
+
 // PushoverPriorities lists the entries of a Pushover channel's priority select. Priority 2
 // (emergency) isn't offered: it needs a retry and an expiry.
 func (v notifyFormView) PushoverPriorities() []kindOption {
 	return priorityOptions(v.Form.PushoverPriority, service.DefaultPushoverPriority, []kindOption{
-		{Value: "-2", Label: "-2 (lowest: no notification)"},
-		{Value: "-1", Label: "-1 (low: no sound)"},
-		{Value: "0", Label: "0 (normal)"},
-		{Value: "1", Label: "1 (high, the default: ignores quiet hours)"},
+		{Value: "-2", Label: "\u22122 silent"},
+		{Value: "-1", Label: "\u22121 quiet"},
+		{Value: "0", Label: "0 normal"},
+		{Value: "1", Label: "1 high (default)"},
 	})
 }
 
@@ -261,16 +271,48 @@ func (v notifyFormView) SlackLike() bool {
 	return false
 }
 
-// URLHint is the hint under the URL input: the whole story when adding, and in
-// an edit form only what a Slack or Discord URL needs, since it is never shown.
-func (v notifyFormView) URLHint() string {
-	switch {
-	case !v.Editing:
-		return "ntfy: the topic URL, like https://ntfy.sh/my-topic. Slack, Discord and Mattermost: the incoming webhook URL. Teams: the URL of a Workflows flow that posts to a channel when a webhook request is received. Webhook: where Caravana posts signed JSON."
-	case v.SlackLike():
-		return "Leave empty to keep it."
+// urlHint is the sentence under the URL input for one group of kinds. The add form draws each
+// of them and the stylesheet shows the one of the selected kind.
+type urlHint struct{ Class, Key, Text string }
+
+// urlHints are the URL hints of the add form, one per group of kinds.
+var urlHints = []urlHint{
+	{"cv-nf-hint-ntfy", "ntfy", "The topic URL, like https://ntfy.sh/my-topic."},
+	{"cv-nf-hint-chat", "chat", "The incoming webhook URL."},
+	{"cv-nf-hint-teams", "teams", "The URL of a Workflows flow that posts to a channel when a webhook request is received."},
+	{"cv-nf-hint-webhook", "webhook", "Where Caravana posts signed JSON."},
+}
+
+// URLHints are the add form's hints under the URL input, one per group of kinds.
+func (v notifyFormView) URLHints() []urlHint { return urlHints }
+
+// URLHintIDs is the aria-describedby of the add form's URL input: every hint's id.
+func (v notifyFormView) URLHintIDs() string {
+	ids := make([]string, len(urlHints))
+	for i, h := range urlHints {
+		ids[i] = v.Prefix + "-url-hint-" + h.Key
 	}
-	return ""
+	return strings.Join(ids, " ")
+}
+
+// URLHint is the hint under the edit form's URL input: the channel's kind's sentence, and for a URL
+// that is never shown, that an empty field keeps it.
+func (v notifyFormView) URLHint() string {
+	var hint string
+	switch v.Kind {
+	case notify.KindNtfy:
+		hint = urlHints[0].Text
+	case notify.KindSlack, notify.KindDiscord, notify.KindMattermost:
+		hint = urlHints[1].Text
+	case notify.KindTeams:
+		hint = urlHints[2].Text
+	case notify.KindWebhook:
+		hint = urlHints[3].Text
+	}
+	if v.SlackLike() {
+		hint += " Leave empty to keep it."
+	}
+	return strings.TrimSpace(hint)
 }
 
 // TokenHint is the hint under the ntfy token input.
