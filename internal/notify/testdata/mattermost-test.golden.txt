@@ -1,0 +1,4 @@
+POST https://chat.example.com/hooks/sentinelmattermosthook
+Content-Type: application/json
+
+{"text":"**Test message from Caravana**\nIf you can read this, the channel \"ops\" is set up.\nhttps://caravana.example.com/settings/notifications"}

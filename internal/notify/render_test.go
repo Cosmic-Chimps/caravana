@@ -198,6 +198,15 @@ var testMessage = Event{
 var telegramChannel = Channel{Kind: KindTelegram, Address: DefaultTelegramAPI, ChatID: "-1001234567890",
 	Secret: "123456789:AAH-sentinel_telegram_token_XXXXXXXX"}
 
+// The Teams, Mattermost, Gotify and Pushover channels of the goldens. Their secrets are the
+// sentinels the leak tests in more_kinds_test.go look for.
+var (
+	teamsChannel      = Channel{Kind: KindTeams, Address: teamsURL}
+	mattermostChannel = Channel{Kind: KindMattermost, Address: mattermostURL}
+	gotifyChannel     = Channel{Kind: KindGotify, Address: "https://push.example.com/gotify", Secret: gotifyToken, Priority: 8}
+	pushoverChannel   = Channel{Kind: KindPushover, Address: DefaultPushoverAPI, Secret: pushoverToken, UserKey: pushoverUser, Priority: 1}
+)
+
 func TestRender(t *testing.T) {
 	tests := []struct {
 		name string
@@ -238,6 +247,26 @@ func TestRender(t *testing.T) {
 		{"telegram-origin", telegramChannel, fromCI},
 		{"telegram-release", telegramChannel, newRelease},
 		{"telegram-own-server", Channel{Kind: KindTelegram, Address: "https://botapi.example.com/", ChatID: "@caravana_ops", Secret: "42:AAH-sentinel_telegram_token_XXXXXXXX"}, resolvedNoLink},
+		{"teams-test", teamsChannel, testMessage},
+		{"teams-problem", teamsChannel, backupFailed},
+		{"teams-origin", teamsChannel, fromCI},
+		{"teams-release", teamsChannel, newRelease},
+		{"teams-resolved", teamsChannel, resolvedNoLink},
+		{"mattermost-test", mattermostChannel, testMessage},
+		{"mattermost-problem", mattermostChannel, backupFailed},
+		{"mattermost-origin", mattermostChannel, fromCI},
+		{"mattermost-release", mattermostChannel, newRelease},
+		{"mattermost-resolved", mattermostChannel, resolvedNoLink},
+		{"gotify-test", gotifyChannel, testMessage},
+		{"gotify-problem", gotifyChannel, backupFailed},
+		{"gotify-origin", gotifyChannel, fromCI},
+		{"gotify-release", gotifyChannel, newRelease},
+		{"gotify-resolved", gotifyChannel, resolvedNoLink},
+		{"pushover-test", pushoverChannel, testMessage},
+		{"pushover-problem", pushoverChannel, backupFailed},
+		{"pushover-origin", pushoverChannel, fromCI},
+		{"pushover-release", pushoverChannel, newRelease},
+		{"pushover-resolved", pushoverChannel, resolvedNoLink},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -1,0 +1,4 @@
+POST https://chat.example.com/hooks/sentinelmattermosthook
+Content-Type: application/json
+
+{"text":"**kuma: the backup of uptime-kuma is working again**\nIt has not been on the needs-you list for 5 minutes."}

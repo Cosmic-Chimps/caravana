@@ -1,8 +1,9 @@
 // Package notify turns one event ("a backup failed", "a deploy ended") into
 // the HTTP request a notification channel expects, and sends it (feature 018).
-// It knows six kinds of channel: a signed JSON webhook, a Slack incoming
+// It knows ten kinds of channel: a signed JSON webhook, a Slack incoming
 // webhook, a Discord webhook, an ntfy topic, a Telegram chat (through the Bot
-// API) and email (through SMTP).
+// API), email (through SMTP), a Microsoft Teams Workflows webhook, a Mattermost
+// incoming webhook, a Gotify server and Pushover.
 //
 // The package depends on no other package of Caravana: callers hand it an
 // Event and a Channel and get a request (or, for email, a Mail) back. Render
@@ -21,10 +22,17 @@ const (
 	KindNtfy     = "ntfy"
 	KindEmail    = "email"
 	KindTelegram = "telegram"
+	// KindTeams is a Microsoft Teams Workflows webhook ("Post to a channel when a
+	// webhook request is received"), KindMattermost an incoming webhook,
+	// KindGotify a Gotify server and KindPushover the Pushover service.
+	KindTeams      = "teams"
+	KindMattermost = "mattermost"
+	KindGotify     = "gotify"
+	KindPushover   = "pushover"
 )
 
 // Kinds lists the kinds of channel in the order the console offers them.
-var Kinds = []string{KindNtfy, KindSlack, KindDiscord, KindWebhook, KindEmail, KindTelegram}
+var Kinds = []string{KindNtfy, KindSlack, KindDiscord, KindWebhook, KindEmail, KindTelegram, KindTeams, KindMattermost, KindGotify, KindPushover}
 
 // The types of event. A problem is something the needs-you list derived (opened,
 // worsened when its level rises, resolved); a deploy event says how a
@@ -159,13 +167,18 @@ type Origin struct {
 // where Caravana keeps it. What each field holds depends on the kind:
 //
 //	webhook: Address is the URL; Secret is the signing secret.
-//	slack, discord: Address is the incoming-webhook URL, which is itself the
-//	    secret; Secret is unused.
+//	slack, discord, teams, mattermost: Address is the incoming-webhook URL, which
+//	    is itself the secret; Secret is unused.
 //	ntfy: Address is the topic URL; Secret is the access token, or empty.
 //	email: SMTP is the mail server and the addresses; Secret is its password, or
 //	    empty. Address is unused.
 //	telegram: Address is the Bot API server (DefaultTelegramAPI unless the owner
 //	    runs their own), ChatID the chat to post to and Secret the bot token.
+//	gotify: Address is the server's address (shown, not secret; it may have a
+//	    path), Secret the application token and Priority its message priority.
+//	pushover: Address is the API server (DefaultPushoverAPI unless a test points
+//	    it elsewhere), Secret the application's API token, UserKey the user or
+//	    group key and Priority the message priority.
 type Channel struct {
 	Kind    string
 	Address string
@@ -177,11 +190,21 @@ type Channel struct {
 	// server (DefaultTelegramAPI unless the owner runs their own) and Secret the
 	// bot token.
 	ChatID string
+	// UserKey is the user or group key of a pushover channel, a secret like Secret.
+	UserKey string
+	// Priority is the priority of the messages of a gotify (0 to 10) or pushover
+	// (-2 to 1) channel. It is the value to use, zero included: the service
+	// applies the defaults.
+	Priority int
 }
 
 // DefaultTelegramAPI is the Bot API's own server, the Address of a telegram
 // channel unless the owner runs a local Bot API server.
 const DefaultTelegramAPI = "https://api.telegram.org"
+
+// DefaultPushoverAPI is Pushover's own server, the Address of a pushover
+// channel.
+const DefaultPushoverAPI = "https://api.pushover.net"
 
 // How the connection to a mail server is secured.
 const (

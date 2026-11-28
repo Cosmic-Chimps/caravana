@@ -75,6 +75,18 @@ func answerSuffix(body string, u *url.URL) string {
 			body = strings.ReplaceAll(body, secret, "…")
 		}
 	}
+	// A receiver may also echo one part of the address on its own: a path segment
+	// (a Mattermost hook ID, a Teams flow ID) or a query value (Teams' signature).
+	// Only parts long enough not to mangle the message by chance.
+	parts := strings.Split(u.Path, "/")
+	for _, values := range u.Query() {
+		parts = append(parts, values...)
+	}
+	for _, part := range parts {
+		if len(part) >= minScrub {
+			body = strings.ReplaceAll(body, part, "…")
+		}
+	}
 	body = strings.Join(strings.Fields(body), " ")
 	if len(body) > errorBodyLimit {
 		// Cut on a rune boundary so the error stays valid UTF-8.

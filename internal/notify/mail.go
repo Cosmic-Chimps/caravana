@@ -277,8 +277,9 @@ const minScrub = 6
 // SendMail, every other kind through Render and Send. It is the one path the
 // sender and "Send a test" share.
 //
-// A Telegram bot token is part of the request's path, and a receiver may echo
-// the token on its own, so an error never keeps ch.Secret, whatever the kind.
+// A Telegram bot token is part of the request's path, and a receiver may echo a
+// token or a key on its own, so an error never keeps ch.Secret or ch.UserKey,
+// whatever the kind.
 func Deliver(ctx context.Context, client *http.Client, ch Channel, ev Event, deliveryID string, now time.Time) error {
 	var err error
 	if ch.Kind == KindEmail {
@@ -292,8 +293,10 @@ func Deliver(ctx context.Context, client *http.Client, ch Channel, ev Event, del
 			err = Send(ctx, client, req)
 		}
 	}
-	if err != nil && len(ch.Secret) >= minScrub && strings.Contains(err.Error(), ch.Secret) {
-		err = errors.New(strings.ReplaceAll(err.Error(), ch.Secret, "…"))
+	for _, secret := range []string{ch.Secret, ch.UserKey} {
+		if err != nil && len(secret) >= minScrub && strings.Contains(err.Error(), secret) {
+			err = errors.New(strings.ReplaceAll(err.Error(), secret, "…"))
+		}
 	}
 	return err
 }

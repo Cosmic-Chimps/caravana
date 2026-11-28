@@ -18,7 +18,7 @@ import (
 // NotificationChannel is one place messages go, without its secrets.
 type NotificationChannel struct {
 	ID   string // "nch_" and 12 random hex digits
-	Kind string // webhook, slack, discord, ntfy, email or telegram
+	Kind string // webhook, slack, discord, ntfy, email, telegram, teams, mattermost, gotify or pushover
 	Name string
 	// Address is what the console shows. It is masked for Slack, Discord and
 	// ntfy, because the whole URL is the secret, and whole for a webhook.
@@ -28,7 +28,7 @@ type NotificationChannel struct {
 	Events []string
 	Paused bool
 	// Settings is the JSON of the kind's non-secret settings (the mail server and
-	// addresses of an email channel, the chat of a Telegram one), "{}" for a kind
+	// addresses of an email channel, the chat of a Telegram one, the priority of a Gotify or Pushover one), "{}" for a kind
 	// with none. The service reads and writes it; the store only keeps it.
 	Settings  []byte
 	CreatedAt time.Time

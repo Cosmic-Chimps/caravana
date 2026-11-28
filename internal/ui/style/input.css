@@ -946,10 +946,12 @@
   /* Settings › Notifications' add form draws the rows of every kind, so it works without
      script; a browser with :has() hides the rows the selected kind doesn't use (the server
      reads only the chosen kind's inputs either way). */
-  [id=add]:has(select[name=kind] option[value=ntfy]:checked) :is(.cv-nf-email, .cv-nf-telegram),
-  [id=add]:has(select[name=kind] option[value=slack]:checked, select[name=kind] option[value=discord]:checked, select[name=kind] option[value=webhook]:checked) :is(.cv-nf-ntfy, .cv-nf-email, .cv-nf-telegram),
-  [id=add]:has(select[name=kind] option[value=email]:checked) :is(.cv-nf-url, .cv-nf-ntfy, .cv-nf-telegram),
-  [id=add]:has(select[name=kind] option[value=telegram]:checked) :is(.cv-nf-url, .cv-nf-ntfy, .cv-nf-email) { display: none; }
+  [id=add]:has(select[name=kind] option[value=ntfy]:checked) :is(.cv-nf-email, .cv-nf-telegram, .cv-nf-gotify, .cv-nf-pushover),
+  [id=add]:has(select[name=kind] option[value=slack]:checked, select[name=kind] option[value=discord]:checked, select[name=kind] option[value=webhook]:checked, select[name=kind] option[value=teams]:checked, select[name=kind] option[value=mattermost]:checked) :is(.cv-nf-ntfy, .cv-nf-email, .cv-nf-telegram, .cv-nf-gotify, .cv-nf-pushover),
+  [id=add]:has(select[name=kind] option[value=email]:checked) :is(.cv-nf-url, .cv-nf-ntfy, .cv-nf-telegram, .cv-nf-gotify, .cv-nf-pushover),
+  [id=add]:has(select[name=kind] option[value=telegram]:checked) :is(.cv-nf-url, .cv-nf-ntfy, .cv-nf-email, .cv-nf-gotify, .cv-nf-pushover),
+  [id=add]:has(select[name=kind] option[value=gotify]:checked) :is(.cv-nf-url, .cv-nf-ntfy, .cv-nf-email, .cv-nf-telegram, .cv-nf-pushover),
+  [id=add]:has(select[name=kind] option[value=pushover]:checked) :is(.cv-nf-url, .cv-nf-ntfy, .cv-nf-email, .cv-nf-telegram, .cv-nf-gotify) { display: none; }
 
   /* A secret shown once: the sentence, the value in a box, then the example. */
   .cv-once { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; }

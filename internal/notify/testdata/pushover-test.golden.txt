@@ -1,0 +1,4 @@
+POST https://api.pushover.net/1/messages.json
+Content-Type: application/x-www-form-urlencoded
+
+message=If+you+can+read+this%2C+the+channel+%22ops%22+is+set+up.&priority=1&title=Test+message+from+Caravana&token=asentinelpushovertoken000000000&url=https%3A%2F%2Fcaravana.example.com%2Fsettings%2Fnotifications&url_title=Open+in+Caravana&user=usentinelpushoveruserkey0000000

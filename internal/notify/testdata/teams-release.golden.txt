@@ -1,0 +1,4 @@
+POST https://prod-12.westeurope.logic.azure.com:443/workflows/sentinelteamsflow/triggers/manual/paths/invoke?sig=SENTINELTEAMSSIG
+Content-Type: application/json
+
+{"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","contentUrl":null,"content":{"$schema":"http://adaptivecards.io/schemas/adaptive-card.json","type":"AdaptiveCard","version":"1.4","body":[{"type":"TextBlock","text":"New release: caravana 0.16.0","weight":"Bolder","size":"Medium","wrap":true},{"type":"TextBlock","text":"caravana 0.16.0 is out. You run 0.15.0.","wrap":true}],"actions":[{"type":"Action.OpenUrl","title":"Open in Caravana","url":"https://github.com/Cosmic-Chimps/caravana/releases/tag/v0.16.0"}]}}]}

@@ -1,0 +1,4 @@
+POST https://prod-12.westeurope.logic.azure.com:443/workflows/sentinelteamsflow/triggers/manual/paths/invoke?sig=SENTINELTEAMSSIG
+Content-Type: application/json
+
+{"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","contentUrl":null,"content":{"$schema":"http://adaptivecards.io/schemas/adaptive-card.json","type":"AdaptiveCard","version":"1.4","body":[{"type":"TextBlock","text":"shop--staging--web: deployed v4","weight":"Bolder","size":"Medium","wrap":true},{"type":"TextBlock","text":"shop--staging--web's deploy v4 is healthy, started by the API.\nFrom CI: abc1234 on main by ana, run https://github.com/acme/shop/actions/runs/212","wrap":true}],"actions":[{"type":"Action.OpenUrl","title":"Open in Caravana","url":"https://caravana.example.com/apps/shop--staging--web/deployments#deployment-dep_5c4d3e"}]}}]}
