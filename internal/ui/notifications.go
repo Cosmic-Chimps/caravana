@@ -310,7 +310,7 @@ func (v notifyFormView) URLHint() string {
 		hint = urlHints[3].Text
 	}
 	if v.SlackLike() {
-		hint += " Leave empty to keep it."
+		hint += " A URL is set: leave it empty to keep it."
 	}
 	return strings.TrimSpace(hint)
 }
