@@ -413,8 +413,11 @@ func editViewOf(stored app.App, form editForm, stale *staleView, host string) ed
 		sv := editServiceView{editService: s}
 		for _, svc := range stored.Services {
 			if svc.Name == s.Name {
-				// The backup has its own line on the Services page.
-				sv.Also = slices.DeleteFunc(alsoSet(svc, s, host), func(r defRow) bool { return r.Label == "Backup" })
+				// The backup has its own line on the Services page; a site's Caddyfile is Caravana's,
+				// written from the single-page setting (feature 064), so it isn't listed as the owner's.
+				sv.Also = slices.DeleteFunc(alsoSet(svc, s, host), func(r defRow) bool {
+					return r.Label == "Backup" || (svc.Site != nil && r.Label == "Files")
+				})
 				sv.Identities = identitiesOf(svc)
 				sv.VolumeText = volumeText(svc)
 				sv.BackupLine = backupLine(svc)

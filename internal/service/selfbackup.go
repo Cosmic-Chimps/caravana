@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -86,9 +87,21 @@ func newSelfBackupState() selfBackupState {
 }
 
 // s3ClientOf is the S3 client of a destination.
-func s3ClientOf(d deploy.BackupDestination) *s3.Client {
+func s3ClientOf(d deploy.BackupDestination) *s3.Client { return s3ClientWith(d, nil) }
+
+// s3ClientWith is the S3 client of a destination over hc (nil is the default client).
+func s3ClientWith(d deploy.BackupDestination, hc *http.Client) *s3.Client {
 	return s3.New(s3.Config{Endpoint: d.Endpoint, Region: d.Region, Bucket: d.Bucket,
-		Credentials: s3.Credentials{AccessKeyID: d.AccessKeyID, SecretAccessKey: d.SecretAccessKey}}, nil)
+		Credentials: s3.Credentials{AccessKeyID: d.AccessKeyID, SecretAccessKey: d.SecretAccessKey}}, hc)
+}
+
+// SetS3HTTPClientForTests makes every S3 client the service makes (a static site's archive, Caravana's own
+// backup) use hc, so the lab can reach a bucket that only the Nomad node's address reaches: the lab's
+// Caravana runs on the Mac and its dialer sends that address to a port Lima forwards. The request, its Host
+// header and its signature stay as they are. hc must not follow redirects (set CheckRedirect to return
+// http.ErrUseLastResponse). Call it before Start.
+func (s *Service) SetS3HTTPClientForTests(hc *http.Client) {
+	s.selfBackup.client = func(d deploy.BackupDestination) *s3.Client { return s3ClientWith(d, hc) }
 }
 
 // SetSelfBackupPassGap sets how often the pass that starts the daily backup runs (a minute by default); one

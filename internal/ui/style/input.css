@@ -230,6 +230,8 @@
 
   /* Tabs by intent: 46px, 26px apart, on a hairline. The current one is bright and underlined. */
   .cv-tabs { display: flex; gap: 26px; margin-top: 6px; border-bottom: 1px solid var(--color-line-1); overflow-x: auto; }
+  /* New app's row of six tabs wraps instead of scrolling, so the current one is always in sight (064). */
+  .cv-tabs-wrap { flex-wrap: wrap; row-gap: 2px; overflow-x: visible; }
   .cv-tab { display: inline-flex; align-items: center; gap: 9px; height: 46px; margin-bottom: -1px; border-bottom: 2px solid transparent; font: 500 13.5px/1 var(--font-sans); color: var(--color-fg-3); text-decoration: none; white-space: nowrap; transition: color 120ms var(--ease-cv); }
   .cv-tab:hover { color: var(--color-fg-2); }
   .cv-tab[aria-current="page"] { color: var(--color-fg-1); border-bottom-color: var(--color-fg-1); }
@@ -321,6 +323,8 @@
   .cv-radio { display: flex; align-items: baseline; gap: 8px; font-size: 14px; line-height: 1.5; color: var(--color-fg-1); cursor: pointer; }
   .cv-radio input { flex: none; width: 14px; height: 14px; accent-color: var(--color-accent); cursor: pointer; }
   .cv-check input { flex: none; width: 14px; height: 14px; accent-color: var(--color-accent); cursor: pointer; }
+  /* A checkbox's hint, under it and lined up with the label's text: the box (14px) and the gap (8px). */
+  .cv-check-hint { margin-top: -8px; padding-left: 22px; }
   .cv-logtools { display: flex; gap: 8px; }
   .cv-logtools[hidden], .cv-log-note[hidden], .cv-log-empty[hidden] { display: none; }
   /* A toggle that is on: a lighter ground, a brighter edge and a bar under the label, not just a hue. */

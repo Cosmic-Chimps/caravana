@@ -355,11 +355,12 @@ func siteRefusal(err error) (status int, words sentence, field string, ok bool) 
 type siteDeploy struct {
 	Action   string
 	Revision string
-	// Live says what is live in words ("Live: site a1b2c3d4 · 176 KB · 12 files."), or that nothing is.
-	Live       string
-	SinglePage bool
-	Error      sentence // at the Site field
-	FileAgain  bool     // the form came back for another reason than the file: the hint asks for it again
+	// LiveSHA, LiveShort and LiveFacts are the site that runs now ("Live: site a1b2c3d4 · 176 KB · 12
+	// files."): its full SHA-256, the first 8 digits and its size and file count. Empty when nothing runs.
+	LiveSHA, LiveShort, LiveFacts string
+	SinglePage                    bool
+	Error                         sentence // at the Site field
+	FileAgain                     bool     // the form came back for another reason than the file: the hint asks for it again
 }
 
 // siteDeployOf makes the form of a site app: what is live, and the single-page choice it has now.
@@ -375,10 +376,9 @@ func siteDeployOf(a app.App) *siteDeploy {
 func (d *siteDeploy) setLive(a app.App, live bool) {
 	st, _ := siteOf(a)
 	if !live || st == nil {
-		d.Live = "Not deployed yet."
 		return
 	}
-	d.Live = "Live: site " + siteShort(st) + " · " + siteFacts(st) + "."
+	d.LiveSHA, d.LiveShort, d.LiveFacts = st.Archive, siteShort(st), siteFacts(st)
 }
 
 // deploySite answers POST /apps/{id}/site: the file replaces the site, as a deploy on the revision the

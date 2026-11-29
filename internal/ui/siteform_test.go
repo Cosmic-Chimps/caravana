@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -220,6 +221,10 @@ func TestNewAppStaticSiteTab(t *testing.T) {
 		}
 		if current != "Static site" {
 			t.Errorf("current tab = %q, want Static site", current)
+		}
+		// Six tabs are wider than the form's column: the row wraps, so the current one stays in sight.
+		if !strings.Contains(body, `<nav aria-label="What to deploy" class="cv-tabs cv-tabs-wrap">`) {
+			t.Errorf("New app's tab row doesn't wrap")
 		}
 		if !strings.Contains(body, `href="/apps/new?from=site" class="cv-tab" aria-current="page">Static site</a>`) {
 			t.Errorf("the Static site tab isn't at /apps/new?from=site:\n%s", body)
@@ -655,7 +660,8 @@ func TestSiteAppPages(t *testing.T) {
 			}
 		}
 		for _, want := range []string{`action="/apps/home/site"`, `enctype="multipart/form-data"`, `name="revision" value="` + e.revisionOf(t, "home") + `"`,
-			`type="file" name="site"`, `>Upload and deploy</button>`, `title="` + st.Archive + `"`} {
+			`type="file" name="site"`, `>Upload and deploy</button>`, `title="` + st.Archive + `"`,
+			`Live: site <span class="cv-inline-mono" title="` + st.Archive + `">` + short + `</span>`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("the tab lacks %q", want)
 			}
@@ -815,9 +821,38 @@ func TestSiteAppConfigure(t *testing.T) {
 				t.Errorf("Services shows %q", not)
 			}
 		}
-		// Copies, memory and the health check are still the form's.
+		// Copies, memory and the health check's timing are still the form's; its path is Caddy's.
 		if !strings.Contains(text(body), "Copies & size") || !strings.Contains(text(body), "Health check") {
 			t.Errorf("Services lost its size or health fields:\n%s", text(body))
+		}
+		if !strings.Contains(text(body), "GET /.well-known/caravana-health, answered by Caddy.") {
+			t.Errorf("Services doesn't draw the health path as Caddy's:\n%s", text(body))
+		}
+		for _, not := range []string{`name="svc.web.healthPath"`, "/etc/caddy/Caddyfile", "Edited through the API or a Compose file"} {
+			if strings.Contains(body, not) {
+				t.Errorf("Services shows %q for a site", not)
+			}
+		}
+		if !strings.Contains(body, `name="svc.web.healthInterval"`) {
+			t.Errorf("Services lost the health check's interval")
+		}
+	})
+
+	t.Run("a Services save keeps Caddy's health path", func(t *testing.T) {
+		resp, body := e.postForm(t, "/apps/home/configure", url.Values{
+			"revision": {e.revisionOf(t, "home")}, "section": {"services"}, "svc.web.form": {"1"},
+			"svc.web.copies": {"1"}, "svc.web.healthInterval": {"20"}, "svc.web.healthTimeout": {"3"},
+		})
+		if resp.StatusCode >= 400 {
+			t.Fatalf("save: %d\n%s", resp.StatusCode, text(body))
+		}
+		rec, err := e.Svc.GetApp(context.Background(), "home")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := rec.App.Services[0].Health
+		if h == nil || h.Path != "/.well-known/caravana-health" || h.Interval != 20e9 {
+			t.Errorf("health = %+v, want Caddy's path with the new interval", h)
 		}
 	})
 

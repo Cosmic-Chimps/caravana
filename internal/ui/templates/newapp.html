@@ -132,7 +132,8 @@
     {{template "field-error" .Domain}}
   </label>
 
-  <label class="cv-check" for="singlePage"><input type="checkbox" id="singlePage" name="singlePage" value="on"{{if .SinglePage}} checked{{end}}><span>Single-page app <span class="cv-srvafter">Every path the site doesn't have serves <span class="cv-inline-mono">/index.html</span>, for apps that route in the browser. Off, an unknown path answers 404, with your <span class="cv-inline-mono">404.html</span> if the site has one.</span></span></label>
+  <label class="cv-check" for="singlePage"><input type="checkbox" id="singlePage" name="singlePage" value="on"{{if .SinglePage}} checked{{end}}><span>Single-page app</span></label>
+  <p class="cv-hint cv-check-hint">Every path the site doesn't have serves <span class="cv-inline-mono">/index.html</span>, for apps that route in the browser. Off, an unknown path answers 404, with your <span class="cv-inline-mono">404.html</span> if the site has one.</p>
 
   {{if .Destinations}}
   <label class="cv-fld" for="destination">
@@ -262,7 +263,7 @@
     {{else if .Form.GitHub}}<p class="cv-lede">Deploy from a GitHub repository. Your workflow builds the image and pushes it to ghcr.io. caravana creates the app and a token that can deploy only that app, and shows you the workflow to commit.</p>
     {{else}}<p class="cv-lede">Deploy an image from Docker Hub or GHCR. caravana pins it to a digest and starts it. Or create the app now and deploy it later, from a webhook or the API.</p>{{end}}
   </header>
-  <nav aria-label="What to deploy" class="cv-tabs">
+  <nav aria-label="What to deploy" class="cv-tabs cv-tabs-wrap">
     <a href="{{.ImageHref}}" class="cv-tab"{{if and (not .Compose) (not .Form.GitHub) (not .Form.Git) (not .Form.Site) (not .Templates)}} aria-current="page"{{end}}>Image</a>
     <a href="{{.ComposeHref}}" class="cv-tab"{{if .Compose}} aria-current="page"{{end}}>Compose file</a>
     <a href="{{.GitHubHref}}" class="cv-tab"{{if .Form.GitHub}} aria-current="page"{{end}}>From a GitHub repository</a>

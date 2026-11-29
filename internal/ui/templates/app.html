@@ -992,7 +992,7 @@
   <form method="post" action="{{.Action}}" enctype="multipart/form-data" class="cv-panel p-4 flex flex-col gap-4">
     {{with $.Form.Notice}}<div role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
     <input type="hidden" name="revision" value="{{.Revision}}">
-    <p class="text-base text-fg-1">{{.Live}}</p>
+    <p class="text-base text-fg-1">{{if .LiveShort}}Live: site <span class="cv-inline-mono" title="{{.LiveSHA}}">{{.LiveShort}}</span> · {{.LiveFacts}}.{{else}}Not deployed yet.{{end}}</p>
     <label class="cv-fld" for="site">
       <span class="cv-label">Site</span>
       <input class="cv-file" id="site" type="file" name="site" accept=".html,.htm,.zip,.tar.gz,.tgz" required{{if .Error}} aria-invalid="true" aria-describedby="site-error"{{end}}>
@@ -1000,7 +1000,8 @@
       {{if .FileAgain}}<span class="cv-data-muted cv-hint">Choose the file again: the browser doesn't keep it.</span>{{end}}
       {{with .Error}}<span id="site-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></span>{{end}}
     </label>
-    <label class="cv-check" for="singlePage"><input type="checkbox" id="singlePage" name="singlePage" value="on"{{if .SinglePage}} checked{{end}}><span>Single-page app <span class="cv-srvafter">Every path the site doesn't have serves <span class="cv-inline-mono">/index.html</span>, for apps that route in the browser. Off, an unknown path answers 404, with your <span class="cv-inline-mono">404.html</span> if the site has one.</span></span></label>
+    <label class="cv-check" for="singlePage"><input type="checkbox" id="singlePage" name="singlePage" value="on"{{if .SinglePage}} checked{{end}}><span>Single-page app</span></label>
+    <p class="cv-hint cv-check-hint">Every path the site doesn't have serves <span class="cv-inline-mono">/index.html</span>, for apps that route in the browser. Off, an unknown path answers 404, with your <span class="cv-inline-mono">404.html</span> if the site has one.</p>
     <div><button type="submit" class="cv-btn cv-btn-primary">Upload and deploy</button></div>
     <span class="cv-data-muted cv-hint">A large upload takes a while: keep this page open until the app's page loads.</span>
   </form>
@@ -1431,8 +1432,9 @@
         {{if .ShowHealth}}
         <div class="cv-cfg-group">
           <h4 class="cv-label">Health check</h4>
+          {{if .Served}}<p class="cv-data text-fg-1">GET <span class="font-mono">{{.Edit.HealthPath}}</span>, answered by Caddy.</p>{{end}}
           <div class="cv-fields3">
-            {{template "field" (.F "healthPath")}}
+            {{if not .Served}}{{template "field" (.F "healthPath")}}{{end}}
             {{template "field" (.F "healthInterval")}}
             {{template "field" (.F "healthTimeout")}}
           </div>
