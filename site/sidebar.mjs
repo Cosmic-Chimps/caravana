@@ -23,6 +23,7 @@ export const sidebar = [
       { label: 'From an image', slug: 'deploy/image' },
       { label: 'From a Compose file', slug: 'deploy/compose' },
       { label: 'From a template', slug: 'deploy/templates' },
+      { label: 'A static site', slug: 'deploy/static-sites' },
       { label: 'Build from a Git repository', slug: 'deploy/git' },
       { label: 'From CI', slug: 'deploy/ci' },
       { label: 'From a .NET Aspire AppHost', slug: 'deploy/aspire' },

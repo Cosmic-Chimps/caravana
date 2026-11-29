@@ -20,6 +20,7 @@ export const pages = [
   ['deploy/image', 'docs/guide/deploy/image.md'],
   ['deploy/compose', 'docs/guide/deploy/compose.md'],
   ['deploy/templates', 'docs/guide/deploy/templates.md'],
+  ['deploy/static-sites', 'docs/guide/deploy/static-sites.md'],
   ['deploy/git', 'docs/building-from-git.md'],
   ['deploy/ci', 'docs/guide/deploy/ci.md'],
   ['deploy/aspire', 'docs/guide/deploy/aspire.md'],

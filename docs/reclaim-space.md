@@ -53,7 +53,7 @@ it.
 
 | Setting | Default | |
 | --- | --- | --- |
-| Keep the last N deployments | 3 | 1 to 10 |
+| Keep the last N deployments | 3 | 1 to 10. Also how many versions of a [static site](guide/deploy/static-sites.md#where-the-site-is-kept) keep their files in the backup destination |
 | Clean up every day | on | one clean-up per managed server at **04:00 UTC** (the hour isn't a setting) |
 
 The daily run asks every ready managed server that has reported its images; a server with a clean-up already open

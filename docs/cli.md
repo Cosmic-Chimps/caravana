@@ -145,8 +145,8 @@ destinations and serves them with Caddy, so there is no image to build or push. 
 `.htm` file (it becomes `index.html`), a `.zip`, a `.tar.gz` or `.tgz`, or a folder such as the `dist/` of a build:
 
 ```bash
-caravana deploy landing --site hotel-landing.html
-caravana deploy docs--production--site --site dist --single-page --wait
+caravana deploy shop--staging--landing --site hotel-landing.html
+caravana deploy shop--production--docs --site dist --single-page --wait
 ```
 
 A file goes as it is. A folder is packed into a `tar.gz` by the command (regular files and folders only: a symbolic

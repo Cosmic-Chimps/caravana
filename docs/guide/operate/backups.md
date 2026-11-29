@@ -15,7 +15,7 @@ Backups go to an S3-compatible bucket (any provider that speaks the S3 API). Not
 2. Fill in **Name**, **Endpoint**, **Region**, **Bucket**, **Prefix (optional)**, **Access key ID** and **Secret access key**, then **Save destination** (the first one is the default).
 3. Choose **Test** on its row. It writes a small object and deletes it, and the row shows the outcome.
 
-The secret access key is kept in Nomad's secret store, never in Caravana's database, and no page shows it again. You can keep several destinations, choose one per project or per service, and have each backup copied to a second place: see [Backup destinations and copies](../../backup-destinations.md).
+The secret access key is kept in Nomad's secret store, never in Caravana's database, and no page shows it again. You can keep several destinations, choose one per project or per service, and have each backup copied to a second place: see [Backup destinations and copies](../../backup-destinations.md). A destination also holds the files of any [static site](../deploy/static-sites.md) you upload, under `_sites/`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/settings-backup-storage-dark.png">

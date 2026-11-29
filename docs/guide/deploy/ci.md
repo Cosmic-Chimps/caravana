@@ -223,7 +223,7 @@ An app built from Git also uses this webhook as the repository's push webhook; s
 
 The `caravana` binary does this in one line, `caravana deploy <app> --image web=<image> --wait`, and fails the job when
 the deployment does not become healthy. [The remote CLI](../../cli.md) has it, with Bitbucket Pipelines and GitLab CI
-examples.
+examples. For a [static site](static-sites.md#from-the-command-line-and-ci) the line is `caravana deploy <app> --site dist --wait`.
 
 Without it, anything that can run `curl` can deploy, because the action is only a client of the [HTTP API](../reference/api.md). The
 action's script (`caravana-deploy.sh` in its repository) can be run as it is from another system. A minimal deploy of one
