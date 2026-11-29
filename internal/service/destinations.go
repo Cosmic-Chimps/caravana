@@ -569,8 +569,10 @@ func (s *Service) repointService(ctx context.Context, appID, service string) {
 // repointBackups points the backup jobs of every stored service that has a
 // backup policy at the destination its policy resolves to now, without a deploy.
 // It runs after a destination is saved, the default changes or a project's
-// default changes. A service whose destination can't be resolved is left as it
-// is; the other services are still pointed, and the errors are joined.
+// default changes, and once at start. It also rewrites the task variable of every
+// static site with its destination's key (feature 064). A service whose
+// destination can't be resolved is left as it is; the other services are still
+// pointed, and the errors are joined.
 func (s *Service) repointBackups(ctx context.Context) error {
 	apps, err := s.store.ListApps(ctx)
 	if err != nil {
@@ -593,6 +595,13 @@ func (s *Service) repointBackups(ctx context.Context) error {
 			if err := s.deployer.PointBackups(ctx, rec.App.ID, svc.Name, dest); err != nil {
 				errs = append(errs, err)
 			}
+		}
+	}
+	// A static site's copies download it with its destination's key (feature 064): a saved key, a new
+	// default or a store restored without its task variables reaches them here, not only at the next deploy.
+	for _, rec := range apps {
+		if err := s.writeSiteVariables(ctx, rec.App); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)

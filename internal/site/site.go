@@ -187,6 +187,9 @@ func cleanName(raw string) (name string, dir, skip bool, err *Error) {
 		return "", false, false, &Error{Entry: raw, Reason: "has an empty name."}
 	case strings.ContainsRune(raw, 0):
 		return "", false, false, &Error{Entry: raw, Reason: "has a NUL byte in its name."}
+	case strings.ContainsFunc(raw, func(r rune) bool { return r < 0x20 || r == 0x7f }):
+		// A line break or an escape in a name would break anything that lists the files a line each.
+		return "", false, false, &Error{Entry: raw, Reason: "has a control character (a line break, a tab, an escape) in its name."}
 	case !utf8.ValidString(raw):
 		return "", false, false, &Error{Entry: raw, Reason: "has a name that isn't UTF-8 text."}
 	case strings.Contains(raw, `\`):

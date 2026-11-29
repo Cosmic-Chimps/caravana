@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"maps"
 
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 )
@@ -22,7 +23,8 @@ func SiteArchivePath(appID string, dest BackupDestination) string {
 
 // WriteSiteVariable writes the variable the caravana-site task of service reads: the destination's rclone
 // settings (RCLONE_CONFIG_SITE_*, with its secret key) and SITE_PATH, the archive's folder. It replaces what was
-// there, so a rotated key reaches the next start of the copy. The app's delete removes it with the app's other
+// there, so a rotated key reaches the next start of the copy; a variable that already holds exactly that isn't
+// written again. The app's delete removes it with the app's other
 // variables (Variables.Delete lists everything under nomad/jobs/<app>/).
 //
 // Caravana writes it before Register: a template reading a missing variable blocks the task, and the copy would
@@ -30,7 +32,15 @@ func SiteArchivePath(appID string, dest BackupDestination) string {
 func (d *Deployer) WriteSiteVariable(ctx context.Context, appID, service string, dest BackupDestination) error {
 	items := remoteKeys("SITE", dest)
 	items["SITE_PATH"] = SiteArchivePath(appID, dest)
-	return d.writeVariable(ctx, nomadjob.SiteVariablePath(appID, service), items)
+	path := nomadjob.SiteVariablePath(appID, service)
+	have, found, err := d.readVariableIfAny(ctx, path)
+	if err != nil {
+		return err
+	}
+	if found && maps.Equal(have, items) {
+		return nil
+	}
+	return d.writeVariable(ctx, path, items)
 }
 
 // SiteImage is the image that serves an uploaded static site under this deployer's settings (Caddy, pinned by

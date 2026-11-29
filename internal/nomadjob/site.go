@@ -59,10 +59,11 @@ const (
 )
 
 // Resources of the task. Nomad holds a prestart task's reservation for the copy's whole life, so it stays
-// small; the ceiling is the burst of the download and the unpacking.
+// small; the ceiling is the burst of the download and the unpacking. The reservation is enough for rclone to
+// download a 50 MB archive on its own: a Nomad without memory oversubscription ignores the ceiling.
 const (
 	siteCPUMHz      = 50
-	siteMemoryMB    = 32
+	siteMemoryMB    = 64
 	siteMemoryMaxMB = 256
 )
 

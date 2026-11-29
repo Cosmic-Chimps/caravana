@@ -158,7 +158,12 @@ func siteError(err error) *Error {
 	case errors.As(err, &store):
 		return &Error{Status: http.StatusBadGateway, Code: codeSiteStoreUnavail, Message: store.Error()}
 	case errors.Is(err, service.ErrSiteArchiveMissing):
-		return &Error{Status: http.StatusConflict, Code: codeSiteArchiveMissing, Message: err.Error()}
+		var missing *service.SiteArchiveMissingError
+		field := ""
+		if errors.As(err, &missing) {
+			field = missing.Field
+		}
+		return &Error{Status: http.StatusConflict, Code: codeSiteArchiveMissing, Field: field, Message: err.Error()}
 	case errors.As(err, &noDestination):
 		return &Error{Status: http.StatusConflict, Code: codeNoBackupDestination, Message: noDestination.Error()}
 	case errors.Is(err, service.ErrNotASite):

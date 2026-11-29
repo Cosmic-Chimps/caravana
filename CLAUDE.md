@@ -2732,7 +2732,7 @@ registry. `plan.md` D1–D14 are the decisions and its Deviations sections (phas
 console contract is `contracts/console.md`. API 0.75.0, constitution 1.3.1 (II names the `caravana-site` prestart task), no migration,
 no new module, no policy change.
 - `internal/site` (pure): `Normalize` checks the upload (50 MB uploaded, 200 MB unpacked, 10 000 entries, no absolute path, `..`,
-  backslash, NUL, non-UTF-8 name, link, device; a ratio guard against zip bombs; Finder's `__MACOSX/` left out with a warning; a single
+  backslash, NUL or another control character, non-UTF-8 name, link, device; a ratio guard against zip bombs; Finder's `__MACOSX/` left out with a warning; a single
   top-level folder unwrapped) into `*site.Error{Entry, Reason}`, and packs a tar.gz whose bytes depend only on the files (sorted, USTAR
   or GNU names, mode 0644, epoch times, a gzip header with no name or time). `NewApp`/`Apply` make the ordinary app: one service `web`,
   `caddy@sha256:…` (Caddy 2.11.9, `CARAVANA_STATIC_IMAGE`), port 80, a Caddyfile as a 060 content file, the health check always
@@ -2745,7 +2745,10 @@ no new module, no policy change.
   `made.upload` hook of `saveAndDeploy`, after every check and before the app is saved; the same files put nothing and make no job
   version. `service/sitearchives.go` goes through `internal/s3` with 063's client factory; the clean-up after a deployment ends runs in
   the background, keeps 045's set (stored app, pending and running deployments, the newest `keep_deployments` healthy ones) and never
-  deletes an archive younger than 10 minutes; `DeleteApp` deletes the app's archives; a destination a site uses can't be removed.
+  deletes an archive younger than 10 minutes; `DeleteApp` deletes the app's archives; a destination a site uses can't be removed;
+  `repointBackups` (destination saved, defaults changed, start) rewrites every site's task variable, so a rotated key reaches the
+  copies without a deploy; a definition deploy naming an archive the app doesn't serve now must find it in the bucket (409
+  `site_archive_missing` on `services[i].site.archive`).
   `RedeployVersion` refuses a pruned archive (409 `site_archive_missing`); `Promote` and `CopyApp` copy the archive into the target's
   folder (a site and a non-site service are `not_a_site`).
 - Nomad: the `caravana-site` prestart task (`nomadjob/site.go`, goldens `site*`) runs the backup image, renders its own variable

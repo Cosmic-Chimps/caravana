@@ -26,12 +26,19 @@ var ErrNotASite = site.ErrNotASite
 var ErrSiteArchiveMissing = errors.New("the site's archive is no longer kept")
 
 // SiteArchiveMissingError is ErrSiteArchiveMissing with where the archive was and how many versions are kept.
+// Named is set for a deploy whose definition names an archive the app doesn't serve now (a definition sent through
+// the API): the archive may never have been uploaded, and Field is the definition's field at fault.
 type SiteArchiveMissingError struct {
 	Destination string
 	Keep        int
+	Named       bool
+	Field       string
 }
 
 func (e *SiteArchiveMissingError) Error() string {
+	if e.Named {
+		return fmt.Sprintf("The site this definition names isn't kept in %s: upload it, or name one of the newest %d versions this app has served.", e.Destination, e.Keep)
+	}
 	return fmt.Sprintf("This version's site was removed from %s: only the newest %d versions are kept.", e.Destination, e.Keep)
 }
 

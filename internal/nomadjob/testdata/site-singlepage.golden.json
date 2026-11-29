@@ -120,7 +120,7 @@
             "Resources": {
               "CPU": 50,
               "Cores": null,
-              "MemoryMB": 32,
+              "MemoryMB": 64,
               "MemoryMaxMB": 256,
               "DiskMB": null,
               "Networks": null,
@@ -300,7 +300,7 @@
         ],
         "Meta": {
           "caravana.deployment": "d1",
-          "caravana.spec": "554d7163fce8f03d"
+          "caravana.spec": "6e6bf7983b646bde"
         },
         "Services": [
           {

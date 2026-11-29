@@ -186,6 +186,14 @@ func (s *Service) saveAndDeploy(ctx context.Context, a app.App, cond Condition, 
 	if err := s.checkBackups(ctx, a); err != nil {
 		return DeployResult{}, err
 	}
+	// A definition that names a static site's archive the app doesn't serve now (feature 064) names one that
+	// must be in the bucket. An upload (m.upload) brings its own; a rollback or a promotion (pin) checks or
+	// copies its own.
+	if pin == nil && m.upload == nil {
+		if err := s.checkNamedSiteArchives(ctx, a); err != nil {
+			return DeployResult{}, err
+		}
+	}
 	// A built service needs its Git access, its SSH host's key and a registry entry to push to
 	// (feature 050), checked before anything is saved. A redeploy of a past version or a
 	// promotion (pin) deploys a digest and builds nothing.
