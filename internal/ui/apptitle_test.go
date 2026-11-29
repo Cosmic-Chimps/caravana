@@ -112,6 +112,9 @@ func TestAppPagesTitleTheAppByName(t *testing.T) {
 		"/apps/" + id:                                       "web (Shop › staging) · Running · caravana",
 		"/apps/" + id + "/configure":                        "web (Shop › staging) · Configure · caravana",
 		"/apps/" + id + "/configure/services":               "web (Shop › staging) · Configure · Services · caravana",
+		"/apps/" + id + "/stop":                             "web (Shop › staging) · Stop the app · caravana",
+		"/apps/" + id + "/promote?to=production":            "web (Shop › staging) · Promote to production · caravana",
+		"/apps/" + id + "/promote":                          "web (Shop › staging) · Promote · caravana",
 		"/apps/" + id + "/variables":                        "web (Shop › staging) · Configure · Variables & secrets · caravana",
 		"/apps/" + id + "/copies/" + actCopy1 + "/terminal": "web (Shop › staging) · Terminal in copy " + shortID(actCopy1) + " · caravana",
 	} {

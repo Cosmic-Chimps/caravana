@@ -177,7 +177,11 @@ func (s *server) drawPromote(w http.ResponseWriter, r *http.Request, status int,
 		}
 	}
 
-	head, err := s.appShell(r, id, "Promote",
+	tab := "Promote"
+	if to != "" {
+		tab = "Promote to " + to
+	}
+	head, err := s.appShell(r, id, tab,
 		crumb{Label: names.App, Href: "/apps/" + url.PathEscape(id)}, crumb{Label: "Promote"})
 	if err != nil {
 		s.serverError(w, r, "read admin", err)

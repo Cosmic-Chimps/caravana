@@ -823,8 +823,9 @@ func TestPromoteRefusals(t *testing.T) {
 			if !strings.Contains(got, tc.want) {
 				t.Errorf("the page lacks %q:\n%s", tc.want, got)
 			}
-			// The refusal takes the button's place.
-			if strings.Contains(got, "Promote to ") {
+			// The refusal takes the button's place (the title, in the head, names the target).
+			_, page, _ := strings.Cut(body, "</head>")
+			if strings.Contains(text(page), "Promote to ") {
 				t.Errorf("a refused preview still offers the button:\n%s", got)
 			}
 			if has := strings.Contains(body, `action="/apps/shop--staging--web/copy"`); has != tc.copy {
