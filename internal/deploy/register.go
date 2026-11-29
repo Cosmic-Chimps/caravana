@@ -274,6 +274,41 @@ func (d *Deployer) versionByIndex(ctx context.Context, appID string, jobModifyIn
 	return 0, false, nil
 }
 
+// LiveJob is what UnchangedVersion's caller needs of the live job: its version,
+// whether that version is Stable, and each group's deployment marker by service.
+type LiveJob struct {
+	Version uint64
+	Stable  bool
+	// Markers is each group's MetaDeployment by group name; a job from before the
+	// markers moved to the groups has its job-level marker under "".
+	Markers map[string]string
+}
+
+// Live reads appID's job as it runs now. found is false when Nomad has no job,
+// or a stopped one.
+func (d *Deployer) Live(ctx context.Context, appID string) (live LiveJob, found bool, err error) {
+	job, _, err := d.nomad.Jobs().Info(appID, (&api.QueryOptions{}).WithContext(ctx))
+	if statusOf(err) == http.StatusNotFound {
+		return LiveJob{}, false, nil
+	}
+	if err != nil {
+		return LiveJob{}, false, d.callError("read job "+appID, err)
+	}
+	if (job.Stop != nil && *job.Stop) || job.Version == nil {
+		return LiveJob{}, false, nil
+	}
+	live = LiveJob{Version: *job.Version, Stable: job.Stable != nil && *job.Stable, Markers: map[string]string{}}
+	if id := job.Meta[metaDeployment]; id != "" {
+		live.Markers[""] = id
+	}
+	for _, g := range job.TaskGroups {
+		if g.Name != nil {
+			live.Markers[*g.Name] = g.Meta[metaDeployment]
+		}
+	}
+	return live, true, nil
+}
+
 // FindVersion looks for the job version deployment deploymentID registered:
 // the oldest version in which a group (or, for a job from before the markers
 // moved, the job) carries it. Later versions carry the markers of the groups

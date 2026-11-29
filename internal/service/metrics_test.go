@@ -840,3 +840,37 @@ func TestMetricsTableMatchesItsIssue(t *testing.T) {
 		t.Errorf("row requests = %v, issue window %v", val(sv.Requests), is.Window.RequestsPerSec)
 	}
 }
+
+// A deploy that replaced no copy (task sg56: nothing changed, or only a count)
+// can't explain a change in what the copies do: it draws no marker and is no
+// issue's deploy clause, though it ended healthy minutes before.
+func TestMetricsNoMarkerForADeployThatReplacedNothing(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Minute).Add(5*time.Minute + 30*time.Second)
+	f := newMetricsFixture(t, now)
+	web := f.series("whoami", "web")
+	f.startedAt(now.Add(-4 * 24 * time.Hour))
+	finalDeployment(t, f.e.store, "whoami", "dep-same", store.StatusRunning, 24)
+	if _, err := f.e.store.UpdateDeployment(f.ctx, "dep-same", store.DeploymentUpdate{Status: store.StatusRunning,
+		Markers: map[string]string{"web": "dep-earlier"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.e.store.UpdateDeployment(f.ctx, "dep-same", store.DeploymentUpdate{Status: store.StatusHealthy}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.slotsOnEarlierDays(web, 2, now.Add(-time.Hour), now, func(series int64, ts time.Time) store.MetricsSample {
+		return f.http(series, ts, 600, 200, 0, fastBuckets)
+	})
+	var rows []store.MetricsSample
+	for ts := now.Truncate(time.Minute).Add(-9 * time.Minute); ts.Before(now.Truncate(time.Minute)); ts = ts.Add(time.Minute) {
+		rows = append(rows, f.http(web, ts, 60, 20, 0, slow20))
+	}
+	f.minute(rows...)
+	v := f.read(metrics.Range1h)
+	if len(v.Issues) != 1 || v.Issues[0].DeployNear != nil {
+		t.Fatalf("issues = %+v, want one with no deploy clause", v.Issues)
+	}
+	if len(v.Deploys) != 0 {
+		t.Errorf("deploys = %+v, want no marker for a deploy that replaced nothing", v.Deploys)
+	}
+}

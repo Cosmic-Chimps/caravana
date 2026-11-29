@@ -19,8 +19,8 @@ Nomad.
 
 - **HTTPS for every domain.** Traefik serves your apps and gets certificates from Let's Encrypt, or
   from another ACME issuer, or from certificates you upload.
-- **Deploys that check themselves.** Every deploy pins its images by digest, starts new copies next
-  to the old ones, switches traffic only when the new ones pass their health check, and goes back to
+- **Deploys that check themselves.** Every deploy pins its images by digest, starts new copies of the services it changes
+  next to the old ones, switches traffic only when the new ones pass their health check, and goes back to
   the old version by itself if they don't. Every earlier healthy version can be deployed again.
 - **Secrets that are not stored with the app.** Values are write-only and live in Nomad's secret
   store, never in the app definition, the history or the logs. They can also come from a secret

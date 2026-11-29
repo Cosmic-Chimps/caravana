@@ -42,8 +42,8 @@ files carry them, and a deploy that publishes `80:80` is not what the author mea
 - The port opens on **the address of the first server** (the one your DNS points at and where Traefik runs), over
   IPv4, **only while the copy runs**. Nomad adds the mapping when the copy starts and removes it when it stops, so
   stopping or deleting the app closes the port, and nothing else on the server is opened.
-- **One copy, and a short gap on each deploy.** One address can hold a fixed port once, so a deploy stops the old copy
-  before it starts the new one (the way a service with a volume deploys). The new copy is still health-checked and
+- **One copy, and a short gap on each deploy that changes the service.** One address can hold a fixed port once, so such a
+  deploy stops the old copy before it starts the new one (the way a service with a volume deploys). The new copy is still health-checked and
   reverted if it fails. `replicas` above 1 is refused.
 - Refused, naming the field: `22`, `80`, `443`, `4646`, `4647`, `4648`, `7070`, `7071`, `8081` and `51820` (SSH, Traefik,
   Nomad, Caravana and the mesh); a number published twice in an app; a port another app publishes (`409 port_taken`,

@@ -186,8 +186,10 @@ done
 ```
 
 The deployment also has `digests` (each service's image as deployed, pinned by digest), `warnings`,
-`error` when it failed, and `progress` while it is rolling out. When two deploys of one app overlap, the
-one requested last wins and the others end `superseded`.
+`error` when it failed, `progress` while it is rolling out, and `replacedServices` once Nomad has accepted it: the
+services whose copies it replaced, `[]` when it changed nothing. When two deploys of one app overlap, the one requested
+last wins and the others end `superseded`, except a deploy that changes nothing compared with the one rolling out: it
+joins that rollout and ends with its result.
 
 `GET /v1/apps/{id}/deployments` lists an app's deployments, newest first. `POST
 /v1/apps/{id}/deployments/{deploymentId}/redeploy` deploys a past healthy version again, with its image

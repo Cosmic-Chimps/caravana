@@ -104,7 +104,7 @@ references: `bella-prod/DB_USER`, `bella-prod/DB_PASSWORD`"). The built value is
 logged. The console lists a template secret read-only on the Variables page and keeps
 it through a save and through a deploy from the Compose form; it has no editor for templates yet, so set one through the API or the Compose overlay.
 
-**Refresh secrets** renders every template again and rolls the app out when a built value changed, and a
+**Refresh secrets** renders every template again and replaces the copies of the services whose built value changed, and a
 provider with a template that uses it can't be removed, as for a plain reference.
 
 ## Rotate a value
@@ -115,8 +115,8 @@ Change the value in Bella, then press **Refresh secrets** on the app's Variables
 curl -X POST -H "Authorization: Bearer $TOKEN" https://caravana.example.com/v1/apps/<app>/secrets/refresh
 ```
 
-Caravana reads every reference of the running version again. When a value changed, it rolls the running
-version out again with the same images and the new values (a normal health-checked deploy, shown as
+Caravana reads every reference of the running version again. When a value changed, it replaces the copies of the
+services whose values changed, with the same images and the new values (a normal health-checked deploy, shown as
 "Refreshed secrets" in the history); when nothing changed it answers `{"changed": false}` and deploys
 nothing. The app's deploy token may call it, so CI can refresh after rotating.
 

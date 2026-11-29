@@ -27,6 +27,14 @@ func TestReplacedSentence(t *testing.T) {
 			"No copy was replaced: the copies already running match this version. Restart restarts them."},
 		{"nothing replaced and still running", replacedRec(store.StatusRunning, "d2", map[string]string{"web": "d1", "db": "d1"}),
 			"No copy was replaced: the copies already running match this version. Restart restarts them."},
+		// A count-only change makes a new version and adds or stops copies, but
+		// replaces none: every marker stays, and the sentence stays true (the code
+		// review's point 1; the designer's ruling chose words that hold for both).
+		{"a count-only change", func() store.DeploymentRecord {
+			rec := replacedRec(store.StatusHealthy, "d3", map[string]string{"web": "d1", "worker": "d2"})
+			rec.JobVersion = new(uint64(4))
+			return rec
+		}(), "No copy was replaced: the copies already running match this version. Restart restarts them."},
 		{"nothing replaced but failed", replacedRec(store.StatusFailed, "d2", map[string]string{"web": "d1"}), ""},
 		{"the one service of an app", replacedRec(store.StatusHealthy, "d2", map[string]string{"web": "d2"}), ""},
 		{"every service", replacedRec(store.StatusHealthy, "d1", map[string]string{"web": "d1", "db": "d1"}), ""},

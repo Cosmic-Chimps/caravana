@@ -8,6 +8,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -26,6 +27,7 @@ type oneApp struct {
 	webPath     string // web's health check path
 	secret      string // the value of web's GATE_ONE
 	cacheImage  string
+	cacheCopies int // 0: cache's default, one copy
 }
 
 func (o oneApp) body() string {
@@ -43,6 +45,9 @@ func (o oneApp) body() string {
 	db["health"] = map[string]any{"interval": "5s", "timeout": "2s"}
 	cache := serve("cache", "/www")
 	cache["image"] = o.cacheImage
+	if o.cacheCopies > 0 {
+		cache["replicas"] = o.cacheCopies
+	}
 	cache["health"] = map[string]any{"interval": "5s", "timeout": "2s"}
 	web := serve("web", "/www")
 	web["health"] = map[string]any{"path": o.webPath, "interval": o.webInterval, "timeout": "2s"}
@@ -78,10 +83,16 @@ func (s oneStep) copies(t *testing.T) map[string][]string {
 // settled waits until each service runs exactly one copy, and returns them.
 func (s oneStep) settled(t *testing.T) map[string][]string {
 	t.Helper()
+	return s.settledWith(t, 1)
+}
+
+// settledWith waits until db and web run one copy each and cache runs cacheCopies.
+func (s oneStep) settledWith(t *testing.T, cacheCopies int) map[string][]string {
+	t.Helper()
 	var got map[string][]string
-	waitFor(t, "one running copy of each service of "+s.id, 3*time.Minute, func() bool {
+	waitFor(t, fmt.Sprintf("one running copy of db and web and %d of cache in %s", cacheCopies, s.id), 3*time.Minute, func() bool {
 		got = s.copies(t)
-		return len(got) == 3 && len(got["db"]) == 1 && len(got["cache"]) == 1 && len(got["web"]) == 1
+		return len(got) == 3 && len(got["db"]) == 1 && len(got["cache"]) == cacheCopies && len(got["web"]) == 1
 	})
 	return got
 }
@@ -243,8 +254,38 @@ func (g *gate) deployOneServiceStep(t *testing.T) {
 	// job version recorded.
 	if g.target.RestartCaravana == nil {
 		t.Log("this target can't restart Caravana; the restart in the middle of a rollout isn't checked")
-		return
+	} else {
+		s.restartMidRollout(t, &cur, final)
 	}
+
+	// 6. A count-only change (the code review's point 3): cache goes 1 → 3 (a spread block comes
+	// with a second copy, so cache is replaced), then 3 → 2, which changes only the count. That
+	// version replaces nothing, Nomad still makes it Stable, and so the next deploy, of web,
+	// replaces web alone: cache keeps both copies and db its one.
+	cur.cacheCopies = 3
+	if d = s.deploy(t, cur, 6*time.Minute); d.Status != "healthy" || !slices.Equal(replaced(t, d), []string{"cache"}) {
+		t.Fatalf("cache to 3 copies: %s (%s), replacedServices %v; want healthy and [cache]", d.Status, d.Error, d.ReplacedServices)
+	}
+	s.settledWith(t, 3)
+	s.stable(t)
+	cur.cacheCopies = 2
+	if d = s.deploy(t, cur, 6*time.Minute); d.Status != "healthy" || len(replaced(t, d)) != 0 {
+		t.Fatalf("cache from 3 to 2 copies: %s (%s), replacedServices %v; want healthy, replacing nothing", d.Status, d.Error, d.ReplacedServices)
+	}
+	two := s.settledWith(t, 2)
+	s.stable(t) // the point: a version that only lowered a count ends Stable
+	cur.webInterval = "7s"
+	if d = s.deploy(t, cur, 6*time.Minute); d.Status != "healthy" || !slices.Equal(replaced(t, d), []string{"web"}) {
+		t.Fatalf("web after cache's count changed: %s (%s), replacedServices %v; want healthy and [web]", d.Status, d.Error, d.ReplacedServices)
+	}
+	untouched(t, "web changed after cache's count did", two, s.settledWith(t, 2), "db", "cache")
+}
+
+// restartMidRollout deploys a new cache image, restarts Caravana while the rollout goes, and
+// checks the deployment still ends healthy with its job version, replacing cache alone.
+func (s oneStep) restartMidRollout(t *testing.T, cur *oneApp, final map[string][]string) {
+	t.Helper()
+	g := s.g
 	cur.cacheImage = "busybox:1.36"
 	raw := g.sendWant(t, http.StatusAccepted, http.MethodPost, "/v1/apps/"+s.id+"/deployments", cur.body())
 	var running gateDeployment
@@ -252,7 +293,7 @@ func (g *gate) deployOneServiceStep(t *testing.T) {
 		t.Fatalf("deploy a new cache image: %s", raw)
 	}
 	g.target.RestartCaravana(t)
-	d = g.waitFinalOf(t, s.id, running.ID, 6*time.Minute)
+	d := g.waitFinalOf(t, s.id, running.ID, 6*time.Minute)
 	if d.Status != "healthy" || d.JobVersion == nil || !slices.Equal(replaced(t, d), []string{"cache"}) {
 		t.Errorf("a deploy across a restart of Caravana: %s (%s), job version %v, replacedServices %v; want healthy with a version, replacing [cache]",
 			d.Status, d.Error, d.JobVersion, d.ReplacedServices)
@@ -262,4 +303,5 @@ func (g *gate) deployOneServiceStep(t *testing.T) {
 	if slices.Equal(final["cache"], end["cache"]) {
 		t.Errorf("cache kept its copy %v after its image changed", final["cache"])
 	}
+	s.stable(t)
 }

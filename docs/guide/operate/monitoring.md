@@ -51,7 +51,7 @@ A service that is mid-deploy is not judged for requests, and a stopped app isn't
 
 ### Deploy markers
 
-Each time a deploy finishes rolling out, a marker appears on the charts, labelled with the app and version (for example `web v24`). It lets you see whether a change in a number lines up with a deploy.
+Each time a deploy finishes rolling out, a marker appears on the charts, labelled with the app and version (for example `web v24`). It lets you see whether a change in a number lines up with a deploy. A deploy that replaced no copy has no marker.
 
 ### The host
 

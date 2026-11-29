@@ -62,8 +62,9 @@ To change many plain variables at once, press **Edit as .env**. There is one box
 `NAME=value` lines; lines that start with `#` are ignored, and **Save and deploy** replaces the whole list of
 that service's plain variables with what you typed. Secrets are not in this box: set them above.
 
-New values do not reach running copies on their own. Caravana deploys the app as a normal rollout: new copies
-start with the new values, and the old ones keep the old values until the new ones are healthy. See
+New values do not reach running copies on their own. Caravana deploys the app as a normal rollout that replaces the
+copies of the service whose values changed: new copies start with the new values, and the old ones keep the old values
+until the new ones are healthy. The app's other services keep running. See
 [How a deploy works](../deploy/rollback.md) for the rollout and the automatic revert. If the deploy fails its
 health check and reverts, the secrets go back to their earlier values too.
 
@@ -110,7 +111,7 @@ record.
 
 A secret does not have to be typed. It can be a reference to a secret in Bella Baxter (**From a provider** in
 the Add form, once a provider is connected under **Settings › Secret providers**): Caravana reads the current
-value at each deploy, and **Refresh secrets** rolls the app out when a value changed. A secret can also be a
+value at each deploy, and **Refresh secrets** replaces the copies of the services whose values changed. A secret can also be a
 template, such as a connection string with a password inside it, built from text and references. See
 [Secrets from a secret provider](../../secret-providers.md) and
 [Templates](../../secret-providers.md#templates-a-value-built-from-text-and-references).

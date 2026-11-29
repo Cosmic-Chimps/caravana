@@ -81,7 +81,8 @@ still deploy that app). It can see:
   takes secret answers, so you do it in the console or with the API).
 
 To let it act, add `--allow-actions` after `caravana mcp`. It can then:
-- redeploy, or deploy a new image to one service (the rest of the app is kept);
+- redeploy, or deploy a new image to one service (the rest of the app is kept). When nothing changed, no copy is restarted
+  and the deployment ends healthy at once; to restart copies use `restart_app`;
 - roll back to a past version, or promote to another environment;
 - restart, stop and start an app;
 - back up a service now.

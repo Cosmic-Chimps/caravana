@@ -70,7 +70,7 @@ and the API show the copies as the version of the deployment they run, so the hi
 
 ## Deploys
 
-A deploy keeps the number of copies the service has now (kept within a new `min` and `max`), and rolls out as many
+A deploy keeps the number of copies the service has now (kept within a new `min` and `max`), and, when it changes the service, rolls out as many
 new copies beside them before the old ones stop. The starting count only applies to the first deploy; Start after a
 Stop runs the job as it was, at its count. Removing `scale` makes the service run `replicas` again; Configure › Services' **Stop scaling** keeps the
 count it has as its `replicas`.
