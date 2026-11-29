@@ -440,7 +440,8 @@ in place never shifts its neighbors.
   Findings-Are-Debt Rule); the history's count line links to it. Each tab is its own URL. Every
   Configure section is its own URL too (`/apps/{id}/configure`, `.../configure/source`, `.../services`,
   `.../integrations`, and the older `/apps/{id}/variables` and `/apps/{id}/domains`): each draws the app
-  header with the Configure tab current, the section nav, and no second back link.
+  header with the Configure tab current, the section nav, and no second back link. A static site app's
+  Deployments tab uploads a file in place of the image fields, and its history names the site, not the image.
 - **Login:** the only page without the shell. A centered 380px column on the bare ground: the mark, the
   wordmark, the host in mono, "Sign in", two 42px fields, one primary button, and the reset command in its
   own block under it.

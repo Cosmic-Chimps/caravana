@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
@@ -88,8 +90,13 @@ const formLimit = 10 << 20
 // peekForm is the posted form of the request, read without consuming the body: a handler that reads
 // it again sees the same bytes. A body that can't be read or is over the limit is an empty form.
 func peekForm(r *http.Request) url.Values {
-	if r.Body == nil || r.Body == http.NoBody || r.Method == http.MethodGet ||
-		!strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+	if r.Body == nil || r.Body == http.NoBody || r.Method == http.MethodGet {
+		return nil
+	}
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		return peekMultipart(r)
+	}
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
 		return nil
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, formLimit+1))
@@ -103,6 +110,54 @@ func peekForm(r *http.Request) url.Values {
 	}
 	return v
 }
+
+// recorder is a reader that keeps what it has read, so a body that was looked into can be put back.
+type recorder struct {
+	r   io.Reader
+	buf bytes.Buffer
+}
+
+func (c *recorder) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.buf.Write(p[:n])
+	return n, err
+}
+
+// peekMultipart is the text fields of a multipart form that come before its first file, read without
+// consuming the body (feature 064: a static site's form carries a file of up to 50 MB, which a rule must not
+// read). A browser sends the fields in the order of the form, and the site form has its place before its file;
+// the handler refuses a post that puts the place after the file. What was read is put back in front of the rest.
+func peekMultipart(r *http.Request) url.Values {
+	_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || params["boundary"] == "" {
+		return nil
+	}
+	rec := &recorder{r: r.Body}
+	out := url.Values{}
+	// Only the start of the body is read: the fields a rule reads come before the file, and a body of many
+	// small fields mustn't be held in memory here, ahead of the handler's own limit.
+	mr := multipart.NewReader(io.LimitReader(rec, multipartPeekTotal), params["boundary"])
+	for {
+		part, err := mr.NextPart()
+		if err != nil || part.FileName() != "" || part.FormName() == "site" {
+			break
+		}
+		b, err := io.ReadAll(io.LimitReader(part, multipartPeekField+1))
+		if err != nil || len(b) > multipartPeekField {
+			break
+		}
+		out.Add(part.FormName(), string(b))
+	}
+	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(rec.buf.Bytes()), r.Body))
+	return out
+}
+
+// multipartPeekField bounds each text field a rule reads of a multipart form, and multipartPeekTotal all that
+// is read of the body to find them.
+const (
+	multipartPeekField = 4 << 10
+	multipartPeekTotal = 64 << 10
+)
 
 // ---- the rules -------------------------------------------------------------------------------
 
@@ -352,6 +407,7 @@ var consoleAccess = map[string]accessRule{
 	"POST /apps":                     creating(),
 	"POST /apps/new/github":          creating(),
 	"POST /apps/new/git":             creating(),
+	"POST /apps/new/site":            creating(),
 	"POST /apps/new/template/{name}": creating(),
 	"POST /apps/new/compose/preview": creating(),
 	"POST /apps/new/compose":         creating(),
@@ -397,6 +453,7 @@ var consoleAccess = map[string]accessRule{
 
 	// An app: deploy.
 	"POST /apps/{id}/deploy":                              appAt(service.LevelDeploy),
+	"POST /apps/{id}/site":                                appAt(service.LevelDeploy),
 	"POST /apps/{id}/deployments/{deploymentId}/redeploy": appAt(service.LevelDeploy),
 	"POST /apps/{id}/restart":                             appAt(service.LevelDeploy),
 	"POST /apps/{id}/start":                               appAt(service.LevelDeploy),

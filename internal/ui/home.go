@@ -333,7 +333,7 @@ var (
 	}
 	kindOptions = []selectOption{
 		{Value: "", Label: "All kinds"}, {Value: "image", Label: "Image"}, {Value: kindCompose, Label: "Compose"},
-		{Value: kindDatabase, Label: "Database"}, {Value: kindVolume, Label: "Volume"},
+		{Value: kindDatabase, Label: "Database"}, {Value: kindVolume, Label: "Volume"}, {Value: kindSite, Label: "Site"},
 	}
 )
 

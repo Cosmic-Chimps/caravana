@@ -987,6 +987,24 @@
   <h2 id="deploy-title" class="cv-label">Deploy</h2>
   {{if .Form.ReadOnly}}
   <div class="cv-panel p-4"><p class="text-base text-fg-1">Your role here is to look: deploying is for people who may deploy this app.</p></div>
+  {{else if .Form.Site}}
+  {{with .Form.Site}}
+  <form method="post" action="{{.Action}}" enctype="multipart/form-data" class="cv-panel p-4 flex flex-col gap-4">
+    {{with $.Form.Notice}}<div role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
+    <input type="hidden" name="revision" value="{{.Revision}}">
+    <p class="text-base text-fg-1">{{.Live}}</p>
+    <label class="cv-fld" for="site">
+      <span class="cv-label">Site</span>
+      <input class="cv-file" id="site" type="file" name="site" accept=".html,.htm,.zip,.tar.gz,.tgz" required{{if .Error}} aria-invalid="true" aria-describedby="site-error"{{end}}>
+      <span class="cv-data-muted cv-hint">One HTML file, or a .zip or .tar.gz of the folder. Up to 50 MB.</span>
+      {{if .FileAgain}}<span class="cv-data-muted cv-hint">Choose the file again: the browser doesn't keep it.</span>{{end}}
+      {{with .Error}}<span id="site-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></span>{{end}}
+    </label>
+    <label class="cv-check" for="singlePage"><input type="checkbox" id="singlePage" name="singlePage" value="on"{{if .SinglePage}} checked{{end}}><span>Single-page app <span class="cv-srvafter">Every path the site doesn't have serves <span class="cv-inline-mono">/index.html</span>, for apps that route in the browser. Off, an unknown path answers 404, with your <span class="cv-inline-mono">404.html</span> if the site has one.</span></span></label>
+    <div><button type="submit" class="cv-btn cv-btn-primary">Upload and deploy</button></div>
+    <span class="cv-data-muted cv-hint">A large upload takes a while: keep this page open until the app's page loads.</span>
+  </form>
+  {{end}}
   {{else if not .Form.Fields}}
   <div class="cv-panel p-4 flex flex-col gap-3">
     <p class="text-base text-fg-1">This app has no definition yet, so there is nothing to deploy.</p>
@@ -1084,6 +1102,11 @@
     {{range .}}<li><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span><span class="cv-data text-fg-1">{{.Field}}</span> {{.Message}}</span></li>{{end}}
   </ul>
   {{end}}
+  {{with .Site}}
+  <ul class="cv-deploy-digests" aria-label="Site as deployed">
+    <li class="cv-data" title="{{.Full}}">{{.Text}}</li>
+  </ul>
+  {{end}}
   {{with .Digests}}
   <ul class="cv-deploy-digests" aria-label="Images as deployed">
     {{range .}}<li class="cv-data" title="{{.Full}}">{{with .Service}}<span class="text-fg-3">{{.}} </span>{{end}}{{.Short}}</li>{{end}}
@@ -1130,8 +1153,8 @@
   <section class="cv-panel cv-cfg-panel" aria-labelledby="ov-source-title">
     <h2 id="ov-source-title" class="cv-label">Source</h2>
     <p class="cv-cfg-strong">{{template "sentence" .Source.Strong}}</p>
-    <p class="cv-note">{{.Source.Line}}</p>
-    <div class="cv-btnrow"><a href="{{.SourceHref}}" class="cv-btn cv-btn-secondary cv-btn-sm">{{if $.NoConfigure}}{{.Source.Look}}{{else}}{{.Source.Button}}{{end}}</a></div>
+    <p class="cv-note">{{with .Source.Sentence}}{{template "sentence" .}}{{else}}{{.Source.Line}}{{end}}</p>
+    <div class="cv-btnrow"><a href="{{if and .Source.Href (not $.NoConfigure)}}{{.Source.Href}}{{else}}{{.SourceHref}}{{end}}" class="cv-btn cv-btn-secondary cv-btn-sm">{{if $.NoConfigure}}{{.Source.Look}}{{else}}{{.Source.Button}}{{end}}</a></div>
   </section>
   {{if $.Defined}}
   <section class="cv-panel cv-cfg-panel" aria-labelledby="secrets-title">
@@ -1147,7 +1170,7 @@
     <h2 id="services-title" class="cv-label">Services</h2>
     <ul class="cv-ovsvcs">
       {{range .Services}}
-      <li class="cv-ovsvc"><span class="cv-ovsvc-name">{{.Name}}</span> <span class="cv-ovsvc-image">{{.Image}}</span> <span>{{.Copies}} · {{.Size}}</span> <span>{{.Check}}{{with .Volumes}} · {{.}}{{end}}</span>{{with .Addr}}<span class="cv-ovsvc-addr">{{template "addr-row" .}}</span>{{end}}</li>
+      <li class="cv-ovsvc"><span class="cv-ovsvc-name">{{.Name}}</span> {{if .Served}}<span class="cv-ovsvc-image font-sans text-fg-2">Served by Caddy</span>{{else}}<span class="cv-ovsvc-image">{{.Image}}</span>{{end}} <span>{{.Copies}} · {{.Size}}</span> <span>{{.Check}}{{with .Volumes}} · {{.}}{{end}}</span>{{with .Addr}}<span class="cv-ovsvc-addr">{{template "addr-row" .}}</span>{{end}}</li>
       {{end}}
     </ul>
     <div class="cv-btnrow"><a href="{{.ServicesHref}}" class="cv-btn cv-btn-secondary cv-btn-sm">{{if $.NoConfigure}}See copies, size and checks{{else}}Change copies, size and checks{{end}}</a></div>
@@ -1157,7 +1180,8 @@
     {{range $.Domains.Rows}}
     <div class="cv-domrow"><span class="cv-domhost">{{.Host}}</span> {{if $.Domains.Many}}<span class="cv-domto">→ {{.Service}} :{{.Port}}</span>{{end}}</div>
     {{else}}
-    <p class="cv-note">No domains. Copies are reachable only inside the app.</p>
+    {{if $.Site}}<p class="cv-note">No domain yet: add one to reach the site.</p>
+    {{else}}<p class="cv-note">No domains. Copies are reachable only inside the app.</p>{{end}}
     {{end}}
     <div class="cv-btnrow">
       <a href="{{$.Domains.ManageHref}}" class="cv-btn cv-btn-secondary cv-btn-sm">Manage domains</a>
@@ -1260,7 +1284,31 @@
   {{template "compose-form" .}}
 </section>
 {{end}}
-{{if and (not .Define) (not .Edit.ReadOnly)}}
+{{if .Site}}
+{{with .Site}}
+<div class="cv-panel cv-def">
+  <dl class="cv-def-rows">
+    <div class="cv-def-row">
+      <dt class="cv-label">Site</dt>
+      <dd><ul class="cv-def-values"><li class="cv-data text-fg-1" title="{{.Full}}">{{.Short}}</li></ul></dd>
+    </div>
+    <div class="cv-def-row">
+      <dt class="cv-label">Size</dt>
+      <dd><ul class="cv-def-values"><li class="cv-data text-fg-1">{{.Facts}}</li></ul></dd>
+    </div>
+    <div class="cv-def-row">
+      <dt class="cv-label">Kept in</dt>
+      <dd><ul class="cv-def-values"><li class="cv-def-line">{{if .DestinationHref}}<a href="{{.DestinationHref}}" class="cv-inline-mono">{{.Destination}}</a>{{else}}<span class="cv-inline-mono">{{.Destination}}</span>{{end}}</li></ul></dd>
+    </div>
+    <div class="cv-def-row">
+      <dt class="cv-label">Unknown paths</dt>
+      <dd><ul class="cv-def-values"><li class="cv-def-line">{{if .SinglePage}}serve <span class="cv-inline-mono">/index.html</span> (single-page app){{else}}answer 404{{end}}</li></ul></dd>
+    </div>
+  </dl>
+</div>
+{{if .CanUpload}}<div class="cv-btnrow"><a href="{{.UploadHref}}" class="cv-btn cv-btn-secondary cv-btn-sm">Upload a new version</a></div>{{end}}
+{{end}}
+{{else if and (not .Define) (not .Edit.ReadOnly)}}
 {{template "cfg-stale" .}}
 {{range .Edit.Services}}{{if not .Build}}
 <section id="service-{{.Name}}" class="cv-panel cv-svcpanel"{{if $.Edit.Many}} aria-labelledby="svc-{{.Name}}-title"{{else}} aria-label="Image"{{end}}>
@@ -1306,7 +1354,7 @@
 <section id="{{.AnchorID}}" class="cv-panel cv-svcpanel" aria-label="Build of {{.Service}}">{{template "build-panel" .}}</section>
 {{end}}{{end}}
 
-{{if and (not .Edit.ReadOnly) (not .Define)}}
+{{if and (not .Edit.ReadOnly) (not .Define) (not .Site)}}
 <section aria-labelledby="compose-deploy-title" class="cv-panel cv-gpanel">
   <h2 id="compose-deploy-title" class="cv-label">Deploy from Compose</h2>
   {{if .Compose}}<p class="text-sm text-fg-3">Made from a Compose file. Deploying a file again replaces these edits.</p>{{end}}
@@ -1353,7 +1401,7 @@
 <section id="service-{{.Name}}" class="cv-panel cv-svcpanel" aria-labelledby="svc-{{.Name}}-title">
   <div class="cv-svchead">
     <h3 id="svc-{{.Name}}-title" class="cv-svc-title">{{.Name}}</h3>
-    <span class="cv-svchead-sub">{{.Edit.Image}}{{with .VolumeText}} · {{.}}{{end}}</span>
+    <span class="cv-svchead-sub">{{if .Served}}<span class="font-sans text-fg-2">Served by Caddy</span>{{else}}{{.Edit.Image}}{{end}}{{with .VolumeText}} · {{.}}{{end}}</span>
   </div>
   <form id="svcform-{{.Name}}" method="post" action="{{if $.KeptEdit}}/apps/{{$.ID}}/services/{{.Name}}/settings{{else}}{{$.Edit.Action}}{{end}}#service-{{.Name}}" class="cv-svcform">
     <input type="hidden" name="revision" value="{{$.Edit.Form.Revision}}">

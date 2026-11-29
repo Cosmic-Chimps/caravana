@@ -94,6 +94,66 @@
 </form>
 {{end}}
 
+{{/* The "Static site" tab (feature 064): a multipart form with the file to upload, no script needed. With no
+     backup destination the site has nowhere to be kept, so the tab says so and draws no form. Takes a newAppForm. */}}
+{{define "newapp-site"}}
+{{if .NoDestination}}
+<div class="cv-panel p-4 flex flex-col gap-3">
+  {{with .Notice}}<div role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
+  <p class="text-base text-fg-1">A static site is kept in a backup destination's bucket, and there is none yet.</p>
+  {{if .CanAddKept}}<p class="text-sm text-fg-2">Add one in <a href="/settings/backup-storage">Settings › Backup storage</a>, then come back to this tab.</p>
+  {{else}}<p class="text-sm text-fg-2">Ask an admin to add a backup destination.</p>{{end}}
+</div>
+{{else}}
+<form method="post" action="/apps/new/site" enctype="multipart/form-data" class="cv-panel cv-newapp p-5 flex flex-col gap-5">
+  {{with .Notice}}<div role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
+
+  <label class="cv-fld" for="name">
+    <span class="cv-label">Name</span>
+    <input class="cv-field cv-field-mono" id="name" type="text" name="name" value="{{.Name.Value}}" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="31" required{{if .Name.Error}} aria-invalid="true" aria-describedby="name-error"{{end}}{{if eq .Focus "name"}} autofocus{{end}}>
+    <span class="cv-data-muted cv-hint">Lowercase letters, digits and dashes. It names the app and its job.</span>
+    {{template "field-error" .Name}}
+  </label>
+
+  {{template "place-select" .Place}}
+
+  <label class="cv-fld" for="site">
+    <span class="cv-label">Site</span>
+    <input class="cv-file" id="site" type="file" name="site" accept=".html,.htm,.zip,.tar.gz,.tgz" required{{if .SiteFile.Error}} aria-invalid="true" aria-describedby="site-error"{{end}}{{if eq .Focus "site"}} autofocus{{end}}>
+    <span class="cv-data-muted cv-hint">One HTML file, or a .zip or .tar.gz of the folder your build makes (<span class="cv-inline-mono">dist</span>, <span class="cv-inline-mono">public</span>, <span class="cv-inline-mono">build</span>). Up to 50 MB. The <span class="cv-inline-mono">index.html</span> at its top is the home page.</span>
+    {{if .FileAgain}}<span class="cv-data-muted cv-hint">Choose the file again: the browser doesn't keep it.</span>{{end}}
+    {{template "field-error" .SiteFile}}
+  </label>
+
+  <label class="cv-fld" for="domain">
+    <span class="cv-label">Domain</span>
+    <input class="cv-field cv-field-mono" id="domain" type="text" name="domain" value="{{.Domain.Value}}" autocomplete="off" autocapitalize="off" spellcheck="false" required{{if .Domain.Error}} aria-invalid="true" aria-describedby="domain-error"{{end}}{{if eq .Focus "domain"}} autofocus{{end}}>
+    <span class="cv-data-muted cv-hint">HTTPS is set up for it.</span>
+    {{template "field-error" .Domain}}
+  </label>
+
+  <label class="cv-check" for="singlePage"><input type="checkbox" id="singlePage" name="singlePage" value="on"{{if .SinglePage}} checked{{end}}><span>Single-page app <span class="cv-srvafter">Every path the site doesn't have serves <span class="cv-inline-mono">/index.html</span>, for apps that route in the browser. Off, an unknown path answers 404, with your <span class="cv-inline-mono">404.html</span> if the site has one.</span></span></label>
+
+  {{if .Destinations}}
+  <label class="cv-fld" for="destination">
+    <span class="cv-label">Kept in</span>
+    <select class="cv-field cv-select" id="destination" name="destination"{{if .Kept.Error}} aria-invalid="true" aria-describedby="destination-error"{{end}}{{if eq .Focus "destination"}} autofocus{{end}}>
+      {{range .Destinations}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+    <span class="cv-data-muted cv-hint">The site is stored in this destination's bucket and read from there on every start.</span>
+    {{template "field-error" .Kept}}
+  </label>
+  <input type="hidden" name="destinationDefault" value="{{.DefaultKept}}">
+  {{end}}
+
+  <div class="cv-actions">
+    <button type="submit" class="cv-btn cv-btn-primary">Upload and deploy</button>
+  </div>
+  <span class="cv-data-muted cv-hint">A large upload takes a while: keep this page open until the app's page loads.</span>
+</form>
+{{end}}
+{{end}}
+
 {{/* The answer to a created GitHub app: the token, shown once, the secret to add, and the workflow. */}}
 {{define "github-result"}}
 <section class="cv-main cv-narrow">
@@ -197,18 +257,20 @@
     <h1 class="cv-headline">New app</h1>
     {{if .Templates}}<p class="cv-lede">Install a known app from a few answers. caravana makes the passwords it needs and deploys it like any other app.</p>
     {{else if .Compose}}<p class="cv-lede">Deploy a Compose file. caravana shows what it becomes before anything is saved.</p>
+    {{else if .Form.Site}}<p class="cv-lede">Upload a website: one HTML file, or a .zip or .tar.gz of the folder your build makes. caravana keeps it in a backup destination and serves it over HTTPS.</p>
     {{else if .Form.Git}}<p class="cv-lede">Build an image from a Git repository's Dockerfile on this server, push it to a registry and deploy it. A push to the repository can build and deploy the new commit.</p>
     {{else if .Form.GitHub}}<p class="cv-lede">Deploy from a GitHub repository. Your workflow builds the image and pushes it to ghcr.io. caravana creates the app and a token that can deploy only that app, and shows you the workflow to commit.</p>
     {{else}}<p class="cv-lede">Deploy an image from Docker Hub or GHCR. caravana pins it to a digest and starts it. Or create the app now and deploy it later, from a webhook or the API.</p>{{end}}
   </header>
   <nav aria-label="What to deploy" class="cv-tabs">
-    <a href="{{.ImageHref}}" class="cv-tab"{{if and (not .Compose) (not .Form.GitHub) (not .Form.Git) (not .Templates)}} aria-current="page"{{end}}>Image</a>
+    <a href="{{.ImageHref}}" class="cv-tab"{{if and (not .Compose) (not .Form.GitHub) (not .Form.Git) (not .Form.Site) (not .Templates)}} aria-current="page"{{end}}>Image</a>
     <a href="{{.ComposeHref}}" class="cv-tab"{{if .Compose}} aria-current="page"{{end}}>Compose file</a>
     <a href="{{.GitHubHref}}" class="cv-tab"{{if .Form.GitHub}} aria-current="page"{{end}}>From a GitHub repository</a>
     <a href="{{.GitHref}}" class="cv-tab"{{if .Form.Git}} aria-current="page"{{end}}>Build from Git</a>
+    <a href="{{.SiteHref}}" class="cv-tab"{{if .Form.Site}} aria-current="page"{{end}}>Static site</a>
     <a href="{{.TemplatesHref}}" class="cv-tab"{{if .Templates}} aria-current="page"{{end}}>From a template</a>
   </nav>
-  {{if .Templates}}{{template "template-grid" .Templates}}{{else if .Compose}}{{template "compose-form" .Compose}}{{else}}{{template "newapp-form" .Form}}{{end}}
+  {{if .Templates}}{{template "template-grid" .Templates}}{{else if .Compose}}{{template "compose-form" .Compose}}{{else if .Form.Site}}{{template "newapp-site" .Form}}{{else}}{{template "newapp-form" .Form}}{{end}}
 </section>
 {{end}}
 {{end}}

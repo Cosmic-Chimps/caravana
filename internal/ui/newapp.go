@@ -46,6 +46,19 @@ type newAppForm struct {
 	// Access inputs besides the image to push to. Access holds "public", "deploy-key" or "token".
 	Git                                            bool
 	Repository, Branch, Folder, Dockerfile, Access formField
+	// Site makes this the "Static site" form (feature 064): it posts multipart to /apps/new/site, asks for
+	// the file to upload and a domain, and has one button. SiteFile holds the file input's error (the
+	// browser never keeps the chosen file, so it has no value) and Kept the "Kept in" select's.
+	Site          bool
+	SiteFile      formField
+	Kept          formField
+	SinglePage    bool
+	Destinations  []selectOption // drawn only with more than one
+	DefaultKept   string         // the destination the project or installation would use: posted back, so a changed place keeps the rule
+	NoDestination bool           // no backup destination exists: the tab says so and has no form
+	CanAddKept    bool           // the viewer may add one (an admin)
+	// FileAgain says the form came back for another field than the file: the hint asks for it again.
+	FileAgain bool
 }
 
 // newForm is an empty form: every input has its ID, and the health check
@@ -54,7 +67,8 @@ func newForm() newAppForm {
 	return newAppForm{Name: formField{ID: "name"}, Image: formField{ID: "image"}, Port: formField{ID: "port"},
 		Domain: formField{ID: "domain"}, Health: formField{ID: "healthPath", Value: "/"},
 		Repository: formField{ID: "repository"}, Branch: formField{ID: "branch"}, Folder: formField{ID: "folder"},
-		Dockerfile: formField{ID: "dockerfile"}, Access: formField{ID: "access", Value: app.BuildAccessPublic}}
+		Dockerfile: formField{ID: "dockerfile"}, Access: formField{ID: "access", Value: app.BuildAccessPublic},
+		SiteFile: formField{ID: "site"}, Kept: formField{ID: "destination"}}
 }
 
 // fields lists the inputs in the order they show, with the names of their form values.
@@ -65,9 +79,9 @@ func (f *newAppForm) fields() []struct {
 	return []struct {
 		Name  string
 		Field *formField
-	}{{"name", &f.Name}, {"repository", &f.Repository}, {"branch", &f.Branch}, {"folder", &f.Folder},
+	}{{"name", &f.Name}, {"site", &f.SiteFile}, {"repository", &f.Repository}, {"branch", &f.Branch}, {"folder", &f.Folder},
 		{"dockerfile", &f.Dockerfile}, {"access", &f.Access}, {"image", &f.Image}, {"port", &f.Port},
-		{"domain", &f.Domain}, {"healthPath", &f.Health}}
+		{"domain", &f.Domain}, {"healthPath", &f.Health}, {"destination", &f.Kept}}
 }
 
 // markFirstError chooses which error is announced and which field is focused.
@@ -105,6 +119,10 @@ func (f *newAppForm) fieldFor(path string) *formField {
 		return &f.Dockerfile
 	case path == "services[0].build.access":
 		return &f.Access
+	case path == "destination":
+		return &f.Kept
+	case strings.HasPrefix(path, "services[0].site"):
+		return &f.SiteFile
 	}
 	return nil
 }
@@ -162,6 +180,14 @@ func (p newAppPage) GitHref() string {
 	return "/apps/new?from=git"
 }
 
+// SiteHref is the address of the "Static site" tab (feature 064).
+func (p newAppPage) SiteHref() string {
+	if q := p.query(); q != "" {
+		return "/apps/new?from=site&" + q
+	}
+	return "/apps/new?from=site"
+}
+
 // TemplatesHref is the address of the "From a template" tab.
 func (p newAppPage) TemplatesHref() string {
 	if q := p.query(); q != "" {
@@ -191,6 +217,7 @@ func (s *server) showNewApp(w http.ResponseWriter, r *http.Request, session stri
 	form := newForm()
 	form.Place.Value = asked
 	form.GitHub = r.URL.Query().Get("from") == "github"
+	form.Site = r.URL.Query().Get("from") == "site"
 	if form.Git = r.URL.Query().Get("from") == "git"; form.Git {
 		form.Branch.Value = app.DefaultBuildBranch
 	}
@@ -208,6 +235,12 @@ func (s *server) renderNewApp(w http.ResponseWriter, r *http.Request, status int
 	refusal := form.Place.Error
 	form.Place = pl.choice(form.Place.Value)
 	form.Place.Error = refusal
+	if form.Site {
+		if err := s.fillSiteForm(r.Context(), &form); err != nil {
+			s.serverError(w, r, "list backup destinations", err)
+			return
+		}
+	}
 	if r.Header.Get("HX-Request") == "true" {
 		var buf bytes.Buffer
 		if err := s.pages["newapp"].ExecuteTemplate(&buf, "newapp-form", form); err != nil {
@@ -337,18 +370,24 @@ func buildNewApp(f *newAppForm, deployNow bool) (a app.App, ok bool) {
 	return app.App{ID: f.Name.Value, Source: app.Source{Kind: app.SourceImage}, Services: []app.Service{svc}}, true
 }
 
+// checkName checks the name, which every tab of New app asks the same way. A problem is put on the
+// field and ok is false.
+func (f *newAppForm) checkName() (ok bool) {
+	switch name := f.Name.Value; {
+	case name == "":
+		f.Name.Error = sentence{plain("Enter a name for the app.")}
+	case len(name) > maxNewAppName:
+		f.Name.Error = sentence{plain("Use at most " + strconv.Itoa(maxNewAppName) + " characters: the service takes the same name, and Nomad allows 63 for the two together.")}
+	}
+	return len(f.Name.Error) == 0
+}
+
 // checkNamePort checks what every tab of New app asks the same way: the name, the port, and that a
 // domain has a port to go to. A problem is put on its field and ok is false. port is 0 for none.
 func (f *newAppForm) checkNamePort() (port int, ok bool) {
-	ok = true
+	ok = f.checkName()
 	refuse := func(field *formField, text string) {
 		field.Error, ok = sentence{plain(text)}, false
-	}
-	switch name := f.Name.Value; {
-	case name == "":
-		refuse(&f.Name, "Enter a name for the app.")
-	case len(name) > maxNewAppName:
-		refuse(&f.Name, "Use at most "+strconv.Itoa(maxNewAppName)+" characters: the service takes the same name, and Nomad allows 63 for the two together.")
 	}
 	if f.Port.Value != "" {
 		n, err := strconv.Atoi(f.Port.Value)

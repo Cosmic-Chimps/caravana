@@ -143,7 +143,7 @@ func appNeed(key string, env string) int {
 		configure = 2
 	}
 	switch key {
-	case "POST /apps/{id}/deploy", "POST /apps/{id}/deployments/{deploymentId}/redeploy", "POST /apps/{id}/restart",
+	case "POST /apps/{id}/deploy", "POST /apps/{id}/site", "POST /apps/{id}/deployments/{deploymentId}/redeploy", "POST /apps/{id}/restart",
 		"POST /apps/{id}/start", "POST /apps/{id}/secrets/refresh", "POST /apps/{id}/backups":
 		return 2
 	case "POST /apps/{id}/configure", "POST /apps/{id}/define", "GET /apps/{id}/compose", "POST /apps/{id}/compose/preview",
@@ -252,7 +252,7 @@ func requestsFor(key string) []walkRequest {
 		}
 		return out
 	// Making an app: the place's level, which a member of the walk never has.
-	case key == "POST /apps", key == "POST /apps/new/github", key == "POST /apps/new/git", key == "POST /apps/new/template/{name}",
+	case key == "POST /apps", key == "POST /apps/new/github", key == "POST /apps/new/git", key == "POST /apps/new/site", key == "POST /apps/new/template/{name}",
 		key == "POST /apps/new/compose/preview", key == "POST /apps/new/compose":
 		var out []walkRequest
 		for _, place := range []string{"", "shop/staging", "shop/production", "other/production", "shop/pr-3", "not a place"} {

@@ -37,9 +37,9 @@ The decisions are in `plan.md` (D1–D14, R1–R3). Each phase ends with `go bui
 
 ## Phase C: console
 
-- [ ] C1 New app › Static site tab and `POST /apps/new/site` (D12), the no-destination notice, refusals at the file input.
-- [ ] C2 Deployments tab: Upload a new version for a site app; history entry line; Configure › Source and Services for a site app.
-- [ ] C3 `consoleAccess` and parity tables; `tools/ui-css.sh build`; the roles walk.
+- [x] C1 New app › Static site tab and `POST /apps/new/site` (D12), the no-destination notice, refusals at the file input.
+- [x] C2 Deployments tab: Upload a new version for a site app; history entry line; Configure › Source and Services for a site app.
+- [x] C3 `consoleAccess` and parity tables; `tools/ui-css.sh build`; the roles walk.
 - [ ] C4 Designer pass (caravana_designer) on the tab and the upload form.
 
 ## Phase D: lab, action, docs
@@ -48,5 +48,5 @@ The decisions are in `plan.md` (D1–D14, R1–R3). Each phase ends with `go bui
   rollback to the first version; Team only; a copy restarted while Caravana is stopped still serves; refusals (no destination, zip slip,
   a symlink, the size limit); the destination's key in no job, export, answer, log or SQLite file. R1–R3 recorded in this plan.
 - [ ] D2 Console step `console-static-site` uploads through the form.
-- [ ] D3 `../caravana-action`: input `site:` on a branch, not pushed.
+- [x] D3 `../caravana-action`: inputs `site:` and `single-page:` on its branch `site-input` (`03fb6f6`), not pushed.
 - [ ] D4 `changelog.d/hb43-static-sites.md`, the CLAUDE.md section, docs page and screenshots through `caravana_docs`.

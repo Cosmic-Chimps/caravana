@@ -768,6 +768,9 @@ type deployForm struct {
 	Builds bool
 	// ReadOnly says the person may only look at this app: no form is drawn (feature 053).
 	ReadOnly bool
+	// Site is the upload form of a static site app (feature 064), drawn in place of the image fields; nil
+	// for any other app.
+	Site *siteDeploy
 }
 
 // digestView is one service's pinned image in an entry: the short digest, and
@@ -812,6 +815,9 @@ type historyEntry struct {
 	Action   *actionLink // the one fix a failed newest deployment offers; nil for the rest
 	Warnings []app.Warning
 	Digests  []digestView
+	// Site is the site a deployment served (feature 064), drawn in place of the image digests; nil for
+	// any other.
+	Site *siteLine
 	// Build is the commit line of a deployment that built (feature 050); nil for the others.
 	Build *buildLine
 	// Source is the deployment this one redeployed; nil for the others.
@@ -994,6 +1000,9 @@ func (s *server) historyEntry(ctx context.Context, now time.Time, rec store.Depl
 		e.Digests = append(e.Digests, d)
 	}
 	sort.Slice(e.Digests, func(i, j int) bool { return e.Digests[i].Service < e.Digests[j].Service })
+	if e.Site = siteLineOf(rec); e.Site != nil {
+		e.Digests = nil // the Caddy image is plumbing: the export and the API carry it
+	}
 
 	e.Replaced = replacedSentence(rec)
 	var progress *service.Progress
@@ -1026,7 +1035,8 @@ func (s *server) historyEntry(ctx context.Context, now time.Time, rec store.Depl
 // holding its image.
 func deployFormOf(a app.App) deployForm {
 	f := deployForm{Action: "/apps/" + a.ID + "/deploy",
-		ConfigureHref: sectionHref(a.ID, sectionSource), ComposeHref: "/apps/" + a.ID + "/compose"}
+		ConfigureHref: sectionHref(a.ID, sectionSource), ComposeHref: "/apps/" + a.ID + "/compose",
+		Site: siteDeployOf(a)}
 	for _, svc := range a.Services {
 		label := "Image"
 		if len(a.Services) > 1 {
@@ -1070,6 +1080,10 @@ func (s *server) deploymentsPage(w http.ResponseWriter, r *http.Request, status 
 func (s *server) deploymentsPageWith(w http.ResponseWriter, r *http.Request, status int, sum service.AppSummary, form deployForm, refused *refusedRedeploy, installed *installedNotice) {
 	id := sum.App.ID
 	form.ReadOnly = !s.can(r.Context(), "deploy", id)
+	if form.Site != nil {
+		form.Site.Revision = sum.Revision
+		form.Site.setLive(sum.App, sum.Status.LiveVersion != nil)
+	}
 	if sum.StoppedAt != nil && len(form.Notice) == 0 {
 		// Said before anyone tries: a stopped app refuses every deploy, and the
 		// header has the Start button.
@@ -1375,6 +1389,7 @@ func (s *server) configurePage(w http.ResponseWriter, r *http.Request, status in
 			Error: extra.DeleteError, Notice: extra.DeleteNotice},
 	}
 	tab.Secrets.Href = "/apps/" + id + "/variables"
+	tab.Site = s.siteConfigOf(ctx, sum.App)
 	if hook.Enabled {
 		tab.Webhook.Created = whenOf(s.now(), &hook.CreatedAt, "")
 		tab.Webhook.Call = "curl -X POST " + s.consoleURL(r) + "/v1/webhooks/" + id + ` -H "Authorization: Bearer $CARAVANA_WEBHOOK_TOKEN"`

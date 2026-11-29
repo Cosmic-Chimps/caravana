@@ -184,7 +184,11 @@ var consoleParity = map[string]parity{
 	// Building from a Git repository (feature 050): New app's Build from Git tab is createApp (a deploy that builds) or
 	// the same with deploy=false; the Build panel's form is a deploy with the service's source; the build's page reads
 	// the build (getDeploymentBuild, whose part is the same read); the Git access forms are the API's own operations.
-	"POST /apps/new/git":                                       {ops: []string{"createApp", "createEnvironmentApp"}},
+	"POST /apps/new/git": {ops: []string{"createApp", "createEnvironmentApp"}},
+	// New app › Static site and a site app's upload form (feature 064): both are deploySite (the console's tab
+	// sends the domain the API's PUT has no query for); the tab also reads the backup destinations to preselect one.
+	"POST /apps/new/site":                                      {ops: []string{"deploySite", "listBackupDestinations"}},
+	"POST /apps/{id}/site":                                     {ops: []string{"getApp", "deploySite"}},
 	"GET /apps/{id}/deployments/{deploymentId}/build":          {ops: []string{"getApp", "getDeploymentBuild"}},
 	"GET /parts/apps/{id}/deployments/{deploymentId}/build":    {ops: []string{"getDeploymentBuild"}},
 	"POST /apps/{id}/services/{service}/build":                 {ops: []string{"getApp", "deployApp"}},

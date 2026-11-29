@@ -112,11 +112,17 @@ type overviewSource struct {
 	Line   string
 	Button string
 	Look   string
+	// Sentence, when set, is drawn in place of Line (it holds names in mono), and Href is where the button
+	// goes in place of Source: a static site is changed by uploading on the Deployments tab (feature 064).
+	Sentence sentence
+	Href     string
 }
 
 // overviewService is one row of the Services panel, in the four columns of the grid.
 type overviewService struct {
 	Name, Image, Copies, Size, Check, Volumes string
+	// Served says the service serves an uploaded static site: the image cell says "Served by Caddy".
+	Served bool
 	// Addr says where the service answers by name; nil for a service without ports.
 	Addr *addrRow
 }
@@ -130,7 +136,7 @@ type overviewBackup struct {
 
 // overviewServiceOf is the row of one service: its image, copies and size, and its check and volumes.
 func overviewServiceOf(svc app.Service) overviewService {
-	row := overviewService{Name: svc.Name, Image: svc.Image}
+	row := overviewService{Name: svc.Name, Image: svc.Image, Served: svc.Site != nil}
 	n := 1
 	if svc.Replicas != nil {
 		n = *svc.Replicas
@@ -173,7 +179,14 @@ func overviewServiceOf(svc app.Service) overviewService {
 func overviewSourceOf(a app.App, rec store.AppRecord, templateFact sentence) overviewSource {
 	var kind sentence
 	var line, button, look string
+	var sentenceLine sentence
+	var href string
+	site, isSite := siteOf(a)
 	switch {
+	case isSite:
+		kind, button, look = sentence{plain("Static site")}, "Upload a new version", "Open Source"
+		sentenceLine = sentence{plain("Site "), mono(siteShort(site)), plain(" · " + siteFacts(site) + ", kept in "), mono(site.Destination), plain(".")}
+		href = "/apps/" + a.ID + "/deployments#deploy"
 	case !a.Defined():
 		kind, line, button, look = sentence{plain("Not defined yet")}, "Give it an image or a Compose file on Source.", "Define the app", "Open Source"
 	case rec.Compose != nil:
@@ -196,7 +209,7 @@ func overviewSourceOf(a app.App, rec store.AppRecord, templateFact sentence) ove
 	if len(templateFact) > 0 {
 		kind = templateFact
 	}
-	return overviewSource{Strong: kind, Line: line, Button: button, Look: look}
+	return overviewSource{Strong: kind, Line: line, Button: button, Look: look, Sentence: sentenceLine, Href: href}
 }
 
 // overviewOf builds the Overview's summaries from the stored app. backups are the app's backups,
@@ -323,6 +336,8 @@ func (t configureTab) HasBuild() bool {
 // SourceLabel is the head of the Source page: what the page holds for this app.
 func (t configureTab) SourceLabel() string {
 	switch {
+	case t.Site != nil:
+		return "Static site"
 	case t.Define != nil:
 		return "Define the app"
 	case t.ComposeForm != nil:
@@ -336,6 +351,8 @@ func (t configureTab) SourceLabel() string {
 // SourceIntro is the sentence under the Source head.
 func (t configureTab) SourceIntro() string {
 	switch {
+	case t.Site != nil:
+		return "What this app serves. It is changed by uploading a new version on the Deployments tab: each upload is a deploy."
 	case t.Define != nil:
 		return "This app has no definition yet. Give it an image, and saving deploys it."
 	case t.NoConfigure:

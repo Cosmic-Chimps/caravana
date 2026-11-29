@@ -251,6 +251,11 @@
   .cv-field[type="date"] { display: flex; align-items: center; min-width: 10.5rem; }
   .cv-field[type="date"]::-webkit-datetime-edit,
   .cv-field[type="date"]::-webkit-datetime-edit-fields-wrapper { padding: 0; }
+  /* A file input (feature 064): the native control with the picker styled as the secondary small button. */
+  .cv-file { display: block; width: 100%; font: 400 13px/1.4 var(--font-sans); color: var(--color-fg-2); }
+  .cv-file::file-selector-button { height: 28px; margin-right: 12px; padding: 0 10px; border: 1px solid var(--color-line-2); border-radius: 4px; background: var(--color-ink-2); color: var(--color-fg-1); font: 500 13px/1 var(--font-sans); cursor: pointer; }
+  .cv-file:hover::file-selector-button { background: var(--color-ink-3); border-color: var(--color-line-3); }
+  .cv-file:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
   /* A command to copy: its own block, never broken mid-sentence. One click selects it all. */
   .cv-cmd { display: block; padding: 8px 12px; background: var(--color-ink-2); border: 1px solid var(--color-line-2); border-radius: 4px; font: 400 13px/1.45 var(--font-mono); color: var(--color-fg-1); user-select: all; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -262,7 +267,7 @@
 
 /* Touch screens: controls at least 44px tall. */
 @media (pointer: coarse) {
-  .cv-btn, .cv-btn-sm, .cv-field { min-height: 44px; }
+  .cv-btn, .cv-btn-sm, .cv-field, .cv-file::file-selector-button { min-height: 44px; }
 }
 
 /* Reduced-motion settings turn every animation and transition off. */

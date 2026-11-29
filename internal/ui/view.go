@@ -182,6 +182,7 @@ const (
 	kindCompose  = "compose"
 	kindDatabase = "database"
 	kindVolume   = "volume"
+	kindSite     = "site" // an uploaded static site (feature 064)
 )
 
 // databaseImages are the image repositories that make an app a database: the
@@ -201,11 +202,15 @@ func imageName(image string) string {
 }
 
 // kindOf is the word the Apps home puts after an app's name, and what its kind
-// filter selects: the first rule that applies. compose is an app whose source is
+// filter selects: the first rule that applies. site is an app that serves an uploaded static site
+// (feature 064); compose is an app whose source is
 // Compose or that keeps its Compose file; database is an app with a service
 // backed up with a dump engine (Postgres, MySQL, MongoDB) or whose image is one of databaseImages; volume is an
 // app with any volume; an image app is kindImage ("").
 func kindOf(a app.App, keptFile bool) string {
+	if _, ok := siteOf(a); ok {
+		return kindSite
+	}
 	if a.Source.Kind == app.SourceCompose || keptFile {
 		return kindCompose
 	}

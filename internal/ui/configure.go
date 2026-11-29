@@ -150,7 +150,10 @@ type configureTab struct {
 	CanMaintain bool
 	Edit        editView
 	Domains     domainsPanel
-	Secrets     secretsPanel
+	// Site is what a static site app (feature 064) is made of, read-only: Source draws it in place of the
+	// image forms. nil for any other app.
+	Site    *siteConfig
+	Secrets secretsPanel
 	// Schedules is the app's schedules (feature 022), built-in ones included.
 	Schedules schedulesPanel
 	Webhook   webhookView
@@ -346,6 +349,9 @@ type editServiceView struct {
 	// without volumes. BackupLine is the service's backup policy in a sentence, read-only there; empty
 	// without one. LeftAlone says which other services a save of this one leaves as they are.
 	VolumeText, BackupLine, LeftAlone string
+	// Served says the service serves an uploaded static site (feature 064): its image is Caddy's, and the
+	// pages say "Served by Caddy" in place of an image reference.
+	Served bool
 	// SizeInFile says the service's copies and memory are inputs for an app that keeps its Compose
 	// file: saving writes them into the file's text. SizeLocked is why they are read-only text instead (the
 	// place in the file and the reason, drawn as "at <path>, <reason>"), nil when the file couldn't be read at all.
@@ -413,6 +419,7 @@ func editViewOf(stored app.App, form editForm, stale *staleView, host string) ed
 				sv.VolumeText = volumeText(svc)
 				sv.BackupLine = backupLine(svc)
 				sv.LeftAlone = leftAlone(stored, svc.Name)
+				sv.Served = svc.Site != nil
 			}
 		}
 		v.Services = append(v.Services, sv)
@@ -706,6 +713,9 @@ func servicePanels(a app.App, host string) []defPanel {
 	var out []defPanel
 	for _, svc := range a.Services {
 		rows := []defRow{{Label: "Image", Values: []string{svc.Image}}}
+		if svc.Site != nil {
+			rows[0] = defRow{Label: "Image", Lines: []sentence{plainS("Served by Caddy")}}
+		}
 		if len(svc.Env) > 0 {
 			var env []string
 			for _, v := range svc.Env {
