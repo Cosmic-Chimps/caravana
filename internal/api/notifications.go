@@ -23,9 +23,11 @@ type notificationChannelJSON struct {
 	Events   []string `json:"events"`
 	Paused   bool     `json:"paused"`
 	HasToken bool     `json:"hasToken"`
-	// Email and Telegram are the non-secret settings of their kinds.
+	// Email, Telegram, Gotify and Pushover are the non-secret settings of their kinds.
 	Email     *emailJSON    `json:"email,omitempty"`
 	Telegram  *telegramJSON `json:"telegram,omitempty"`
+	Gotify    *gotifyJSON   `json:"gotify,omitempty"`
+	Pushover  *pushoverJSON `json:"pushover,omitempty"`
 	CreatedAt time.Time     `json:"createdAt"`
 	UpdatedAt time.Time     `json:"updatedAt"`
 }
@@ -46,6 +48,34 @@ type emailJSON struct {
 type telegramJSON struct {
 	ChatID string `json:"chatId"`
 	APIURL string `json:"apiUrl,omitempty"`
+}
+
+// gotifyJSON is where a Gotify channel posts and how loudly (schema NotificationGotify). The
+// application token is not part of it. A request may leave priority out (the default, 8); an answer
+// always has it.
+type gotifyJSON struct {
+	ServerURL string `json:"serverUrl"`
+	Priority  *int   `json:"priority,omitempty"`
+}
+
+// pushoverJSON is how loudly a Pushover channel sends (schema NotificationPushover). Neither key is
+// part of it.
+type pushoverJSON struct {
+	Priority *int `json:"priority,omitempty"`
+}
+
+func (g *gotifyJSON) settings() *service.GotifySettings {
+	if g == nil {
+		return nil
+	}
+	return &service.GotifySettings{ServerURL: g.ServerURL, Priority: g.Priority}
+}
+
+func (p *pushoverJSON) settings() *service.PushoverSettings {
+	if p == nil {
+		return nil
+	}
+	return &service.PushoverSettings{Priority: p.Priority}
 }
 
 func (e *emailJSON) settings() *service.EmailSettings {
@@ -100,6 +130,14 @@ func toNotificationChannelJSON(c service.NotificationChannel) notificationChanne
 	if t := c.Telegram; t != nil {
 		out.Telegram = &telegramJSON{ChatID: t.ChatID, APIURL: t.APIURL}
 	}
+	if g := c.Gotify; g != nil {
+		priority := *g.Priority
+		out.Gotify = &gotifyJSON{ServerURL: g.ServerURL, Priority: &priority}
+	}
+	if p := c.Pushover; p != nil {
+		priority := *p.Priority
+		out.Pushover = &pushoverJSON{Priority: &priority}
+	}
 	return out
 }
 
@@ -133,8 +171,11 @@ func (s *server) createNotificationChannel(w http.ResponseWriter, r *http.Reques
 		URL      string        `json:"url"`
 		Token    string        `json:"token"`
 		Password string        `json:"password"`
+		UserKey  string        `json:"userKey"`
 		Email    *emailJSON    `json:"email"`
 		Telegram *telegramJSON `json:"telegram"`
+		Gotify   *gotifyJSON   `json:"gotify"`
+		Pushover *pushoverJSON `json:"pushover"`
 		Events   []string      `json:"events"`
 		Paused   bool          `json:"paused"`
 	}
@@ -142,8 +183,9 @@ func (s *server) createNotificationChannel(w http.ResponseWriter, r *http.Reques
 		return err
 	}
 	created, err := s.svc.CreateNotificationChannel(r.Context(), service.NotificationChannelInput{
-		Kind: in.Kind, Name: in.Name, URL: in.URL, Token: in.Token, Password: in.Password,
-		Email: in.Email.settings(), Telegram: in.Telegram.settings(), Events: in.Events, Paused: in.Paused,
+		Kind: in.Kind, Name: in.Name, URL: in.URL, Token: in.Token, Password: in.Password, UserKey: in.UserKey,
+		Email: in.Email.settings(), Telegram: in.Telegram.settings(), Gotify: in.Gotify.settings(), Pushover: in.Pushover.settings(),
+		Events: in.Events, Paused: in.Paused,
 	})
 	if err != nil {
 		return registryInvalid(err) // field errors are 422 here, as for registries
@@ -157,15 +199,18 @@ func (s *server) createNotificationChannel(w http.ResponseWriter, r *http.Reques
 
 // updateNotificationChannel answers PATCH /v1/notifications/channels/{id}. A
 // field left out keeps its value; "token" set to "" removes an ntfy token and
-// "password" set to "" an SMTP password.
+// "password" set to "" an SMTP password; the other kinds can't lose their token.
 func (s *server) updateNotificationChannel(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Name     *string       `json:"name"`
 		URL      *string       `json:"url"`
 		Token    *string       `json:"token"`
 		Password *string       `json:"password"`
+		UserKey  *string       `json:"userKey"`
 		Email    *emailJSON    `json:"email"`
 		Telegram *telegramJSON `json:"telegram"`
+		Gotify   *gotifyJSON   `json:"gotify"`
+		Pushover *pushoverJSON `json:"pushover"`
 		Events   *[]string     `json:"events"`
 		Paused   *bool         `json:"paused"`
 	}
@@ -173,8 +218,9 @@ func (s *server) updateNotificationChannel(w http.ResponseWriter, r *http.Reques
 		return err
 	}
 	c, err := s.svc.UpdateNotificationChannel(r.Context(), r.PathValue("id"), service.NotificationChannelPatch{
-		Name: in.Name, URL: in.URL, Token: in.Token, Password: in.Password,
-		Email: in.Email.settings(), Telegram: in.Telegram.settings(), Events: in.Events, Paused: in.Paused,
+		Name: in.Name, URL: in.URL, Token: in.Token, Password: in.Password, UserKey: in.UserKey,
+		Email: in.Email.settings(), Telegram: in.Telegram.settings(), Gotify: in.Gotify.settings(), Pushover: in.Pushover.settings(),
+		Events: in.Events, Paused: in.Paused,
 	})
 	if err != nil {
 		return registryInvalid(err)

@@ -150,6 +150,14 @@ func (s *server) attentionRowAgain(now time.Time, it service.AttentionItem, pl p
 		default:
 			row.Action, row.Href = "Open monitoring", "/monitoring#host"
 		}
+	case service.AttentionServerCPUHigh, service.AttentionServerMemoryHigh:
+		// A warning, about a server: its own page when it has a name, else the host's numbers.
+		row.Mark = "warning"
+		if server := cmp.Or(it.Server, s.svc.LocalServerName()); server != "" {
+			row.Action, row.Href = "Open server", serverHref(server)
+		} else {
+			row.Action, row.Href = "Open monitoring", "/monitoring#host"
+		}
 	case service.AttentionDomainDNSElsewhere:
 		row.Action, row.Href = "Open domain", domainHref(it.Domain)
 	case service.AttentionDomainCertExpiring:
@@ -265,6 +273,10 @@ func headlineWords(it service.AttentionItem) string {
 		return "has a certificate expiring"
 	case service.AttentionDiskNearlyFull:
 		return "is on a disk that is nearly full"
+	case service.AttentionServerCPUHigh:
+		return "is on a server whose CPU is high"
+	case service.AttentionServerMemoryHigh:
+		return "is on a server whose memory is high"
 	case service.AttentionCopiesUnplaced:
 		return "has copies that can't be placed"
 	case service.AttentionScaleAtMax:

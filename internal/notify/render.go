@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -53,6 +54,14 @@ func Render(ch Channel, ev Event, deliveryID string, now time.Time) (*http.Reque
 		return renderNtfy(ch, ev)
 	case KindTelegram:
 		return renderTelegram(ch, ev)
+	case KindMattermost:
+		return renderChat(ch, "text", "**", ev)
+	case KindTeams:
+		return renderTeams(ch, ev)
+	case KindGotify:
+		return renderGotify(ch, ev)
+	case KindPushover:
+		return renderPushover(ch, ev)
 	}
 	return nil, fmt.Errorf("render a message: unknown channel kind %q", ch.Kind)
 }
@@ -133,6 +142,168 @@ func renderTelegram(ch Channel, ev Event) (*http.Request, error) {
 	return newPost(strings.TrimRight(ch.Address, "/")+"/bot"+ch.Secret+"/sendMessage", body, "application/json")
 }
 
+// teamsBody is the message a Microsoft Teams Workflows webhook takes: one
+// Adaptive Card attachment. Structs, not maps, so the fields keep their order
+// and the golden file stays stable.
+type teamsBody struct {
+	Type        string            `json:"type"`
+	Attachments []teamsAttachment `json:"attachments"`
+}
+
+type teamsAttachment struct {
+	ContentType string    `json:"contentType"`
+	ContentURL  *string   `json:"contentUrl"` // always null
+	Content     teamsCard `json:"content"`
+}
+
+type teamsCard struct {
+	Schema  string         `json:"$schema"`
+	Type    string         `json:"type"`
+	Version string         `json:"version"`
+	Body    []teamsText    `json:"body"`
+	Actions []teamsOpenURL `json:"actions,omitempty"`
+}
+
+type teamsText struct {
+	Type   string `json:"type"`
+	Text   string `json:"text"`
+	Weight string `json:"weight,omitempty"`
+	Size   string `json:"size,omitempty"`
+	Wrap   bool   `json:"wrap"`
+}
+
+type teamsOpenURL struct {
+	Type  string `json:"type"`
+	Title string `json:"title"`
+	URL   string `json:"url"`
+}
+
+// renderTeams renders a Teams Workflows message: an Adaptive Card with the
+// title in bold, the same text as Slack's and, when the event has a link, an
+// "Open in Caravana" button. The URL is the secret (it carries a signature in
+// its query), so it is handled like Slack's.
+func renderTeams(ch Channel, ev Event) (*http.Request, error) {
+	card := teamsCard{
+		Schema:  "http://adaptivecards.io/schemas/adaptive-card.json",
+		Type:    "AdaptiveCard",
+		Version: "1.4",
+		Body: []teamsText{
+			{Type: "TextBlock", Text: ev.Title, Weight: "Bolder", Size: "Medium", Wrap: true},
+			{Type: "TextBlock", Text: withDetail(ev), Wrap: true},
+		},
+	}
+	if ev.URL != "" {
+		card.Actions = []teamsOpenURL{{Type: "Action.OpenUrl", Title: "Open in Caravana", URL: ev.URL}}
+	}
+	body, err := marshal(teamsBody{Type: "message", Attachments: []teamsAttachment{{
+		ContentType: "application/vnd.microsoft.card.adaptive", Content: card,
+	}}})
+	if err != nil {
+		return nil, fmt.Errorf("render a teams message: %w", err)
+	}
+	return newPost(ch.Address, body, "application/json")
+}
+
+// bad says an event is one the owner should act on: a problem opened or
+// worse, a failed deploy. Resolved problems, successful deploys, tests and a
+// new release are the good (or quiet) ones.
+func bad(ev Event) bool {
+	return ev.Type == EventProblemOpened || ev.Type == EventProblemWorsened || ev.Type == EventDeployFailed
+}
+
+// gotifyBody is the JSON of Gotify's POST /message.
+type gotifyBody struct {
+	Title    string       `json:"title"`
+	Message  string       `json:"message"`
+	Priority int          `json:"priority"`
+	Extras   *gotifyExtra `json:"extras,omitempty"`
+}
+
+type gotifyExtra struct {
+	Click struct {
+		Click struct {
+			URL string `json:"url"`
+		} `json:"click"`
+	} `json:"client::notification"`
+}
+
+// gotifyQuietPriority is the most a good or quiet event is sent with.
+const gotifyQuietPriority = 4
+
+// renderGotify renders a Gotify message. The application token travels in the
+// X-Gotify-Key header, never in the query, so no URL holds it. Bad events (and
+// the test) use the channel's priority; the others are never louder than 4.
+// The server's address may have a path (a Gotify behind a reverse proxy at
+// /gotify).
+func renderGotify(ch Channel, ev Event) (*http.Request, error) {
+	if ch.Secret == "" {
+		return nil, errors.New("render a gotify message: the channel has no application token")
+	}
+	priority := ch.Priority
+	if !bad(ev) && ev.Type != EventTest {
+		priority = min(priority, gotifyQuietPriority)
+	}
+	b := gotifyBody{Title: oneLine(ev.Title), Message: withDetail(ev), Priority: priority}
+	if ev.URL != "" {
+		b.Extras = &gotifyExtra{}
+		b.Extras.Click.Click.URL = ev.URL
+	}
+	body, err := marshal(b)
+	if err != nil {
+		return nil, fmt.Errorf("render a gotify message: %w", err)
+	}
+	req, err := newPost(strings.TrimRight(ch.Address, "/")+"/message", body, "application/json")
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-Gotify-Key", ch.Secret)
+	return req, nil
+}
+
+// What Pushover accepts.
+const (
+	pushoverMaxTitle   = 250
+	pushoverMaxMessage = 1024
+	pushoverMaxURL     = 512
+)
+
+// renderPushover renders a Pushover message: a form post to /1/messages.json
+// with both keys in the body (never the URL). Bad events and the test use the
+// channel's priority; the others are never louder than 0 (normal). Title and
+// message are cut to Pushover's limits; a link longer than its limit is left
+// out, since a cut link points nowhere.
+func renderPushover(ch Channel, ev Event) (*http.Request, error) {
+	if ch.Secret == "" {
+		return nil, errors.New("render a pushover message: the channel has no API token")
+	}
+	if ch.UserKey == "" {
+		return nil, errors.New("render a pushover message: the channel has no user key")
+	}
+	priority := ch.Priority
+	if !bad(ev) && ev.Type != EventTest {
+		priority = min(priority, 0)
+	}
+	form := url.Values{}
+	form.Set("token", ch.Secret)
+	form.Set("user", ch.UserKey)
+	form.Set("title", cutRunes(oneLine(ev.Title), pushoverMaxTitle))
+	form.Set("message", cutRunes(withDetail(ev), pushoverMaxMessage))
+	form.Set("priority", strconv.Itoa(priority))
+	if ev.URL != "" && len(ev.URL) <= pushoverMaxURL {
+		form.Set("url", ev.URL)
+		form.Set("url_title", "Open in Caravana")
+	}
+	return newPost(strings.TrimRight(ch.Address, "/")+"/1/messages.json", []byte(form.Encode()), "application/x-www-form-urlencoded")
+}
+
+// cutRunes cuts s to at most n characters.
+func cutRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
 // renderNtfy renders an ntfy publish: the text is the body and everything else
 // travels in the headers ntfy documents for publishing. Problems and failures
 // are "high" priority with a warning tag; resolved problems, successful
@@ -143,9 +314,8 @@ func renderNtfy(ch Channel, ev Event) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	bad := ev.Type == EventProblemOpened || ev.Type == EventProblemWorsened || ev.Type == EventDeployFailed
 	tags, priority := "white_check_mark", "default"
-	if bad {
+	if bad(ev) {
 		tags, priority = "warning", "high"
 	}
 	if ev.Type == EventCaravanaRelease {
@@ -315,6 +485,42 @@ func DiskNowSentenceOn(server, mount string, usedPercent float64, freeBytes int6
 // problem.worsened: "The disk at / is now 96% full: 0.4 GB left."
 func DiskNowSentence(mount string, usedPercent float64, freeBytes int64) string {
 	return "The disk at " + mount + " is now" + strings.TrimPrefix(DiskTail(usedPercent, freeBytes), " is")
+}
+
+// LoadTail is " has been at 94% for 12 minutes (limit 90%)." The percent is cut down, not rounded,
+// so a load at 89.6 % is never called 90 %, the line where the item opens.
+func LoadTail(usedPercent float64, minutes int, threshold float64) string {
+	return fmt.Sprintf(" has been at %d%% for %s (limit %d%%).", int(usedPercent), LoadDuration(minutes), int(threshold))
+}
+
+// LoadDuration says how long a load has been high: minutes up to two hours, then hours up to two days,
+// then days. It is cut down, like the rest.
+func LoadDuration(minutes int) string {
+	plural := func(n int, unit string) string {
+		if n == 1 {
+			return "1 " + unit
+		}
+		return fmt.Sprintf("%d %ss", n, unit)
+	}
+	switch {
+	case minutes < 120:
+		return plural(minutes, "minute")
+	case minutes < 48*60:
+		return plural(minutes/60, "hour")
+	}
+	return plural(minutes/(24*60), "day")
+}
+
+// LoadSentenceOn is the one wording of a server whose CPU or memory stays high, in the console, the
+// API's detail, the activity feed and every notification: "The CPU on fsn-2 has been at 94% for 12
+// minutes (limit 90%)." resource is "CPU" or "memory"; a cluster of one server has no name to say:
+// "The server's memory has been at ...".
+func LoadSentenceOn(server, resource string, usedPercent float64, minutes int, threshold float64) string {
+	lead := "The server's " + resource
+	if server != "" {
+		lead = "The " + resource + " on " + server
+	}
+	return lead + LoadTail(usedPercent, minutes, threshold)
 }
 
 // Size writes a number of bytes as the console does: "11 GB", "3.5 GB",

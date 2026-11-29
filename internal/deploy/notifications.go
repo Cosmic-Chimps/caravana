@@ -17,9 +17,11 @@ const notificationVariablePrefix = "caravana/notifications/"
 
 // NotificationVariablePath is the Nomad Variable that holds the secrets of the
 // channel with this ID: "caravana/notifications/nch_0123456789ab". Its items
-// depend on the kind of channel: "url" for Slack, Discord and ntfy (the topic
-// URL), "token" for ntfy when it has one and for Telegram (the bot token),
-// "password" for an email channel that logs in, and "signing_secret" for a webhook.
+// depend on the kind of channel: "url" for Slack, Discord, Teams, Mattermost and
+// ntfy (the whole address), "token" for ntfy when it has one, for Telegram (the
+// bot token), for Gotify (the application token) and for Pushover (the API
+// token), "user_key" for Pushover, "password" for an email channel that logs in,
+// and "signing_secret" for a webhook.
 func NotificationVariablePath(channelID string) string {
 	return notificationVariablePrefix + channelID
 }

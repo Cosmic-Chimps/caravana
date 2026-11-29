@@ -1,0 +1,4 @@
+POST https://prod-12.westeurope.logic.azure.com:443/workflows/sentinelteamsflow/triggers/manual/paths/invoke?sig=SENTINELTEAMSSIG
+Content-Type: application/json
+
+{"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","contentUrl":null,"content":{"$schema":"http://adaptivecards.io/schemas/adaptive-card.json","type":"AdaptiveCard","version":"1.4","body":[{"type":"TextBlock","text":"Test message from Caravana","weight":"Bolder","size":"Medium","wrap":true},{"type":"TextBlock","text":"If you can read this, the channel \"ops\" is set up.","wrap":true}],"actions":[{"type":"Action.OpenUrl","title":"Open in Caravana","url":"https://caravana.example.com/settings/notifications"}]}}]}

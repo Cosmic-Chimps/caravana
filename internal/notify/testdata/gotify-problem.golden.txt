@@ -1,0 +1,5 @@
+POST https://push.example.com/gotify/message
+Content-Type: application/json
+X-Gotify-Key: AsentinelGotifyTok
+
+{"title":"kuma: the backup of uptime-kuma failed","message":"The volume backup at 03:00 UTC failed.\nDetail: upload of data: Failed to rcat: <timeout> & more","priority":8,"extras":{"client::notification":{"click":{"url":"https://caravana.example.com/apps/kuma/backups"}}}}

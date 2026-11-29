@@ -117,12 +117,22 @@ type appearanceForm struct {
 
 // setRow is the label and hint of a setting row, and the input the label is for
 // ("" when it labels no single input).
-type setRow struct{ Label, Hint, For, Class string }
+type setRow struct {
+	Label, Hint, For, Class string
+	// Hints are sentences drawn instead of Hint, each with its own class and an id suffix (Key).
+	Hints []urlHint
+}
 
 // srowFor is the template function {{srow "Label" "Hint" "input-id"}}, with an
 // optional class for the row ({{srow "Label" "Hint" "input-id" "cv-nf-email"}}).
 func srowFor(label, hint, forID string, class ...string) setRow {
 	return setRow{Label: label, Hint: hint, For: forID, Class: strings.Join(class, " ")}
+}
+
+// srowHintsFor is {{srowHints "Label" "input-id" "class" hints}}: a row with several hints, of
+// which the stylesheet shows the one that fits (the add form's URL row).
+func srowHintsFor(label, forID, class string, hints []urlHint) setRow {
+	return setRow{Label: label, For: forID, Class: class, Hints: hints}
 }
 
 // showSettings answers GET /settings: Account.
@@ -260,6 +270,15 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, entry st
 		data.Dest = destinationSection(now, facts, states[entryBackupStorage], data.Dest)
 	case entryNotifications:
 		data.Notifications = notificationsSection(now, facts, states[entryNotifications], data.Notifications)
+		load, err := s.loadAlertsSection(r.Context(), data.Notifications.Load)
+		if err != nil {
+			s.serverError(w, r, "read the server load settings", err)
+			return
+		}
+		data.Notifications.Load = load
+		if len(load.Errors) > 0 {
+			status = http.StatusUnprocessableEntity
+		}
 	case entryCertificates:
 		cert, err := s.certificatesSection(r.Context(), now, facts, data.Certificates)
 		if err != nil {

@@ -1,0 +1,4 @@
+POST https://api.pushover.net/1/messages.json
+Content-Type: application/x-www-form-urlencoded
+
+message=caravana+0.16.0+is+out.+You+run+0.15.0.&priority=0&title=New+release%3A+caravana+0.16.0&token=asentinelpushovertoken000000000&url=https%3A%2F%2Fgithub.com%2FCosmic-Chimps%2Fcaravana%2Freleases%2Ftag%2Fv0.16.0&url_title=Open+in+Caravana&user=usentinelpushoveruserkey0000000

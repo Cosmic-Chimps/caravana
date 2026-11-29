@@ -147,7 +147,15 @@ const SCREENS = {
   monitoring: { path: `/monitoring?${SHOP}`, ready: 'main', h: 1280 },
   'settings-registries': { path: '/settings/registries', ready: 'main', h: 900 },
   'settings-backup-storage': { path: '/settings/backup-storage', ready: 'main', h: 1180 },
-  'settings-notifications': { path: '/settings/notifications', ready: 'main', h: 1040 },
+  'settings-notifications': { path: '/settings/notifications', ready: 'main', h: 1900, clip: ['section[aria-labelledby="channels-heading"]'] },
+  'settings-notifications-load': { path: '/settings/notifications', ready: '#alerts', h: 1900, clip: ['#alerts'] },
+  'settings-notifications-add': {
+    path: '/settings/notifications', ready: '#add', h: 1900, clip: ['#add'],
+    steps: async (page) => {
+      await page.locator('#notify-add-kind').selectOption('gotify');
+      await page.locator('#notify-add-gotifyUrl').waitFor({ state: 'visible' });
+    },
+  },
   'settings-tokens': { path: '/settings/tokens', ready: 'main', h: 1220 },
   'settings-people': { path: '/settings/people', ready: 'main' },
   'settings-sign-in': { path: '/settings/sign-in', ready: 'main', h: 870 },

@@ -1,0 +1,4 @@
+POST https://api.pushover.net/1/messages.json
+Content-Type: application/x-www-form-urlencoded
+
+message=shop--staging--web%27s+deploy+v4+is+healthy%2C+started+by+the+API.%0AFrom+CI%3A+abc1234+on+main+by+ana%2C+run+https%3A%2F%2Fgithub.com%2Facme%2Fshop%2Factions%2Fruns%2F212&priority=0&title=shop--staging--web%3A+deployed+v4&token=asentinelpushovertoken000000000&url=https%3A%2F%2Fcaravana.example.com%2Fapps%2Fshop--staging--web%2Fdeployments%23deployment-dep_5c4d3e&url_title=Open+in+Caravana&user=usentinelpushoveruserkey0000000

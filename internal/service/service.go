@@ -78,6 +78,7 @@ type Service struct {
 	runningVersion string        // the running Caravana's version; empty (tests) records no version event
 	resolveAfter   time.Duration // how long a problem must be gone before "resolved" is sent
 	notifyClient   *http.Client  // what deliveries go through; tests may replace it
+	pushoverAPI    string        // Pushover's server; empty is Pushover's own (tests point it at a fake)
 	notifyGap      time.Duration // between two checks of the needs-you list, see notifier.go
 	senderGap      time.Duration // between two looks for due deliveries, see sender.go
 	queue          *deliveryQueue

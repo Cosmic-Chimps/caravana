@@ -47,6 +47,7 @@
   <div class="cv-setrow-text">
     {{if .For}}<label class="cv-setrow-label" for="{{.For}}">{{.Label}}</label>{{else}}<span class="cv-setrow-label">{{.Label}}</span>{{end}}
     {{with .Hint}}<p class="cv-setrow-hint" id="{{$.For}}-hint">{{.}}</p>{{end}}
+    {{range .Hints}}<p class="cv-setrow-hint {{.Class}}" id="{{$.For}}-hint-{{.Key}}">{{.Text}}</p>{{end}}
   </div>
   <div class="cv-setrow-ctl">{{end}}
 {{define "srow-close"}}</div>
@@ -1040,10 +1041,29 @@
   {{end}}
 </section>
 
+<section aria-labelledby="alerts-heading" class="cv-pgsec" id="alerts">
+  <h2 id="alerts-heading" class="cv-label">Server load</h2>
+  <p class="cv-foot">A server whose CPU or memory stays at or above its limit for 10 minutes is a problem on the needs-you list, and goes to every channel that sends problems. It clears when the reading falls 5 points under the limit.</p>
+  {{with .Load}}
+  {{if .Saved}}<div role="status" class="cv-notice"><span class="cv-mark cv-mark-healthy" aria-hidden="true"></span><span>Saved. The new limits apply at the next check.</span></div>{{end}}
+  <form method="post" action="/settings/notifications/alerts" class="cv-panel" autocomplete="off">
+    {{range .Inputs}}
+    {{$id := .ID}}
+    {{template "srow-open" (srow .Label .Hint .ID)}}
+    <span class="cv-field cv-field-box cv-field-mono"><input class="cv-field-input" id="{{.ID}}" type="text" inputmode="numeric" name="{{.Name}}" value="{{.Value}}" spellcheck="false"{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error" autofocus{{else}} aria-describedby="{{.ID}}-hint"{{end}}><span class="cv-affix cv-affix-suf">%</span></span>
+    {{with .Error}}<span id="{{$id}}-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{.}}</span></span>{{end}}
+    {{template "srow-close"}}
+    {{end}}
+    <div class="cv-setrow"><div class="cv-setrow-text"></div><div class="cv-setrow-ctl"><button type="submit" class="cv-btn cv-btn-primary cv-btn-sm">Save limits</button></div></div>
+  </form>
+  {{end}}
+</section>
+
 <form method="post" action="/settings/notifications" id="add" class="cv-panel" autocomplete="off">
   <h2 class="cv-label cv-addhead">Add a channel</h2>
   {{template "notify-rows" (notifyForm .Add "notify-add" false "" false)}}
 </form>
+
 {{end}}
 {{end}}
 
@@ -1156,15 +1176,15 @@
 <input class="cv-field cv-field-mono" type="text" id="{{.Prefix}}-name" name="name" value="{{.Form.Name}}" placeholder="phone" maxlength="80" autocapitalize="off" spellcheck="false"{{with .Error "name"}} autofocus aria-invalid="true" aria-describedby="{{$.Prefix}}-name-error"{{end}}>
 {{with .Error "name"}}<span id="{{$.Prefix}}-name-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{.}}</span></span>{{end}}
 {{template "srow-close"}}
-{{template "srow-open" (srow "URL" .URLHint (print .Prefix "-url") "cv-nf-url")}}
-<input class="cv-field cv-field-mono" type="text" id="{{.Prefix}}-url" name="url" value="{{.Form.URL}}" autocapitalize="off" spellcheck="false" autocomplete="off"{{with .Error "url"}} autofocus aria-invalid="true" aria-describedby="{{$.Prefix}}-url-error"{{else}}{{if .URLHint}} aria-describedby="{{.Prefix}}-url-hint"{{end}}{{end}}>
+{{template "srow-open" (srowHints "URL" (print .Prefix "-url") "cv-nf-url" .URLHints)}}
+<input class="cv-field cv-field-mono" type="text" id="{{.Prefix}}-url" name="url" value="{{.Form.URL}}" autocapitalize="off" spellcheck="false" autocomplete="off"{{with .Error "url"}} autofocus aria-invalid="true" aria-describedby="{{$.Prefix}}-url-error"{{else}} aria-describedby="{{.URLHintIDs}}"{{end}}>
 {{with .Error "url"}}<span id="{{$.Prefix}}-url-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{.}}</span></span>{{end}}
 {{template "srow-close"}}
 {{template "srow-open" (srow "ntfy access token" .TokenHint (print .Prefix "-token") "cv-nf-ntfy")}}
 <input class="cv-field cv-field-mono" type="password" id="{{.Prefix}}-token" name="token" autocomplete="new-password"{{with .Error "token"}} autofocus aria-invalid="true" aria-describedby="{{$.Prefix}}-token-error"{{else}} aria-describedby="{{.Prefix}}-token-hint"{{end}}>
 {{with .Error "token"}}<span id="{{$.Prefix}}-token-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{.}}</span></span>{{end}}
 {{template "srow-close"}}
-{{/* The email and Telegram rows are drawn for every kind; the stylesheet hides the ones the
+{{/* The email, Telegram, Gotify and Pushover rows are drawn for every kind; the stylesheet hides the ones the
      selected kind doesn't use (a browser without :has() shows them all, and the server reads
      only the chosen kind's). */}}
 {{template "srow-open" (srow "Mail server" "A host name or IP address." (print .Prefix "-smtpHost") "cv-nf-email")}}
@@ -1197,6 +1217,24 @@
 {{template "srow-open" (srow "Bot API server" "Only if you run your own; leave empty for Telegram's." (print .Prefix "-apiUrl") "cv-nf-telegram")}}
 {{template "notify-input" (.Input "apiUrl" "text" .Form.APIURL "https://api.telegram.org")}}
 {{template "srow-close"}}
+{{template "srow-open" (srow "Server" "Your Gotify server's address, with its path if it has one, like https://example.com/gotify." (print .Prefix "-gotifyUrl") "cv-nf-gotify")}}
+{{template "notify-input" (.Input "gotifyUrl" "text" .Form.GotifyURL "https://gotify.example.com")}}
+{{template "srow-close"}}
+{{template "srow-open" (srow "Application token" (.AppTokenHint "The token of an application you made in Gotify.") (print .Prefix "-gotifyToken") "cv-nf-gotify")}}
+{{template "notify-input" (.Input "gotifyToken" "password" "" "")}}
+{{template "srow-close"}}
+{{template "srow-open" (srow "Priority" .GotifyPriorityHint (print .Prefix "-gotifyPriority") "cv-nf-gotify")}}
+{{template "notify-priority" (.Select "gotifyPriority" .GotifyPriorities)}}
+{{template "srow-close"}}
+{{template "srow-open" (srow "User or group key" .UserKeyHint (print .Prefix "-userKey") "cv-nf-pushover")}}
+{{template "notify-input" (.Input "userKey" "password" "" "")}}
+{{template "srow-close"}}
+{{template "srow-open" (srow "API token" (.AppTokenHint "The token of an application you made on pushover.net.") (print .Prefix "-pushoverToken") "cv-nf-pushover")}}
+{{template "notify-input" (.Input "pushoverToken" "password" "" "")}}
+{{template "srow-close"}}
+{{template "srow-open" (srow "Priority" .PushoverPriorityHint (print .Prefix "-pushoverPriority") "cv-nf-pushover")}}
+{{template "notify-priority" (.Select "pushoverPriority" .PushoverPriorities)}}
+{{template "srow-close"}}
 {{template "srow-open" (srow "Send" "" "")}}
 <fieldset class="cv-fieldset flex flex-col gap-2"{{with .Error "events"}} aria-invalid="true" aria-describedby="{{$.Prefix}}-events-error"{{end}}>
   <legend class="sr-only">Send</legend>
@@ -1212,6 +1250,10 @@
 {{/* notify-input: one text, number or password input of an email or Telegram row, with the
      refusal that names it. Takes a notifyInput. A password input never has a value. */}}
 {{define "notify-input"}}<input class="cv-field cv-field-mono" type="{{.Type}}" id="{{.ID}}" name="{{.Name}}"{{if ne .Type "password"}} value="{{.Value}}"{{end}}{{with .Placeholder}} placeholder="{{.}}"{{end}}{{if eq .Type "number"}} min="1" max="65535"{{end}} autocapitalize="off" spellcheck="false" autocomplete="{{if eq .Type "password"}}new-password{{else}}off{{end}}"{{with .Err}} autofocus aria-invalid="true" aria-describedby="{{$.ID}}-error"{{end}}>
+{{with .Err}}<span id="{{$.ID}}-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{.}}</span></span>{{end}}{{end}}
+
+{{/* notify-priority: the priority select of a Gotify or Pushover channel. Takes a notifySelect. */}}
+{{define "notify-priority"}}<select class="cv-field cv-select" id="{{.ID}}" name="{{.Name}}"{{with .Err}} autofocus aria-invalid="true" aria-describedby="{{$.ID}}-error"{{end}}>{{range .Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
 {{with .Err}}<span id="{{$.ID}}-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{.}}</span></span>{{end}}{{end}}
 
 {{/* notify-security: the security select of an email channel. Takes a notifyFormView. */}}
@@ -1235,7 +1277,7 @@
     <input class="cv-field cv-field-mono" type="text" id="{{.Prefix}}-name" name="name" value="{{.Form.Name}}" placeholder="phone" maxlength="80" autocapitalize="off" spellcheck="false"{{with .Error "name"}} autofocus aria-invalid="true" aria-describedby="{{$.Prefix}}-name-error"{{end}}>
     {{with .Error "name"}}<span id="{{$.Prefix}}-name-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{.}}</span></span>{{end}}
   </label>
-  {{if and (ne .Kind "email") (ne .Kind "telegram")}}
+  {{if .UsesURL}}
   <label class="cv-fld min-w-[12rem] flex-[2]">
     <span class="cv-label">URL</span>
     <input class="cv-field cv-field-mono" type="text" id="{{.Prefix}}-url" name="url" value="{{.Form.URL}}" autocapitalize="off" spellcheck="false" autocomplete="off"{{with .Error "url"}} autofocus aria-invalid="true" aria-describedby="{{$.Prefix}}-url-error"{{else}}{{if .URLHint}} aria-describedby="{{.Prefix}}-url-hint"{{end}}{{end}}>
@@ -1264,6 +1306,18 @@
   <label class="cv-fld min-w-[12rem] flex-1"><span class="cv-label">Bot token</span>{{template "notify-input" (.Input "botToken" "password" "" "")}}<span class="cv-data-muted">{{.BotTokenHint}}</span></label>
 </div>
 <label class="cv-fld min-w-[12rem]"><span class="cv-label">Bot API server</span>{{template "notify-input" (.Input "apiUrl" "text" .Form.APIURL "https://api.telegram.org")}}<span class="cv-data-muted">Only if you run your own; leave empty for Telegram's.</span></label>
+{{else if eq .Kind "gotify"}}
+<div class="flex flex-wrap gap-4">
+  <label class="cv-fld min-w-[12rem] flex-[2]"><span class="cv-label">Server</span>{{template "notify-input" (.Input "gotifyUrl" "text" .Form.GotifyURL "https://gotify.example.com")}}</label>
+  <label class="cv-fld min-w-[12rem] flex-1"><span class="cv-label">Priority</span>{{template "notify-priority" (.Select "gotifyPriority" .GotifyPriorities)}}<span class="cv-data-muted">{{.GotifyPriorityHint}}</span></label>
+</div>
+<label class="cv-fld min-w-[12rem]"><span class="cv-label">Application token</span>{{template "notify-input" (.Input "gotifyToken" "password" "" "")}}<span class="cv-data-muted">{{.AppTokenHint ""}}</span></label>
+{{else if eq .Kind "pushover"}}
+<div class="flex flex-wrap gap-4">
+  <label class="cv-fld min-w-[12rem] flex-1"><span class="cv-label">User or group key</span>{{template "notify-input" (.Input "userKey" "password" "" "")}}<span class="cv-data-muted">{{.UserKeyHint}}</span></label>
+  <label class="cv-fld min-w-[12rem] flex-1"><span class="cv-label">API token</span>{{template "notify-input" (.Input "pushoverToken" "password" "" "")}}<span class="cv-data-muted">{{.AppTokenHint ""}}</span></label>
+</div>
+<label class="cv-fld min-w-[12rem]"><span class="cv-label">Priority</span>{{template "notify-priority" (.Select "pushoverPriority" .PushoverPriorities)}}<span class="cv-data-muted">{{.PushoverPriorityHint}}</span></label>
 {{end}}
 {{if or (not .Editing) (eq .Kind "ntfy")}}
 <label class="cv-fld min-w-[12rem]">

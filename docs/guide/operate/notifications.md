@@ -4,7 +4,7 @@ Caravana tells you when something needs you, so you don't have to keep the conso
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/settings-notifications-dark.png">
-  <img alt="Settings, Notifications: two channels, a Slack one and an ntfy one, each with its last delivery and its Send a test, Pause, Edit and Remove buttons." src="../../images/settings-notifications-light.png" width="760">
+  <img alt="The Channels list of Settings, Notifications: a Gotify channel, an ntfy channel and a Microsoft Teams channel, each with its masked address, what it sends, when it last sent, and its Send a test, Pause, Edit and Remove buttons." src="../../images/settings-notifications-light.png" width="640">
 </picture>
 
 ## What is sent
@@ -20,6 +20,11 @@ A channel gets only the events ticked in its form: **Problems (opened and resolv
 
 Open **Settings › Notifications** and use **Add a channel**. Choose a **Kind**, give it a **Name** (for example `phone`) and tick what it should **Send**.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/settings-notifications-add-dark.png">
+  <img alt="The Add a channel form with Kind set to Gotify: Name, Server, Application token, Priority at 8 high (default), the Send checkboxes with Problems (opened and resolved) and Failed deploys ticked, and the Add channel button." src="../../images/settings-notifications-add-light.png" width="640">
+</picture>
+
 | Kind | What you enter | What you get |
 | --- | --- | --- |
 | **ntfy** | **URL**: the topic URL, like `https://ntfy.sh/my-topic`. **ntfy access token**: only for a protected topic. | A push message with a title, a priority and a link to the console when Caravana knows its address. |
@@ -28,10 +33,18 @@ Open **Settings › Notifications** and use **Add a channel**. Choose a **Kind**
 | **Webhook** | **URL**: where Caravana posts signed JSON. | The event as JSON, signed. See below. |
 | **Email** | **Mail server** and **Port**, **Security**, **User name** and **Password** if the server needs a login, **From** (one address) and **To** (one to ten addresses, separated by commas, spaces or line breaks). | A message with a plain-text part and an HTML part. |
 | **Telegram** | **Chat ID** (a number like `-1001234567890`, or a public channel's `@name`) and **Bot token** (the one BotFather gave). **Bot API server** only if you run your own. | A plain-text message. |
+| **Microsoft Teams** | **URL**: the address of a Workflows flow that starts with "When a Teams webhook request is received" and posts to a channel. In Teams, open the channel's **More options (…)**, choose **Workflows** and pick the template **Send webhook alerts to a channel** (Microsoft's name for it as of writing). It is an `https` address. | A card with a bold title, the text and an **Open in Caravana** button when Caravana knows its address. |
+| **Mattermost** | **URL**: an incoming webhook URL (in Mattermost, **Integrations › Incoming Webhooks**). | A short text message with the title in bold. |
+| **Gotify** | **Server**: your Gotify server's address, with its path if it has one, like `https://example.com/gotify`. **Application token**: the token of an application you made in Gotify. **Priority**, from 0 to 10 (8 by default). | A push message; tapping it opens the console when Caravana knows its address. |
+| **Pushover** | **User or group key** (on your Pushover dashboard) and **API token** (the token of an application you made on pushover.net), both 30 letters and digits. **Priority**, from -2 to 1 (1 by default). | A push message with an **Open in Caravana** link when Caravana knows its address. |
 
 For email, **Security** is **STARTTLS (port 587)**, **TLS (port 465)** or **None, for a mail server on this host**. A login is only sent over TLS or to a server on the same host, and **None** is accepted only for a mail server on this host (localhost or a loopback address).
 
-A Slack or Discord URL, an ntfy topic, tokens and passwords are secrets: Caravana stores them in Nomad's secret store, never shows them again, and an empty field in Edit keeps the saved one. A webhook's address is shown in full.
+### Priorities of Gotify and Pushover
+
+The **Priority** you choose is the one used for what needs you: problems (opened or worsened), failed deploys and the test message. Resolved problems, successful deploys and new releases are sent at 4 or lower on Gotify (a sound, but no pop-up or vibration on Android) and at 0 or lower on Pushover (normal: silent during your quiet hours). Pushover's priority 2 (emergency) is not offered: it needs a retry and an expiry that Caravana doesn't send. For Pushover, Caravana cuts a title to 250 characters and a message to 1,024, Pushover's limits, and leaves out a link longer than 512.
+
+A Slack, Discord, Teams or Mattermost URL, an ntfy topic, tokens, a Pushover user key and passwords are secrets: Caravana stores them in Nomad's secret store, never shows them again, and an empty field in Edit keeps the saved one. A Pushover channel shows only the start and end of its user key (`user u…4f2a`) and a Teams channel only the host of its URL. A webhook's address and a Gotify server's address are shown in full.
 
 ## Send a test
 
@@ -94,7 +107,24 @@ The body is one JSON object. Some fields are always there: `id`, `type`, `title`
 }
 ```
 
-`title` and `text` are the console's own wording. A `detail` field, when there is one, is the raw reason (the registry's or Nomad's message). (The body is sent as a single line; it is laid out here to read.) For a problem, `kind` is the needs-you kind (`deploy_failed`, `backup_failed`, `disk_nearly_full` and so on) and some kinds add their own fields (`schedule` and `exitCode`, `domain`, `server`, `mount`, `destination`, and others). Receivers should accept kinds and fields they don't know. The full list is the `NotificationEvent` schema in [`api/openapi.yaml`](https://github.com/Cosmic-Chimps/caravana/blob/main/api/openapi.yaml).
+`title` and `text` are the console's own wording. A `detail` field, when there is one, is the raw reason (the registry's or Nomad's message). (The body is sent as a single line; it is laid out here to read.) For a problem, `kind` is the needs-you kind (`deploy_failed`, `backup_failed`, `disk_nearly_full` and so on) and some kinds add their own fields (`schedule` and `exitCode`, `domain`, `server`, `mount`, `destination`, `threshold`, and others). Receivers should accept kinds and fields they don't know. The full list is the `NotificationEvent` schema in [`api/openapi.yaml`](https://github.com/Cosmic-Chimps/caravana/blob/main/api/openapi.yaml).
+
+## Server load
+
+A server whose CPU or memory stays near its limit is a problem on the [needs-you list](monitoring.md#the-needs-you-list), so a channel with **Problems (opened and resolved)** ticked is told about it: "The CPU on one has been at 94% for 12 minutes (limit 90%)." It is a warning, and one item is open at a time for each server and each of CPU and memory.
+
+Under the channels, **Server load** sets the limits: **CPU** and **Memory**, each from 50 to 99 percent (90 by default), then **Save limits**. There is no switch to turn them off; 99 is the quietest. Memory is what the operating system counts as in use, once free, buffer and cache memory are taken out.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/settings-notifications-load-dark.png">
+  <img alt="The Server load section of Settings, Notifications: CPU at 90 percent and Memory at 90 percent, each with its range of 50 to 99, and the Save limits button." src="../../images/settings-notifications-load-light.png" width="640">
+</picture>
+
+- The item opens when the readings have been at or above the limit for 10 minutes, with none under it in between. If Caravana or its sampler was down for more than 3 minutes, the 10 minutes start again.
+- It stays open while the readings are at or above the limit less 5 points, and closes at the first reading under that. A load that wobbles around the line sends one "opened", not many.
+- A server whose readings are older than 5 minutes isn't judged: its item is neither opened nor resolved.
+
+A change of the limits applies at the next check; there is nothing to restart. Only admins can change them. The same limits are `GET` and `PUT /v1/alerts/settings`.
 
 ## Timing, and links in messages
 

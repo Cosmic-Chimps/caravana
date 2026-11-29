@@ -532,6 +532,27 @@ func TestAuditNotesCleanupsAndOrphans(t *testing.T) {
 	if n := len(noted(t, e.store, func() { _, _ = e.svc.PutCleanupSettings(ctx, false, 99) })); n != 0 {
 		t.Errorf("a refused setting wrote %d entries", n)
 	}
+
+	// The server load thresholds are an installation setting too.
+	got = notedOne(t, e.store, func() {
+		if _, err := e.svc.PutLoadAlertSettings(ctx, store.LoadAlertSettings{CPUPercent: 80, MemoryPercent: 90}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	wantEntry(t, got, audit.ActionUpdated, audit.KindSettings, "alerts")
+	if c := change(got.Changes, "cpuPercent"); c == nil || c.From != "90" || c.To != "80" || change(got.Changes, "memoryPercent") != nil {
+		t.Errorf("load settings = %v", changePaths(got.Changes))
+	}
+	if n := len(noted(t, e.store, func() {
+		_, _ = e.svc.PutLoadAlertSettings(ctx, store.LoadAlertSettings{CPUPercent: 80, MemoryPercent: 90})
+	})); n != 0 {
+		t.Errorf("the same load settings wrote %d entries", n)
+	}
+	if n := len(noted(t, e.store, func() {
+		_, _ = e.svc.PutLoadAlertSettings(ctx, store.LoadAlertSettings{CPUPercent: 80, MemoryPercent: 100})
+	})); n != 0 {
+		t.Errorf("a refused load setting wrote %d entries", n)
+	}
 }
 
 func TestAuditNotesBuildAndScanSettings(t *testing.T) {

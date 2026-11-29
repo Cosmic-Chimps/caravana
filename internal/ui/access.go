@@ -540,6 +540,7 @@ var consoleAccess = map[string]accessRule{
 	"POST /settings/secret-providers/test":             admin(),
 	"POST /settings/secret-providers/remove":           admin(),
 	"POST /settings/notifications":                     admin(),
+	"POST /settings/notifications/alerts":              admin(),
 	"POST /settings/notifications/{id}":                admin(),
 	"POST /settings/notifications/{id}/test":           admin(),
 	"POST /settings/notifications/{id}/secret":         admin(),

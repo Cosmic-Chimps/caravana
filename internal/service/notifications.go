@@ -20,8 +20,9 @@ import (
 )
 
 // Notification channels (feature 018). SQLite keeps what the console shows;
-// the secret parts (a Slack, Discord or ntfy URL, an ntfy or Telegram token, an
-// SMTP password, a webhook's signing secret) live in a Nomad Variable (package
+// the secret parts (a Slack, Discord, Teams, Mattermost or ntfy URL, an ntfy,
+// Telegram, Gotify or Pushover token, a Pushover user key, an SMTP password, a
+// webhook's signing secret) live in a Nomad Variable (package
 // deploy), written before the row that lists the channel, so a listed channel
 // always has what it needs.
 
@@ -37,8 +38,9 @@ var NotificationEvents = []string{EventProblems, EventDeployFailed, EventDeployS
 
 // The items of a channel's secret variable.
 const (
-	secretURL           = "url"            // slack, discord and ntfy: the whole URL
-	secretToken         = "token"          // ntfy: the access token; telegram: the bot token
+	secretURL           = "url"            // slack, discord, teams, mattermost and ntfy: the whole URL
+	secretToken         = "token"          // ntfy: the access token; telegram: the bot token; gotify: the application token; pushover: the API token
+	secretUserKey       = "user_key"       // pushover: the user or group key
 	secretSigningSecret = "signing_secret" // webhook
 )
 
@@ -51,13 +53,17 @@ var ErrNotAWebhook = errors.New("only a webhook channel has a signing secret")
 
 // NotificationChannel is a channel as the console and the API show it: no
 // secret, only whether one is set. HasToken is whether an ntfy token or an SMTP
-// password is set; it is always true for Telegram, which can't work without its
-// bot token. Email and Telegram carry their settings, decoded from the row.
+// password is set; it is always true for Telegram, Gotify and Pushover, which
+// can't work without their token. The kinds with settings (email, Telegram,
+// Gotify, Pushover) carry them, decoded from the row; a Gotify's priority is
+// always set.
 type NotificationChannel struct {
 	store.NotificationChannel
 	HasToken bool
 	Email    *EmailSettings
 	Telegram *TelegramSettings
+	Gotify   *GotifySettings
+	Pushover *PushoverSettings
 }
 
 // channelView is the view of a stored channel: the row with its settings read.
@@ -70,39 +76,56 @@ func channelView(row store.NotificationChannel, hasToken bool) NotificationChann
 	case notify.KindTelegram:
 		v.Telegram = settings.Telegram
 		v.HasToken = true
+	case notify.KindGotify:
+		v.Gotify = settings.Gotify
+		v.HasToken = true
+	case notify.KindPushover:
+		v.Pushover = settings.Pushover
+		v.HasToken = true
 	}
 	return v
 }
 
-// NotificationChannelInput is what adding a channel takes. Token is the access
-// token of an ntfy channel (optional) or the bot token of a Telegram one
-// (required). Email and Password are for an email channel (the password is
-// optional), Telegram for a Telegram one; an email or Telegram channel has no URL.
+// NotificationChannelInput is what adding a channel takes. URL is the address of
+// a webhook, Slack, Discord, Teams, Mattermost or ntfy channel. Token is the
+// access token of an ntfy channel (optional), the bot token of a Telegram one,
+// the application token of a Gotify one or the API token of a Pushover one
+// (required for those). Email and Password are for an email channel (the
+// password is optional), Telegram for a Telegram one, Gotify for a Gotify one
+// (its server and priority), Pushover and UserKey for a Pushover one; those
+// kinds have no URL.
 type NotificationChannelInput struct {
 	Kind     string
 	Name     string
 	URL      string
 	Token    string
 	Password string
+	UserKey  string
 	Email    *EmailSettings
 	Telegram *TelegramSettings
+	Gotify   *GotifySettings
+	Pushover *PushoverSettings
 	Events   []string
 	Paused   bool
 }
 
 // NotificationChannelPatch is what editing a channel takes; a nil field keeps
-// the stored value. Token set to "" removes the ntfy token; a Telegram channel
-// can't lose its bot token, so "" is refused there. Password set to "" removes
-// the SMTP password. Email and Telegram replace the channel's settings whole. URL
-// may not be empty: leave it nil to keep the address (which for Slack, Discord
-// and ntfy is the secret and is never shown).
+// the stored value. Token set to "" removes the ntfy token; a Telegram, Gotify or
+// Pushover channel can't lose its token, so "" is refused there, and so is an
+// empty UserKey. Password set to "" removes the SMTP password. Email, Telegram,
+// Gotify and Pushover replace the channel's settings whole. URL may not be
+// empty: leave it nil to keep the address (which for Slack, Discord, Teams,
+// Mattermost and ntfy is the secret and is never shown).
 type NotificationChannelPatch struct {
 	Name     *string
 	URL      *string
 	Token    *string
 	Password *string
+	UserKey  *string
 	Email    *EmailSettings
 	Telegram *TelegramSettings
+	Gotify   *GotifySettings
+	Pushover *PushoverSettings
 	Events   *[]string
 	Paused   *bool
 }
@@ -149,8 +172,8 @@ func (s *Service) NotificationChannels(ctx context.Context) ([]NotificationChann
 }
 
 // CreateNotificationChannel adds a channel. Errors are *app.FieldError naming
-// "kind", "name", "url", "token", "password", "email.…", "telegram.…" or
-// "events", or the secret store's.
+// "kind", "name", "url", "token", "password", "userKey", "email.…", "telegram.…",
+// "gotify.…", "pushover.…" or "events", or the secret store's.
 func (s *Service) CreateNotificationChannel(ctx context.Context, in NotificationChannelInput) (CreatedNotificationChannel, error) {
 	if !slices.Contains(notify.Kinds, in.Kind) {
 		return CreatedNotificationChannel{}, app.NewFieldError("kind", "must be one of: %s", strings.Join(notify.Kinds, ", "))
@@ -197,6 +220,32 @@ func (s *Service) CreateNotificationChannel(ctx context.Context, in Notification
 		settings.Telegram = &telegram
 		shown = telegramAddress(telegram)
 		secrets[secretToken] = in.Token
+	case notify.KindGotify:
+		if err := checkGotifyToken(in.Token); err != nil {
+			return CreatedNotificationChannel{}, err
+		}
+		gotify, err := checkGotify(*in.Gotify)
+		if err != nil {
+			return CreatedNotificationChannel{}, err
+		}
+		settings.Gotify = &gotify
+		shown = gotify.ServerURL
+		secrets[secretToken] = in.Token
+	case notify.KindPushover:
+		if err := checkPushoverToken(in.Token); err != nil {
+			return CreatedNotificationChannel{}, err
+		}
+		if err := checkPushoverUserKey(in.UserKey); err != nil {
+			return CreatedNotificationChannel{}, err
+		}
+		pushover, err := checkPushover(*in.Pushover)
+		if err != nil {
+			return CreatedNotificationChannel{}, err
+		}
+		settings.Pushover = &pushover
+		shown = pushoverAddress(in.UserKey)
+		secrets[secretToken] = in.Token
+		secrets[secretUserKey] = in.UserKey
 	default:
 		address, err := channelURL(in.Kind, in.URL)
 		if err != nil {
@@ -204,7 +253,7 @@ func (s *Service) CreateNotificationChannel(ctx context.Context, in Notification
 		}
 		shown = shownAddress(in.Kind, address)
 		switch in.Kind {
-		case notify.KindSlack, notify.KindDiscord:
+		case notify.KindSlack, notify.KindDiscord, notify.KindTeams, notify.KindMattermost:
 			secrets[secretURL] = address
 		case notify.KindNtfy:
 			secrets[secretURL] = address
@@ -241,28 +290,81 @@ func (s *Service) CreateNotificationChannel(ctx context.Context, in Notification
 	return CreatedNotificationChannel{NotificationChannel: channelView(row, hasToken), SigningSecret: signing}, nil
 }
 
+// kindFields says which fields each kind of channel takes besides its name and events; an input
+// that carries another is refused naming it. The fields are "url", "token", "password", "userKey",
+// "email", "telegram", "gotify" and "pushover".
+var kindFields = map[string][]string{
+	notify.KindWebhook:    {"url"},
+	notify.KindSlack:      {"url"},
+	notify.KindDiscord:    {"url"},
+	notify.KindTeams:      {"url"},
+	notify.KindMattermost: {"url"},
+	notify.KindNtfy:       {"url", "token"},
+	notify.KindEmail:      {"email", "password"},
+	notify.KindTelegram:   {"telegram", "token"},
+	notify.KindGotify:     {"gotify", "token"},
+	notify.KindPushover:   {"pushover", "token", "userKey"},
+}
+
+// The kinds that take the field, for the messages of a refusal.
+var fieldKinds = map[string]string{
+	"url":      "a webhook, Slack, Discord, Teams, Mattermost or ntfy",
+	"token":    "an ntfy, Telegram, Gotify or Pushover",
+	"password": "an email",
+	"userKey":  "a Pushover",
+	"email":    "an email",
+	"telegram": "a Telegram",
+	"gotify":   "a Gotify",
+	"pushover": "a Pushover",
+}
+
 // checkKindFields refuses an input that carries a field of another kind, naming
-// it, so a form that sent too much (or the wrong thing) is told at once. It
-// checks which fields are present, not their values.
+// it, so a form that sent too much (or the wrong thing) is told at once, and one
+// that left out what its kind needs. It checks which fields are present, not
+// their values.
 func checkKindFields(in NotificationChannelInput) error {
-	email, telegram := in.Kind == notify.KindEmail, in.Kind == notify.KindTelegram
-	switch {
-	case (email || telegram) && strings.TrimSpace(in.URL) != "":
-		return app.NewFieldError("url", "is not used by an email or a Telegram channel")
-	case email && in.Email == nil:
-		return app.NewFieldError("email", "is required for an email channel")
-	case !email && in.Email != nil:
-		return app.NewFieldError("email", "is only for an email channel")
-	case !email && in.Password != "":
-		return app.NewFieldError("password", "is only for an email channel")
-	case telegram && in.Telegram == nil:
-		return app.NewFieldError("telegram", "is required for a Telegram channel")
-	case !telegram && in.Telegram != nil:
-		return app.NewFieldError("telegram", "is only for a Telegram channel")
-	case in.Token != "" && in.Kind != notify.KindNtfy && !telegram:
-		return app.NewFieldError("token", "is only for an ntfy or a Telegram channel")
+	present := map[string]bool{
+		"url": strings.TrimSpace(in.URL) != "", "token": in.Token != "", "password": in.Password != "", "userKey": in.UserKey != "",
+		"email": in.Email != nil, "telegram": in.Telegram != nil, "gotify": in.Gotify != nil, "pushover": in.Pushover != nil,
+	}
+	return checkFields(in.Kind, present, true)
+}
+
+// checkFields refuses the fields that are present and not the kind's; with
+// required, it refuses a settings object the kind needs and is missing.
+func checkFields(kind string, present map[string]bool, required bool) error {
+	allowed := kindFields[kind]
+	for _, f := range []string{"url", "email", "telegram", "gotify", "pushover", "password", "userKey", "token"} {
+		if present[f] && !slices.Contains(allowed, f) {
+			if f == "url" {
+				return app.NewFieldError(f, "is not used by %s channel", fieldKindOf(kind))
+			}
+			return app.NewFieldError(f, "is only for %s channel", fieldKinds[f])
+		}
+	}
+	if required {
+		for _, f := range []string{"email", "telegram", "gotify", "pushover"} {
+			if slices.Contains(allowed, f) && !present[f] {
+				return app.NewFieldError(f, "is required for %s channel", fieldKinds[f])
+			}
+		}
 	}
 	return nil
+}
+
+// fieldKindOf names a kind with its article, for "is not used by …".
+func fieldKindOf(kind string) string {
+	switch kind {
+	case notify.KindEmail:
+		return "an email"
+	case notify.KindTelegram:
+		return "a Telegram"
+	case notify.KindGotify:
+		return "a Gotify"
+	case notify.KindPushover:
+		return "a Pushover"
+	}
+	return "a " + kind
 }
 
 // UpdateNotificationChannel changes what the patch names and keeps the rest. An
@@ -290,8 +392,8 @@ func (s *Service) UpdateNotificationChannel(ctx context.Context, id string, p No
 		row.Paused = *p.Paused
 	}
 
-	// The settings of an email or Telegram channel are replaced whole, and the
-	// address the list shows follows them.
+	// The settings of an email, Telegram, Gotify or Pushover channel are replaced
+	// whole, and the address the list shows follows them.
 	settings := decodeSettings(row.Settings)
 	if p.Email != nil {
 		email, err := checkEmail(*p.Email)
@@ -309,14 +411,29 @@ func (s *Service) UpdateNotificationChannel(ctx context.Context, id string, p No
 		settings.Telegram = &telegram
 		row.Address = telegramAddress(telegram)
 	}
-	if p.Email != nil || p.Telegram != nil {
+	if p.Gotify != nil {
+		gotify, err := checkGotify(*p.Gotify)
+		if err != nil {
+			return NotificationChannel{}, err
+		}
+		settings.Gotify = &gotify
+		row.Address = gotify.ServerURL
+	}
+	if p.Pushover != nil {
+		pushover, err := checkPushover(*p.Pushover)
+		if err != nil {
+			return NotificationChannel{}, err
+		}
+		settings.Pushover = &pushover
+	}
+	if p.Email != nil || p.Telegram != nil || p.Gotify != nil || p.Pushover != nil {
 		row.Settings = encodeSettings(settings)
 	}
 
 	// Work out the new secret items, if any change. The kinds that show whether
 	// a secret is set (ntfy, email) read them every time.
 	var items map[string]string
-	if p.URL != nil || p.Token != nil || p.Password != nil || row.Kind == notify.KindNtfy || row.Kind == notify.KindEmail {
+	if p.URL != nil || p.Token != nil || p.Password != nil || p.UserKey != nil || row.Kind == notify.KindNtfy || row.Kind == notify.KindEmail {
 		if items, err = s.deployer.NotificationSecret(ctx, id); err != nil {
 			return NotificationChannel{}, err
 		}
@@ -341,14 +458,30 @@ func (s *Service) UpdateNotificationChannel(ctx context.Context, id string, p No
 		}
 	}
 	if p.Token != nil {
-		if row.Kind == notify.KindTelegram {
-			if err := checkBotToken(*p.Token); err != nil {
-				return NotificationChannel{}, err
-			}
+		var err error
+		switch row.Kind {
+		case notify.KindTelegram:
+			err = checkBotToken(*p.Token)
+		case notify.KindGotify:
+			err = checkGotifyToken(*p.Token)
+		case notify.KindPushover:
+			err = checkPushoverToken(*p.Token)
+		}
+		if err != nil {
+			return NotificationChannel{}, err
 		}
 		items[secretToken] = *p.Token
 		changed = true
 		sent.token = *p.Token != ""
+	}
+	if p.UserKey != nil {
+		if err := checkPushoverUserKey(*p.UserKey); err != nil {
+			return NotificationChannel{}, err
+		}
+		items[secretUserKey] = *p.UserKey
+		row.Address = pushoverAddress(*p.UserKey)
+		changed = true
+		sent.userKey = true
 	}
 	if p.Password != nil {
 		if err := checkSMTPPassword(*p.Password); err != nil {
@@ -385,22 +518,21 @@ func (s *Service) UpdateNotificationChannel(ctx context.Context, id string, p No
 }
 
 // checkPatchFields refuses a patch that names a field of another kind than the
-// channel's, naming it.
+// channel's, naming it, and a token or user key set to nothing where the kind
+// can't work without it.
 func checkPatchFields(kind string, p NotificationChannelPatch) error {
-	isURLKind := kind != notify.KindEmail && kind != notify.KindTelegram
+	present := map[string]bool{
+		"url": p.URL != nil, "token": p.Token != nil, "password": p.Password != nil, "userKey": p.UserKey != nil,
+		"email": p.Email != nil, "telegram": p.Telegram != nil, "gotify": p.Gotify != nil, "pushover": p.Pushover != nil,
+	}
+	if err := checkFields(kind, present, false); err != nil {
+		return err
+	}
 	switch {
-	case p.URL != nil && !isURLKind:
-		return app.NewFieldError("url", "is not used by an email or a Telegram channel")
-	case p.Email != nil && kind != notify.KindEmail:
-		return app.NewFieldError("email", "is only for an email channel")
-	case p.Password != nil && kind != notify.KindEmail:
-		return app.NewFieldError("password", "is only for an email channel")
-	case p.Telegram != nil && kind != notify.KindTelegram:
-		return app.NewFieldError("telegram", "is only for a Telegram channel")
-	case p.Token != nil && kind != notify.KindNtfy && kind != notify.KindTelegram:
-		return app.NewFieldError("token", "is only for an ntfy or a Telegram channel")
-	case p.Token != nil && kind == notify.KindTelegram && *p.Token == "":
-		return app.NewFieldError("token", "is required for a Telegram channel")
+	case p.Token != nil && *p.Token == "" && kind != notify.KindNtfy:
+		return app.NewFieldError("token", "is required for %s channel", fieldKindOf(kind))
+	case p.UserKey != nil && *p.UserKey == "":
+		return app.NewFieldError("userKey", "is required for a Pushover channel")
 	}
 	return nil
 }
@@ -548,7 +680,20 @@ func (s *Service) notifyChannel(ctx context.Context, row store.NotificationChann
 		}
 		ch.ChatID = t.ChatID
 		ch.Secret = items[secretToken]
-	case notify.KindSlack, notify.KindDiscord, notify.KindNtfy:
+	case notify.KindGotify:
+		g := settings.Gotify
+		if g == nil || items[secretToken] == "" {
+			return notify.Channel{}, fmt.Errorf("the settings or the application token of channel %q are missing", row.Name)
+		}
+		ch.Address, ch.Secret, ch.Priority = g.ServerURL, items[secretToken], g.priority()
+	case notify.KindPushover:
+		p := settings.Pushover
+		if p == nil || items[secretToken] == "" || items[secretUserKey] == "" {
+			return notify.Channel{}, fmt.Errorf("the settings, the API token or the user key of channel %q are missing", row.Name)
+		}
+		ch.Address = s.pushoverAddress()
+		ch.Secret, ch.UserKey, ch.Priority = items[secretToken], items[secretUserKey], p.priority()
+	case notify.KindSlack, notify.KindDiscord, notify.KindNtfy, notify.KindTeams, notify.KindMattermost:
 		if items[secretURL] == "" {
 			return notify.Channel{}, fmt.Errorf("the address of channel %q is missing from the secret store", row.Name)
 		}
@@ -590,6 +735,9 @@ func channelURL(kind, raw string) (string, error) {
 	if err != nil {
 		return "", app.NewFieldError("url", "must be an absolute http or https URL")
 	}
+	if kind == notify.KindTeams && u.Scheme != "https" {
+		return "", app.NewFieldError("url", "must be an https URL: the one the Workflows webhook trigger gave")
+	}
 	if u.User != nil && (kind == notify.KindWebhook || kind == notify.KindNtfy) {
 		return "", app.NewFieldError("url", "must not hold a user name or password; an ntfy token has its own field")
 	}
@@ -624,15 +772,19 @@ func channelEvents(events []string) ([]string, error) {
 //	https://hooks.slack.com/services/T000/B000/XXXX → hooks.slack.com/services/T…/••••
 //	https://discord.com/api/webhooks/123/abc        → discord.com/api/webhooks/1…/••••
 //	https://ntfy.sh/my-topic                        → ntfy.sh/••••
+//	https://chat.example.com/hooks/abc123           → chat.example.com/hooks/a…/••••
+//	https://prod-12.logic.azure.com:443/workflows/… → prod-12.logic.azure.com:443/••••
+//
+// A webhook's and a Gotify server's address are shown whole: neither is a secret.
 func shownAddress(kind, address string) string {
-	if kind == notify.KindWebhook {
+	if kind == notify.KindWebhook || kind == notify.KindGotify {
 		return address
 	}
 	u, err := url.Parse(address)
 	if err != nil || u.Host == "" {
 		return "••••" // can't happen after channelURL; never show the raw text
 	}
-	if kind == notify.KindNtfy {
+	if kind == notify.KindNtfy || kind == notify.KindTeams {
 		return u.Host + "/••••"
 	}
 	path := strings.Trim(u.Path, "/")
@@ -640,8 +792,11 @@ func shownAddress(kind, address string) string {
 		return u.Host
 	}
 	anchor := "services"
-	if kind == notify.KindDiscord {
+	switch kind {
+	case notify.KindDiscord:
 		anchor = "webhooks"
+	case notify.KindMattermost:
+		anchor = "hooks"
 	}
 	segments := strings.Split(path, "/")
 	if i := slices.Index(segments, anchor); i >= 0 && i+1 < len(segments) && segments[i+1] != "" {

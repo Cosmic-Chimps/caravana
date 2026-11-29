@@ -1,0 +1,5 @@
+POST https://push.example.com/gotify/message
+Content-Type: application/json
+X-Gotify-Key: AsentinelGotifyTok
+
+{"title":"kuma: the backup of uptime-kuma is working again","message":"It has not been on the needs-you list for 5 minutes.","priority":4}

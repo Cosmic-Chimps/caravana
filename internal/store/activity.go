@@ -34,7 +34,7 @@ const (
 // (disk, OS updates) and its copies (out of memory, crash loops). ListActivity's
 // serverOnly keeps their problem events and drops the rest.
 var ServerProblemKinds = []string{
-	"disk_nearly_full", "os_reboot_required", "os_security_updates", // the host
+	"disk_nearly_full", "server_cpu_high", "server_memory_high", "os_reboot_required", "os_security_updates", // the host
 	"out_of_memory", "restarting", // the copies on it
 	"caravana_update_failed",                     // an update of Caravana that didn't go through (feature 030)
 	"server_down", "server_certificate_expiring", // a server of the cluster (feature 031)
@@ -46,7 +46,7 @@ var ServerProblemKinds = []string{
 // "needs you" row for the same event would say it twice. A "resolved" entry is listed for every
 // kind: nothing else says that the trouble is over.
 var OpenedProblemKinds = []string{
-	"disk_nearly_full", "unhealthy", "restarting", "out_of_memory",
+	"disk_nearly_full", "server_cpu_high", "server_memory_high", "unhealthy", "restarting", "out_of_memory",
 	"domain_dns_elsewhere", "domain_cert_expiring",
 	"os_reboot_required", "os_security_updates", "no_backup_destination",
 	"server_down", "server_certificate_expiring",

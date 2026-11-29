@@ -173,6 +173,21 @@ var diskNearlyFull = Event{
 	At:          fixedNow,
 }
 
+// serverLoad is a problem about a server's CPU (feature 031's servers): no app, the server's name, how
+// full it is and the line the owner set.
+var serverLoad = Event{
+	Type:        EventProblemOpened,
+	Kind:        "server_cpu_high",
+	Title:       "High CPU on fsn-2: 94%",
+	Text:        "The CPU on fsn-2 has been at 94% for 12 minutes (limit 90%).",
+	Server:      "fsn-2",
+	UsedPercent: 94.3,
+	Threshold:   90,
+	Level:       "warning",
+	URL:         "https://caravana.example.com/ops/servers/fsn-2",
+	At:          fixedNow,
+}
+
 // newRelease is a newer Caravana release (feature 027): not a problem, so the
 // title and the sentence are the whole message, and its link is the release's.
 var newRelease = Event{
@@ -197,6 +212,15 @@ var testMessage = Event{
 // sentinel the leak tests look for.
 var telegramChannel = Channel{Kind: KindTelegram, Address: DefaultTelegramAPI, ChatID: "-1001234567890",
 	Secret: "123456789:AAH-sentinel_telegram_token_XXXXXXXX"}
+
+// The Teams, Mattermost, Gotify and Pushover channels of the goldens. Their secrets are the
+// sentinels the leak tests in more_kinds_test.go look for.
+var (
+	teamsChannel      = Channel{Kind: KindTeams, Address: teamsURL}
+	mattermostChannel = Channel{Kind: KindMattermost, Address: mattermostURL}
+	gotifyChannel     = Channel{Kind: KindGotify, Address: "https://push.example.com/gotify", Secret: gotifyToken, Priority: 8}
+	pushoverChannel   = Channel{Kind: KindPushover, Address: DefaultPushoverAPI, Secret: pushoverToken, UserKey: pushoverUser, Priority: 1}
+)
 
 func TestRender(t *testing.T) {
 	tests := []struct {
@@ -229,6 +253,8 @@ func TestRender(t *testing.T) {
 		{"slack-disk", Channel{Kind: KindSlack, Address: "https://hooks.slack.com/services/T000/B000/XXXX", Secret: ""}, diskNearlyFull},
 		{"discord-disk", Channel{Kind: KindDiscord, Address: "https://discord.com/api/webhooks/123/abc", Secret: ""}, diskNearlyFull},
 		{"ntfy-disk", Channel{Kind: KindNtfy, Address: "https://ntfy.sh/my-topic", Secret: ""}, diskNearlyFull},
+		{"webhook-load", Channel{Kind: KindWebhook, Address: "https://hooks.example.com/caravana", Secret: "whsec_test"}, serverLoad},
+		{"ntfy-load", Channel{Kind: KindNtfy, Address: "https://ntfy.sh/my-topic", Secret: ""}, serverLoad},
 		{"webhook-release", Channel{Kind: KindWebhook, Address: "https://hooks.example.com/caravana", Secret: "whsec_test"}, newRelease},
 		{"slack-release", Channel{Kind: KindSlack, Address: "https://hooks.slack.com/services/T000/B000/XXXX", Secret: ""}, newRelease},
 		{"discord-release", Channel{Kind: KindDiscord, Address: "https://discord.com/api/webhooks/123/abc", Secret: ""}, newRelease},
@@ -238,6 +264,26 @@ func TestRender(t *testing.T) {
 		{"telegram-origin", telegramChannel, fromCI},
 		{"telegram-release", telegramChannel, newRelease},
 		{"telegram-own-server", Channel{Kind: KindTelegram, Address: "https://botapi.example.com/", ChatID: "@caravana_ops", Secret: "42:AAH-sentinel_telegram_token_XXXXXXXX"}, resolvedNoLink},
+		{"teams-test", teamsChannel, testMessage},
+		{"teams-problem", teamsChannel, backupFailed},
+		{"teams-origin", teamsChannel, fromCI},
+		{"teams-release", teamsChannel, newRelease},
+		{"teams-resolved", teamsChannel, resolvedNoLink},
+		{"mattermost-test", mattermostChannel, testMessage},
+		{"mattermost-problem", mattermostChannel, backupFailed},
+		{"mattermost-origin", mattermostChannel, fromCI},
+		{"mattermost-release", mattermostChannel, newRelease},
+		{"mattermost-resolved", mattermostChannel, resolvedNoLink},
+		{"gotify-test", gotifyChannel, testMessage},
+		{"gotify-problem", gotifyChannel, backupFailed},
+		{"gotify-origin", gotifyChannel, fromCI},
+		{"gotify-release", gotifyChannel, newRelease},
+		{"gotify-resolved", gotifyChannel, resolvedNoLink},
+		{"pushover-test", pushoverChannel, testMessage},
+		{"pushover-problem", pushoverChannel, backupFailed},
+		{"pushover-origin", pushoverChannel, fromCI},
+		{"pushover-release", pushoverChannel, newRelease},
+		{"pushover-resolved", pushoverChannel, resolvedNoLink},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -582,6 +628,27 @@ func TestRenderImageVulnerable(t *testing.T) {
 	for _, key := range []string{"package", "packageVersion", "fixedIn", "advisory", "severity", "image"} {
 		if strings.Contains(string(raw), `"`+key+`"`) {
 			t.Errorf("an event of another kind has %q: %s", key, raw)
+		}
+	}
+}
+
+func TestLoadSentence(t *testing.T) {
+	for _, tc := range []struct {
+		server, resource string
+		pct              float64
+		minutes          int
+		threshold        float64
+		want             string
+	}{
+		{"fsn-2", "CPU", 94.9, 12, 90, "The CPU on fsn-2 has been at 94% for 12 minutes (limit 90%)."},
+		{"", "memory", 91, 10, 90, "The server's memory has been at 91% for 10 minutes (limit 90%)."},
+		{"", "CPU", 80, 1, 80, "The server's CPU has been at 80% for 1 minute (limit 80%)."},
+		{"one", "CPU", 99, 119, 95, "The CPU on one has been at 99% for 119 minutes (limit 95%)."},
+		{"one", "CPU", 99, 120, 95, "The CPU on one has been at 99% for 2 hours (limit 95%)."},
+		{"one", "CPU", 99, 48 * 60, 95, "The CPU on one has been at 99% for 2 days (limit 95%)."},
+	} {
+		if got := LoadSentenceOn(tc.server, tc.resource, tc.pct, tc.minutes, tc.threshold); got != tc.want {
+			t.Errorf("LoadSentenceOn(%q, %q, %v, %d, %v) = %q, want %q", tc.server, tc.resource, tc.pct, tc.minutes, tc.threshold, got, tc.want)
 		}
 	}
 }

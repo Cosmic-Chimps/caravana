@@ -34,6 +34,11 @@ type attentionItemJSON struct {
 	UsedPercent *float64 `json:"usedPercent,omitempty"`
 	FreeBytes   *int64   `json:"freeBytes,omitempty"`
 	Level       string   `json:"level,omitempty"`
+	// server_cpu_high and server_memory_high: how full the server's CPU or memory is (usedPercent),
+	// the threshold the owner set, how long it has been at or above it as of the newest sample, and
+	// level (warning). server names the server when the cluster has more than one; there is no appId.
+	Threshold   *float64 `json:"threshold,omitempty"`
+	HeldMinutes *int     `json:"heldMinutes,omitempty"`
 	// server_down and server_certificate_expiring (feature 031): the server's name. The certificate
 	// kind's end is expiresAt above; the items have no appId.
 	Server string `json:"server,omitempty"`
@@ -63,6 +68,10 @@ func toAttentionItemJSON(it service.AttentionItem) attentionItemJSON {
 	if it.Kind == service.AttentionDiskNearlyFull {
 		out.Mount, out.Holds, out.Level, out.Server = it.Mount, it.Holds, string(it.Level), it.Server
 		out.UsedPercent, out.FreeBytes = &it.UsedPercent, &it.FreeBytes
+	}
+	if it.Kind == service.AttentionServerCPUHigh || it.Kind == service.AttentionServerMemoryHigh {
+		out.Server, out.Level = it.Server, string(it.Level)
+		out.UsedPercent, out.Threshold, out.HeldMinutes = &it.UsedPercent, &it.Threshold, &it.HeldMinutes
 	}
 	if it.Kind == service.AttentionServerDown || it.Kind == service.AttentionServerCertExpiring {
 		out.Server, out.Level = it.Server, string(it.Level) // failed for a server that is down, else warning

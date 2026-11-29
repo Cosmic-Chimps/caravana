@@ -1,0 +1,4 @@
+POST https://chat.example.com/hooks/sentinelmattermosthook
+Content-Type: application/json
+
+{"text":"**kuma: the backup of uptime-kuma failed**\nThe volume backup at 03:00 UTC failed.\nDetail: upload of data: Failed to rcat: <timeout> & more\nhttps://caravana.example.com/apps/kuma/backups"}

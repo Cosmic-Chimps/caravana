@@ -1,0 +1,4 @@
+POST https://api.pushover.net/1/messages.json
+Content-Type: application/x-www-form-urlencoded
+
+message=The+volume+backup+at+03%3A00+UTC+failed.%0ADetail%3A+upload+of+data%3A+Failed+to+rcat%3A+%3Ctimeout%3E+%26+more&priority=1&title=kuma%3A+the+backup+of+uptime-kuma+failed&token=asentinelpushovertoken000000000&url=https%3A%2F%2Fcaravana.example.com%2Fapps%2Fkuma%2Fbackups&url_title=Open+in+Caravana&user=usentinelpushoveruserkey0000000

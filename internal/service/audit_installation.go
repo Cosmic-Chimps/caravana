@@ -64,24 +64,24 @@ func channelResource(row store.NotificationChannel) audit.Resource {
 // channelSecrets says which of a channel's secrets are set (stored) or came with a request (sent): the
 // address of a Slack, Discord or ntfy channel, the token of an ntfy or Telegram channel, the password of an
 // email channel, the signing secret of a webhook. None is ever shown.
-type channelSecrets struct{ url, token, password, signing bool }
+type channelSecrets struct{ url, token, password, signing, userKey bool }
 
 func channelSecretsOf(items map[string]string) channelSecrets {
 	return channelSecrets{url: items[secretURL] != "", token: items[secretToken] != "",
-		password: items[secretPassword] != "", signing: items[secretSigningSecret] != ""}
+		password: items[secretPassword] != "", signing: items[secretSigningSecret] != "", userKey: items[secretUserKey] != ""}
 }
 
 // with is c plus what sent adds.
 func (c channelSecrets) with(sent channelSecrets) channelSecrets {
 	return channelSecrets{url: c.url || sent.url, token: c.token || sent.token,
-		password: c.password || sent.password, signing: c.signing || sent.signing}
+		password: c.password || sent.password, signing: c.signing || sent.signing, userKey: c.userKey || sent.userKey}
 }
 
 // channelAuditView is what a diff of a channel reads: the row (its address as the console shows it, masked
 // where the address is the secret) and one redacted leaf per secret.
 func channelAuditView(row store.NotificationChannel, stored, sent channelSecrets) map[string]any {
 	address := row.Address
-	if row.Kind != notify.KindWebhook && wholeURL(address) {
+	if row.Kind != notify.KindWebhook && row.Kind != notify.KindGotify && wholeURL(address) {
 		address = shownAddress(row.Kind, address)
 	}
 	m := map[string]any{"kind": row.Kind, "name": row.Name, "address": address, "events": row.Events, "paused": row.Paused}
@@ -93,7 +93,14 @@ func channelAuditView(row store.NotificationChannel, stored, sent channelSecrets
 		m["telegram"] = map[string]any{"chatId": settings.Telegram.ChatID, "apiUrl": settings.Telegram.APIURL}
 	}
 	secretIn(m, "secret", stored.url || stored.signing, sent.url || sent.signing)
+	if settings.Gotify != nil {
+		m["gotify"] = map[string]any{"serverUrl": settings.Gotify.ServerURL, "priority": settings.Gotify.priority()}
+	}
+	if settings.Pushover != nil {
+		m["pushover"] = map[string]any{"priority": settings.Pushover.priority()}
+	}
 	secretIn(m, "token", stored.token, sent.token)
+	secretIn(m, "userSecret", stored.userKey, sent.userKey)
 	secretIn(m, "password", stored.password, sent.password)
 	return m
 }

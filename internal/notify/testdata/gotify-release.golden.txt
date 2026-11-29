@@ -1,0 +1,5 @@
+POST https://push.example.com/gotify/message
+Content-Type: application/json
+X-Gotify-Key: AsentinelGotifyTok
+
+{"title":"New release: caravana 0.16.0","message":"caravana 0.16.0 is out. You run 0.15.0.","priority":4,"extras":{"client::notification":{"click":{"url":"https://github.com/Cosmic-Chimps/caravana/releases/tag/v0.16.0"}}}}

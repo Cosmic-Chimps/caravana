@@ -1,0 +1,5 @@
+POST https://push.example.com/gotify/message
+Content-Type: application/json
+X-Gotify-Key: AsentinelGotifyTok
+
+{"title":"shop--staging--web: deployed v4","message":"shop--staging--web's deploy v4 is healthy, started by the API.\nFrom CI: abc1234 on main by ana, run https://github.com/acme/shop/actions/runs/212","priority":4,"extras":{"client::notification":{"click":{"url":"https://caravana.example.com/apps/shop--staging--web/deployments#deployment-dep_5c4d3e"}}}}

@@ -615,7 +615,7 @@ func problemServerOf(key string) string {
 	switch AttentionKind(p[0]) {
 	case AttentionDiskNearlyFull:
 		return p[2]
-	case AttentionServerDown, AttentionServerCertExpiring, AttentionServerMoveIncomplete:
+	case AttentionServerDown, AttentionServerCertExpiring, AttentionServerMoveIncomplete, AttentionServerCPUHigh, AttentionServerMemoryHigh:
 		return p[3]
 	}
 	return ""

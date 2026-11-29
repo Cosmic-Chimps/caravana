@@ -1,6 +1,7 @@
 package api
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -64,7 +65,7 @@ var consoleParity = map[string]parity{
 	"GET /settings/backup-storage":   {ops: settingsReads},
 	// DNS providers (feature 048): the rows are listDNSZones, which every Settings page reads for its nav.
 	"GET /settings/dns":           {ops: settingsReads},
-	"GET /settings/notifications": {ops: settingsReads},
+	"GET /settings/notifications": {ops: append(slices.Clone(settingsReads), "getAlertSettings")},
 	// Certificates (feature 023): the table is listCertificates; the issuer, the contact email and Warn when are getCertificateSettings.
 	// Feature 034: the uploaded certificates are listUploadedCertificates, and the forms upload, remove and set the issuer.
 	// Feature 056: the page lists the drops (listCertificateDrops), the button is dropEarlierCertificates and the panel's part is getCertificateDrop.
@@ -373,6 +374,7 @@ var consoleParity = map[string]parity{
 	"GET /ops/servers/{name}/volumes/{volume}/delete":  {ops: []string{"getServerSpace", "getBackupDestination"}},
 	"POST /ops/servers/{name}/volumes/{volume}/delete": {ops: []string{"deleteOrphanVolume"}},
 	"POST /ops/cleanup/settings":                       {ops: []string{"putCleanupSettings"}},
+	"POST /settings/notifications/alerts":              {ops: []string{"putAlertSettings"}},
 	"GET /parts/ops/servers/{kind}/{rest}":             {ops: []string{"getServerJoin", "listServers", "getServerSpace"}},
 	"GET /parts/ops/servers/{name}":                    {ops: []string{"getServer", "getHost", "listCopies", "listAttention", "listActivity", "listApps", "listProjects", "getServerSpace"}},
 	"GET /parts/ops/apps":                              {ops: []string{"listApps", "listAttention", "getHost", "listCopies", "getMetrics", "listProjects"}},

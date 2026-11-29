@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.70.0
+  version: 0.72.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -445,7 +445,8 @@ paths:
 
         A disk's `state` is `ok` below 85 % used, `warning` from 85 % and `failed` from 95 %
         (what `df` prints: used over used plus free). A disk at `warning` or beyond is also an
-        item on `listAttention` (`disk_nearly_full`).
+        item on `listAttention` (`disk_nearly_full`). A CPU or memory reading that stays at or above the
+        owner's threshold for 10 minutes is one too (`server_cpu_high`, `server_memory_high`).
 
         `room.count` is `floor(min(free memory ÷ X's memory, free CPU ÷ X's CPU))` where X is the
         running app whose memory reservation is the median; `limitedBy` says which resource ran
@@ -1314,6 +1315,69 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CleanupSettings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "413":
+          $ref: "#/components/responses/BodyTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /v1/alerts/settings:
+    get:
+      operationId: getAlertSettings
+      summary: Read the thresholds of the server load alerts.
+      description: "Answers are `Cache-Control: no-store`. Admins only."
+      tags: [servers]
+      responses:
+        "200":
+          description: The thresholds.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenScope"
+        "500":
+          $ref: "#/components/responses/Internal"
+    put:
+      operationId: putAlertSettings
+      summary: Set when a server's CPU or memory becomes a needs-you item.
+      description: |
+        A server whose CPU (used over total MHz) or memory (used over total, the operating system's own
+        reading) stays at or above its threshold for 10 minutes is an item on `listAttention`
+        (`server_cpu_high`, `server_memory_high`). Each threshold is 50 to 99 percent (90 by default); an
+        open item stays open until the readings fall 5 points under it. Both fields are required: a
+        missing one is a 400, and a number out of range is a 400 naming `cpuPercent` or `memoryPercent`.
+        A change applies at the next read; it needs no restart. Answers the thresholds as they are now,
+        `Cache-Control: no-store`. Admins only.
+      tags: [servers]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertSettings"
+      responses:
+        "200":
+          description: The thresholds, changed.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertSettings"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -5300,10 +5364,14 @@ paths:
         A channel is a place Caravana tells things to: what needs the owner (the `problems`
         events, sent when an item opens and when it has been gone for a while) and how deploys
         end (`deploy_failed`, `deploy_succeeded`). A channel is a signed `webhook`, `slack`,
-        `discord`, `ntfy`, `email` (through an SMTP server, with `email` and optionally `password`)
-        or `telegram` (through the Bot API, with `telegram` and the bot `token`); email and
-        Telegram channels have no `url`. The channel's secret parts (a Slack, Discord or ntfy
-        URL, an ntfy token, a Telegram bot token, an SMTP password, a webhook's signing secret)
+        `discord`, `ntfy`, `teams` (a Microsoft Teams Workflows webhook), `mattermost` (an
+        incoming webhook), `email` (through an SMTP server, with `email` and optionally
+        `password`), `telegram` (through the Bot API, with `telegram` and the bot `token`),
+        `gotify` (with `gotify`, its server and priority, and the application `token`) or
+        `pushover` (with `pushover`, its priority, the API `token` and the `userKey`); the email,
+        Telegram, Gotify and Pushover channels have no `url`. The channel's secret parts (a
+        Slack, Discord, Teams, Mattermost or ntfy URL, an ntfy, Telegram, Gotify or Pushover
+        token, a Pushover user key, an SMTP password, a webhook's signing secret)
         are kept in the cluster's secret store and are never returned. A webhook channel's
         answer carries its `signingSecret`, this once: `rotateNotificationSecret` makes a new one.
       tags: [notifications]
@@ -5344,12 +5412,14 @@ paths:
       operationId: updateNotificationChannel
       summary: Change a notification channel.
       description: |
-        Any of `name`, `url`, `token`, `password`, `email`, `telegram`, `events` and `paused`; a
-        field left out keeps its value. `url` may not be empty. For Slack, Discord and ntfy the
-        URL is itself the secret and is never shown, so leave it out to keep it. `token` is for
-        ntfy (`""` removes it) and Telegram (the bot token, which can't be removed). `password`
-        is for email: `""` removes it. `email` and `telegram` replace that kind's settings whole.
-        The kind never changes.
+        Any of `name`, `url`, `token`, `password`, `userKey`, `email`, `telegram`, `gotify`,
+        `pushover`, `events` and `paused`; a field left out keeps its value. `url` may not be
+        empty. For Slack, Discord, Teams, Mattermost and ntfy the URL is itself the secret and is
+        never shown, so leave it out to keep it. `token` is for ntfy (`""` removes it), Telegram
+        (the bot token), Gotify (the application token) and Pushover (the API token); the last
+        three can't be removed. `userKey` is Pushover's user or group key and can't be removed.
+        `password` is for email: `""` removes it. `email`, `telegram`, `gotify` and `pushover`
+        replace that kind's settings whole. The kind never changes.
       tags: [notifications]
       requestBody:
         required: true
@@ -9940,7 +10010,7 @@ components:
           pattern: "^nch_[0-9a-f]{12}$"
         kind:
           type: string
-          enum: [webhook, slack, discord, ntfy, email, telegram]
+          enum: [webhook, slack, discord, ntfy, email, telegram, teams, mattermost, gotify, pushover]
         name: {type: string}
         address:
           type: string
@@ -9949,10 +10019,15 @@ components:
             incoming-webhook URL is itself the secret, so only the host and the start of the path
             remain, for example `hooks.slack.com/services/T…/••••`. An ntfy topic URL is the only
             access control of a public topic, so only its host remains, for example `ntfy.sh/••••`.
+            A Teams webhook URL carries a signature, so only its host remains, for example
+            `prod-12.westeurope.logic.azure.com:443/••••`; a Mattermost one shows the start of
+            its hook, for example `chat.example.com/hooks/a…/••••`.
             An email channel shows its first two recipients and the server, for example
             `ops@example.com, dev@example.com via smtp.example.com:587`; a Telegram channel its
             chat, for example `chat -1001234567890` (and ` on <host>` for a Bot API server of
-            the owner's own). None of them holds a secret.
+            the owner's own); a Gotify channel its server's address, whole; a Pushover channel
+            the start and end of its user key, for example `user u…4f2a`. None of them holds a
+            secret.
         events:
           type: array
           items:
@@ -9963,12 +10038,17 @@ components:
           type: boolean
           description: |
             True when an ntfy channel has an access token or an email channel has an SMTP
-            password; always true for a Telegram channel, which can't work without its bot
-            token. The token and the password are write-only and never returned.
+            password; always true for a Telegram, Gotify or Pushover channel, which can't work
+            without their token. The tokens, the user key and the password are write-only and
+            never returned.
         email:
           $ref: "#/components/schemas/NotificationEmail"
         telegram:
           $ref: "#/components/schemas/NotificationTelegram"
+        gotify:
+          $ref: "#/components/schemas/NotificationGotify"
+        pushover:
+          $ref: "#/components/schemas/NotificationPushover"
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
 
@@ -10029,6 +10109,46 @@ components:
             The Bot API server's address, only when the owner runs their own (`https`, or `http`
             for a server on this host; no path). Left out, `https://api.telegram.org`.
 
+    NotificationGotify:
+      description: |
+        Where a `gotify` channel posts and how loudly. The application token is a secret kept in
+        the cluster's secret store and is never part of this.
+      type: object
+      additionalProperties: false
+      required: [serverUrl]
+      properties:
+        serverUrl:
+          type: string
+          description: |
+            The Gotify server's address, `http` or `https`, with its path when it has one (for
+            example `https://example.com/gotify`); no user name, query or fragment. The answer
+            has no trailing slash.
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 10
+          description: |
+            The priority of the messages about something wrong (problems opened or worse, a
+            failed deploy, the test message); the calm ones (resolved, deployed, a new release)
+            are sent with at most 4. On a request, left out means 8; an answer always has it.
+
+    NotificationPushover:
+      description: |
+        How loudly a `pushover` channel sends. The application's API token and the user key are
+        secrets kept in the cluster's secret store and are never part of this.
+      type: object
+      additionalProperties: false
+      properties:
+        priority:
+          type: integer
+          minimum: -2
+          maximum: 1
+          description: |
+            The priority of the messages about something wrong (problems opened or worse, a
+            failed deploy, the test message); the calm ones (resolved, deployed, a new release)
+            are sent with at most 0. Priority 2 (emergency) is refused: it needs a retry and an
+            expiry Caravana doesn't send. On a request, left out means 1; an answer always has it.
+
     NotificationChannelCreated:
       description: |
         A channel as `createNotificationChannel` answers: the channel, and for a webhook its
@@ -10042,7 +10162,7 @@ components:
           pattern: "^nch_[0-9a-f]{12}$"
         kind:
           type: string
-          enum: [webhook, slack, discord, ntfy, email, telegram]
+          enum: [webhook, slack, discord, ntfy, email, telegram, teams, mattermost, gotify, pushover]
         name: {type: string}
         address: {type: string, description: "As in `NotificationChannel`."}
         events:
@@ -10058,6 +10178,10 @@ components:
           $ref: "#/components/schemas/NotificationEmail"
         telegram:
           $ref: "#/components/schemas/NotificationTelegram"
+        gotify:
+          $ref: "#/components/schemas/NotificationGotify"
+        pushover:
+          $ref: "#/components/schemas/NotificationPushover"
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
         signingSecret:
@@ -10079,21 +10203,28 @@ components:
       properties:
         kind:
           type: string
-          enum: [webhook, slack, discord, ntfy, email, telegram]
+          enum: [webhook, slack, discord, ntfy, email, telegram, teams, mattermost, gotify, pushover]
         name: {type: string, minLength: 1, maxLength: 80}
         url:
           type: string
           description: |
-            Required for `webhook`, `slack`, `discord` and `ntfy`, refused for `email` and
-            `telegram`. An absolute http or https URL: where a webhook is posted, the Slack or
-            Discord incoming-webhook URL, or the ntfy topic URL such as `https://ntfy.sh/my-topic`.
-            A webhook or ntfy URL may not hold a user name and password.
+            Required for `webhook`, `slack`, `discord`, `teams`, `mattermost` and `ntfy`, refused
+            for `email`, `telegram`, `gotify` and `pushover`. An absolute http or https URL: where
+            a webhook is posted, the Slack, Discord or Mattermost incoming-webhook URL, the Teams
+            Workflows webhook URL (`https` only), or the ntfy topic URL such as
+            `https://ntfy.sh/my-topic`. A webhook or ntfy URL may not hold a user name and password.
         token:
           type: string
           writeOnly: true
           description: |
             For ntfy, optional: the access token of a protected topic. For Telegram, required:
-            the bot token BotFather gave, like `123456789:AA…`. Kept in the secret store.
+            the bot token BotFather gave, like `123456789:AA…`. For Gotify, required: the
+            application token. For Pushover, required: the application's API token (30 letters
+            and digits). Kept in the secret store.
+        userKey:
+          type: string
+          writeOnly: true
+          description: "`pushover` only, required: the user or group key (30 letters and digits). Kept in the secret store."
         password:
           type: string
           writeOnly: true
@@ -10103,6 +10234,10 @@ components:
           $ref: "#/components/schemas/NotificationEmail"
         telegram:
           $ref: "#/components/schemas/NotificationTelegram"
+        gotify:
+          $ref: "#/components/schemas/NotificationGotify"
+        pushover:
+          $ref: "#/components/schemas/NotificationPushover"
         events:
           type: array
           minItems: 1
@@ -10120,13 +10255,18 @@ components:
         url:
           type: string
           minLength: 1
-          description: Leave it out to keep the address; for Slack, Discord and ntfy that is the only way, since it is a secret.
+          description: Leave it out to keep the address; for Slack, Discord, Teams, Mattermost and ntfy that is the only way, since it is a secret.
         token:
           type: string
           writeOnly: true
           description: |
-            ntfy and Telegram only. For ntfy, `""` removes the token; for Telegram it is the
-            bot token and can't be removed. Leave it out to keep it.
+            ntfy, Telegram, Gotify and Pushover only. For ntfy, `""` removes the token; for the
+            others it is the bot, application or API token and can't be removed. Leave it out to
+            keep it.
+        userKey:
+          type: string
+          writeOnly: true
+          description: "`pushover` only: the user or group key; it can't be removed. Leave it out to keep it."
         password:
           type: string
           writeOnly: true
@@ -10135,6 +10275,10 @@ components:
           $ref: "#/components/schemas/NotificationEmail"
         telegram:
           $ref: "#/components/schemas/NotificationTelegram"
+        gotify:
+          $ref: "#/components/schemas/NotificationGotify"
+        pushover:
+          $ref: "#/components/schemas/NotificationPushover"
         events:
           type: array
           minItems: 1
@@ -10207,6 +10351,8 @@ components:
             `domain_cert_expiring` (a domain's certificate is near its end and not renewed),
             `certificate_expiring` (an uploaded certificate is near its end or has ended; nothing
             renews it) or `disk_nearly_full` (a filesystem of the host is 85 % full or more),
+            `server_cpu_high` or `server_memory_high` (a server's CPU or memory has been at or above the
+            owner's threshold for 10 minutes; "High CPU on fsn-2: 94%", "High memory: 91%"),
             `os_reboot_required` (the host needs a reboot), `os_security_updates` (security
             updates are waiting; a warning) or `caravana_update_failed` (an update of Caravana was
             rolled back, failed, was refused or got lost), `server_down` (a server's node is
@@ -10300,7 +10446,7 @@ components:
           description: "`problem.opened` of `certificate_expiring`: the DNS names the certificate covers."
         server:
           type: string
-          description: "`problem.opened` of `server_down` and `server_certificate_expiring`: the server's name, and of `disk_nearly_full` when the cluster has more than one server. Such an event has no app, project or environment."
+          description: "`problem.opened` of `server_down` and `server_certificate_expiring`: the server's name, and of `disk_nearly_full`, `server_cpu_high` and `server_memory_high` when the cluster has more than one server. Such an event has no app, project or environment."
         mount:
           type: string
           description: "`problem.opened` of `disk_nearly_full`: the filesystem's mount point."
@@ -10310,7 +10456,10 @@ components:
           description: "`problem.opened` of `disk_nearly_full`: what is on it."
         usedPercent:
           type: number
-          description: "`problem.opened` of `disk_nearly_full`: how full it is."
+          description: "`problem.opened` of `disk_nearly_full`: how full it is. Of `server_cpu_high` and `server_memory_high`: the newest reading, in percent."
+        threshold:
+          type: number
+          description: "`problem.opened` of `server_cpu_high` and `server_memory_high`: the percent the owner set (`getAlertSettings`)."
         freeBytes:
           type: integer
           description: "`problem.opened` of `disk_nearly_full`: what is left, in bytes."
@@ -10353,7 +10502,7 @@ components:
         level:
           type: string
           enum: [warning, failed]
-          description: "`problem.opened` and `problem.worsened` of `disk_nearly_full`: `warning` from 85 % used, `failed` from 95 %; a `problem.worsened` is always `failed`."
+          description: "`problem.opened` and `problem.worsened` of `disk_nearly_full`: `warning` from 85 % used, `failed` from 95 %; a `problem.worsened` is always `failed`. `problem.opened` of `server_cpu_high` and `server_memory_high`: `warning`."
         url:
           type: string
           description: |
@@ -14632,6 +14781,21 @@ components:
           minimum: 1
           maximum: 10
           description: "How many of each app's newest healthy deployments keep their images. 3 by default."
+    AlertSettings:
+      type: object
+      additionalProperties: false
+      required: [cpuPercent, memoryPercent]
+      properties:
+        cpuPercent:
+          type: integer
+          minimum: 50
+          maximum: 99
+          description: "A server's CPU at or above this percent for 10 minutes is the needs-you item `server_cpu_high`. 90 by default."
+        memoryPercent:
+          type: integer
+          minimum: 50
+          maximum: 99
+          description: "A server's memory at or above this percent for 10 minutes is the needs-you item `server_memory_high`. 90 by default."
     NodeSpace:
       type: object
       additionalProperties: false
@@ -15013,6 +15177,7 @@ components:
           type: string
           enum: [deploy_failed, out_of_memory, restarting, unhealthy, backup_failed, backup_copy_failed, restore_failed, no_backup_destination,
             schedule_failed, schedule_skipping, domain_dns_elsewhere, domain_cert_expiring, disk_nearly_full,
+            server_cpu_high, server_memory_high,
             os_reboot_required, os_security_updates, caravana_update_failed, server_down, server_certificate_expiring,
             copies_unplaced, server_move_incomplete, scale_at_max, image_vulnerable, certificate_expiring,
             self_backup_no_key, self_backup_failed, self_backup_old]
@@ -15031,7 +15196,16 @@ components:
             it has no `appId`, and there is one item for each server and mount; `server` names the
             server when the cluster has more than one. It stays while the filesystem is at 83 % or
             more, and goes under that. A server whose newest sample is over 5 minutes old isn't
-            judged: its items stay as they are. `os_reboot_required`, a failure: the host needs a reboot, and `detail` says why
+            judged: its items stay as they are. `server_cpu_high` and `server_memory_high`, a warning
+            (`getAlertSettings`): a server's CPU or memory (used over total, the operating system's own
+            reading; memory used is the total less free, buffers and cache) has been at or above the
+            threshold the owner set (90 % by default) for 10 minutes, from the host samples. One item per
+            server and kind, with no `appId`; `server` names the server when the cluster has more than one, and
+            `usedPercent`, `threshold` and `heldMinutes` say how full it is now, the line and for how long.
+            `at` is when the run began. It stays while the readings are at or above the threshold less 5 points,
+            and goes at the first reading under that; a gap of more than 3 minutes between readings (Caravana or
+            the sampler was down) ends a run that hasn't opened yet. A server whose newest sample is over 5
+            minutes old isn't judged, as for the disk. `os_reboot_required`, a failure: the host needs a reboot, and `detail` says why
             ("This server needs a reboot: kernel 6.8.0-149 is installed, but 6.8.0-147 is still
             running." or "…: libc6 was updated and needs a reboot."); it goes when the host's marker
             does. `os_security_updates`, a warning: security updates are waiting ("14 updates are
@@ -15094,7 +15268,7 @@ components:
             copy was going to).
         appId:
           type: string
-          description: Absent for `no_backup_destination`, `disk_nearly_full`, `os_reboot_required`, `os_security_updates`, `caravana_update_failed`, `server_down`, `server_certificate_expiring`, `certificate_expiring` and the `self_backup_*` kinds, which are about the installation, the host or a server.
+          description: Absent for `no_backup_destination`, `disk_nearly_full`, `server_cpu_high`, `server_memory_high`, `os_reboot_required`, `os_security_updates`, `caravana_update_failed`, `server_down`, `server_certificate_expiring`, `certificate_expiring` and the `self_backup_*` kinds, which are about the installation, the host or a server.
         project:
           type: string
           description: The project of `appId`'s app. Absent when `appId` is.
@@ -15131,7 +15305,7 @@ components:
           description: For `certificate_expiring`, the DNS names the certificate covers.
         server:
           type: string
-          description: The server's name, for `server_down`, `server_certificate_expiring` and `server_move_incomplete` (`getServer`), and for `disk_nearly_full` when the cluster has more than one server.
+          description: The server's name, for `server_down`, `server_certificate_expiring` and `server_move_incomplete` (`getServer`), and for `disk_nearly_full`, `server_cpu_high` and `server_memory_high` when the cluster has more than one server.
         queued:
           type: integer
           minimum: 1
@@ -15155,7 +15329,14 @@ components:
             `docker` (the images), or both.
         usedPercent:
           type: number
-          description: For `disk_nearly_full`, how full it is (used over used plus free, as `df` prints it).
+          description: For `disk_nearly_full`, how full it is (used over used plus free, as `df` prints it). For `server_cpu_high` and `server_memory_high`, the newest reading, in percent of what the server has.
+        threshold:
+          type: number
+          description: For `server_cpu_high` and `server_memory_high`, the percent the owner set (`getAlertSettings`).
+        heldMinutes:
+          type: integer
+          minimum: 0
+          description: For `server_cpu_high` and `server_memory_high`, how long the readings have been at or above the threshold, as of the newest one, in minutes.
         freeBytes:
           type: integer
           minimum: 0
@@ -15163,7 +15344,7 @@ components:
         level:
           type: string
           enum: [warning, failed]
-          description: For `disk_nearly_full`, `warning` from 85 % used and `failed` from 95 %. For `caravana_update_failed`, `failed` for a run that failed and `warning` for the other states. For `server_down`, `failed`; for `server_certificate_expiring` and `server_move_incomplete`, `warning`. For `image_vulnerable`, `failed` when an advisory is critical, else `warning`. For `certificate_expiring`, `failed` once the certificate has ended, else `warning`. For `self_backup_failed`, `failed`; for the other `self_backup_*` kinds, `warning`.
+          description: For `disk_nearly_full`, `warning` from 85 % used and `failed` from 95 %. For `server_cpu_high` and `server_memory_high`, `warning`. For `caravana_update_failed`, `failed` for a run that failed and `warning` for the other states. For `server_down`, `failed`; for `server_certificate_expiring` and `server_move_incomplete`, `warning`. For `image_vulnerable`, `failed` when an advisory is critical, else `warning`. For `certificate_expiring`, `failed` once the certificate has ended, else `warning`. For `self_backup_failed`, `failed`; for the other `self_backup_*` kinds, `warning`.
         scheduleId:
           type: string
           description: The schedule's ID (`getSchedule`), for the schedule kinds.
@@ -16496,13 +16677,16 @@ components:
     NotificationInvalid:
       description: |
         `invalid_field`: `field` is `kind` (unknown), `name` (empty or over 80 characters), `url`
-        (empty, not an absolute http or https URL, holding a user name and password in a
-        webhook or ntfy URL, or given to an email or Telegram channel), `token` (on a channel
-        that is neither ntfy nor Telegram, or not a bot token), `password` or `email` (on
+        (empty, not an absolute http or https URL, not https for Teams, holding a user name and
+        password in a webhook or ntfy URL, or given to an email, Telegram, Gotify or Pushover
+        channel), `token` (on a channel that has none, or not the shape of the kind's token),
+        `userKey` (not a Pushover key, or on another kind), `password` or `email` (on
         another kind, or too long), `email.host`, `email.port`, `email.security`,
         `email.username`, `email.from`, `email.to` or `email.to[i]` (the address at index i),
-        `telegram`, `telegram.chatId`, `telegram.apiUrl` or `events` (none, or an unknown
-        one). Nothing was saved. The message never repeats the URL, a password or a token.
+        `telegram`, `telegram.chatId`, `telegram.apiUrl`, `gotify`, `gotify.serverUrl`,
+        `gotify.priority`, `pushover`, `pushover.priority` (outside -2 to 1, or 2) or `events`
+        (none, or an unknown one). Nothing was saved. The message never repeats the URL, a
+        password, a token or a key.
       content:
         application/json:
           schema:

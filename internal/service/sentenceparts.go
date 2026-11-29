@@ -145,6 +145,12 @@ func ProblemParts(it AttentionItem, display func(string) string) []TextPart {
 			return parts("The disk at ", mono(it.Mount), " on ", mono(it.Server), notify.DiskTail(it.UsedPercent, it.FreeBytes))
 		}
 		return parts("The disk at ", mono(it.Mount), notify.DiskTail(it.UsedPercent, it.FreeBytes))
+	case AttentionServerCPUHigh, AttentionServerMemoryHigh:
+		lead := []TextPart{txt("The server's " + loadResourceWord(it.Kind))}
+		if it.Server != "" { // set when the cluster has more than one server
+			lead = parts("The "+loadResourceWord(it.Kind)+" on ", mono(it.Server))
+		}
+		return parts(lead, notify.LoadTail(it.UsedPercent, it.HeldMinutes, it.Threshold))
 	case AttentionOSRebootRequired:
 		return rebootParts(it)
 	case AttentionOSSecurityUpdates:
@@ -199,7 +205,8 @@ var AttentionKinds = []AttentionKind{
 	AttentionBackupFailed, AttentionBackupCopyFailed, AttentionRestoreFailed, AttentionNoBackupDestination,
 	AttentionScheduleFailed, AttentionScheduleSkipping,
 	AttentionDomainDNSElsewhere, AttentionDomainCertExpiring,
-	AttentionDiskNearlyFull, AttentionOSRebootRequired, AttentionOSSecurityUpdates,
+	AttentionDiskNearlyFull, AttentionServerCPUHigh, AttentionServerMemoryHigh,
+	AttentionOSRebootRequired, AttentionOSSecurityUpdates,
 	AttentionCaravanaUpdateFailed,
 	AttentionServerDown, AttentionServerCertExpiring,
 	AttentionCopiesUnplaced, AttentionServerMoveIncomplete, AttentionScaleAtMax,

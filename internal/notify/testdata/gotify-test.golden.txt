@@ -1,0 +1,5 @@
+POST https://push.example.com/gotify/message
+Content-Type: application/json
+X-Gotify-Key: AsentinelGotifyTok
+
+{"title":"Test message from Caravana","message":"If you can read this, the channel \"ops\" is set up.","priority":8,"extras":{"client::notification":{"click":{"url":"https://caravana.example.com/settings/notifications"}}}}
