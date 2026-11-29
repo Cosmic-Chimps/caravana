@@ -86,6 +86,10 @@ Under it, the **Upload a new version** link, with no other action.
 **Services.** The image cell reads "Served by Caddy" (sans, fg-2), not an image reference. The service's image
 input isn't drawn. Copies, size and the health check show as for any service and stay editable as they are today.
 
+**A site with no domain.** The API and the CLI may make a site app with no domain (the console's tab requires one). On such
+an app, Overview's Domains panel says "No domain yet: add one to reach the site." in place of the generic "No domains.
+Copies are reachable only inside the app.", which is wrong for a site. Add Domain stays as it is.
+
 ## 4. Elsewhere
 
 - **The Apps home and the project page.** A site app's kind word, where the console shows one, is "site".
@@ -110,6 +114,7 @@ colour, from the same tokens) with `margin-right: 12px`. Focus uses the console'
 - A site app's Deployments tab has the file form and no image input, plus the Live line. The history entry has the
   site line and no image digest line.
 - Configure › Source is read-only with the four rows. Services says "Served by Caddy" and has no image input.
+- A site app with no domain: Overview's Domains panel says "No domain yet: add one to reach the site."
 - Both default-deny walks and the parity table list `POST /apps/new/site` and `POST /apps/{id}/site`.
 
 ## 7. Last look
