@@ -7,7 +7,6 @@ job "mix" {
   datacenters = ["*"]
   meta = {
     "caravana.app" = "mix"
-    "caravana.deployment" = "d1"
   }
   update {
     max_parallel = 1
@@ -21,6 +20,10 @@ job "mix" {
   group "web" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "8d1be2ffa2b85a2f"
+    }
     update {
       canary = 1
     }
@@ -111,6 +114,10 @@ job "mix" {
   group "api" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "25be4de0a74dc56e"
+    }
     update {
       canary = 1
     }
@@ -199,6 +206,10 @@ job "mix" {
   group "cache" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "f2970c0ac6f3cd56"
+    }
     update {
       canary = 1
     }

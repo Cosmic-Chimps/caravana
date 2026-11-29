@@ -185,7 +185,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "80d91fd4db9ec414"
+        },
         "Services": null,
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
@@ -214,8 +217,7 @@
     "Reschedule": null,
     "Migrate": null,
     "Meta": {
-      "caravana.app": "jobs",
-      "caravana.deployment": "d1"
+      "caravana.app": "jobs"
     },
     "UI": null,
     "Stop": null,

@@ -7,7 +7,6 @@ job "shop" {
   datacenters = ["*"]
   meta = {
     "caravana.app" = "shop"
-    "caravana.deployment" = "d1"
   }
   update {
     max_parallel = 1
@@ -21,6 +20,10 @@ job "shop" {
   group "web" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "aa6ea5d1d57888af"
+    }
     update {
       canary = 1
     }
@@ -94,6 +97,10 @@ job "shop" {
   group "db" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "1178a60e02961d93"
+    }
     update {
       canary = 0
       auto_promote = false

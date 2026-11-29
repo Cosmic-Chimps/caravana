@@ -340,7 +340,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "2af491da601d96eb"
+        },
         "Services": [
           {
             "Name": "kuma-web",
@@ -465,8 +468,7 @@
     "Reschedule": null,
     "Migrate": null,
     "Meta": {
-      "caravana.app": "kuma",
-      "caravana.deployment": "d1"
+      "caravana.app": "kuma"
     },
     "UI": null,
     "Stop": null,

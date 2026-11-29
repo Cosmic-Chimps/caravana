@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
@@ -18,12 +19,38 @@ import (
 // applied to the values in the store now, with the values of its references
 // as resolveReferences read them (nil when it has none). A keep with no value
 // is an *app.FieldError; an unreachable store matches secrets.ErrUnavailable.
-func (s *Service) buildSecrets(ctx context.Context, a app.App, resolved secrets.Sets) (secrets.Sets, error) {
+//
+// changed names the services whose values differ from the ones in the store
+// now (a set added or removed counts). Running copies keep the env they
+// started with, so only a rollout brings new values to a service's copies:
+// Register rolls exactly these services, whatever else changed.
+func (s *Service) buildSecrets(ctx context.Context, a app.App, resolved secrets.Sets) (sets secrets.Sets, changed map[string]bool, err error) {
 	current, err := s.secrets.Read(ctx, a.ID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return secrets.Build(a, current, resolved)
+	sets, err = secrets.Build(a, current, resolved)
+	if err != nil {
+		return nil, nil, err
+	}
+	return sets, changedServices(current, sets), nil
+}
+
+// changedServices names the services whose set in next differs from the one in
+// current. An empty set and an absent one are the same.
+func changedServices(current, next secrets.Sets) map[string]bool {
+	changed := map[string]bool{}
+	for name, set := range next {
+		if !maps.Equal(set, current[name]) {
+			changed[name] = true
+		}
+	}
+	for name, set := range current {
+		if _, kept := next[name]; !kept && len(set) > 0 {
+			changed[name] = true
+		}
+	}
+	return changed
 }
 
 // checkSecrets checks a's secrets once before anything is saved, so a keep
@@ -38,7 +65,7 @@ func (s *Service) checkSecrets(ctx context.Context, a app.App) error {
 	}
 	for _, svc := range a.Services {
 		if len(svc.Secrets) > 0 {
-			_, err := s.buildSecrets(ctx, a, placeholderSets(a))
+			_, _, err := s.buildSecrets(ctx, a, placeholderSets(a))
 			return err
 		}
 	}
@@ -80,7 +107,7 @@ func (s *Service) keepNewSecrets(ctx context.Context, a app.App, deploymentID st
 		s.log.Warn("keep the secrets of a deploy that failed before registering: references not read", "app", a.ID, "deployment", deploymentID)
 		return
 	}
-	sets, err := s.buildSecrets(ctx, a, resolved)
+	sets, _, err := s.buildSecrets(ctx, a, resolved)
 	if err != nil {
 		s.log.Warn("keep the secrets of a deploy that failed before registering: not built", "app", a.ID, "deployment", deploymentID)
 		return

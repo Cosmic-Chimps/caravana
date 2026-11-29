@@ -197,7 +197,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "98323933fc781dec"
+        },
         "Services": null,
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
@@ -384,7 +387,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "142aa562baed8aa3"
+        },
         "Services": null,
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
@@ -565,7 +571,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "4fd64858eff0a9ef"
+        },
         "Services": null,
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
@@ -594,8 +603,7 @@
     "Reschedule": null,
     "Migrate": null,
     "Meta": {
-      "caravana.app": "shop",
-      "caravana.deployment": "d1"
+      "caravana.app": "shop"
     },
     "UI": null,
     "Stop": null,

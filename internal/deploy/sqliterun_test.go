@@ -543,7 +543,7 @@ func TestRegisterKeepsTheDestinationOutOfASQLiteVariable(t *testing.T) {
 	a := withVolume("data")
 	a.Services[0].Backup = &app.Backup{Engine: app.BackupSQLite, File: "/data/app.db", Keep: 4}
 	nomad.SetVariable(volumeVar, map[string]string{"REQUEST": "", "LIMIT": "60", "KEEP": "9", "BACKUP_PATH": "b/x", "RCLONE_CONFIG_DEST_SECRET_ACCESS_KEY": "SK"})
-	if _, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil); err != nil {
+	if _, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil, nil); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	if got := nomad.Variable(volumeVar); len(got) != 2 || got["REQUEST"] != "" || got["LIMIT"] != "60" {

@@ -47,6 +47,7 @@ func (w *hclWriter) group(g *api.TaskGroup) {
 	w.block("group", []string{deref(g.Name)}, func() {
 		w.optInt("count", g.Count)
 		w.optDuration("shutdown_delay", g.ShutdownDelay)
+		w.stringMap("meta", g.Meta)
 		w.update(g.Update)
 		for _, sp := range g.Spreads {
 			w.block("spread", nil, func() {

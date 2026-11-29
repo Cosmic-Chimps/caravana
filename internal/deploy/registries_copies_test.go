@@ -51,7 +51,7 @@ func TestRegisterPrivateImage(t *testing.T) {
 		if err := d.SaveRegistrySecret(ctx, privHost, "deploy", registrySecret); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := d.Register(ctx, a, dep, ownsIDs(), privHosts); err != nil {
+		if _, err := d.Register(ctx, a, dep, ownsIDs(), privHosts, nil); err != nil {
 			t.Fatalf("Register() = %v", err)
 		}
 
@@ -91,7 +91,7 @@ func TestRegisterPrivateImage(t *testing.T) {
 		if err := d.SaveRegistrySecret(ctx, privHost, "deploy", registrySecret); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := d.Register(ctx, a, dep, ownsIDs(), privHosts); err != nil {
+		if _, err := d.Register(ctx, a, dep, ownsIDs(), privHosts, nil); err != nil {
 			t.Fatalf("Register() = %v", err)
 		}
 		if got := nomad.VariablePaths(); len(got) != 2 || got[0] != "caravana/registries/registry~example~com_5000" || got[1] != copyPath {
@@ -101,7 +101,7 @@ func TestRegisterPrivateImage(t *testing.T) {
 
 	t.Run("a public app gets no copy and no auth", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
-		if _, err := d.Register(ctx, whoami(), deployment("d1"), ownsIDs(), privHosts); err != nil {
+		if _, err := d.Register(ctx, whoami(), deployment("d1"), ownsIDs(), privHosts, nil); err != nil {
 			t.Fatalf("Register() = %v", err)
 		}
 		if got := nomad.VariablePaths(); len(got) != 0 {
@@ -116,7 +116,7 @@ func TestRegisterPrivateImage(t *testing.T) {
 	t.Run("credentials gone between the read and the register leave the copy empty", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		a, dep := privApp()
-		if _, err := d.Register(ctx, a, dep, ownsIDs(), privHosts); err != nil {
+		if _, err := d.Register(ctx, a, dep, ownsIDs(), privHosts, nil); err != nil {
 			t.Fatalf("Register() = %v", err)
 		}
 		want := map[string]string{"registry": privHost, nomadjob.RegistryUsernameEnv: "", nomadjob.RegistryPasswordEnv: ""}
@@ -129,7 +129,7 @@ func TestRegisterPrivateImage(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		a, dep := privApp()
 		nomad.FailVariables(403)
-		if _, err := d.Register(ctx, a, dep, ownsIDs(), privHosts); err == nil {
+		if _, err := d.Register(ctx, a, dep, ownsIDs(), privHosts, nil); err == nil {
 			t.Fatal("Register() = nil, want an error")
 		}
 		if nomad.Registrations() != 0 {
@@ -145,7 +145,7 @@ func TestSyncRegistryCopies(t *testing.T) {
 	if err := d.SaveRegistrySecret(ctx, privHost, "deploy", registrySecret); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.Register(ctx, a, dep, ownsIDs(), privHosts); err != nil {
+	if _, err := d.Register(ctx, a, dep, ownsIDs(), privHosts, nil); err != nil {
 		t.Fatal(err)
 	}
 	// Another registry's copy, and the other kinds of variable an app has, which a
@@ -372,7 +372,7 @@ func TestSyncRegistryCopiesPerPath(t *testing.T) {
 	save(ea, "a-user")
 	save(eb, "b-user")
 	all := map[string]bool{privHost: true, ea: true, eb: true}
-	if _, err := d.Register(ctx, team, dep, ownsIDs(), all); err != nil {
+	if _, err := d.Register(ctx, team, dep, ownsIDs(), all, nil); err != nil {
 		t.Fatalf("Register() = %v", err)
 	}
 	nomad.SetVariable(a4, map[string]string{"registry": "ghcr.io", nomadjob.RegistryUsernameEnv: "bot", nomadjob.RegistryPasswordEnv: "ghp"})

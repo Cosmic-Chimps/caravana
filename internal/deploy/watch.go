@@ -48,7 +48,30 @@ func (d *Deployer) RolloutOutcome(ctx context.Context, appID string, jobVersion 
 		return Outcome{}, false, fmt.Errorf("read the rollouts of %q: %w", appID, err)
 	}
 	out, done := outcomeOf(deployments, jobVersion)
-	return out, done, nil
+	if done || !noRolloutFor(deployments, jobVersion) {
+		return out, done, nil
+	}
+	// Nomad has no rollout for the version and no newer one took over: it
+	// garbage collected the rollout, or the deploy changed nothing and follows
+	// the live version. A Stable live version at that number ended well.
+	job, _, err := d.nomad.Jobs().Info(appID, q)
+	if err != nil {
+		return Outcome{}, false, fmt.Errorf("read job %q: %w", appID, err)
+	}
+	if job.Version != nil && *job.Version == jobVersion && job.Stable != nil && *job.Stable {
+		return Outcome{Result: OutcomeHealthy}, true, nil
+	}
+	return Outcome{}, false, nil
+}
+
+// noRolloutFor says deployments holds no rollout of jobVersion.
+func noRolloutFor(deployments []*api.Deployment, jobVersion uint64) bool {
+	for _, dep := range deployments {
+		if dep.JobVersion == jobVersion {
+			return false
+		}
+	}
+	return true
 }
 
 // outcomeOf finds the deployment for jobVersion and reports whether it has

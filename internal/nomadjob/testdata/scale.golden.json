@@ -199,7 +199,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "9c5c43c0375a5b46"
+        },
         "Services": [
           {
             "Name": "shop-web",
@@ -482,7 +485,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "b0693d6fca35c5d1"
+        },
         "Services": null,
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
@@ -663,7 +669,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "e841979742027d0a"
+        },
         "Services": null,
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
@@ -692,8 +701,7 @@
     "Reschedule": null,
     "Migrate": null,
     "Meta": {
-      "caravana.app": "shop",
-      "caravana.deployment": "d1"
+      "caravana.app": "shop"
     },
     "UI": null,
     "Stop": null,

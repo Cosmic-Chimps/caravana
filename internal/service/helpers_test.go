@@ -188,6 +188,15 @@ func startServiceLogging(t *testing.T, st *store.Store, d *deploy.Deployer, sec 
 
 func whoami() app.App { return apptest.Whoami().App }
 
+// changedWhoami is whoami with one env variable more: a deploy of it changes
+// the service, so Nomad makes a new job version (an identical deploy makes
+// none once the live version is Stable).
+func changedWhoami() app.App {
+	a := whoami()
+	a.Services[0].Env = []app.EnvVar{{Name: "CHANGED", Value: "1"}}
+	return a
+}
+
 // waitFinal polls the store until the deployment has a final status.
 func waitFinal(t *testing.T, st *store.Store, id string) store.DeploymentRecord {
 	t.Helper()

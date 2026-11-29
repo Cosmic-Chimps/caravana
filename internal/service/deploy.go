@@ -582,7 +582,7 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 	if err != nil {
 		return asResult(s.fail(rec, err))
 	}
-	sets, err := s.buildSecrets(ctx, a, resolved)
+	sets, changedSecrets, err := s.buildSecrets(ctx, a, resolved)
 	if err != nil {
 		return asResult(s.fail(rec, err))
 	}
@@ -616,7 +616,7 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 	}
 
 	dep.Digests = digests
-	reg, err := s.deployer.Register(ctx, a, dep, s.owns(a.ID), private)
+	reg, err := s.deployer.Register(ctx, a, dep, s.owns(a.ID), private, changedSecrets)
 	if err != nil {
 		s.restoreSecrets(a.ID, dep.ID)
 		s.forgetTeamPasswords(ctx, shown)
@@ -646,7 +646,7 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 	if warnings == nil {
 		warnings = []app.Warning{}
 	}
-	running := store.DeploymentUpdate{Status: store.StatusRunning, JobVersion: reg.JobVersion, Digests: digests, Warnings: warnings}
+	running := store.DeploymentUpdate{Status: store.StatusRunning, JobVersion: reg.JobVersion, Digests: digests, Warnings: warnings, Markers: reg.Markers}
 	// One try only: the watcher retries this write, and the client
 	// shouldn't wait on a struggling store.
 	writeCtx, cancelWrite := context.WithTimeout(context.Background(), 5*time.Second)
@@ -657,7 +657,7 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 		s.deploymentChanged(a.ID)
 	} else {
 		s.log.Error("record running deployment; the watcher will retry", "deployment", dep.ID, "error", err)
-		rec.Status, rec.JobVersion, rec.Deployment.Digests, rec.Warnings = store.StatusRunning, reg.JobVersion, digests, warnings
+		rec.Status, rec.JobVersion, rec.Deployment.Digests, rec.Warnings, rec.Markers = store.StatusRunning, reg.JobVersion, digests, warnings, reg.Markers
 	}
 	s.startWatcher(a.ID, dep.ID, reg.JobVersion, running)
 	if len(shown) > 0 {

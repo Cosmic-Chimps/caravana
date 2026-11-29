@@ -199,7 +199,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "lab-manual",
+          "caravana.spec": "135b26ea959a2f5d"
+        },
         "Services": [
           {
             "Name": "whoami-web",
@@ -324,8 +327,7 @@
     "Reschedule": null,
     "Migrate": null,
     "Meta": {
-      "caravana.app": "whoami",
-      "caravana.deployment": "lab-manual"
+      "caravana.app": "whoami"
     },
     "UI": null,
     "Stop": null,

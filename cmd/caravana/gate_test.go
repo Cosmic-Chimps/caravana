@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -127,6 +128,9 @@ type gateDeployment struct {
 	JobVersion *uint64           `json:"jobVersion"`
 	Digests    map[string]string `json:"digests"`
 	Error      string            `json:"error"`
+	// ReplacedServices is nil while Caravana doesn't say (the field is absent) and an empty
+	// list when the deployment changed nothing (task sg56).
+	ReplacedServices *[]string `json:"replacedServices"`
 }
 
 // gate holds what the steps share as they go.
@@ -179,6 +183,7 @@ func runGate(t *testing.T, target gateTarget) {
 		{"webhook-host-only-webhook", false, g.webhookOnly},
 		{"same-payload", false, g.samePayload},
 		{"broken-reverts", false, g.brokenReverts},
+		{"deploy-one-service", false, g.deployOneServiceStep},
 		{"missing-tag", false, g.missingTag},
 		{"rollback-export", false, g.rollbackExport},
 		{"projects-promote", false, g.projectsPromoteStep},
@@ -294,11 +299,26 @@ func (g *gate) webhookRedeploy(t *testing.T) {
 	if took := time.Since(start); took > 10*time.Second {
 		t.Errorf("webhook answered after %v, want under 10s", took)
 	}
-	if final := g.waitFinal(t, hooked.ID, 3*time.Minute); final.Status != "healthy" {
-		t.Fatalf("webhook deploy ended %s: %s", final.Status, final.Error)
+	hookedFinal := g.waitFinal(t, hooked.ID, 3*time.Minute)
+	if hookedFinal.Status != "healthy" {
+		t.Fatalf("webhook deploy ended %s: %s", hookedFinal.Status, hookedFinal.Error)
 	}
-	if final := g.waitFinal(t, g.first.ID, time.Minute); final.Status != "superseded" {
-		t.Errorf("the first API deploy ended %s, want superseded by the webhook's", final.Status)
+	// The webhook deploys the same images as the first deploy (task sg56). While
+	// the first rollout runs, that changes nothing: Nomad makes no version, the
+	// webhook's deployment follows the first's version, and both end healthy. Only
+	// when Nomad hadn't started the first rollout yet is the live version not to be
+	// trusted, and then the webhook's is a new version that supersedes the first.
+	first := g.waitFinal(t, g.first.ID, time.Minute)
+	switch first.Status {
+	case "healthy":
+		if hookedFinal.JobVersion == nil || g.first.JobVersion == nil || *hookedFinal.JobVersion != *g.first.JobVersion ||
+			hookedFinal.ReplacedServices == nil || len(*hookedFinal.ReplacedServices) != 0 {
+			t.Errorf("the first API deploy ended healthy, so the webhook's must follow its version %v and replace nothing; got version %v, replaced %v",
+				g.first.JobVersion, hookedFinal.JobVersion, hookedFinal.ReplacedServices)
+		}
+	case "superseded":
+	default:
+		t.Errorf("the first API deploy ended %s, want superseded by the webhook's, or healthy with the webhook's on its version", first.Status)
 	}
 	g.live = hooked
 	if err := g.callApp(); err != nil {
@@ -521,7 +541,7 @@ func (g *gate) execOnce(t *testing.T, appID, service, deploymentID string, cmd .
 			return false
 		}
 		job, _, err := g.target.Nomad.Jobs().Info(appID, nil)
-		if err != nil || job.Meta["caravana.deployment"] != deploymentID {
+		if err != nil || !g.groupAt(appID, job, service, deploymentID) {
 			return false
 		}
 		for _, s := range stubs {
@@ -1263,16 +1283,51 @@ func (g *gate) webhookOnly(t *testing.T) {
 	}
 }
 
-// samePayload: the same app again is a new record and job version (SC-003).
+// samePayload: the same app again is a new deployment record and no new job
+// version (SC-003 of feature 003, and task sg56): Nomad already runs this
+// definition, so the deployment follows the live version, ends healthy, and
+// replaces no service.
 func (g *gate) samePayload(t *testing.T) {
 	status, d, raw := g.deployApp(t, "traefik/whoami:latest", 80)
-	if status != http.StatusAccepted || d.ID == g.live.ID || *d.JobVersion <= *g.live.JobVersion {
-		t.Fatalf("same payload again: %d %s", status, raw)
+	if status != http.StatusAccepted || d.ID == g.live.ID || d.JobVersion == nil || *d.JobVersion != *g.live.JobVersion {
+		t.Fatalf("same payload again: %d %s, want a new record at the live job version %d", status, raw, *g.live.JobVersion)
 	}
-	if final := g.waitFinal(t, d.ID, 3*time.Minute); final.Status != "healthy" {
+	final := g.waitFinal(t, d.ID, 3*time.Minute)
+	if final.Status != "healthy" {
 		t.Fatalf("it ended %s: %s", final.Status, final.Error)
 	}
+	if final.ReplacedServices == nil || len(*final.ReplacedServices) != 0 {
+		t.Errorf("replacedServices = %v, want [] (nothing changed)", final.ReplacedServices)
+	}
+	versions, _, _, err := g.target.Nomad.Jobs().Versions("whoami", false, nil)
+	if err != nil || len(versions) == 0 || *versions[0].Version != *g.live.JobVersion {
+		t.Errorf("Nomad's newest version is %v (%v), want it still %d", versions, err, *g.live.JobVersion)
+	}
 	g.live = d
+}
+
+// markerOf is the deployment that last replaced service in the live job, as the
+// group's marker says it: the newest deployment, up to and including liveID, whose
+// replacedServices names the service (or doesn't say, for one recorded before the
+// field). A deployment that changed nothing is not it.
+func (g *gate) markerOf(t *testing.T, appID, service, liveID string) string {
+	t.Helper()
+	var list struct {
+		Deployments []gateDeployment `json:"deployments"`
+	}
+	g.getJSON(t, "/v1/apps/"+appID+"/deployments?limit=100", &list)
+	seen := false
+	for _, d := range list.Deployments { // newest first
+		seen = seen || d.ID == liveID
+		if !seen || d.Status != "healthy" && d.ID != liveID {
+			continue
+		}
+		if d.ReplacedServices == nil || slices.Contains(*d.ReplacedServices, service) {
+			return d.ID
+		}
+	}
+	t.Fatalf("no deployment up to %s replaced %s", liveID, service)
+	return ""
 }
 
 // brokenReverts: a health check that can't pass ends reverted, the app keeps
@@ -1313,8 +1368,10 @@ func (g *gate) brokenReverts(t *testing.T) {
 		t.Errorf("%d of %d calls failed during the broken rollout", failures.Load(), calls.Load())
 	}
 	job, _, err := g.target.Nomad.Jobs().Info("whoami", nil)
-	if err != nil || job.Meta["caravana.deployment"] != g.live.ID {
-		t.Errorf("after the revert Nomad runs deployment %q (%v), want the last healthy one %q", job.Meta["caravana.deployment"], err, g.live.ID)
+	// The marker is the deployment that last replaced web, which is g.live's own or an
+	// earlier one's when g.live changed nothing.
+	if want := g.markerOf(t, "whoami", "web", g.live.ID); err != nil || groupMarker(job, "web") != want {
+		t.Errorf("after the revert Nomad runs deployment %q (%v), want the last healthy one that replaced web: %q", groupMarker(job, "web"), err, want)
 	}
 }
 
@@ -1382,9 +1439,12 @@ func (g *gate) rollbackExport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if job.Meta["caravana.deployment"] != d.ID || job.TaskGroups[0].Tasks[0].Config["image"] != pastDigest {
+	// The redeploy's own ID, unless it changed nothing (the past version ran the same image as the
+	// live one): then the group keeps the marker of the deployment that last replaced it.
+	wantMarker := g.markerOf(t, "whoami", "web", d.ID)
+	if groupMarker(job, "web") != wantMarker || job.TaskGroups[0].Tasks[0].Config["image"] != pastDigest {
 		t.Errorf("Nomad runs deployment %s with %v, want %s with %s",
-			job.Meta["caravana.deployment"], job.TaskGroups[0].Tasks[0].Config["image"], d.ID, pastDigest)
+			groupMarker(job, "web"), job.TaskGroups[0].Tasks[0].Config["image"], wantMarker, pastDigest)
 	}
 
 	g.exportMatchesLive(t, "whoami")
@@ -2161,6 +2221,37 @@ func waitUntil(within time.Duration, cond func() bool) bool {
 		}
 		time.Sleep(time.Second)
 	}
+}
+
+// groupMarker is the deployment that last changed a service of the live job:
+// the marker sits on each task group, not on the job (nomadjob.MetaDeployment).
+func groupMarker(job *api.Job, group string) string {
+	for _, g := range job.TaskGroups {
+		if g.Name != nil && *g.Name == group {
+			return g.Meta[nomadjob.MetaDeployment]
+		}
+	}
+	return ""
+}
+
+// groupAt says the live job's group for service is the one deploymentID left: its marker is the
+// deployment's own, or the deployment didn't replace the service (its replacedServices doesn't name
+// it), so the copies it runs are an earlier deployment's and still the ones to use. A deployment
+// that doesn't say is taken as having replaced every service.
+func (g *gate) groupAt(appID string, job *api.Job, service, deploymentID string) bool {
+	if groupMarker(job, service) == deploymentID {
+		return true
+	}
+	resp, err := g.apiRequest(http.MethodGet, "/v1/apps/"+appID+"/deployments/"+deploymentID, "", "")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var d gateDeployment
+	if json.NewDecoder(resp.Body).Decode(&d) != nil || d.Status != "healthy" || d.ReplacedServices == nil {
+		return false
+	}
+	return !slices.Contains(*d.ReplacedServices, service)
 }
 
 func waitFor(t *testing.T, what string, within time.Duration, cond func() bool) {

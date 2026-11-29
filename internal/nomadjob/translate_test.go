@@ -528,6 +528,9 @@ func TestTranslateDeterministic(t *testing.T) {
 	}
 }
 
+// A new deployment changes only each group's deployment marker: the job's
+// meta and every group's spec hash stay the same, so Nomad sees no change in
+// a service the deploy didn't touch.
 func TestTranslateNewDeploymentOnlyChangesMeta(t *testing.T) {
 	d1 := whoamiDeployment()
 	d1.ID = "d1"
@@ -543,13 +546,104 @@ func TestTranslateNewDeploymentOnlyChangesMeta(t *testing.T) {
 		t.Fatalf("Translate d2: %v", err)
 	}
 
-	if r1.Job.Meta["caravana.deployment"] == r2.Job.Meta["caravana.deployment"] {
-		t.Fatalf("both jobs have deployment meta %q, want different", r1.Job.Meta["caravana.deployment"])
+	if _, has := r1.Job.Meta[MetaDeployment]; has {
+		t.Errorf("job meta has %s, want it on the groups only: %v", MetaDeployment, r1.Job.Meta)
 	}
-	r2.Job.Meta["caravana.deployment"] = "d1"
+	g1, g2 := r1.Job.TaskGroups[0], r2.Job.TaskGroups[0]
+	if g1.Meta[MetaDeployment] != "d1" || g2.Meta[MetaDeployment] != "d2" {
+		t.Fatalf("group markers are %q and %q, want d1 and d2", g1.Meta[MetaDeployment], g2.Meta[MetaDeployment])
+	}
+	if g1.Meta[MetaSpec] == "" || g1.Meta[MetaSpec] != g2.Meta[MetaSpec] {
+		t.Errorf("spec hashes %q and %q, want the same non-empty hash", g1.Meta[MetaSpec], g2.Meta[MetaSpec])
+	}
+	WithMarkers(r2.Job, map[string]string{"web": "d1"})
 	if !reflect.DeepEqual(r1.Job, r2.Job) {
-		t.Errorf("jobs differ in more than the deployment meta\nd1:\n%s\nd2:\n%s",
+		t.Errorf("jobs differ in more than the deployment marker\nd1:\n%s\nd2:\n%s",
 			marshalJob(t, r1.Job), marshalJob(t, r2.Job))
+	}
+}
+
+func specOf(t *testing.T, a app.App) string {
+	t.Helper()
+	return specOfDeployment(t, a, whoamiDeployment())
+}
+
+func specOfDeployment(t *testing.T, a app.App, d app.Deployment) string {
+	t.Helper()
+	res, err := Translate(a, d, labSettings(), nil)
+	if err != nil {
+		t.Fatalf("Translate: %v", err)
+	}
+	return res.Job.TaskGroups[0].Meta[MetaSpec]
+}
+
+func TestSpecHash(t *testing.T) {
+	base := specOf(t, whoamiApp())
+	if len(base) != 16 {
+		t.Fatalf("spec hash %q, want 16 hex digits", base)
+	}
+
+	// The count (a scale step) and the canary count that equals it don't move the hash.
+	scaled := whoamiApp()
+	scaled.Services[0].Replicas = new(5)
+	if got := specOf(t, scaled); got != base {
+		t.Errorf("hash with 5 copies is %s, want the same %s", got, base)
+	}
+
+	// The marker is not part of the hash either.
+	res, err := Translate(whoamiApp(), whoamiDeployment(), labSettings(), nil)
+	if err != nil {
+		t.Fatalf("Translate: %v", err)
+	}
+	g := res.Job.TaskGroups[0]
+	g.Meta[MetaDeployment] = "another"
+	if got := specHash(g); got != base {
+		t.Errorf("hash with another marker is %s, want %s", got, base)
+	}
+	if g.Meta[MetaDeployment] != "another" || g.Count == nil || g.Update == nil || g.Update.Canary == nil {
+		t.Errorf("specHash changed its argument: %+v", g)
+	}
+
+	changes := map[string]func(a *app.App){
+		"env":    func(a *app.App) { a.Services[0].Env = []app.EnvVar{{Name: "NEW", Value: "1"}} },
+		"health": func(a *app.App) { a.Services[0].Health = &app.HealthCheck{Path: "/other"} },
+	}
+	d := whoamiDeployment()
+	d.Digests = map[string]string{"web": "traefik/whoami@sha256:" + strings.Repeat("b", 64)}
+	if got := specOfDeployment(t, whoamiApp(), d); got == base {
+		t.Error("hash didn't change with the image digest")
+	}
+	for name, mutate := range changes {
+		a := whoamiApp()
+		mutate(&a)
+		if got := specOf(t, a); got == base {
+			t.Errorf("hash didn't change with the %s", name)
+		}
+	}
+}
+
+func TestWithMarkers(t *testing.T) {
+	a := whoamiApp()
+	other := a.Services[0]
+	other.Name = "worker"
+	other.Ports, other.Domains, other.Health = nil, nil, nil
+	a.Services = append(a.Services, other)
+	d := whoamiDeployment()
+	d.Digests["worker"] = d.Digests["web"]
+	res, err := Translate(a, d, labSettings(), nil)
+	if err != nil {
+		t.Fatalf("Translate: %v", err)
+	}
+	before := res.Job.TaskGroups[1].Meta[MetaDeployment]
+	WithMarkers(res.Job, map[string]string{"web": "old", "missing": "x"})
+	if got := res.Job.TaskGroups[0].Meta[MetaDeployment]; got != "old" {
+		t.Errorf("web marker %q, want old", got)
+	}
+	if got := res.Job.TaskGroups[1].Meta[MetaDeployment]; got != before {
+		t.Errorf("worker marker %q, want it untouched (%q)", got, before)
+	}
+	if res.Job.TaskGroups[0].Meta[MetaSpec] == "" {
+		t.Error("WithMarkers removed the spec hash")
 	}
 }
 

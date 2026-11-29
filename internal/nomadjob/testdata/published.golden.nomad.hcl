@@ -7,7 +7,6 @@ job "calls" {
   datacenters = ["*"]
   meta = {
     "caravana.app" = "calls"
-    "caravana.deployment" = "d1"
   }
   update {
     max_parallel = 1
@@ -21,6 +20,10 @@ job "calls" {
   group "turn" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "670aa05b602e63cc"
+    }
     update {
       canary = 0
       auto_promote = false
@@ -109,6 +112,10 @@ job "calls" {
   group "web" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "36b51d52778e15e7"
+    }
     update {
       canary = 1
     }

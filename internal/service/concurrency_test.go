@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
@@ -53,9 +54,9 @@ func TestNewerWins(t *testing.T) {
 	if a.rec.Status != store.StatusSuperseded || a.rec.JobVersion != nil {
 		t.Errorf("A = %s v%v, want superseded and never registered", a.rec.Status, a.rec.JobVersion)
 	}
-	if e.nomad.Registrations() != 1 || e.nomad.Job("whoami").Meta["caravana.deployment"] != b.rec.Deployment.ID {
+	if e.nomad.Registrations() != 1 || e.nomad.Job("whoami").TaskGroups[0].Meta[nomadjob.MetaDeployment] != b.rec.Deployment.ID {
 		t.Errorf("registrations = %d, job's deployment %q; want only B's (%s)",
-			e.nomad.Registrations(), e.nomad.Job("whoami").Meta["caravana.deployment"], b.rec.Deployment.ID)
+			e.nomad.Registrations(), e.nomad.Job("whoami").TaskGroups[0].Meta[nomadjob.MetaDeployment], b.rec.Deployment.ID)
 	}
 	if final := waitFinal(t, e.store, b.rec.Deployment.ID); final.Status != store.StatusHealthy {
 		t.Errorf("B = %s, want healthy", final.Status)
@@ -101,7 +102,7 @@ func TestFiveAtOnce(t *testing.T) {
 	if !slices.Equal(live, []string{latest}) {
 		t.Errorf("live = %v, want exactly the latest request %s", live, latest)
 	}
-	if e.nomad.Registrations() != 1 || e.nomad.Job("whoami").Meta["caravana.deployment"] != latest {
+	if e.nomad.Registrations() != 1 || e.nomad.Job("whoami").TaskGroups[0].Meta[nomadjob.MetaDeployment] != latest {
 		t.Errorf("registrations = %d, want 1 carrying %s", e.nomad.Registrations(), latest)
 	}
 }

@@ -188,7 +188,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "cce075849a75648c"
+        },
         "Services": [
           {
             "Name": "blog-web",
@@ -310,8 +313,7 @@
     "Reschedule": null,
     "Migrate": null,
     "Meta": {
-      "caravana.app": "blog",
-      "caravana.deployment": "d1"
+      "caravana.app": "blog"
     },
     "UI": null,
     "Stop": null,

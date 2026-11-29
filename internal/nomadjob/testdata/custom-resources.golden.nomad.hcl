@@ -7,7 +7,6 @@ job "whoami" {
   datacenters = ["*"]
   meta = {
     "caravana.app" = "whoami"
-    "caravana.deployment" = "lab-manual"
   }
   update {
     max_parallel = 1
@@ -21,6 +20,10 @@ job "whoami" {
   group "web" {
     count = 2
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "lab-manual"
+      "caravana.spec" = "135b26ea959a2f5d"
+    }
     update {
       canary = 2
     }

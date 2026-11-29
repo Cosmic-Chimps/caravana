@@ -7,7 +7,6 @@ job "shop" {
   datacenters = ["*"]
   meta = {
     "caravana.app" = "shop"
-    "caravana.deployment" = "d1"
   }
   update {
     max_parallel = 1
@@ -21,6 +20,10 @@ job "shop" {
   group "web" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "808ff81fcbff853e"
+    }
     update {
       canary = 1
     }
@@ -100,6 +103,10 @@ job "shop" {
   group "api" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "56ef8e5ed99a15ec"
+    }
     update {
       canary = 1
     }
@@ -179,6 +186,10 @@ job "shop" {
   group "db" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "a89a64c7ae232cac"
+    }
     update {
       canary = 0
       auto_promote = false
@@ -302,6 +313,10 @@ job "shop" {
   group "turn" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "c58f9217093a4f46"
+    }
     update {
       canary = 0
       auto_promote = false
@@ -385,6 +400,10 @@ job "shop" {
   group "worker" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "47e101982f6ac8d5"
+    }
     update {
       canary = 1
     }
@@ -439,6 +458,10 @@ job "shop" {
   group "legacy" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "5a416cd68d2bab19"
+    }
     update {
       canary = 1
     }

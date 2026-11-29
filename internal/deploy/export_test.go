@@ -27,7 +27,7 @@ func TestExport(t *testing.T) {
 
 	t.Run("the job Register submits, after the header", func(t *testing.T) {
 		w := apptest.Whoami()
-		got, err := d.Export(w.App, w.Deployment, deployed, nil)
+		got, err := d.Export(w.App, w.Deployment, deployed, nil, nil)
 		if err != nil {
 			t.Fatalf("Export() = %v", err)
 		}
@@ -57,7 +57,7 @@ func TestExport(t *testing.T) {
 	t.Run("a scaled service says its range, and exports its starting count", func(t *testing.T) {
 		w := apptest.Whoami()
 		w.App.Services[0].Scale = &app.Scale{Min: 1, Max: 3, Target: app.ScaleTarget{CPU: 70}}
-		got, err := d.Export(w.App, w.Deployment, deployed, nil)
+		got, err := d.Export(w.App, w.Deployment, deployed, nil, nil)
 		if err != nil {
 			t.Fatalf("Export() = %v", err)
 		}
@@ -73,7 +73,7 @@ func TestExport(t *testing.T) {
 		vol := caseNamed(t, "volumes")
 		vol.App.Services[1].Secrets = []app.Secret{{Name: "POSTGRES_PASSWORD", Value: new("hunter2-value")}}
 		vol.App.Services[1].Backup = &app.Backup{Engine: app.BackupPostgres}
-		got, err := d.Export(vol.App, vol.Deployment, deployed, nil)
+		got, err := d.Export(vol.App, vol.Deployment, deployed, nil, nil)
 		if err != nil {
 			t.Fatalf("Export() = %v", err)
 		}
@@ -96,7 +96,7 @@ func TestExport(t *testing.T) {
 	t.Run("a private image names its credentials variable, never a credential", func(t *testing.T) {
 		// Both services of the apptest "multi-service" case come from ghcr.io.
 		blog := caseNamed(t, "multi-service")
-		got, err := d.Export(blog.App, blog.Deployment, deployed, map[string]bool{"ghcr.io": true})
+		got, err := d.Export(blog.App, blog.Deployment, deployed, map[string]bool{"ghcr.io": true}, nil)
 		if err != nil {
 			t.Fatalf("Export() = %v", err)
 		}
@@ -114,7 +114,7 @@ func TestExport(t *testing.T) {
 			t.Error("the export holds the password")
 		}
 		// Not private: the same export as before, with neither.
-		plain, err := d.Export(blog.App, blog.Deployment, deployed, nil)
+		plain, err := d.Export(blog.App, blog.Deployment, deployed, nil, nil)
 		if err != nil || strings.Contains(string(plain), "CARAVANA_REGISTRY") || strings.Contains(string(plain), "auth {") {
 			t.Errorf("an export with no private registry mentions one (err %v):\n%s", err, plain)
 		}
@@ -139,7 +139,7 @@ func TestExport(t *testing.T) {
 		dep := app.Deployment{ID: "d1", Trigger: app.TriggerManual, Digests: map[string]string{
 			"web": "traefik/whoami@sha256:" + strings.Repeat("a", 64),
 		}}
-		got, err := d.Export(a, dep, deployed, nil)
+		got, err := d.Export(a, dep, deployed, nil, nil)
 		if err != nil {
 			t.Fatalf("Export() = %v", err)
 		}
@@ -160,7 +160,7 @@ func TestExport(t *testing.T) {
 		}
 		// No Team-only domain: no middleware line.
 		a.Services[0].Domains = a.Services[0].Domains[:2]
-		plain, err := d.Export(a, dep, deployed, nil)
+		plain, err := d.Export(a, dep, deployed, nil, nil)
 		if err != nil || strings.Contains(string(plain), "file-provider") {
 			t.Errorf("an export without a Team-only domain mentions a middleware (err %v)", err)
 		}
@@ -183,7 +183,7 @@ func TestExport(t *testing.T) {
 		dep := app.Deployment{ID: "d1", Trigger: app.TriggerManual, Digests: map[string]string{
 			"turn": "ghcr.io/acme/turn@sha256:" + strings.Repeat("a", 64),
 		}}
-		got, err := d.Export(a, dep, deployed, nil)
+		got, err := d.Export(a, dep, deployed, nil, nil)
 		if err != nil {
 			t.Fatalf("Export() = %v", err)
 		}
@@ -204,7 +204,7 @@ func TestExport(t *testing.T) {
 
 	t.Run("a worker needs nothing more", func(t *testing.T) {
 		wk := caseNamed(t, "worker")
-		got, err := d.Export(wk.App, wk.Deployment, deployed, nil)
+		got, err := d.Export(wk.App, wk.Deployment, deployed, nil, nil)
 		if err != nil {
 			t.Fatalf("Export() = %v", err)
 		}
@@ -215,7 +215,7 @@ func TestExport(t *testing.T) {
 
 	t.Run("digests that don't fit are an error", func(t *testing.T) {
 		w := apptest.Whoami()
-		if _, err := d.Export(w.App, app.Deployment{ID: "x", Trigger: app.TriggerManual}, deployed, nil); err == nil {
+		if _, err := d.Export(w.App, app.Deployment{ID: "x", Trigger: app.TriggerManual}, deployed, nil, nil); err == nil {
 			t.Error("Export() with no digests = nil, want an error")
 		}
 	})

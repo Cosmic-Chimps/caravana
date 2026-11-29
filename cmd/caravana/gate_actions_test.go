@@ -118,7 +118,7 @@ type taskShape struct {
 	Env                map[string]string
 }
 
-// jobShape reads the job's tasks and the deployment that made it.
+// jobShape reads the job's tasks and the deployments that made its groups (their markers, sorted, joined with commas).
 func (g *gate) jobShape(t *testing.T, jobID string) (shape []taskShape, deployment string) {
 	t.Helper()
 	job, _, err := g.target.Nomad.Jobs().Info(jobID, nil)
@@ -131,7 +131,12 @@ func (g *gate) jobShape(t *testing.T, jobID string) (shape []taskShape, deployme
 		}
 	}
 	sort.Slice(shape, func(i, j int) bool { return shape[i].Group+"/"+shape[i].Task < shape[j].Group+"/"+shape[j].Task })
-	return shape, job.Meta["caravana.deployment"]
+	markers := make([]string, 0, len(job.TaskGroups))
+	for _, tg := range job.TaskGroups {
+		markers = append(markers, groupMarker(job, *tg.Name))
+	}
+	sort.Strings(markers)
+	return shape, strings.Join(markers, ",")
 }
 
 // gateRun is the answer of runCommand.

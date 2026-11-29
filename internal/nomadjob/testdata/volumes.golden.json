@@ -188,7 +188,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "aa6ea5d1d57888af"
+        },
         "Services": [
           {
             "Name": "shop-web",
@@ -590,7 +593,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "1178a60e02961d93"
+        },
         "Services": [
           {
             "Name": "shop-db",
@@ -701,8 +707,7 @@
     "Reschedule": null,
     "Migrate": null,
     "Meta": {
-      "caravana.app": "shop",
-      "caravana.deployment": "d1"
+      "caravana.app": "shop"
     },
     "UI": null,
     "Stop": null,

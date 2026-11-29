@@ -35,7 +35,7 @@ func (s *Service) Export(ctx context.Context, appID, deploymentID string) (name 
 	if err != nil {
 		return "", nil, err
 	}
-	hcl, err = s.deployer.Export(*rec.Definition, rec.Deployment, rec.CreatedAt, private)
+	hcl, err = s.deployer.Export(*rec.Definition, rec.Deployment, rec.CreatedAt, private, rec.Markers)
 	if err != nil {
 		return "", nil, err
 	}

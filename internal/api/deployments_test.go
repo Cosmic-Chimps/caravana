@@ -68,6 +68,8 @@ type deployment struct {
 	Error       string            `json:"error"`
 	Progress    *progress         `json:"progress"`
 	ComposeKept bool              `json:"composeKept"`
+	// ReplacedServices is nil while unknown (the field is absent).
+	ReplacedServices *[]string `json:"replacedServices"`
 }
 
 // progress is the Progress schema, decoded.
@@ -308,14 +310,30 @@ func TestRedeployEndpoint(t *testing.T) {
 	})
 
 	first := deployOK(t, e, "whoami", whoamiBody)
+	waitHealthy(t, e, "whoami", first.ID)
 	t.Run("empty body redeploys the stored app", func(t *testing.T) {
 		status, _, raw := call(t, http.MethodPost, url, "", "")
 		if status != http.StatusAccepted {
 			t.Fatalf("status %d body %s, want 202", status, raw)
 		}
+		// The live version is Stable and the definition is the same, so Nomad
+		// makes no new version: the new deployment follows the live one.
 		d := decodeAs[deployment](t, raw)
-		if d.ID == first.ID || d.Trigger != "manual" || *d.JobVersion != *first.JobVersion+1 {
-			t.Errorf("redeploy = %+v, want a new manual deployment one version up", d)
+		if d.ID == first.ID || d.Trigger != "manual" || *d.JobVersion != *first.JobVersion {
+			t.Errorf("redeploy = %+v, want a new manual deployment at the live version %d", d, *first.JobVersion)
+		}
+		waitHealthy(t, e, "whoami", d.ID)
+		_, _, raw = call(t, http.MethodGet, e.URL+"/v1/apps/whoami/deployments/"+d.ID, "", "")
+		checkSchema(t, loadContract(t), raw, "Deployment")
+		if got := decodeAs[deployment](t, raw).ReplacedServices; got == nil || len(*got) != 0 {
+			t.Errorf("replacedServices = %v in %s, want []: nothing changed", got, raw)
+		}
+		if !strings.Contains(string(raw), `"replacedServices":[]`) {
+			t.Errorf("answer %s doesn't write replacedServices as []", raw)
+		}
+		_, _, raw = call(t, http.MethodGet, e.URL+"/v1/apps/whoami/deployments/"+first.ID, "", "")
+		if got := decodeAs[deployment](t, raw).ReplacedServices; got == nil || len(*got) != 1 || (*got)[0] != "web" {
+			t.Errorf("the first deployment's replacedServices = %v in %s, want [web]", got, raw)
 		}
 	})
 

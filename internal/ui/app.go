@@ -799,7 +799,10 @@ type historyEntry struct {
 	Stages    []stageView
 	FullStrip bool
 	Progress  string // a running deployment's progress line; "" for the others
-	Error     string // the raw error, shown in mono under the sentence
+	// Replaced says which services' copies the deployment replaced when that is worth a
+	// line (task sg56); nil otherwise.
+	Replaced sentence
+	Error    string // the raw error, shown in mono under the sentence
 	// ErrorLead is what the raw error is, said before it ("Nomad said: ") for a reverted
 	// deployment, whose error is Nomad's own message; "" for the others.
 	ErrorLead string
@@ -992,8 +995,10 @@ func (s *server) historyEntry(ctx context.Context, now time.Time, rec store.Depl
 	}
 	sort.Slice(e.Digests, func(i, j int) bool { return e.Digests[i].Service < e.Digests[j].Service })
 
+	e.Replaced = replacedSentence(rec)
 	var progress *service.Progress
-	if rec.Status == store.StatusRunning {
+	// A deployment that replaced nothing has no rollout of its own to report.
+	if rec.Status == store.StatusRunning && !replacedNothing(rec) {
 		switch p, err := s.svc.Progress(ctx, rec); {
 		case err != nil:
 			s.log.Warn("can't read rollout progress", "deployment", rec.Deployment.ID, "error", err)

@@ -10,7 +10,7 @@ import (
 
 // Purge stops jobID and erases it from Nomad, with its rollouts and copies
 // (Nomad's "deregister with purge"), but only when it is Caravana's: the job's
-// deployment meta must be one owns recognizes, as for Register. A job someone
+// deployment markers must include one owns recognizes, as for Register. A job someone
 // else created under the same name is left alone, because deleting an app must
 // never touch what Caravana didn't register. A job Nomad doesn't have counts as
 // done: the point is that it is gone, and a delete that is repeated, or whose
@@ -25,11 +25,9 @@ func (d *Deployer) Purge(ctx context.Context, jobID string,
 		}
 		return d.callError("read job "+jobID, err)
 	}
-	ours := false
-	if id := current.Meta[metaDeployment]; id != "" {
-		if ours, err = owns(ctx, id); err != nil {
-			return fmt.Errorf("check who owns job %q: %w", jobID, err)
-		}
+	ours, err := ownedBy(ctx, current, owns)
+	if err != nil {
+		return fmt.Errorf("check who owns job %q: %w", jobID, err)
 	}
 	if !ours {
 		return nil

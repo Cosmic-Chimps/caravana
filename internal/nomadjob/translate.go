@@ -8,6 +8,9 @@
 package nomadjob
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -294,9 +297,6 @@ func job(a app.App, d app.Deployment, s Settings, private map[string]bool) *api.
 		Datacenters: []string{"*"},
 		Meta: map[string]string{
 			"caravana.app": a.ID,
-			// A new deployment ID on every deploy makes every deploy a new
-			// job version, even when nothing else changed.
-			"caravana.deployment": d.ID,
 		},
 		Update: &api.UpdateStrategy{
 			MaxParallel:      new(1),
@@ -309,12 +309,72 @@ func job(a app.App, d app.Deployment, s Settings, private map[string]bool) *api.
 		},
 	}
 	for _, svc := range a.Services {
-		j.TaskGroups = append(j.TaskGroups, taskGroup(a, svc, d.Digests[svc.Name], s, private))
+		j.TaskGroups = append(j.TaskGroups, taskGroup(a, svc, d.Digests[svc.Name], d.ID, s, private))
 	}
 	return j
 }
 
-func taskGroup(a app.App, svc app.Service, image string, s Settings, private map[string]bool) *api.TaskGroup {
+// The task group meta keys. Nomad compares a task's combined meta (job, group
+// and task) to decide whether a new job version replaces its copies, so the
+// deployment marker lives on each group, not on the job: a deploy that
+// changes one service then leaves the other groups' meta, and so their
+// copies, alone.
+const (
+	// MetaDeployment is the ID of the deployment that last changed the group.
+	// Translate sets it to the deployment being translated; the deploy code
+	// puts the live group's value back on the groups that didn't change
+	// (WithMarkers).
+	MetaDeployment = "caravana.deployment"
+	// MetaSpec is a hash of the group as Translate made it, without what a
+	// deploy may leave alone (see specHash). Two groups with the same hash
+	// are the same service.
+	MetaSpec = "caravana.spec"
+)
+
+// specHash is the first 16 hex digits of the SHA-256 of g as JSON, with its
+// count, its canary count and its meta left out. A scale step (feature 043)
+// changes only the count, and a deploy translates the count the group has now,
+// so a count change must not look like a changed service; the canary count
+// equals the count. The meta is what the hash goes into. g itself is not
+// modified.
+func specHash(g *api.TaskGroup) string {
+	c := *g
+	c.Count = nil
+	c.Meta = nil
+	if g.Update != nil {
+		u := *g.Update
+		u.Canary = nil
+		c.Update = &u
+	}
+	data, err := json.Marshal(&c)
+	if err != nil {
+		// A group of plain strings, numbers and maps always marshals. Should it
+		// ever fail, "" matches no live hash, so the group counts as changed:
+		// the safe side.
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:8])
+}
+
+// WithMarkers sets each task group's deployment marker (MetaDeployment) to
+// markers[group name], for the groups named in markers; the others keep what
+// they have. It changes job in place: it is meant for the job Translate just
+// made. It is pure otherwise (no I/O).
+func WithMarkers(job *api.Job, markers map[string]string) {
+	for _, g := range job.TaskGroups {
+		id, ok := markers[deref(g.Name)]
+		if !ok {
+			continue
+		}
+		if g.Meta == nil {
+			g.Meta = map[string]string{}
+		}
+		g.Meta[MetaDeployment] = id
+	}
+}
+
+func taskGroup(a app.App, svc app.Service, image, deploymentID string, s Settings, private map[string]bool) *api.TaskGroup {
 	count := 1
 	if svc.Replicas != nil {
 		count = *svc.Replicas
@@ -380,6 +440,7 @@ func taskGroup(a app.App, svc app.Service, image string, s Settings, private map
 	// Every group resolves names, last of its tasks: a worker without ports
 	// still reaches its database.
 	tg.Tasks = append(tg.Tasks, namesTask(a, svc.Name, s))
+	tg.Meta = map[string]string{MetaDeployment: deploymentID, MetaSpec: specHash(tg)}
 	return tg
 }
 

@@ -111,7 +111,7 @@ func (g *gate) allocOf(appID, service, deploymentID string) (*api.Allocation, er
 	if err != nil {
 		return nil, err
 	}
-	if job.Meta["caravana.deployment"] != deploymentID {
+	if !g.groupAt(appID, job, service, deploymentID) {
 		return nil, fmt.Errorf("the live job is not deployment %s", deploymentID)
 	}
 	stubs, _, err := nomad.Jobs().Allocations(appID, false, nil)

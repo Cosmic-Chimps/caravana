@@ -314,3 +314,21 @@ from feature 001), Nomad 2.0.7 in the lab.
   should mention it.
 - **Unchanged**: deployment descriptions (R8) and the statuses Caravana records; the golden
   files and `deploy/dev/whoami.json` change by exactly these three fields.
+
+## Later change (task sg56, 2026-11-29): the marker is on the task groups
+
+R6 and R7 above describe `caravana.deployment` as job meta. It moved: Nomad merges job meta into every task's meta
+and treats a change in it as a destructive update of every group, so a deploy of one service restarted all of them.
+Now the job's meta keeps only `caravana.app`, and each task group carries `caravana.deployment` (the deployment that
+last changed it) and `caravana.spec` (a hash of the group). `deploy.Register` leaves the live group's marker on a group
+whose spec and secret values didn't change.
+
+- **Ownership (R7)**: a job is Caravana's when any marker (the job's, for jobs from before, or a group's) names a
+  deployment the store has for the app. `deploy.jobMarkers` is the one reader; `Purge` uses it too.
+- **The registered version (R6)**: found by the `JobModifyIndex` the register answered, since Nomad makes no version for
+  an identical job (the answer carries the live job's index). A deploy that changes nothing is recorded against the live
+  version, and `RolloutOutcome` ends it healthy when that version is Stable. `FindVersion` (the restart path, R10) finds
+  the oldest version in which a marker names the deployment; a deployment that changed nothing has none.
+- **Auto-revert (R7)**: the reverted job carries the earlier groups' markers, so it is still Caravana's.
+- The deployment records the markers it registered (`deployments.markers`, migration 0052), and the API shows
+  `replacedServices` (0.74.0).

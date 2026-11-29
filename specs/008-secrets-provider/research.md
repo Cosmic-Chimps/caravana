@@ -139,3 +139,12 @@ with a TCP health check and a domain. The test fetches the page and compares it 
 **Rationale**: the image is small and anonymous on Docker Hub, and `httpd` ships in it. The
 command has no `${`, so Nomad's interpolation leaves it alone. The app is deleted at the end of
 the step, and its value is random per run.
+
+## Later change (task sg56, 2026-11-29): only the services whose values changed roll
+
+R2 says a changed variable reaches copies only through a rollout, and that used to mean every deploy rolled every
+service. A deploy now replaces only the services whose group changed, so `service.buildSecrets` also says which
+services' secret values differ from the ones in the store (`changed`, a set added or removed counts), and
+`deploy.Register` rolls exactly those, whatever else changed. Secrets that come from a provider (037) or a template
+(053) are compared after they resolve, so a value that moved at the provider rolls only its service, which is also what
+Refresh secrets does. Registry credentials (017) don't count: running copies keep their env, and a pull reads them.

@@ -77,8 +77,14 @@ func TestRedeploy(t *testing.T) {
 		if err != nil {
 			t.Fatalf("second Deploy() = %v", err)
 		}
-		if second.Deployment.ID == first.Deployment.ID || *second.JobVersion != *first.JobVersion+1 {
-			t.Errorf("second deploy = %s v%d, want a new record at version %d", second.Deployment.ID, *second.JobVersion, *first.JobVersion+1)
+		// Constitution III: the same payload twice changes nothing but a new
+		// deployment record. Nomad makes no new version for an identical job
+		// whose live version is Stable, so the record follows the live one.
+		if second.Deployment.ID == first.Deployment.ID || *second.JobVersion != *first.JobVersion {
+			t.Errorf("second deploy = %s v%d, want a new record at the same version %d", second.Deployment.ID, *second.JobVersion, *first.JobVersion)
+		}
+		if got := e.nomad.Versions("whoami"); got != 1 {
+			t.Errorf("job versions = %d, want 1: an identical deploy makes none", got)
 		}
 		after, _ := e.svc.GetApp(ctx, "whoami")
 		if !reflect.DeepEqual(before, after) {
@@ -163,7 +169,7 @@ func TestRolloutOutcomes(t *testing.T) {
 		desc := "Failed due to unhealthy allocations - rolling back to job version 0"
 		e.nomad.Script("whoami", 1, api.Deployment{Status: api.DeploymentStatusFailed, StatusDescription: desc})
 
-		second, err := e.svc.Deploy(ctx, whoami(), app.TriggerManual)
+		second, err := e.svc.Deploy(ctx, changedWhoami(), app.TriggerManual)
 		if err != nil {
 			t.Fatalf("second Deploy() = %v", err)
 		}
