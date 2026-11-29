@@ -26,8 +26,10 @@ earlier version.
 3. **Rolls out, for the services that changed.** A deploy replaces the copies of the services it changes, and only those. In
    an app of several services, the others keep running untouched: a deploy of the web service does not restart the database
    beside it. A service changes when its image, its settings or the values of its secrets change. Adding or removing a
-   service that has a port replaces every service of the app, since each one's list of names changes, and so does a deploy
-   after one that failed with no good version running. The entry says which services it replaced (*Replaced the copies of weblate; the copies of postgres and valkey kept running*). The new copies start next to the
+   service replaces that service alone, with two exceptions. When an app goes between one service with a port and two, the
+   service that had the port is replaced too, since it stops (or starts) answering to the app's name for the other apps of
+   its environment. And removing a service also replaces the app's services that have a volume: Nomad's scheduler can't
+   update them in place while the removed service's copy is still being stopped. A deploy after one that failed with no good version running replaces every service. The entry says which services it replaced (*Replaced the copies of weblate; the copies of postgres and valkey kept running*). The new copies start next to the
    old ones. The old version keeps serving every request while the new one starts, and no traffic goes to a new copy until it
    passes its health check. Each new copy has 3 minutes to pass its checks and has to stay healthy for 10 seconds; a rollout
    that makes no progress for 10 minutes fails. When the whole new set is healthy, the old copies are stopped (after a few
@@ -127,8 +129,8 @@ that deployment. It is there so that Caravana is never a trap: the app is descri
 itself (`nomad job run web.nomad.hcl`), and uninstalling Caravana leaves your apps running.
 
 A comment block at the top says what the job needs from the cluster, because the job refers to things Caravana normally
-provides: the Traefik proxy and its routes for each domain, the host volumes, and the Nomad Variables that hold your
-secrets, with their names. The file holds **no secret value**. It is made with this Caravana's current settings, which can
+provides: the Traefik proxy and its routes for each domain, the host volumes, the Nomad Variables that hold your
+secrets, with their names, and the one that lists the app's services so they find each other by name. The file holds **no secret value**. It is made with this Caravana's current settings, which can
 differ from the job that ran if those settings changed since, and images are the pinned digests.
 
 An entry made before definitions were recorded cannot be exported, and neither can the live version of an app with no healthy

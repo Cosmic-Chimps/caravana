@@ -2586,6 +2586,15 @@ no new module, no policy change (a job's template lists its namespace's registra
   names sidecar, last of its tasks (`caravana-names` in the group of a service called `names`). Its template writes the own bare names,
   then reads `nomadServices` twice with `scratch` (mark each claimed name, `""` when claimed twice; write the names whose mark is their
   registration, except own bare names), so other apps appear and leave live and `Translate` stays pure. 16 MB and 20 MHz per group.
+  Since task zk3k the app's job reads its own names from the Nomad Variable `nomad/jobs/<app>` (`nomadjob.NamesVariablePath`, one
+  item per service with ports: bare name = internal registration, guarded by `nomadVarExists`, lab-checked), so the template is the
+  same whatever services the app has and adding or removing one replaces no other group (only the 1↔2 port-services edge moves the
+  lone service's `<app>` claim). Lab, observed: removing a service still replaces the app's groups with a volume, by Nomad: for a
+  single-writer host volume its scheduler (`feasible.go`, `hostVolumeIsAvailable`) treats the volume as unavailable while a copy on the
+  node belongs to a group the new job no longer has, so the in-place update fails its fit check (plan diff None, create/destroy). `deploy.Register` writes it before the job (`ensureNamesVariable`: the new app's names plus the live
+  job's, so a reverted rollout still finds a removed service; dropped at the next deploy), `DeleteAppJobs` deletes it, the export
+  header names it. A schedule run can't read the app's variable and keeps the names in its template (`ownInTemplate`). Own names
+  are marked in `scratch` (`own:<name>`), so a service that is down still keeps another app's claim on its name out.
 - API and console: `getApp` and `getEnvironmentApp` answer `addresses` (`ServiceAddress`: `service`, `ports`, `names`, `ownName`,
   `conflicts`), from `Service.AppAddresses` (the place's defined apps that aren't stopped). Configure › Overview, the Running tab and a
   template's installed notice draw "Other apps in <place> reach it at `postgres:5432`" (`internal/ui/addresses.go`, `addr-lines`).

@@ -439,7 +439,7 @@ func taskGroup(a app.App, svc app.Service, image, deploymentID string, s Setting
 	}
 	// Every group resolves names, last of its tasks: a worker without ports
 	// still reaches its database.
-	tg.Tasks = append(tg.Tasks, namesTask(a, svc.Name, s))
+	tg.Tasks = append(tg.Tasks, namesTask(a, svc.Name, s, ownFromVariable))
 	tg.Meta = map[string]string{MetaDeployment: deploymentID, MetaSpec: specHash(tg)}
 	return tg
 }

@@ -27,7 +27,8 @@ type oneApp struct {
 	webPath     string // web's health check path
 	secret      string // the value of web's GATE_ONE
 	cacheImage  string
-	cacheCopies int // 0: cache's default, one copy
+	cacheCopies int  // 0: cache's default, one copy
+	extra       bool // a fourth service, extra, with a port (task zk3k)
 }
 
 func (o oneApp) body() string {
@@ -52,6 +53,11 @@ func (o oneApp) body() string {
 	web := serve("web", "/www")
 	web["health"] = map[string]any{"path": o.webPath, "interval": o.webInterval, "timeout": "2s"}
 	web["secrets"] = []map[string]any{{"name": "GATE_ONE", "value": o.secret}}
+	if o.extra {
+		extra := serve("extra", "/www")
+		extra["health"] = map[string]any{"interval": "5s", "timeout": "2s"}
+		return labApp(db, cache, web, extra)
+	}
 	return labApp(db, cache, web)
 }
 
@@ -83,16 +89,22 @@ func (s oneStep) copies(t *testing.T) map[string][]string {
 // settled waits until each service runs exactly one copy, and returns them.
 func (s oneStep) settled(t *testing.T) map[string][]string {
 	t.Helper()
-	return s.settledWith(t, 1)
+	return s.settledWith(t, 1, false)
 }
 
-// settledWith waits until db and web run one copy each and cache runs cacheCopies.
-func (s oneStep) settledWith(t *testing.T, cacheCopies int) map[string][]string {
+// settledWith waits until db and web run one copy each, cache runs cacheCopies and extra one
+// copy or none.
+func (s oneStep) settledWith(t *testing.T, cacheCopies int, extra bool) map[string][]string {
 	t.Helper()
+	services, extraCopies := 3, 0
+	if extra {
+		services, extraCopies = 4, 1
+	}
 	var got map[string][]string
-	waitFor(t, fmt.Sprintf("one running copy of db and web and %d of cache in %s", cacheCopies, s.id), 3*time.Minute, func() bool {
+	waitFor(t, fmt.Sprintf("one running copy of db and web, %d of cache and %d of extra in %s", cacheCopies, extraCopies, s.id), 3*time.Minute, func() bool {
 		got = s.copies(t)
-		return len(got) == 3 && len(got["db"]) == 1 && len(got["cache"]) == cacheCopies && len(got["web"]) == 1
+		return len(got) == services && len(got["db"]) == 1 && len(got["cache"]) == cacheCopies && len(got["web"]) == 1 &&
+			len(got["extra"]) == extraCopies
 	})
 	return got
 }
@@ -266,19 +278,97 @@ func (g *gate) deployOneServiceStep(t *testing.T) {
 	if d = s.deploy(t, cur, 6*time.Minute); d.Status != "healthy" || !slices.Equal(replaced(t, d), []string{"cache"}) {
 		t.Fatalf("cache to 3 copies: %s (%s), replacedServices %v; want healthy and [cache]", d.Status, d.Error, d.ReplacedServices)
 	}
-	s.settledWith(t, 3)
+	s.settledWith(t, 3, false)
 	s.stable(t)
 	cur.cacheCopies = 2
 	if d = s.deploy(t, cur, 6*time.Minute); d.Status != "healthy" || len(replaced(t, d)) != 0 {
 		t.Fatalf("cache from 3 to 2 copies: %s (%s), replacedServices %v; want healthy, replacing nothing", d.Status, d.Error, d.ReplacedServices)
 	}
-	two := s.settledWith(t, 2)
+	two := s.settledWith(t, 2, false)
 	s.stable(t) // the point: a version that only lowered a count ends Stable
 	cur.webInterval = "7s"
 	if d = s.deploy(t, cur, 6*time.Minute); d.Status != "healthy" || !slices.Equal(replaced(t, d), []string{"web"}) {
 		t.Fatalf("web after cache's count changed: %s (%s), replacedServices %v; want healthy and [web]", d.Status, d.Error, d.ReplacedServices)
 	}
-	untouched(t, "web changed after cache's count did", two, s.settledWith(t, 2), "db", "cache")
+	seventh := s.settledWith(t, 2, false)
+	untouched(t, "web changed after cache's count did", two, seventh, "db", "cache")
+	s.stable(t)
+
+	s.addAndRemoveExtra(t, &cur, seventh)
+}
+
+// addAndRemoveExtra is part 7 of the step: a service with a port is added, then removed (task
+// zk3k). before is the copies each service runs now.
+func (s oneStep) addAndRemoveExtra(t *testing.T, cur *oneApp, before map[string][]string) {
+	t.Helper()
+	// 7. A service with a port is added, then removed (task zk3k): the names sidecars read the
+	// app's own names from its Nomad Variable, so only extra starts, the others keep their
+	// copies (db's task isn't even restarted), and web resolves extra by name without being
+	// replaced. Once extra is removed, Caravana replaces no group and its name goes; cache and
+	// web keep their copies, but db's is replaced by Nomad: its scheduler finds a single-writer
+	// host volume unavailable while a copy on the node belongs to a group the new job no longer
+	// has (feasible.go, hostVolumeIsAvailable; lab, observed: the plan diff of db is None and
+	// still a create/destroy update), so db isn't checked there.
+	g := s.g
+	cacheCopies := max(cur.cacheCopies, 1)
+	dbStart, _ := s.startedAt(t, before["db"][0], "db")
+	cur.extra = true
+	if d := s.deploy(t, *cur, 6*time.Minute); d.Status != "healthy" || !slices.Equal(replaced(t, d), []string{"extra"}) {
+		t.Fatalf("extra added: %s (%s), replacedServices %v; want healthy and [extra]", d.Status, d.Error, d.ReplacedServices)
+	}
+	withExtra := s.settledWith(t, cacheCopies, true)
+	untouched(t, "extra added", before, withExtra, "db", "cache", "web")
+	s.explainIfMoved(t, before, withExtra, "db", "cache", "web")
+	if start, disturbed := s.startedAt(t, withExtra["db"][0], "db"); !start.Equal(dbStart) || disturbed != 0 {
+		t.Errorf("db's task started %v and was disturbed %d times after extra was added, want it started %v and left alone", start, disturbed, dbStart)
+	}
+	resolves := func(want bool) func() bool {
+		return func() bool {
+			run, _, _ := g.runIn(t, s.id, withExtra["web"][0], "sh", "-c", "grep -qw extra /etc/hosts")
+			return run.ExitCode != nil && (*run.ExitCode == 0) == want
+		}
+	}
+	waitFor(t, "web's copy to resolve extra by name", 2*time.Minute, resolves(true))
+	s.stable(t)
+	cur.extra = false
+	if d := s.deploy(t, *cur, 6*time.Minute); d.Status != "healthy" || len(replaced(t, d)) != 0 {
+		t.Fatalf("extra removed: %s (%s), replacedServices %v; want healthy, replacing nothing", d.Status, d.Error, d.ReplacedServices)
+	}
+	without := s.settledWith(t, cacheCopies, false)
+	untouched(t, "extra removed", withExtra, without, "cache", "web")
+	s.explainIfMoved(t, withExtra, without, "cache", "web")
+	waitFor(t, "extra's name to leave web's copy", 2*time.Minute, resolves(false))
+}
+
+// explainIfMoved logs every copy of the app, with its job version and what Nomad says about it,
+// when the copies of one of the services changed between before and after, so a failure says why.
+func (s oneStep) explainIfMoved(t *testing.T, before, after map[string][]string, services ...string) {
+	t.Helper()
+	moved := false
+	for _, svc := range services {
+		if ids := before[svc]; !slices.Equal(ids, after[svc]) {
+			moved = true
+		}
+	}
+	if !moved {
+		return
+	}
+	stubs, _, err := s.g.target.Nomad.Jobs().Allocations(s.id, true, nil)
+	if err != nil {
+		t.Logf("list the copies of %s: %v", s.id, err)
+		return
+	}
+	for _, st := range stubs {
+		t.Logf("copy %s of %s: job version %d, desired %s (%q), client %s, follows %q, created %s",
+			st.ID[:8], st.TaskGroup, st.JobVersion, st.DesiredStatus, st.DesiredDescription, st.ClientStatus,
+			st.FollowupEvalID, time.Unix(0, st.CreateTime).UTC().Format(time.RFC3339))
+	}
+	evals, _, err := s.g.target.Nomad.Jobs().Evaluations(s.id, nil)
+	if err == nil {
+		for _, e := range evals {
+			t.Logf("evaluation %s: %s by %s, status %s %q", e.ID[:8], e.Type, e.TriggeredBy, e.Status, e.StatusDescription)
+		}
+	}
 }
 
 // restartMidRollout deploys a new cache image, restarts Caravana while the rollout goes, and

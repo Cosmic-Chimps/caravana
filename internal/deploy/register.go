@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -136,6 +137,10 @@ func (d *Deployer) Register(ctx context.Context, a app.App, dep app.Deployment,
 	if err := d.ensureRegistryVariables(ctx, a, dep, private); err != nil {
 		return Registered{}, err
 	}
+	// The names sidecars read the app's own names from it.
+	if err := d.ensureNamesVariable(ctx, a, current); err != nil {
+		return Registered{}, err
+	}
 
 	resp, _, err := d.nomad.Jobs().RegisterOpts(res.Job,
 		&api.RegisterOptions{EnforceIndex: true, ModifyIndex: modifyIndex},
@@ -150,6 +155,33 @@ func (d *Deployer) Register(ctx context.Context, a app.App, dep app.Deployment,
 	}
 	out.JobVersion, out.Unchanged = d.versionAfterRegister(ctx, a.ID, resp.JobModifyIndex, current)
 	return out, nil
+}
+
+// ensureNamesVariable writes the app's own names (nomadjob.NamesVariablePath),
+// the services with ports of a and of the live job: a service the deploy
+// removes stays listed until the next deploy, so the copies of a rollout that
+// fails and is reverted still find it. A name listed for a service that is
+// gone resolves to nothing. An app with no service with ports has no variable
+// (Nomad refuses one without items), and the sidecars then render no own
+// names. A list that is already right is not written.
+func (d *Deployer) ensureNamesVariable(ctx context.Context, a app.App, live *api.Job) error {
+	want := nomadjob.OwnNames(a)
+	for name, reg := range nomadjob.JobOwnNames(live) {
+		if _, ok := want[name]; !ok {
+			want[name] = reg
+		}
+	}
+	path := nomadjob.NamesVariablePath(a.ID)
+	have, found, err := d.readVariableIfAny(ctx, path)
+	switch {
+	case err != nil:
+		return err
+	case len(want) == 0 && found:
+		return d.deleteVariable(ctx, path)
+	case len(want) == 0 || found && maps.Equal(have, want):
+		return nil
+	}
+	return d.writeVariable(ctx, path, want)
 }
 
 // ownedBy says whether one of job's deployment markers is a deployment owns

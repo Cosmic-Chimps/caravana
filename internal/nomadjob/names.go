@@ -113,9 +113,65 @@ func internalRegistration(a app.App, svc app.Service) *api.Service {
 	}
 }
 
+// NamesVariablePath is the Nomad Variable that lists an app's own names: one
+// item per service with ports, its bare name = its internal registration
+// (OwnNames). Every task of the app's job may read nomad/jobs/<app>, so the
+// names sidecar of each group reads the list there instead of carrying it in
+// its template: adding or removing a service then changes no other group's
+// spec, and replaces none of their copies (task zk3k). deploy.Register writes
+// it before the job.
+func NamesVariablePath(appID string) string { return "nomad/jobs/" + appID }
+
+// OwnNames are the app's own names, as NamesVariablePath holds them: each
+// service with ports, by its bare name, to its internal registration.
+func OwnNames(a app.App) map[string]string {
+	names := map[string]string{}
+	for _, svc := range a.Services {
+		if len(svc.Ports) > 0 {
+			names[svc.Name] = internalName(a.ID, svc.Name)
+		}
+	}
+	return names
+}
+
+// JobOwnNames are the own names of a registered app job: each group that has
+// its internal registration. deploy.Register keeps them in the list beside the
+// new ones, so a rollout that fails and is reverted still finds the services
+// the deploy removed.
+func JobOwnNames(job *api.Job) map[string]string {
+	names := map[string]string{}
+	if job == nil || job.ID == nil {
+		return names
+	}
+	for _, g := range job.TaskGroups {
+		if g.Name == nil {
+			continue
+		}
+		reg := internalName(*job.ID, *g.Name)
+		for _, svc := range g.Services {
+			if svc.Name == reg {
+				names[*g.Name] = reg
+			}
+		}
+	}
+	return names
+}
+
+// ownNames says where a names sidecar finds its app's own services.
+type ownNames int
+
+const (
+	// ownFromVariable: from NamesVariablePath, read live. The app's own job.
+	ownFromVariable ownNames = iota
+	// ownInTemplate: written into the template. A schedule run's one-off
+	// job, which can't read the app's variable (a job reads only its own
+	// nomad/jobs/<job> paths) and never changes once registered.
+	ownInTemplate
+)
+
 // namesTask is the sidecar that keeps /etc/hosts up to date. It starts before
 // the service's own task (prestart) and runs beside it (sidecar).
-func namesTask(a app.App, service string, s Settings) *api.Task {
+func namesTask(a app.App, service string, s Settings, own ownNames) *api.Task {
 	return &api.Task{
 		Name:      namesTaskFor(service),
 		Driver:    "docker",
@@ -131,7 +187,7 @@ func namesTask(a app.App, service string, s Settings) *api.Task {
 		},
 		KillTimeout: new(namesKillTimeout),
 		Templates: []*api.Template{{
-			EmbeddedTmpl: new(namesTemplate(a)),
+			EmbeddedTmpl: new(namesTemplate(a, own)),
 			DestPath:     new("local/names"),
 			ChangeMode:   new("script"),
 			ChangeScript: &api.ChangeScript{
@@ -151,28 +207,39 @@ func namesTask(a app.App, service string, s Settings) *api.Task {
 // registrations, so another app deployed, moved or deleted shows up here
 // without this app being deployed again, and Translate stays pure.
 //
-// First the app's own services, by their bare names, in the app's order. The
-// list includes the group's own service: Compose resolves a service's own
-// name too, and some images (a database or broker that names itself in its
-// config) depend on it. During a blue/green rollout, a canary's own name
-// still points at the old version until promotion, like every other name.
+// First the app's own services, by their bare names. The list includes the
+// group's own service: Compose resolves a service's own name too, and some
+// images (a database or broker that names itself in its config) depend on it.
+// During a blue/green rollout, a canary's own name still points at the old
+// version until promotion, like every other name. The app's job reads its own
+// names from NamesVariablePath (lab-checked, task zk3k: nomadVarExists doesn't
+// block, and a change to the variable renders again), so this template is the
+// same whatever services the app has; without the variable it renders no own
+// names. Each own name is marked in scratch, registered or not.
 //
 // Then the names the services of the place claim (lab-checked, task 2xg2).
 // The template makes two passes over the place's registrations: the first
 // marks each name with the registration that claims it, or with "" when a
 // second one claims it too (scratch is reset on every render); the second
 // writes each name whose mark is its own registration, except the app's own
-// bare names, which win here.
-func namesTemplate(a app.App) string {
+// bare names, which win here: a service of the app that is down still keeps
+// another app's claim on its name out.
+func namesTemplate(a app.App, own ownNames) string {
 	var b strings.Builder
-	var own []string
-	for _, svc := range a.Services {
-		if len(svc.Ports) == 0 {
-			continue
+	notCanary := `{{ if not (.Tags | contains ` + strconv.Quote(canaryTag) + `) }}`
+	if own == ownFromVariable {
+		path := strconv.Quote(NamesVariablePath(a.ID))
+		b.WriteString(`{{ if nomadVarExists ` + path + ` }}{{ with nomadVar ` + path + ` }}{{ range $s, $r := . }}` +
+			`{{ scratch.Set (printf "own:%s" $s) true }}{{ range nomadService (printf "%s" $r) }}` + notCanary +
+			`{{ .Address }} {{ $s }}` + "\n" + `{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}`)
+	} else {
+		for _, svc := range a.Services {
+			if len(svc.Ports) == 0 {
+				continue
+			}
+			fmt.Fprintf(&b, `{{ scratch.Set %q true }}{{ range nomadService %q }}%s{{ .Address }} %s`+"\n"+`{{ end }}{{ end }}`,
+				"own:"+svc.Name, internalName(a.ID, svc.Name), notCanary, svc.Name)
 		}
-		own = append(own, svc.Name)
-		fmt.Fprintf(&b, `{{ range nomadService %q }}{{ if not (.Tags | contains %q) }}{{ .Address }} %s`+"\n"+`{{ end }}{{ end }}`,
-			internalName(a.ID, svc.Name), canaryTag, svc.Name)
 	}
 
 	place := strconv.Quote(app.PlaceTagPrefix + app.HostPlace(a.ID))
@@ -185,10 +252,7 @@ func namesTemplate(a app.App) string {
 	}
 	b.WriteString(forEachName(`{{ $k := printf "n:%s" $n }}{{ if scratch.Key $k }}{{ scratch.Set $k "" }}{{ else }}{{ scratch.Set $k $svc }}{{ end }}`))
 
-	keep := `(eq (scratch.Get (printf "n:%s" $n)) $svc)`
-	for _, n := range own {
-		keep += fmt.Sprintf(` (ne $n %q)`, n)
-	}
-	b.WriteString(forEachName(`{{ if and ` + keep + ` }}{{ range nomadService $svc }}{{ if not (.Tags | contains ` + strconv.Quote(canaryTag) + `) }}{{ .Address }} {{ $n }}` + "\n" + `{{ end }}{{ end }}{{ end }}`))
+	keep := `(eq (scratch.Get (printf "n:%s" $n)) $svc) (not (scratch.Key (printf "own:%s" $n)))`
+	b.WriteString(forEachName(`{{ if and ` + keep + ` }}{{ range nomadService $svc }}` + notCanary + `{{ .Address }} {{ $n }}` + "\n" + `{{ end }}{{ end }}{{ end }}`))
 	return b.String()
 }

@@ -12,7 +12,7 @@ import "strings"
 //     secret value.
 //
 // Everything else is written again by the next deploy from the store and the variables above: registry
-// copies (<app>/<svc>/<svc>), volume requests, helper jobs' variables and Traefik's.
+// copies (<app>/<svc>/<svc>), the app's own names (<app>), volume requests, helper jobs' variables and Traefik's.
 func Keep(path string) bool {
 	if rest, ok := strings.CutPrefix(path, "caravana/"); ok {
 		return rest != "" && rest != "cluster" && !strings.HasPrefix(rest, "cluster/")

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -813,10 +814,16 @@ func TestServicesByName(t *testing.T) {
 			t.Errorf("group %s: names image = %v", *tg.Name, last.Config["image"])
 		}
 		tmpl := *last.Templates[0].EmbeddedTmpl
-		for _, want := range []string{`nomadService "shop-web-internal"`, `nomadService "shop-db-internal"`, `contains "caravana.canary=true"`, " db\n", " web\n",
-			`contains "caravana-place=default/production"`, `(ne $n "web") (ne $n "db")`} {
+		for _, want := range []string{`nomadVarExists "nomad/jobs/shop"`, `nomadVar "nomad/jobs/shop"`, `contains "caravana.canary=true"`,
+			`contains "caravana-place=default/production"`, `(not (scratch.Key (printf "own:%s" $n)))`} {
 			if !strings.Contains(tmpl, want) {
 				t.Errorf("group %s: the names template lacks %q", *tg.Name, want)
+			}
+		}
+		// The own names come from the variable, never from the service list.
+		for _, unwanted := range []string{"shop-web-internal", "shop-db-internal", " web\n", " db\n"} {
+			if strings.Contains(tmpl, unwanted) {
+				t.Errorf("group %s: the names template names a service of the app: %q", *tg.Name, unwanted)
 			}
 		}
 		internal := tg.Services[1]
@@ -880,6 +887,80 @@ func TestServicesByName(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestAddingAServiceKeepsTheOtherGroups checks task zk3k: adding or removing a
+// service with ports changes no other group's spec, so a deploy replaces only
+// the service it adds (the one-service app's lone service still changes, since
+// it stops claiming the app's name: app.ClaimedNames).
+func TestAddingAServiceKeepsTheOtherGroups(t *testing.T) {
+	var vols apptest.Case
+	for _, c := range apptest.Cases() {
+		if c.Name == "volumes" {
+			vols = c
+		}
+	}
+	specs := func(a app.App, d app.Deployment) map[string]string {
+		t.Helper()
+		res, err := Translate(a, d, labSettings(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, tg := range res.Job.TaskGroups {
+			out[*tg.Name] = tg.Meta[MetaSpec]
+		}
+		return out
+	}
+	before := specs(vols.App, vols.Deployment)
+
+	a := vols.App
+	a.Services = append(slices.Clone(a.Services), app.Service{
+		Name:   "cache",
+		Image:  "redis:7",
+		Ports:  []app.Port{{Name: "redis", ContainerPort: 6379}},
+		Health: &app.HealthCheck{},
+	})
+	d := vols.Deployment
+	d.Digests = maps.Clone(d.Digests)
+	d.Digests["cache"] = "redis@sha256:" + strings.Repeat("c", 64)
+	after := specs(a, d)
+	if len(after) != len(before)+1 || after["cache"] == "" {
+		t.Fatalf("groups after = %v", after)
+	}
+	for name, spec := range before {
+		if after[name] != spec {
+			t.Errorf("group %s's spec moved when a service was added: %s -> %s", name, spec, after[name])
+		}
+	}
+}
+
+// TestOwnNames: the list the names variable holds, from the app and from a
+// registered job, agree.
+func TestOwnNames(t *testing.T) {
+	var vols apptest.Case
+	for _, c := range apptest.Cases() {
+		if c.Name == "volumes" {
+			vols = c
+		}
+	}
+	want := map[string]string{"web": "shop-web-internal", "db": "shop-db-internal"}
+	if got := OwnNames(vols.App); !maps.Equal(got, want) {
+		t.Errorf("OwnNames = %v, want %v", got, want)
+	}
+	res, err := Translate(vols.App, vols.Deployment, labSettings(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := JobOwnNames(res.Job); !maps.Equal(got, want) {
+		t.Errorf("JobOwnNames = %v, want %v", got, want)
+	}
+	if got := JobOwnNames(nil); len(got) != 0 {
+		t.Errorf("JobOwnNames(nil) = %v", got)
+	}
+	if NamesVariablePath("shop") != "nomad/jobs/shop" {
+		t.Errorf("NamesVariablePath = %q", NamesVariablePath("shop"))
+	}
 }
 
 // TestInternalName: a registration name that fits is "<app>-<service>-internal"

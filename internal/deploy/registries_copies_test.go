@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -94,8 +95,9 @@ func TestRegisterPrivateImage(t *testing.T) {
 		if _, err := d.Register(ctx, a, dep, ownsIDs(), privHosts, nil); err != nil {
 			t.Fatalf("Register() = %v", err)
 		}
-		if got := nomad.VariablePaths(); len(got) != 2 || got[0] != "caravana/registries/registry~example~com_5000" || got[1] != copyPath {
-			t.Errorf("variables = %v, want the stored credentials and web's copy, none for the public worker", got)
+		want := []string{"caravana/registries/registry~example~com_5000", nomadjob.NamesVariablePath("whoami"), copyPath}
+		if got := nomad.VariablePaths(); !slices.Equal(got, want) {
+			t.Errorf("variables = %v, want the stored credentials, the app's names and web's copy, none for the public worker", got)
 		}
 	})
 
@@ -104,8 +106,8 @@ func TestRegisterPrivateImage(t *testing.T) {
 		if _, err := d.Register(ctx, whoami(), deployment("d1"), ownsIDs(), privHosts, nil); err != nil {
 			t.Fatalf("Register() = %v", err)
 		}
-		if got := nomad.VariablePaths(); len(got) != 0 {
-			t.Errorf("variables = %v, want none", got)
+		if got := nomad.VariablePaths(); !slices.Equal(got, []string{nomadjob.NamesVariablePath("whoami")}) {
+			t.Errorf("variables = %v, want only the app's names", got)
 		}
 		task := nomad.Job("whoami").TaskGroups[0].Tasks[0]
 		if _, has := task.Config["auth"]; has || len(task.Templates) != 0 {

@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"errors"
+	"maps"
 	"testing"
 
 	"github.com/hashicorp/nomad/api"
@@ -94,6 +95,60 @@ func TestRegisterRollsOnlyWhatChanged(t *testing.T) {
 		wantMarkers(t, markersOf(f.nomad.Job("whoami")), want)
 		if reg.Unchanged || reg.JobVersion == nil || *reg.JobVersion != 1 {
 			t.Errorf("Unchanged = %v, JobVersion = %v; want a new version 1", reg.Unchanged, reg.JobVersion)
+		}
+	})
+
+	t.Run("a service with a port added and removed", func(t *testing.T) {
+		// Task zk3k: the names sidecars read the app's own names from its
+		// variable, so a new service changes no other group.
+		d, f := deployFirst(t)
+		namesPath := nomadjob.NamesVariablePath("whoami")
+		if got, want := f.nomad.Variable(namesPath), map[string]string{"web": "whoami-web-internal", "db": "whoami-db-internal"}; !maps.Equal(got, want) {
+			t.Errorf("names after the first deploy = %v, want %v", got, want)
+		}
+		a, dep := second(f, func(a *app.App) {
+			cache := a.Services[0]
+			cache.Name = "cache"
+			a.Services = append(a.Services, cache)
+		})
+		dep.Digests["cache"] = apptest.WhoamiDigest
+		reg, err := d.Register(ctx, a, dep, ownsIDs("d1"), nil, nil)
+		if err != nil {
+			t.Fatalf("Register() = %v", err)
+		}
+		wantMarkers(t, reg.Markers, map[string]string{"web": "d1", "worker": "d1", "db": "d1", "cache": "d2"})
+		if got := f.nomad.Variable(namesPath); got["cache"] != "whoami-cache-internal" || len(got) != 3 {
+			t.Errorf("names after adding cache = %v", got)
+		}
+		f.nomad.SetStable("whoami", 1)
+
+		// Removing it replaces nothing else; its name stays listed until the
+		// next deploy, in case this one is reverted.
+		a, dep = second(f, func(a *app.App) {})
+		dep.ID = "d3"
+		reg, err = d.Register(ctx, a, dep, ownsIDs("d1", "d2"), nil, nil)
+		if err != nil {
+			t.Fatalf("Register() = %v", err)
+		}
+		wantMarkers(t, reg.Markers, map[string]string{"web": "d1", "worker": "d1", "db": "d1"})
+		if got := f.nomad.Variable(namesPath); len(got) != 3 {
+			t.Errorf("names right after removing cache = %v, want cache still listed", got)
+		}
+		f.nomad.SetStable("whoami", 2)
+		dep.ID = "d4"
+		if _, err := d.Register(ctx, a, dep, ownsIDs("d1", "d2", "d3"), nil, nil); err != nil {
+			t.Fatalf("Register() = %v", err)
+		}
+		if got := f.nomad.Variable(namesPath); len(got) != 2 || got["cache"] != "" {
+			t.Errorf("names a deploy later = %v, want web and db", got)
+		}
+
+		// Deleting the app's jobs takes the list with them.
+		if err := d.DeleteAppJobs(ctx, "whoami"); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.nomad.Variable(namesPath); got != nil {
+			t.Errorf("names after DeleteAppJobs = %v", got)
 		}
 	})
 

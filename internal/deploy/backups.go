@@ -418,7 +418,8 @@ func (d *Deployer) taskOutput(ctx context.Context, copyID, task string, stream L
 
 // DeleteAppJobs purges every job of appID other than its own (backup jobs,
 // their runs, restore jobs; purging a periodic job leaves its runs, so each
-// goes by name), and deletes their variables.
+// goes by name), and deletes their variables and the app's list of its own
+// names (nomadjob.NamesVariablePath).
 func (d *Deployer) DeleteAppJobs(ctx context.Context, appID string) error {
 	stubs, err := d.listJobs(ctx, nomadjob.AppJobPrefix(appID))
 	if err != nil {
@@ -438,7 +439,7 @@ func (d *Deployer) DeleteAppJobs(ctx context.Context, appID string) error {
 			return err
 		}
 	}
-	return nil
+	return d.deleteVariable(ctx, nomadjob.NamesVariablePath(appID))
 }
 
 // listJobs lists the jobs whose IDs start with prefix.

@@ -2,6 +2,8 @@ package deploy
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,7 +145,18 @@ func exportHeader(a app.App, dep app.Deployment, deployed time.Time, s nomadjob.
 	for _, p := range pulls {
 		b.WriteString(p + "\n")
 	}
-	if len(routes)+len(volumes)+len(secrets)+len(pulls)+len(published) == 0 {
+	names := nomadjob.OwnNames(a)
+	if len(names) > 0 {
+		items := make([]string, 0, len(names))
+		for _, name := range slices.Sorted(maps.Keys(names)) {
+			items = append(items, name+"="+names[name])
+		}
+		path := nomadjob.NamesVariablePath(a.ID)
+		fmt.Fprintf(&b, "- Nomad Variable %s with one item per service with ports, its name = its internal registration,\n"+
+			"  which the names tasks read so the services find each other by name. Without it they don't.\n"+
+			"  Create it before running the job, e.g. nomad var put %s %s\n", path, path, strings.Join(items, " "))
+	}
+	if len(routes)+len(volumes)+len(secrets)+len(pulls)+len(published)+len(names) == 0 {
 		b.WriteString("- Nothing beyond a Nomad client with Docker.\n")
 	}
 	if len(backups) > 0 {

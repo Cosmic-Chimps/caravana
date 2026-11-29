@@ -47,6 +47,8 @@ func TestExport(t *testing.T) {
 			"# Run it with: nomad job run whoami.nomad.hcl",
 			`entrypoint "websecure", Traefik's default certificate`,
 			"#   whoami.localhost -> service web, port http",
+			"# - Nomad Variable nomad/jobs/whoami with one item per service with ports",
+			"e.g. nomad var put nomad/jobs/whoami web=whoami-web-internal",
 		} {
 			if !strings.Contains(string(got), want) {
 				t.Errorf("header lacks %q:\n%s", want, got)
