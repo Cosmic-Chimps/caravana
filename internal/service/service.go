@@ -478,6 +478,17 @@ func (s *Service) Start(ctx context.Context) error {
 	// A change of the console's address that a previous process left is settled before anything serves,
 	// and the route's cache the redirect and the app checks read is filled (feature 051).
 	s.consoleAddressPass(ctx)
+	// The backup jobs' destination settings are written at a deploy or a destination's save; a release
+	// that changes how a destination is reached (Google Cloud Storage's, say) reaches the jobs already
+	// deployed here, once. PointBackups writes only a variable that differs, so a normal start writes
+	// nothing. It reads Nomad, so it runs beside the start, and a failure is only logged.
+	s.backupWatcher.Add(1)
+	go func() {
+		defer s.backupWatcher.Done()
+		if err := s.repointBackups(ctx); err != nil && ctx.Err() == nil {
+			s.log.Warn("point the backup jobs at their destinations at start", "error", err)
+		}
+	}()
 	// Nomad's events, first: they wake the watchers below.
 	s.backupWatcher.Add(1)
 	go func() {

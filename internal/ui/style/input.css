@@ -872,6 +872,12 @@
   .cv-setrow-ctl > .cv-field, .cv-setrow-ctl > .cv-fld { width: 100%; max-width: 360px; }
   .cv-setrow-ctl > .cv-fieldset { width: 100%; }
   .cv-setrow-value { font: 400 14px/1.4 var(--font-mono); color: var(--color-fg-1); overflow-wrap: anywhere; }
+  /* Inside a popover (a connection's Edit) there is no room for two columns: the label and its hint
+     stack over the control, and the rows lose their own padding to the popover's. */
+  .cv-confirm-body .cv-setrow { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 0; }
+  .cv-confirm-body .cv-setrow:first-of-type { padding-top: 0; border-top: 0; }
+  .cv-confirm-body .cv-setrow-ctl > .cv-field, .cv-confirm-body .cv-setrow-ctl > .cv-fld { max-width: none; }
+  .cv-conn .cv-confirm-row:has(.cv-setrow) .cv-confirm-body { width: min(30rem, calc(100vw - 48px)); max-width: none; }
 
   /* Connection rows: mark, name over kind, state, used by, actions. Panels of them don't clip, so a
      confirmation can open over the rows under it; the first and last row keep the panel's corners. */
