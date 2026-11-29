@@ -269,7 +269,9 @@
      line under the status: the 112px column would cut it off. The narrow card keeps it beside the status. */
   @container (min-width: 880px) {
     .cv-copies-row > .cv-k-status:has(.cv-oom) { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; white-space: normal; overflow: visible; }
-    .cv-copies-row > .cv-k-status .cv-oom { margin-left: 0; }
+    .cv-copies-row > .cv-k-status .cv-oom { margin-left: 0; align-items: baseline; }
+    /* A note that wraps keeps its mark on its first line, seated as .cv-notice seats one. */
+    .cv-copies-row > .cv-k-status .cv-oom .cv-mark { position: relative; top: 0.05em; }
   }
   .cv-meter { appearance: none; display: block; width: 100%; height: 4px; border: 0; border-radius: 2px; background: var(--color-ink-3); overflow: hidden; }
   .cv-meter::-webkit-meter-bar { height: 4px; border: 0; border-radius: 2px; background: var(--color-ink-3); }
