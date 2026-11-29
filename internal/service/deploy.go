@@ -804,7 +804,9 @@ const noVersionMessage = "Nomad accepted the job, but Caravana couldn't tell whi
 // before it recorded the live one. It is that live version, with its groups'
 // markers, when the live job is Stable and every one of its markers names an
 // earlier deployment of this app: then the job runs what was live before, and
-// nothing this deployment could have changed is left to wait for. found is false
+// nothing this deployment could have changed is left to wait for. A marker of a
+// deployment created after this one means a newer deploy registered since, so it
+// doesn't count. found is false
 // otherwise, and the caller records the deployment failed. Only a running
 // deployment may take it: a pending one may never have reached Nomad.
 func (s *Service) unchangedVersion(ctx context.Context, appID, deploymentID string) (version uint64, markers map[string]string, found bool) {
@@ -812,14 +814,19 @@ func (s *Service) unchangedVersion(ctx context.Context, appID, deploymentID stri
 	if err != nil || !ok || !live.Stable || len(live.Markers) == 0 {
 		return 0, nil, false
 	}
-	owns := s.owns(appID)
+	self, err := s.store.GetDeployment(ctx, deploymentID)
+	if err != nil {
+		return 0, nil, false
+	}
 	markers = map[string]string{}
 	for group, id := range live.Markers {
 		if id == "" || id == deploymentID {
 			return 0, nil, false
 		}
-		ours, err := owns(ctx, id)
-		if err != nil || !ours {
+		// Each marker must be an earlier deployment of this app: a newer one that
+		// registered since would make the live version its own, not this one's.
+		rec, err := s.store.GetDeployment(ctx, id)
+		if err != nil || rec.AppID != appID || !rec.CreatedAt.Before(self.CreatedAt) {
 			return 0, nil, false
 		}
 		if group != "" {

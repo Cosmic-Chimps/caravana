@@ -130,9 +130,16 @@ func TestResumeAnUnchangedDeploy(t *testing.T) {
 	// live job, Stable or not.
 	leftoverOn := func(t *testing.T, stable bool, marker string) (*store.Store, *deploytest.Nomad, string) {
 		st, nomad, id := leftover(t, store.StatusRunning, nil, false)
+		// "earlier" is made before the leftover by the store's clock, "later" after it.
+		st.SetClock(func() time.Time { return time.Now().Add(-time.Hour) })
 		if _, err := st.CreateDeployment(ctx, "whoami", app.Deployment{ID: "earlier", Trigger: app.TriggerManual, Digests: map[string]string{}}, nil, nil, ""); err != nil {
 			t.Fatal(err)
 		}
+		st.SetClock(func() time.Time { return time.Now().Add(time.Hour) })
+		if _, err := st.CreateDeployment(ctx, "whoami", app.Deployment{ID: "later", Trigger: app.TriggerManual, Digests: map[string]string{}}, nil, nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		st.SetClock(time.Now)
 		nomad.AddForeignJob(&api.Job{ID: new("whoami"), Name: new("whoami"), Meta: map[string]string{"caravana.app": "whoami"},
 			TaskGroups: []*api.TaskGroup{{Name: new("web"), Meta: map[string]string{"caravana.deployment": marker}}}})
 		if stable {
@@ -158,6 +165,14 @@ func TestResumeAnUnchangedDeploy(t *testing.T) {
 		startService(t, st, reg(t), nomad, secretstest.New())
 		if final := waitFinal(t, st, id); final.Status != store.StatusFailed || final.Error != noVersionMessage {
 			t.Errorf("final = %s %q, want failed: %s", final.Status, final.Error, noVersionMessage)
+		}
+	})
+
+	t.Run("a marker of a deployment made after this one", func(t *testing.T) {
+		st, nomad, id := leftoverOn(t, true, "later")
+		startService(t, st, reg(t), nomad, secretstest.New())
+		if final := waitFinal(t, st, id); final.Status != store.StatusFailed {
+			t.Errorf("final = %s, want failed: a newer deploy owns the live version", final.Status)
 		}
 	})
 
