@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"net/url"
 	"slices"
@@ -107,7 +108,7 @@ func (f findings) phrases(packages bool) []string {
 }
 
 // findingsTag is the line under an app's status pill: the worst level's mark and its count, a link to
-// the app's Security panel. It is nil for an app with no findings.
+// the app's Security tab. It is nil for an app with no findings.
 type findingsTag struct {
 	Mark  string // the status kind of the mark: failed for critical, warning for high
 	Level string // "critical" or "high"
@@ -122,12 +123,27 @@ func tagOf(id string, f findings) *findingsTag {
 	if level == "" {
 		return nil
 	}
-	t := &findingsTag{Mark: "warning", Level: level, Count: f.High, Href: "/apps/" + url.PathEscape(id) + "/deployments#security"}
+	t := &findingsTag{Mark: "warning", Level: level, Count: f.High, Href: "/apps/" + url.PathEscape(id) + "/security"}
 	if level == "critical" {
 		t.Mark, t.Count = "failed", f.Critical
 	}
 	t.Words = plural(t.Count, level+" package") + " with a fixable vulnerability"
 	return t
+}
+
+// securityTagOf says whether the image scanner is installed and, when it is, the findings tag of the app (nil for
+// none). It reads the one app's stored findings, not the whole needs-you list, since every app header asks. A
+// failure is logged and counts as not installed: the header goes without the Security tab.
+func (s *server) securityTagOf(ctx context.Context, id string) (installed bool, tag *findingsTag) {
+	items, installed, err := s.svc.AppScanItems(ctx, id)
+	if err != nil {
+		s.log.Warn("can't read the app's image findings for its Security tab", "app", id, "error", err)
+		return false, nil
+	}
+	if !installed {
+		return false, nil
+	}
+	return true, tagOf(id, findingsOf(items)[id])
 }
 
 // tagsOf is every app's tag by app ID.
@@ -194,7 +210,7 @@ func securityGroupOf(items []service.AttentionItem, pl places, admin bool) *secu
 	for _, id := range order {
 		sum = sum.add(found[id])
 		g.Apps = append(g.Apps, securityApp{Label: appLabel(first[id], pl), Counts: found[id].phrases(false),
-			Href: "/apps/" + url.PathEscape(id) + "/deployments#security"})
+			Href: "/apps/" + url.PathEscape(id) + "/security"})
 	}
 	if sum.Critical > 0 {
 		g.Mark = "failed"

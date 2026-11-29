@@ -63,7 +63,7 @@ func TestAppLogsTabIsTheLogsPage(t *testing.T) {
 	lgWant(t, "the tab", body, `href="/logs/download?app=blog" class="cv-btn cv-btn-secondary cv-btn-sm"`,
 		`id="logs-live" hx-get="/parts/logs?app=blog" hx-trigger="sse:logs" hx-swap="innerHTML"`)
 	// The app's own stream (for the header), with the logs notice and the place followed while live.
-	lgWant(t, "the tab", body, `sse-connect="/live/apps/blog?watch=logs&amp;live=1"`, `hx-trigger="sse:app, sse:deleted, sse:sync"`)
+	lgWant(t, "the tab", body, `sse-connect="/live/apps/blog?watch=logs&amp;live=1"`, `hx-trigger="sse:app, sse:deleted, sse:scans, sse:sync"`)
 	// Only this tab of the app loads logs.js.
 	lgWant(t, "the tab", body, `<script src="/static/js/logs.js?v=`)
 	lgNot(t, "the Running tab", e.pageOf(t, "/apps/blog"), "js/logs.js")

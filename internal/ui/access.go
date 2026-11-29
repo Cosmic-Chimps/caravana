@@ -391,6 +391,7 @@ var consoleAccess = map[string]accessRule{
 	"GET /parts/apps/{id}/actions":                          appAt(service.LevelView),
 	"GET /parts/apps/{id}/deployments":                      appAt(service.LevelView),
 	"GET /parts/apps/{id}/deployments/{deploymentId}/build": appAt(service.LevelView),
+	"GET /apps/{id}/security":                               appAt(service.LevelView),
 	"GET /parts/apps/{id}/security":                         appAt(service.LevelView),
 	"GET /live/apps/{id}":                                   appAt(service.LevelView),
 

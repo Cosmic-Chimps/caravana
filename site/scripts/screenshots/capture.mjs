@@ -75,7 +75,13 @@ const SCREENS = {
   'app-running': { path: `/apps/${WEB}`, ready: 'main', h: 960 },
   'app-configure-address': { path: `/apps/${DB}/configure`, ready: 'main', clip: ['section[aria-labelledby="services-title"]'] },
   'app-deployments': { path: `/apps/${WEB}/deployments`, ready: 'main', h: 1180 },
-  'app-deployments-security': { path: `/apps/${WEB}/deployments`, ready: '#security', h: 1180, clip: ['#security'] },
+  'app-security': {
+    path: `/apps/${WEB}/security`, ready: '#security .cv-secsvc', h: 900,
+    steps: async (page) => {
+      await page.locator('#security details.cv-secall > summary').first().click();
+      await page.locator('#security details.cv-secall[open] table.cv-sectable').first().waitFor();
+    },
+  },
   'app-configure': { path: `/apps/${WEB}/configure`, ready: 'main', h: 1200 },
   'app-configure-source': { path: `/apps/${WEB}/configure/source`, ready: 'main', h: 900 },
   'app-configure-services': { path: `/apps/${WEB}/configure/services`, ready: 'main', h: 1000 },

@@ -184,12 +184,12 @@ func (s *server) attentionRowAgain(now time.Time, it service.AttentionItem, pl p
 		row.Mark = "warning"
 		row.Action, row.Href = "Open server", serverHref(it.Server)
 	case service.AttentionImageVulnerable:
-		// A fixable vulnerability in the live image: the findings are on the app's Deployments tab.
+		// A fixable vulnerability in the live image: the findings are on the app's Security tab.
 		row.Mark = "warning"
 		if it.Level == metrics.DiskFailed {
 			row.Mark = "failed"
 		}
-		row.Action, row.Href = "Open findings", appHref+"/deployments#security"
+		row.Action, row.Href = "Open findings", appHref+"/security"
 	case service.AttentionCertificateExpiring:
 		// An uploaded certificate near its end (feature 034): its replacement is uploaded in Settings.
 		// A warning, failed once it has ended.

@@ -802,7 +802,7 @@ func (s *server) installedWithPasswords(w http.ResponseWriter, r *http.Request, 
 			ID: "team-password-" + strconv.Itoa(i), DomainsHref: "/apps/" + url.PathEscape(id) + "/domains"})
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	s.deploymentsPageWith(w, r, http.StatusOK, sum, deployFormOf(sum.App), nil, nil, n)
+	s.deploymentsPageWith(w, r, http.StatusOK, sum, deployFormOf(sum.App), nil, n)
 }
 
 // refuseTemplate puts a refusal where it belongs on the form and returns the HTTP status, or 0 for

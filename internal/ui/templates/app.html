@@ -65,7 +65,7 @@
 {{with .Notes}}<div class="cv-main"><div class="cv-panel p-4"><p class="cv-tplnotes">{{.}}</p></div></div>{{end}}{{end}}
 {{with .Notice}}<div class="cv-main"><div role="status" class="cv-notice"><span class="cv-mark cv-mark-healthy" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div></div>{{end}}
 {{with .Refusal}}<div role="alert" class="cv-main cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
-<section class="cv-main" aria-label="App" hx-get="{{.HeaderHref}}" hx-trigger="sse:app, sse:deleted, sse:sync" hx-swap="innerHTML">{{template "app-header" .}}</section>
+<section class="cv-main" aria-label="App" hx-get="{{.HeaderHref}}" hx-trigger="sse:app, sse:deleted, sse:scans, sse:sync" hx-swap="innerHTML">{{template "app-header" .}}</section>
 {{with .Next}}{{template "next-steps" .}}{{end}}
 {{with .Running}}{{template "running" .}}{{end}}
 {{with .Run}}{{if .Show}}{{template "run-section" .}}{{end}}{{end}}
@@ -78,6 +78,7 @@
 {{with .LogsTab}}<div class="cv-applogs">{{template "logs-page" .}}</div>{{end}}
 {{with .RequestsTab}}<div class="cv-applogs">{{template "requests-page" .}}</div>{{end}}
 {{with .Backups}}{{template "backups" .}}{{end}}
+{{with .SecurityTab}}{{template "security-tab" .}}{{end}}
 {{with .VariablesTab}}{{template "variables" .}}{{end}}
 {{with .DomainsTab}}{{template "domains" .}}{{end}}
 {{if .Cfg}}</div></div>{{end}}
@@ -1011,11 +1012,6 @@
   </form>
   {{end}}
 </section>
-<section id="security" aria-labelledby="security-title" class="flex flex-col gap-2">
-  <h2 id="security-title" class="cv-label">Security</h2>
-  {{with .ScanRefusal}}<div role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
-  <div class="cv-panel" hx-get="/parts/apps/{{.Security.ID}}/security" hx-trigger="sse:scans, sse:sync" hx-swap="innerHTML" aria-live="polite">{{template "security-region" .Security}}</div>
-</section>
 <section aria-labelledby="history-title" class="flex flex-col gap-2">
   <h2 id="history-title" class="cv-label">Deployments</h2>
   <div class="cv-panel" hx-get="{{.History.RefreshHref}}" hx-trigger="sse:deployments, sse:copies, sse:scans, sse:sync" hx-swap="innerHTML" aria-live="polite">{{template "deployments-region" .History}}</div>
@@ -1053,7 +1049,7 @@
   {{end}}
   <p class="cv-deploy-sentence">{{template "sentence" .Sentence}}</p>
   {{with .Build}}<p class="cv-data-muted">Build · {{if .Commit}}<span class="cv-inline-mono">{{.Commit}}</span> {{end}}{{with .Subject}}{{.}} · {{end}}<span class="cv-inline-mono">{{.Branch}}</span> · <a href="{{.LogHref}}">Build log</a></p>{{end}}
-  {{with .Vulns}}<p class="cv-data-muted">{{.}}</p>{{end}}
+  {{if .Vulns}}<p class="cv-data-muted"><a href="{{.VulnsHref}}">{{.Vulns}}</a></p>{{end}}
   {{with .Progress}}<p class="cv-deploy-progress"><span class="cv-mark cv-mark-rolling" aria-hidden="true"></span><span>{{.}}</span></p>{{end}}
   {{if .Error}}<p class="cv-data-muted cv-detail">{{with .ErrorLead}}<span class="cv-detail-lead">{{.}}</span>{{end}}{{.Error}}</p>{{end}}
   {{range .Hints}}<p class="cv-deploy-hint"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span>{{template "sentence" .}}</span></p>{{end}}

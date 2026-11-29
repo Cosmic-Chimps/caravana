@@ -18,7 +18,7 @@ import (
 )
 
 // Image scanning in the console (feature 044, D13): Operator › Security (/ops/security), the Security
-// panel on an app's Deployments tab, and the one-line counts in the history. Everything here reads and
+// tab of an app (/apps/{id}/security), and the one-line counts in the Deployments history. Everything here reads and
 // changes through internal/service. What a page draws is the parsed fields of a finding (advisory ID,
 // severity, package, versions, the advisory's https address, EPSS) and Caravana's own sentences: the
 // scanner's output text and a registry credential never reach a page (constitution VII).
@@ -76,7 +76,7 @@ func (u secUses) of(ctx context.Context, use service.ScanUse) secUse {
 		}
 		u.apps[use.App] = rec
 	}
-	out := secUse{App: sentence{{Text: use.App, Mono: true, Nowrap: true}}, Href: "/apps/" + url.PathEscape(use.App) + "/deployments#security"}
+	out := secUse{App: sentence{{Text: use.App, Mono: true, Nowrap: true}}, Href: "/apps/" + url.PathEscape(use.App) + "/security"}
 	if rec == nil {
 		out.Service = use.Service // nothing says it has one service: name it
 		return out
@@ -169,7 +169,7 @@ type secService struct {
 	AllN      int
 }
 
-// secPanel is the Security panel of the Deployments tab.
+// secPanel is the panel of an app's Security tab.
 type secPanel struct {
 	ID        string
 	Installed bool
@@ -715,6 +715,60 @@ func (s *server) loadSecurityPanel(ctx context.Context, id string) (secPanel, er
 	return panel, nil
 }
 
+// securityTab is the body of an app's Security tab: the panel, and why a Scan now was turned down, drawn
+// above the panel and outside its live region.
+type securityTab struct {
+	Panel       secPanel
+	ScanRefusal sentence
+}
+
+// showSecurity answers GET /apps/{id}/security. While the image scanner isn't installed the tab doesn't
+// exist, so the page is a 404 like any other that isn't there.
+func (s *server) showSecurity(w http.ResponseWriter, r *http.Request, session string) {
+	id := r.PathValue("id")
+	sum, err := s.svc.AppSummary(r.Context(), id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		s.appNotFound(w, r, id)
+		return
+	case err != nil:
+		s.serverError(w, r, "read app", err)
+		return
+	}
+	// The same rule as the tab's: installed, and not being installed or removed.
+	if _, installed, err := s.svc.AppScanItems(r.Context(), id); err != nil {
+		s.serverError(w, r, "read the scanner's state", err)
+	} else if !installed {
+		s.message(w, r, http.StatusNotFound, "Not found", "That page isn't here.", "The image scanner isn't installed, so apps have no Security tab.")
+	} else {
+		s.securityPage(w, r, http.StatusOK, sum, nil)
+	}
+}
+
+// securityPage draws the Security tab with the given status. scanRefusal is the sentence of a Scan now that
+// was turned down; nil for none.
+func (s *server) securityPage(w http.ResponseWriter, r *http.Request, status int, sum service.AppSummary, scanRefusal sentence) {
+	ctx := r.Context()
+	id := sum.App.ID
+	panel, err := s.loadSecurityPanel(ctx, id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		s.appNotFound(w, r, id)
+		return
+	case err != nil:
+		s.serverError(w, r, "read the security panel", err)
+		return
+	}
+	head, err := s.shellPage(r, id+" security", navProjects, s.appCrumbs(ctx, id)...)
+	if err != nil {
+		s.serverError(w, r, "read admin", err)
+		return
+	}
+	head.LiveURL = "/live/apps/" + id
+	s.render(w, status, "app", appPage{pageData: head, appHeader: s.header(ctx, sum, "security"),
+		SecurityTab: &securityTab{Panel: panel, ScanRefusal: scanRefusal}})
+}
+
 // partSecurity answers GET /parts/apps/{id}/security: the panel's region alone. An app that isn't there any
 // more says so.
 func (s *server) partSecurity(w http.ResponseWriter, r *http.Request, session string) {
@@ -733,7 +787,7 @@ func (s *server) partSecurity(w http.ResponseWriter, r *http.Request, session st
 }
 
 // scanApp answers POST /apps/{id}/security/scan: the images the app's live version runs are queued again
-// (303 to the Deployments tab). The scanner not installed and an app with nothing live are 409, drawn on the
+// (303 to the Security tab). The scanner not installed and an app with nothing live are 409, drawn on the
 // tab above the panel.
 func (s *server) scanApp(w http.ResponseWriter, r *http.Request, session string) {
 	ctx := r.Context()
@@ -741,7 +795,7 @@ func (s *server) scanApp(w http.ResponseWriter, r *http.Request, session string)
 	_, err := s.svc.RequestScan(ctx, id)
 	switch {
 	case err == nil:
-		http.Redirect(w, r, "/apps/"+id+"/deployments#security", http.StatusSeeOther)
+		http.Redirect(w, r, "/apps/"+id+"/security", http.StatusSeeOther)
 	case errors.Is(err, store.ErrNotFound):
 		s.appNotFound(w, r, id)
 	case errors.Is(err, service.ErrScannerNotInstalled), errors.Is(err, service.ErrNoLiveDeployment):
@@ -750,7 +804,7 @@ func (s *server) scanApp(w http.ResponseWriter, r *http.Request, session string)
 			s.serverError(w, r, "read app", serr)
 			return
 		}
-		s.deploymentsPageNotice(w, r, http.StatusConflict, sum, plainS(refusalWords(err)))
+		s.securityPage(w, r, http.StatusConflict, sum, plainS(refusalWords(err)))
 	default:
 		s.serverError(w, r, "queue the scans of an app", err)
 	}

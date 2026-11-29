@@ -35,7 +35,7 @@ once there is more than one environment, a **Project and environment** select ch
 What needs you is only about the apps of the environment you have open. If you installed the [image
 scanner](../../image-scanning.md), its findings are one closed row at the end of that list, and an app that
 has some shows a tag such as "■ 2 critical" under its status in the table (the row is already a link,
-so the tag is plain text here; open the app's **Deployments** tab for the findings). See
+so the tag is plain text here; open the app's **Security** tab for the findings). See
 [Monitoring](monitoring.md#image-findings).
 
 <picture>

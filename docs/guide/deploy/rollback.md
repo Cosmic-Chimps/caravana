@@ -60,6 +60,9 @@ Each entry in the history is one deployment.
   credentials**, **Change the image**, or **Deploy again**.
 - **A list of warnings**, such as a secret that was removed or a Compose attribute that was honored differently, and a
   list of the images as deployed: the short digest of each service's image.
+- **A count of known vulnerabilities**, when you installed the [image scanner](../../image-scanning.md) and it has read
+  the images of that deployment: *1 critical · 9 high*, *no critical or high vulnerabilities* or *no known
+  vulnerabilities*. It is a link to the app's **Security** tab, where the findings of the live version are listed.
 
 ### Deploy again, without choosing a version
 

@@ -56,11 +56,11 @@ func TestFindingsTag(t *testing.T) {
 	}{
 		{"none", findings{}, nil},
 		{"critical wins and counts critical packages", findings{Critical: 9, High: 4, KEV: 1},
-			&findingsTag{Mark: "failed", Level: "critical", Count: 9, Href: "/apps/blog/deployments#security", Words: "9 critical packages with a fixable vulnerability"}},
+			&findingsTag{Mark: "failed", Level: "critical", Count: 9, Href: "/apps/blog/security", Words: "9 critical packages with a fixable vulnerability"}},
 		{"high only", findings{High: 4},
-			&findingsTag{Mark: "warning", Level: "high", Count: 4, Href: "/apps/blog/deployments#security", Words: "4 high packages with a fixable vulnerability"}},
+			&findingsTag{Mark: "warning", Level: "high", Count: 4, Href: "/apps/blog/security", Words: "4 high packages with a fixable vulnerability"}},
 		{"one package", findings{Critical: 1},
-			&findingsTag{Mark: "failed", Level: "critical", Count: 1, Href: "/apps/blog/deployments#security", Words: "1 critical package with a fixable vulnerability"}},
+			&findingsTag{Mark: "failed", Level: "critical", Count: 1, Href: "/apps/blog/security", Words: "1 critical package with a fixable vulnerability"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -126,7 +126,7 @@ func TestSecurityGroup(t *testing.T) {
 			var lines []string
 			for _, l := range g.Apps {
 				lines = append(lines, l.Label.String()+" | "+strings.Join(l.Counts, " "))
-				if want := "/deployments#security"; !strings.HasSuffix(l.Href, want) {
+				if want := "/security"; !strings.HasSuffix(l.Href, want) {
 					t.Errorf("link = %q, want one ending %s", l.Href, want)
 				}
 			}

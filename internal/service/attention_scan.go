@@ -36,7 +36,7 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items 
 	if set.NotifyLevel == "high" {
 		min = vulns.High
 	}
-	uses, err := s.liveUses(ctx)
+	uses, err := s.liveUsesIn(ctx, apps)
 	if err != nil {
 		return nil, false, err
 	}
@@ -95,6 +95,22 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items 
 		}
 	}
 	return items, false, nil
+}
+
+// AppScanItems is one app's image_vulnerable items, the same ones Attention
+// lists for it, and whether the image scanner is installed (the items exist only
+// then). It reads the app's record and its stored findings, never Nomad, so a
+// page header can ask it on every render. An unknown app is store.ErrNotFound.
+func (s *Service) AppScanItems(ctx context.Context, appID string) (items []AttentionItem, installed bool, err error) {
+	rec, err := s.store.GetApp(ctx, appID)
+	if err != nil {
+		return nil, false, err
+	}
+	items, off, err := s.scanItems(ctx, []store.AppRecord{rec})
+	if err != nil {
+		return nil, false, fmt.Errorf("scan items of app %q: %w", appID, err)
+	}
+	return items, !off, nil
 }
 
 // advisoryOf is the ID the owner searches for: the CVE when the finding has one.
