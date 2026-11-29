@@ -131,7 +131,7 @@ func TestDeployImageMistakes(t *testing.T) {
 		{"no name with two services", []string{"deploy", "web", "--image", "a:1"}, "has 2 services (web, worker)"},
 		{"no app", []string{"deploy", "--image", "a:1"}, "missing argument"},
 		{"a bad app ID", []string{"deploy", "Web App", "--image", "a:1"}, "not an app ID"},
-		{"nothing to deploy", []string{"deploy", "web"}, "--image or --compose"},
+		{"nothing to deploy", []string{"deploy", "web"}, "--image, --compose or --site"},
 		{"both", []string{"deploy", "web", "--image", "a:1", "--compose", "c.yaml"}, "can't be used together"},
 		{"overlay without compose", []string{"deploy", "web", "--image", "a:1", "--overlay", "o.json"}, "go with --compose"},
 		{"bad timeout", []string{"deploy", "web", "--image", "a:1", "--timeout", "0s"}, "--timeout must be longer than zero"},

@@ -34,6 +34,7 @@ var (
 
 	OpDeployApp          = Operation{"deployApp", http.MethodPost, "/v1/apps/{id}/deployments"}
 	OpDeployCompose      = Operation{"deployCompose", http.MethodPost, "/v1/apps/{id}/compose"}
+	OpDeploySite         = Operation{"deploySite", http.MethodPut, "/v1/apps/{id}/site"}
 	OpRedeployDeployment = Operation{"redeployDeployment", http.MethodPost, "/v1/apps/{id}/deployments/{deploymentId}/redeploy"}
 	OpPromoteApp         = Operation{"promoteApp", http.MethodPost, "/v1/apps/{id}/promote"}
 	OpRestartApp         = Operation{"restartApp", http.MethodPost, "/v1/apps/{id}/restart"}
@@ -49,6 +50,6 @@ var AllOperations = []Operation{
 	OpGetLogs, OpListVolumes, OpListBackups, OpListAppActions, OpListAttention,
 	OpPreviewPromotion, OpExportApp, OpExportDeployment, OpGetCompose,
 	OpGetDeploymentCompose, OpListTemplates, OpGetTemplate, OpGetAppScan, OpGetServerSpace,
-	OpDeployApp, OpDeployCompose, OpRedeployDeployment, OpPromoteApp, OpRestartApp, OpStopApp,
+	OpDeployApp, OpDeployCompose, OpDeploySite, OpRedeployDeployment, OpPromoteApp, OpRestartApp, OpStopApp,
 	OpStartApp, OpCreateBackup,
 }

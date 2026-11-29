@@ -94,7 +94,7 @@ var walkClasses = map[string][]string{
 	},
 	"app:deploy": {
 		"POST /v1/apps/{id}/deployments", "POST /v1/apps/{id}/deployments/{deploymentId}/redeploy", "POST /v1/apps/{id}/restart",
-		"POST /v1/apps/{id}/start", "POST /v1/apps/{id}/secrets/refresh", "POST /v1/apps/{id}/backups",
+		"POST /v1/apps/{id}/start", "POST /v1/apps/{id}/secrets/refresh", "POST /v1/apps/{id}/backups", "PUT /v1/apps/{id}/site",
 	},
 	"app:maintain": {
 		"POST /v1/apps/{id}/stop", "POST /v1/apps/{id}/copies/{copyId}/run", "GET /v1/apps/{id}/copies/{copyId}/terminal",

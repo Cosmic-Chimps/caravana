@@ -77,6 +77,9 @@ type deploymentJSON struct {
 	// Build is the build the deployment made its image with (feature 050); absent on a
 	// deployment that didn't build.
 	Build *buildSummaryJSON `json:"build,omitempty"`
+	// Site is the static site the deployment served (feature 064), from its recorded definition;
+	// absent on a deployment of anything else, and on one with no recorded definition.
+	Site *deploymentSiteJSON `json:"site,omitempty"`
 	// TeamPasswords is set only in the answer of the deploy that turned a
 	// domain Team only (feature 023): host → its password, shown this once.
 	TeamPasswords map[string]string `json:"teamPasswords,omitempty"`
@@ -153,6 +156,7 @@ func toDeploymentJSON(rec store.DeploymentRecord) deploymentJSON {
 		d.ReplacedServices = &services
 	}
 	d.Build = toBuildSummaryJSON(rec.Build)
+	d.Site = siteOfDefinition(rec.Definition)
 	// Never null in the JSON: clients can always iterate them.
 	if d.Digests == nil {
 		d.Digests = map[string]string{}

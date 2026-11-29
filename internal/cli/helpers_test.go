@@ -5,10 +5,12 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/apiclient/apitest"
@@ -29,6 +31,8 @@ type result struct {
 type setup struct {
 	env   map[string]string
 	files map[string]string
+	// dirs are the folders a command may be given, by the name it is given them under.
+	dirs  map[string]fstest.MapFS
 	stdin string
 	ctx   context.Context
 }
@@ -54,6 +58,16 @@ func run(t *testing.T, f *apitest.Fake, s setup, args ...string) result {
 			}
 			return nil, fmt.Errorf("open %s: no such file or directory", name)
 		},
+		Stat: func(name string) (fs.FileInfo, error) {
+			if c, ok := s.files[name]; ok {
+				return fakeInfo{name: name, size: int64(len(c))}, nil
+			}
+			if _, ok := s.dirs[name]; ok {
+				return fakeInfo{name: name, dir: true}, nil
+			}
+			return nil, fmt.Errorf("stat %s: no such file or directory", name)
+		},
+		DirFS:  func(name string) fs.FS { return s.dirs[name] },
 		Stdin:  strings.NewReader(s.stdin),
 		Stdout: &stdout,
 		Stderr: &stderr,
@@ -66,6 +80,20 @@ func run(t *testing.T, f *apitest.Fake, s setup, args ...string) result {
 	}
 	return res
 }
+
+// fakeInfo is the fs.FileInfo of a file or folder the fake environment has.
+type fakeInfo struct {
+	name string
+	size int64
+	dir  bool
+}
+
+func (i fakeInfo) Name() string       { return i.name }
+func (i fakeInfo) Size() int64        { return i.size }
+func (i fakeInfo) Mode() fs.FileMode  { return 0o644 }
+func (i fakeInfo) ModTime() time.Time { return time.Time{} }
+func (i fakeInfo) IsDir() bool        { return i.dir }
+func (i fakeInfo) Sys() any           { return nil }
 
 // The answers of the fake API.
 const (

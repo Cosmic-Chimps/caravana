@@ -31,9 +31,9 @@ The decisions are in `plan.md` (D1–D14, R1–R3). Each phase ends with `go bui
   the variable write before `Register` in `deployRecorded`, rollback check (D8), `Promote`/`CopyApp` copy the archive (D8), prune after a
   site deployment ends and delete with the app (D9), `UsedBy` counts site apps. Tests with the fake bucket (`s3test`) and the fake Nomad,
   and a sentinel test: the destination's key in no job, answer, record, log or SQLite file.
-- [ ] B3 `internal/api`: `PUT /v1/apps/{id}/site` (D10), openapi 0.75.0 (operation, `Site` schema, `Deployment.site`, codes), the scope
+- [x] B3 `internal/api`: `PUT /v1/apps/{id}/site` (D10), openapi 0.75.0 (operation, `Site` schema, `Deployment.site`, codes), the scope
   rule and `allowedForDeployTokens`, the access rule, audit; the contract test passes. The deploy token path never reads the body.
-- [ ] B4 `internal/apiclient` raw-body call; `internal/cli` `deploy --site` (D11) with tests against `apitest.Fake`.
+- [x] B4 `internal/apiclient` raw-body call; `internal/cli` `deploy --site` (D11) with tests against `apitest.Fake`.
 
 ## Phase C: console
 

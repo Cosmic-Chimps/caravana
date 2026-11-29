@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"regexp"
 	"slices"
@@ -43,9 +44,13 @@ type Env struct {
 	Getenv func(string) string
 	// ReadFile reads CARAVANA_TOKEN_FILE and the files a command is given.
 	ReadFile func(string) ([]byte, error)
-	Stdin    io.Reader
-	Stdout   io.Writer
-	Stderr   io.Writer
+	// Stat and DirFS let `deploy --site` tell a file from a folder and read a folder's files. Both nil means
+	// every --site is a file.
+	Stat   func(string) (fs.FileInfo, error)
+	DirFS  func(string) fs.FS
+	Stdin  io.Reader
+	Stdout io.Writer
+	Stderr io.Writer
 	// HTTP is the client for the API (nil for a default one; redirects are
 	// switched off either way).
 	HTTP *http.Client

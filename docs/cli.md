@@ -11,6 +11,7 @@ token, and nothing is installed on the host.
 | `caravana app <id>` | Shows one app: its place, revision, services, images and domains. |
 | `caravana deploy <id> --image …` | Deploys new images and keeps the rest of the stored app. |
 | `caravana deploy <id> --compose …` | Deploys from a Compose file and an overlay. |
+| `caravana deploy <id> --site …` | Deploys a static site from an HTML file, an archive or a folder. |
 | `caravana redeploy <id>` | Deploys the app again, or a past version of it (a rollback). |
 | `caravana wait <id> [deployment]` | Waits for a deployment to end. |
 | `caravana logs <id>` | Prints an app's recent output, or follows it. |
@@ -131,11 +132,39 @@ The overlay is a JSON file with the `services` object of the API's compose reque
 { "web": { "domains": [{ "host": "web.example.com" }], "health": { "path": "/up" } } }
 ```
 
-`--name` sets the app's display name. `--image` and `--compose` cannot be used together.
+`--name` sets the app's display name. `--image`, `--compose` and `--site` cannot be used together.
 
 `--wait` waits for the deployment to end and exits 0 only if it is healthy. `--timeout` (default `10m`) is how
 long it waits. When nothing changed, no copy is restarted and the deployment ends healthy at once; to restart copies use
 the console's **Restart** or the API's `restartApp`.
+
+### Static sites
+
+With `--site`, it deploys a static site: Caravana keeps the files in one of the installation's backup
+destinations and serves them with Caddy, so there is no image to build or push. The argument is one `.html` or
+`.htm` file (it becomes `index.html`), a `.zip`, a `.tar.gz` or `.tgz`, or a folder such as the `dist/` of a build:
+
+```bash
+caravana deploy landing --site hotel-landing.html
+caravana deploy docs--production--site --site dist --single-page --wait
+```
+
+A file goes as it is. A folder is packed into a `tar.gz` by the command (regular files and folders only: a symbolic
+link or any other kind of entry is refused, naming it), and an upload over 50 MB is refused before anything is
+sent. Caravana checks every entry again, so a site it doesn't accept is `422 site_refused` with the entry in the
+message.
+
+If the app doesn't exist it is made (`If-None-Match: *`), with no domain: add one in the console, or send the
+app with `domains` set to the API's `deployApp`. If it exists it must be a static site, and it is
+changed on the revision the command read (`If-Match`, retried once if the app changed in between).
+`--single-page` makes every path the site has no file for serve `/index.html` (a single-page app), `--single-page=false`
+turns it off, and leaving it out keeps a stored site's choice. `--destination name` picks the backup destination; without
+it a stored site keeps its own, else the project's, else the installation's default. With no destination at all the
+deploy is refused (`no_backup_destination`): add one in Settings › Backup storage.
+
+The upload is a deploy like any other, so `--wait`, `--timeout`, `--json` and `--no-origin` work as they do for
+`--image`. The same files again make no new version. Only the newest versions' files are kept, so
+`redeploy --version` of an old site version can answer `site_archive_missing`. A deploy token can upload for its own app.
 
 ### `caravana redeploy`
 

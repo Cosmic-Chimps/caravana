@@ -305,6 +305,7 @@ var accessRules = map[string]accessRule{
 	// An app: deploy.
 	"POST /v1/apps/{id}/deployments":                         appAt(service.LevelDeploy), // a body that changes more than images needs maintain: the service says
 	"POST /v1/apps/{id}/deployments/{deploymentId}/redeploy": appAt(service.LevelDeploy),
+	"PUT /v1/apps/{id}/site":                                 appAt(service.LevelDeploy), // a new app, or more than a new archive, needs maintain: the service says
 	"POST /v1/apps/{id}/restart":                             appAt(service.LevelDeploy),
 	"POST /v1/apps/{id}/start":                               appAt(service.LevelDeploy),
 	"POST /v1/apps/{id}/secrets/refresh":                     appAt(service.LevelDeploy),

@@ -98,7 +98,7 @@ func run(ctx context.Context, args []string, getenv func(string) string,
 	}
 	if len(args) > 0 && cli.IsCommand(args[0]) {
 		return cli.Run(ctx, args, cli.Env{Version: version, Getenv: getenv, ReadFile: os.ReadFile,
-			Stdin: stdin, Stdout: stdout, Stderr: stderr})
+			Stat: os.Stat, DirFS: os.DirFS, Stdin: stdin, Stdout: stdout, Stderr: stderr})
 	}
 	if len(args) > 0 && args[0] == "template" {
 		return runTemplate(args[1:], stdout, stderr)

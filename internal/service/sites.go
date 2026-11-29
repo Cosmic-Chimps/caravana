@@ -72,14 +72,14 @@ func siteStoreError(destination, action string, err error) *SiteStoreError {
 	return out
 }
 
-// noSiteDestinationError is ErrNoBackupDestination for a site, in words that say what to do.
-type noSiteDestinationError struct{}
+// NoSiteDestinationError is ErrNoBackupDestination for a site, in words that say what to do.
+type NoSiteDestinationError struct{}
 
-func (noSiteDestinationError) Error() string {
+func (NoSiteDestinationError) Error() string {
 	return "Add a backup destination in Settings › Backup storage: a static site is kept there."
 }
 
-func (noSiteDestinationError) Is(target error) bool { return target == ErrNoBackupDestination }
+func (NoSiteDestinationError) Is(target error) bool { return target == ErrNoBackupDestination }
 
 // SiteOptions are what an owner chooses about a site beside its files.
 type SiteOptions struct {
@@ -121,9 +121,17 @@ func (s *Service) DeploySite(ctx context.Context, appID string, upload io.Reader
 		return DeployResult{}, err
 	}
 	storedSite := ""
+	// The conditions are checked again, atomically, when the app is saved. Checking them here first keeps a
+	// request that is certain to be refused from unpacking 50 MB and putting an archive in the bucket.
+	if cond.IfRevision != "" && !exists {
+		return DeployResult{}, fmt.Errorf("app %q: %w", appID, store.ErrNotFound)
+	}
 	if exists {
 		if cond.IfNew {
 			return DeployResult{}, fmt.Errorf("app %q: %w", appID, ErrAppExists)
+		}
+		if cond.IfRevision != "" && cond.IfRevision != stored.Revision {
+			return DeployResult{}, fmt.Errorf("app %q is now at revision %s: %w", appID, stored.Revision, ErrAppChanged)
 		}
 		if stored.App.Defined() {
 			if stored.App.Source.Kind != app.SourceSite || len(stored.App.Services) != 1 || stored.App.Services[0].Site == nil {
@@ -200,7 +208,7 @@ func (s *Service) siteDestinationName(ctx context.Context, appID, requested, sto
 	// A site has no backup policy: the same rule as a policy that names none (project, then installation).
 	name, _, err := s.backupPlaces(ctx, appID, app.Backup{})
 	if errors.Is(err, ErrNoBackupDestination) {
-		return "", noSiteDestinationError{}
+		return "", NoSiteDestinationError{}
 	}
 	return name, err
 }

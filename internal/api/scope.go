@@ -54,6 +54,7 @@ var scopeRules = map[string]scopeRule{
 	"POST /v1/apps/{id}/promote/preview":           ownApp(pathID),
 	"POST /v1/apps/{id}/promote":                   ownApp(pathID),
 	"POST /v1/apps/{id}/secrets/refresh":           ownApp(pathID),
+	"PUT /v1/apps/{id}/site":                       ownApp(pathID), // feature 064: reads only the path, the body is the file
 	// createApp: the app named by the body's id.
 	"POST /v1/apps": ownApp(bodyID),
 	// The place calls: the project in the path, the app by name.

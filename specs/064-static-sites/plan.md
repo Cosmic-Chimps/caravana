@@ -157,6 +157,20 @@ start while Caravana is down); no image is built.
   services yet becomes a site app.
 - **`SiteOptions.Domain`** gives a new site its domain (the console's tab asks for one).
 
+## Deviations (B3, B4)
+
+- **The upload route reads its own limits:** `deploySite` sets a 10 minute read deadline (the server's 30 s `ReadTimeout` would cut a
+  50 MB upload on a slow link), refuses a `Content-Length` over 50 MB before reading, and wraps the body in `http.MaxBytesReader`
+  (413 `site_too_large`); a body that fails to read for another reason is 400 `bad_request`.
+- **`DeploySite` checks `If-Match` and `If-None-Match` before it unpacks or uploads** (the atomic check at save stays): a stale
+  revision had put the archive in the bucket before the 412.
+- **`NoSiteDestinationError` is exported** so the API can give `no_backup_destination` the site's own words instead of the backup
+  tab's "set one with PUT /v1/backups/destination".
+- **The API has no `domain` query:** `SiteOptions.Domain` is the console's (Phase C). A site made through the API has no domain until
+  `deployApp` gives one, with the stored app's `site` carried back as `getApp` gave it.
+- **`Source.kind` of the contract gained `site`** (it listed `image` and `compose`).
+- **The CLI's `Env` gained `Stat` and `DirFS`** (nil means every `--site` is a file), so a folder can be told from a file and read in tests.
+
 ## Research to confirm in the lab
 
 - R1 The Caddyfile above: `/` serves `index.html`, a subfolder's `index.html`, `404.html` with status 404 when present (a bare 404 when

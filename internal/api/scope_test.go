@@ -21,6 +21,7 @@ var allowedForDeployTokens = []string{
 	"GET /v1/apps/{id}/deployments/{deploymentId}",                      // getDeployment
 	"POST /v1/apps/{id}/deployments",                                    // deployApp
 	"POST /v1/apps/{id}/compose",                                        // deployCompose
+	"PUT /v1/apps/{id}/site",                                            // deploySite (feature 064)
 	"POST /v1/apps/{id}/promote/preview",                                // previewPromotion
 	"POST /v1/apps/{id}/promote",                                        // promoteApp
 	"POST /v1/apps/{id}/secrets/refresh",                                // refreshSecrets (feature 037)

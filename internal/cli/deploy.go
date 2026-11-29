@@ -38,6 +38,7 @@ func addDeployFlags(fs *flag.FlagSet) deployFlags {
 
 const deployUsage = `usage: caravana deploy <id> --image [service=]image [--image ...] [flags]
        caravana deploy <id> --compose file.yaml [--overlay overlay.json] [--name N] [flags]
+       caravana deploy <id> --site file-or-folder [--single-page[=false]] [--destination name] [flags]
 
 With --image, deploys new images to the app and keeps everything else in the
 stored app: it reads the app, replaces the image of the service named (the
@@ -49,10 +50,20 @@ input), with the overlay for what Compose has no words for (domains, health
 checks, secrets): a JSON file holding the "services" object of the API's
 ComposeRequest.
 
+With --site, deploys a static site that Caravana serves with Caddy, with no image
+to build: one .html or .htm file, a .zip, a .tar.gz or .tgz, or a folder (packed
+into a tar.gz here: files and folders only, a symbolic link is refused). The site
+is kept in one of the installation's backup destinations, at most 50 MB. The app
+is made if it doesn't exist; an app that exists must be a static site.
+
   --image [service=]image   the new image; repeat it for several services
   --compose file            deploy from this Compose file instead
   --overlay file            the overlay, with --compose
   --name N                  the app's display name, with --compose
+  --site path               deploy this file or folder as a static site instead
+  --single-page[=false]     with --site: every path with no file serves /index.html
+                            (a single-page app); left out, a stored site keeps its choice
+  --destination name        with --site: the backup destination to keep the site in
   --wait                    wait until the deployment ends; exit 0 only if it is healthy
   --timeout 10m             how long --wait waits
   --no-origin               don't send the CI run's commit, branch and link
@@ -72,24 +83,42 @@ func runDeploy(ctx context.Context, x *invocation, args []string) int {
 	composeFile := fs.String("compose", "", "")
 	overlayFile := fs.String("overlay", "", "")
 	name := fs.String("name", "", "")
+	sitePath := fs.String("site", "", "")
+	singlePage := fs.Bool("single-page", false, "")
+	destination := fs.String("destination", "", "")
 	df := addDeployFlags(fs)
 	pos, code, ok := x.parse(fs, args, 1, 1)
 	if !ok {
 		return code
 	}
 	appID := pos[0]
+	singlePageGiven := false
+	fs.Visit(func(f *flag.Flag) { singlePageGiven = singlePageGiven || f.Name == "single-page" })
+	modes := 0
+	for _, given := range []bool{len(images) > 0, *composeFile != "", *sitePath != ""} {
+		if given {
+			modes++
+		}
+	}
 	switch {
-	case len(images) > 0 && *composeFile != "":
-		return x.usageError("--image and --compose can't be used together")
-	case len(images) == 0 && *composeFile == "":
-		return x.usageError("say what to deploy: --image or --compose")
+	case modes > 1:
+		return x.usageError("--image, --compose and --site can't be used together")
+	case modes == 0:
+		return x.usageError("say what to deploy: --image, --compose or --site")
 	case *composeFile == "" && (*overlayFile != "" || *name != ""):
 		return x.usageError("--overlay and --name go with --compose")
+	case *sitePath == "" && (singlePageGiven || *destination != ""):
+		return x.usageError("--single-page and --destination go with --site")
 	case *df.timeout <= 0:
 		return x.usageError("--timeout must be longer than zero")
 	}
 	if err := checkApp(appID); err != nil {
 		return x.fail(err)
+	}
+	if *destination != "" {
+		if err := checkName("destination", *destination); err != nil {
+			return x.fail(err)
+		}
 	}
 	for _, im := range images {
 		if im == "" {
@@ -116,6 +145,13 @@ func runDeploy(ctx context.Context, x *invocation, args []string) int {
 			overlay = data
 		}
 	}
+	var upload siteUpload
+	if *sitePath != "" {
+		var err error
+		if upload, err = x.readSite(*sitePath); err != nil {
+			return x.fail(err)
+		}
+	}
 	if code, ok := x.connect(); !ok {
 		return code
 	}
@@ -123,7 +159,13 @@ func runDeploy(ctx context.Context, x *invocation, args []string) int {
 
 	var r *apiclient.Reply
 	var err error
-	if *composeFile != "" {
+	if *sitePath != "" {
+		choices := siteChoices{destination: *destination}
+		if singlePageGiven {
+			choices.singlePage = singlePage
+		}
+		r, err = x.deploySite(ctx, appID, upload, choices, origin)
+	} else if *composeFile != "" {
 		body := map[string]any{"compose": string(compose)}
 		if overlay != nil {
 			body["services"] = overlay

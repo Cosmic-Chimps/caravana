@@ -23,6 +23,10 @@ import (
 // the answer. A wait makes several calls and has its own limit.
 const CallTimeout = 30 * time.Second
 
+// UploadTimeout is how long a call that uploads a file may take (Call.Timeout): a static site
+// is up to 50 MB, which a slow link needs more than CallTimeout to send.
+const UploadTimeout = 10 * time.Minute
+
 // maxAnswerBytes bounds what one API answer may hold. The largest real answer
 // is a list of 500 log lines; this is far above it and keeps a misbehaving
 // address from filling memory.
@@ -55,6 +59,12 @@ type Call struct {
 	Body   any        // marshalled as JSON; nil for none
 	Raw    []byte     // a body already in JSON; used instead of Body when set
 	Header map[string]string
+	// Bytes is a body that is not JSON (a file to upload), sent with ContentType; used instead of Body and Raw
+	// when set.
+	Bytes       []byte
+	ContentType string
+	// Timeout replaces the client's for this call alone when it is longer than zero.
+	Timeout time.Duration
 }
 
 // Reply is what a successful (2xx) call answered.
@@ -149,7 +159,11 @@ func (c *Client) Redact(s string) string {
 // request builds the HTTP request of a call.
 func (c *Client) request(ctx context.Context, cl Call, accept string) (*http.Request, error) {
 	var body io.Reader
+	contentType := "application/json"
 	switch {
+	case cl.Bytes != nil:
+		body = bytes.NewReader(cl.Bytes)
+		contentType = cl.ContentType
 	case cl.Raw != nil:
 		body = bytes.NewReader(cl.Raw)
 	case cl.Body != nil:
@@ -172,7 +186,7 @@ func (c *Client) request(ctx context.Context, cl Call, accept string) (*http.Req
 	req.Header.Set("Accept", accept)
 	req.Header.Set("User-Agent", c.userAgent)
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	for k, v := range cl.Header {
 		req.Header.Set(k, v)
@@ -183,7 +197,11 @@ func (c *Client) request(ctx context.Context, cl Call, accept string) (*http.Req
 // Do makes the call. A 2xx answer is returned; everything else is an *Error
 // that says what happened.
 func (c *Client) Do(ctx context.Context, cl Call) (*Reply, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
+	timeout := c.Timeout
+	if cl.Timeout > 0 {
+		timeout = cl.Timeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := c.request(ctx, cl, "application/json")
 	if err != nil {
@@ -192,12 +210,12 @@ func (c *Client) Do(ctx context.Context, cl Call) (*Reply, error) {
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, c.unreachable(ctx.Err(), err)
+		return nil, c.unreachable(ctx.Err(), timeout, err)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes+1))
 	if err != nil {
-		return nil, c.unreachable(ctx.Err(), err)
+		return nil, c.unreachable(ctx.Err(), timeout, err)
 	}
 	if len(data) > maxAnswerBytes {
 		return nil, &Error{Code: "too_large", Status: resp.StatusCode,
@@ -232,7 +250,7 @@ func (c *Client) Stream(ctx context.Context, cl Call) (io.ReadCloser, error) {
 			ctxErr = context.DeadlineExceeded
 		}
 		cancel()
-		return nil, c.unreachable(ctxErr, err)
+		return nil, c.unreachable(ctxErr, c.Timeout, err)
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -261,12 +279,12 @@ func (c *cancelCloser) Close() error {
 
 // unreachable is the error for a call that got no answer: the address is
 // wrong, the host is down, TLS failed, or the call timed out. ctxErr is why the
-// call's context ended, if it did.
-func (c *Client) unreachable(ctxErr, err error) error {
+// call's context ended, if it did, and timeout how long the call was given.
+func (c *Client) unreachable(ctxErr error, timeout time.Duration, err error) error {
 	switch {
 	case errors.Is(ctxErr, context.DeadlineExceeded):
 		return &Error{Code: "unreachable",
-			Text: fmt.Sprintf("couldn't reach Caravana at %s: no answer within %s", c.baseURL, c.Timeout)}
+			Text: fmt.Sprintf("couldn't reach Caravana at %s: no answer within %s", c.baseURL, timeout)}
 	case errors.Is(ctxErr, context.Canceled):
 		// The caller gave up on the call; it will not read this.
 		return ctxErr

@@ -557,3 +557,23 @@ func TestSiteSentinel(t *testing.T) {
 		}
 	}
 }
+
+// A request that is certain to be refused by If-Match puts nothing in the bucket.
+func TestDeploySiteIfMatchRefusedBeforeUploading(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	l.upload(t, ctx, siteID, page("one"), SiteOptions{})
+	before := l.s3.Keys()
+
+	_, err := l.svc.DeploySite(ctx, siteID, bytes.NewReader(page("two")), "", SiteOptions{}, Condition{IfRevision: "0000000000000000"}, app.TriggerManual)
+	if !errors.Is(err, ErrAppChanged) {
+		t.Errorf("a stale revision = %v, want ErrAppChanged", err)
+	}
+	_, err = l.svc.DeploySite(ctx, "shop--staging--missing", bytes.NewReader(page("two")), "", SiteOptions{}, Condition{IfRevision: "0000000000000000"}, app.TriggerManual)
+	if !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("If-Match for an app that isn't there = %v, want ErrNotFound", err)
+	}
+	if after := l.s3.Keys(); !slices.Equal(before, after) {
+		t.Errorf("the bucket changed: %v -> %v", before, after)
+	}
+}

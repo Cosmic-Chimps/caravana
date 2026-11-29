@@ -149,6 +149,7 @@ func (s *server) routes() []route {
 		{http.MethodGet, "/v1/apps/{id}/compose", s.getCompose, false, false},
 		{http.MethodPost, "/v1/apps/{id}/compose", s.deployCompose, false, false},
 		{http.MethodPost, "/v1/apps/{id}/compose/preview", s.previewCompose, false, false},
+		{http.MethodPut, "/v1/apps/{id}/site", s.deploySite, false, false},
 		{http.MethodPost, "/v1/apps/{id}/promote/preview", s.previewPromotion, false, false},
 		{http.MethodPost, "/v1/apps/{id}/promote", s.promoteApp, false, false},
 		{http.MethodPost, "/v1/apps/{id}/copy", s.copyApp, false, false},
@@ -437,6 +438,10 @@ func (s *server) mapError(r *http.Request, err error) *Error {
 		return e
 	}
 	if e := peopleError(err); e != nil {
+		return e
+	}
+	// Before backupError: a site has its own words for a missing backup destination.
+	if e := siteError(err); e != nil {
 		return e
 	}
 	if e := backupError(err); e != nil {

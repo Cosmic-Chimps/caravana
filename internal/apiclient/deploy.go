@@ -22,6 +22,20 @@ func IsAppChanged(err error) bool {
 	return errors.As(err, &e) && e.Status == http.StatusPreconditionFailed && e.Code == "app_changed"
 }
 
+// IsNotFound says whether err is the API's 404 for a thing that isn't there (an app that was never
+// made), as opposed to a route this Caravana lacks.
+func IsNotFound(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == http.StatusNotFound && (e.Code == "not_found" || e.Code == "app_not_found")
+}
+
+// Revision takes the answer of getApp and returns the app's revision, the value an If-Match header
+// carries.
+func Revision(record []byte) (string, error) {
+	_, _, _, _, revision, err := splitRecord(record)
+	return revision, err
+}
+
 // ServiceNames takes the answer of getApp and returns the names of the app's
 // services, in order.
 func ServiceNames(record []byte) ([]string, error) {

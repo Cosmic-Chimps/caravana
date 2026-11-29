@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/cosmic-chimps/caravana/internal/apiclient"
 	"github.com/cosmic-chimps/caravana/internal/apiclient/apitest"
@@ -26,6 +27,9 @@ func TestRequestsAreInTheContract(t *testing.T) {
 	f.Reply("GET /v1/apps/web/deployments/d1", 200, deploymentJSON("d1", "web", "healthy", ""))
 	f.Reply("POST /v1/apps/web/deployments", 202, deploymentJSON("d1", "web", "healthy", ""))
 	f.Reply("POST /v1/apps/web/compose", 202, deploymentJSON("d1", "web", "healthy", ""))
+	f.Reply("PUT /v1/apps/web/site", 202, deploymentJSON("d1", "web", "healthy", siteExtra))
+	f.Reply("GET /v1/apps/newsite", 404, errorJSON("not_found", "app not found"))
+	f.Reply("PUT /v1/apps/newsite/site", 202, deploymentJSON("d1", "newsite", "healthy", siteExtra))
 	f.Reply("POST /v1/apps/web/deployments/d1/redeploy", 202, deploymentJSON("d1", "web", "healthy", ""))
 	f.Reply("POST /v1/apps/web/promote/preview", 200, previewJSON)
 	f.Reply("POST /v1/apps/web/promote", 202, deploymentJSON("d1", "web", "healthy", ""))
@@ -46,7 +50,9 @@ func TestRequestsAreInTheContract(t *testing.T) {
 	files := map[string]string{
 		"c.yaml": "services:\n  web:\n    image: traefik/whoami\n",
 		"o.json": `{"web":{"domains":[{"host":"web.example.com"}],"health":{"path":"/up"}}}`,
+		"p.html": "<h1>x</h1>", "s.zip": "PK", "s.tgz": "x",
 	}
+	dirs := map[string]fstest.MapFS{"dist": {"index.html": {Data: []byte("x")}, "a/b.css": {Data: []byte("y")}}}
 	commands := [][]string{
 		{"apps"}, {"apps", "--project", "shop", "--environment", "staging"},
 		{"app", "web"}, {"status"},
@@ -54,6 +60,9 @@ func TestRequestsAreInTheContract(t *testing.T) {
 		{"deploy", "web", "--image", "web=ghcr.io/o/web:2", "--wait"},
 		{"deploy", "web", "--compose", "c.yaml"},
 		{"deploy", "web", "--compose", "c.yaml", "--overlay", "o.json", "--name", "Web", "--wait"},
+		{"deploy", "web", "--site", "p.html"}, {"deploy", "web", "--site", "s.zip", "--single-page"},
+		{"deploy", "web", "--site", "s.tgz", "--single-page=false", "--destination", "offsite", "--wait"},
+		{"deploy", "web", "--site", "dist"}, {"deploy", "newsite", "--site", "p.html"},
 		{"redeploy", "web"}, {"redeploy", "web", "--version", "d1"}, {"redeploy", "web", "--wait"},
 		{"wait", "web"}, {"wait", "web", "d1"},
 		{"logs", "web"}, {"logs", "web", "--lines", "20", "--copy", "c1", "--stream", "stdout"},
@@ -61,7 +70,7 @@ func TestRequestsAreInTheContract(t *testing.T) {
 		{"promote", "web", "--to", "production"}, {"promote", "web", "--to", "production", "--wait"},
 	}
 	for _, args := range commands {
-		if res := run(t, f, setup{env: env, files: files}, args...); res.code != 0 {
+		if res := run(t, f, setup{env: env, files: files, dirs: dirs}, args...); res.code != 0 {
 			t.Fatalf("%v = %d: %s", args, res.code, res.stderr)
 		}
 	}

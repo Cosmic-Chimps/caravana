@@ -7,6 +7,7 @@ package apitest
 import (
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -174,8 +175,25 @@ func (c *Contract) CheckRequests(t *testing.T, reqs []Recorded) {
 			}
 		}
 		if r.Body != "" {
+			if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType != "" && mediaType != "application/json" {
+				checkOtherBody(t, op, mediaType)
+				continue
+			}
 			CheckBody(t, op, r.Body)
 		}
+	}
+}
+
+// checkOtherBody checks a body that is not JSON (an uploaded file): the operation takes that media type.
+// Its content is the file's, which the contract gives no schema to look into.
+func checkOtherBody(t *testing.T, op *openapi3.Operation, mediaType string) {
+	t.Helper()
+	if op.RequestBody == nil || op.RequestBody.Value == nil {
+		t.Errorf("%s takes no body, and a %s one was sent", op.OperationID, mediaType)
+		return
+	}
+	if op.RequestBody.Value.Content.Get(mediaType) == nil {
+		t.Errorf("%s doesn't take a %s body", op.OperationID, mediaType)
 	}
 }
 

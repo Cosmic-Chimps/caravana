@@ -227,3 +227,44 @@ func TestExpandEscapes(t *testing.T) {
 		t.Errorf("Expand = %q", got)
 	}
 }
+
+// A call with a file body sends it as it is with its own Content-Type, and may have a longer timeout than
+// the client's.
+func TestCallWithAFileBody(t *testing.T) {
+	f := apitest.NewFake(t)
+	var slow atomic.Bool
+	f.On("PUT /v1/apps/web/site", func(w http.ResponseWriter, _ *http.Request) {
+		if slow.Load() {
+			time.Sleep(150 * time.Millisecond)
+		}
+		w.WriteHeader(http.StatusAccepted)
+		io.WriteString(w, `{}`)
+	})
+	c := newClient(f)
+	c.Timeout = 50 * time.Millisecond
+	data := []byte("PK\x03\x04 not really a zip")
+	call := apiclient.Call{Op: apiclient.OpDeploySite, Params: []string{"id", "web"}, Bytes: data, ContentType: "application/zip",
+		Header: map[string]string{"If-None-Match": "*"}}
+	if _, err := c.Do(context.Background(), call); err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	got := f.Requests()[0]
+	if got.Body != string(data) || got.Header.Get("Content-Type") != "application/zip" || got.Header.Get("If-None-Match") != "*" {
+		t.Errorf("request = %+v", got)
+	}
+
+	// The client's timeout cuts a slow answer; the call's own, longer one doesn't, and names its own length.
+	slow.Store(true)
+	_, err := c.Do(context.Background(), call)
+	if err == nil || !strings.Contains(err.Error(), "no answer within 50ms") {
+		t.Errorf("with the client's timeout: %v", err)
+	}
+	call.Timeout = 2 * time.Second
+	if _, err := c.Do(context.Background(), call); err != nil {
+		t.Errorf("with the call's own timeout: %v", err)
+	}
+	call.Timeout = 20 * time.Millisecond
+	if _, err := c.Do(context.Background(), call); err == nil || !strings.Contains(err.Error(), "no answer within 20ms") {
+		t.Errorf("a shorter call timeout: %v", err)
+	}
+}

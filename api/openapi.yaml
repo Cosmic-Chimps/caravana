@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.74.0
+  version: 0.75.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -45,7 +45,7 @@ info:
 
     A token made with a `scope` (`createToken`) is a deploy token: it can only deploy one app
     name of one project, in any environment. With it, only `getApp`, `getCompose`,
-    `listDeployments`, `getDeployment`, `deployApp`, `deployCompose`, `previewPromotion`,
+    `listDeployments`, `getDeployment`, `deployApp`, `deployCompose`, `deploySite`, `previewPromotion`,
     `promoteApp` and `refreshSecrets` (for that app's ID), `createApp` (for an ID in scope), and
     `createEnvironmentApp` and `getEnvironmentApp` (for that project and app name) answer.
     Every other request, and those about another app, is 403 `token_scope`, before any work.
@@ -67,7 +67,7 @@ info:
     `Cache-Control: no-store`: the `deployApp` or `deployCompose` that turned the option on
     (`Deployment.teamPasswords`) and `rotateTeamPassword`. Caravana keeps only its hash.
 
-    `deployApp`, `deployCompose`, `promoteApp` and `callWebhook` accept optional
+    `deployApp`, `deployCompose`, `deploySite`, `promoteApp` and `callWebhook` accept optional
     `Caravana-Origin-*` headers saying where the deploy came from (a CI run); see
     `Deployment.origin`.
 
@@ -4163,6 +4163,160 @@ paths:
         "502":
           $ref: "#/components/responses/BadGateway"
 
+  /v1/apps/{id}/site:
+    parameters:
+      - $ref: "#/components/parameters/AppID"
+    put:
+      operationId: deploySite
+      summary: Deploy a static site from an HTML file, a zip or a tar.gz.
+      description: |
+        The body is the file itself, not JSON: one HTML file (it becomes `index.html`), a zip or
+        a tar.gz of the site's files. The bytes decide which: `Content-Type` only has to be one of
+        the types below. Caravana checks every entry (no path that climbs out, no link or special
+        file, at most 10 000 files, 200 MB unpacked, a size that fits its packed size), unwraps a
+        single top-level folder, packs the files into one archive that depends only on them and
+        keeps it in one of the installation's backup destinations (`putBackupDestination`),
+        under `_sites/<app>/<sha256>.tar.gz`. The app is the one that serves it: Caddy in one
+        service, which fetches the archive when its copy starts and checks it against the SHA-256
+        the app's definition holds (`services[].site.archive`). The upload is a deploy like
+        `deployApp`'s: a new job version, health checked, reverted when it fails, followed through the
+        deployment, and redeployable and rolled back like any other (only the newest versions'
+        archives are kept; an older one is `409 site_archive_missing`). The same files again make no
+        new job version.
+
+        A new ID makes the app, with no domain: add one with `deployApp` (a service's `domains`) or
+        in the console. A stored site app keeps everything but its archive. An app that was
+        created without services becomes the site. Any other app is `409 not_a_site`. A site with no
+        `index.html` at its root is deployed with a warning.
+
+        The destination is `destination` if given, else the one the stored site already uses,
+        else the project's, else the installation's default; with none, `409
+        no_backup_destination`. `singlePage=true` makes every path the site has no file for serve
+        `/index.html`; left out, a stored site keeps its choice and a new one is `false`.
+
+        A person with `deploy` on the app's place may upload a new archive to a site app; creating
+        the app, or changing `singlePage` or `destination`, needs `maintain`, as the same change
+        does with `deployApp`. A deploy token may upload for its own app.
+
+        Two optional preconditions make the save safe against other writers, as for `deployCompose`:
+        `If-Match` with the `revision` from `getApp` (`412 app_changed`), `If-None-Match: *` to create
+        only (`409 app_exists`, `field: "id"`). Sending both is `400`. The `Caravana-Origin-*`
+        headers are recorded on the deployment.
+      tags: [deployments]
+      parameters:
+        - name: singlePage
+          in: query
+          required: false
+          description: |
+            `true` or `false`: every path the site has no file for serves `/index.html` (a
+            single-page app). Anything else is `400 invalid_field` with `field` `singlePage`.
+          schema:
+            type: boolean
+        - name: destination
+          in: query
+          required: false
+          description: |
+            The name of the backup destination the archive is kept in. An unknown name is `400
+            invalid_field` with `field` `destination`.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IfNoneMatch"
+        - $ref: "#/components/parameters/OriginCommit"
+        - $ref: "#/components/parameters/OriginRef"
+        - $ref: "#/components/parameters/OriginActor"
+        - $ref: "#/components/parameters/OriginRun"
+        - $ref: "#/components/parameters/OriginRepository"
+      requestBody:
+        required: true
+        description: |
+          At most 50 MB (`413 site_too_large` above it). Any other `Content-Type` is `415
+          unsupported_media_type`.
+        content:
+          text/html:
+            schema: {type: string, format: binary}
+          application/zip:
+            schema: {type: string, format: binary}
+          application/gzip:
+            schema: {type: string, format: binary}
+          application/x-gzip:
+            schema: {type: string, format: binary}
+          application/x-tar+gzip:
+            schema: {type: string, format: binary}
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "202":
+          description: Nomad accepted the job; follow it like any deployment.
+          headers:
+            Location:
+              $ref: "#/components/headers/DeploymentLocation"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Deployment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          description: |
+            `If-Match` was sent, and no app with this ID is stored. Or the ID is new and names a
+            project or environment that doesn't exist: `project_not_found` or
+            `environment_not_found`, with `field: "id"`, and nothing is saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |
+            `app_exists` (`field: "id"`): `If-None-Match: *` was sent and an app with this ID is
+            stored. `not_a_site`: the app is defined and is not a static site. `no_backup_destination`:
+            no destination is set (add one in Settings › Backup storage, or with
+            `putBackupDestination`). `app_stopped`, `job_conflict`, `port_taken` and
+            `no_public_network`: as for `deployApp`. Nothing was changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "412":
+          $ref: "#/components/responses/AppChanged"
+        "413":
+          description: "`site_too_large`: the upload is more than 50 MB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "415":
+          description: "`unsupported_media_type`: the `Content-Type` isn't one of the types above."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: |
+            `site_refused` (`field` `site`): the upload isn't a site Caravana accepts; the message
+            names the entry and says why ("`../x` climbs out of the site's folder."). Nothing is
+            stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "502":
+          description: |
+            `site_store_unavailable`: the backup destination didn't take the archive; the message
+            names the destination and, at most, the status the bucket answered, never an address or a
+            key. Nothing was saved. Or `nomad_unavailable`, `nomad_rejected` and the other failures
+            of `BadGateway`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /v1/apps/{id}/compose/preview:
     parameters:
       - $ref: "#/components/parameters/AppID"
@@ -6991,6 +7145,8 @@ paths:
             `definition_not_recorded`: the deployment is from before Caravana saved what each
             deployment deployed. `job_conflict`: as for `deployApp`. `app_not_defined`: the
             app has no services yet (checked first). `app_stopped`: the app is stopped.
+            `site_archive_missing`: the version served a static site (`deploySite`) whose archive is no
+            longer in its backup destination, because only the newest versions' archives are kept.
           content:
             application/json:
               schema:
@@ -8806,10 +8962,10 @@ components:
           properties:
             kind:
               type: string
-              enum: [image, compose]
+              enum: [image, compose, site]
               description: |
-                Which input the app came from. `compose` is set by `deployCompose`; both kinds
-                deploy the same way.
+                Which input the app came from. `compose` is set by `deployCompose` and `site` by
+                `deploySite`; every kind deploys the same way.
         services:
           type: array
           description: |
@@ -8934,6 +9090,8 @@ components:
           additionalProperties: {type: string}
         build:
           $ref: "#/components/schemas/ServiceBuild"
+        site:
+          $ref: "#/components/schemas/Site"
         placement:
           $ref: "#/components/schemas/Placement"
         ports:
@@ -9307,6 +9465,59 @@ components:
         error:
           type: string
           description: One sentence in Caravana's words for an `incomplete` move; empty otherwise.
+
+    Site:
+      type: object
+      additionalProperties: false
+      required: [archive, size, files, destination]
+      description: |
+        The static site a service serves (feature 064), made by `deploySite`. The app is one service,
+        Caddy, whose copy fetches the archive from the backup destination and checks it against
+        `archive` before serving it, so the definition pins the files the way a digest pins an image.
+        `deploySite` makes it. A body sent to `deployApp` keeps the site only if it carries this object back
+        as `getApp` gave it, so change the files with `deploySite`.
+      properties:
+        archive:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: The SHA-256 of the normalized archive.
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 52428800
+          description: The archive's size in bytes.
+        files:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          description: How many files the site holds.
+        destination:
+          type: string
+          description: The name of the backup destination the archive is kept in.
+        singlePage:
+          type: boolean
+          description: Every path the site has no file for serves `/index.html`. Absent means false.
+
+    DeploymentSite:
+      type: object
+      additionalProperties: false
+      required: [archive, size, files]
+      description: |
+        The static site a deployment served, from the definition it recorded (feature 064): the
+        same three numbers as `Site`.
+      properties:
+        archive:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: The SHA-256 of the archive this deployment served.
+        size:
+          type: integer
+          format: int64
+          description: The archive's size in bytes.
+        files:
+          type: integer
+          description: How many files it held.
 
     ServiceBuild:
       type: object
@@ -15816,6 +16027,8 @@ components:
           $ref: "#/components/schemas/Origin"
         build:
           $ref: "#/components/schemas/BuildSummary"
+        site:
+          $ref: "#/components/schemas/DeploymentSite"
         actor:
           type: string
           description: |
@@ -16146,7 +16359,8 @@ components:
                 `dns_zone_not_found`, `preview_limit`, `previews_open`, `not_a_preview`, `preview_password`,
                 `git_access_missing`, `git_host_key_unknown`, `build_registry_missing`, `build_not_found`,
                 `git_access_not_found`, `destination_not_found`, `destination_is_default`,
-                `destination_in_use`, `backup_missing`, `file_not_found`.
+                `destination_in_use`, `backup_missing`, `file_not_found`, `site_refused`, `site_too_large`,
+                `site_store_unavailable`, `site_archive_missing`, `not_a_site`.
               examples: [invalid_field]
             message:
               type: string
@@ -16617,6 +16831,8 @@ components:
         source lacks, and promoting would delete it. `job_conflict`, `port_taken`, `no_public_network`
         and `placement_impossible`: as for `deployApp`.
         `app_stopped`: the target is stopped (`stopApp`); start it first.
+        `not_a_site` (`field` `services.<name>`): the service is a static site in one app and not in
+        the other. `site_archive_missing`: the source's site archive is no longer kept.
         Nothing was changed.
       content:
         application/json:
