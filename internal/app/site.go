@@ -76,3 +76,22 @@ func validSiteArchive(s string) bool {
 	}
 	return true
 }
+
+// HasSite reports whether a serves an uploaded static site: one of its services has a Site.
+func (a App) HasSite() bool {
+	for _, svc := range a.Services {
+		if svc.Site != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// Clone is a copy of s that shares nothing with it.
+func (s *Site) Clone() *Site {
+	if s == nil {
+		return nil
+	}
+	c := *s
+	return &c
+}

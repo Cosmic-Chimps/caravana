@@ -82,6 +82,10 @@ type made struct {
 	// for a new app); a redeploy of the stored app changes nothing and lists nothing.
 	diff   bool
 	before *app.App
+	// upload, when set, runs once every check of the deploy has passed and before the app is saved: the
+	// artifact the app names that lives outside Nomad (a static site's archive, feature 064) goes where
+	// the deployment will fetch it. A refused deploy uploads nothing, and a failed upload saves nothing.
+	upload func(context.Context) error
 }
 
 // droppedFileWarning is recorded when a deploy from a definition (or from a
@@ -228,6 +232,11 @@ func (s *Service) saveAndDeploy(ctx context.Context, a app.App, cond Condition, 
 		}
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return DeployResult{}, err
+	}
+	if m.upload != nil {
+		if err := m.upload(ctx); err != nil {
+			return DeployResult{}, err
+		}
 	}
 	if err := s.saveApp(ctx, a, cond, m.file); err != nil {
 		return DeployResult{}, err
@@ -556,6 +565,7 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 		if upd, err := s.write(dep.ID, store.DeploymentUpdate{Status: store.StatusSuperseded, Error: msg}); err == nil {
 			rec = upd
 			s.notifyDeploy(rec)
+			s.siteDeploymentEnded(rec)
 		} else {
 			s.log.Error("record superseded deployment", "deployment", dep.ID, "error", err)
 		}
@@ -610,6 +620,13 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 	// the job so the hosts resolve as soon as the copies are up. What was made
 	// before a failure stays owned (its rows are written at once).
 	if err := s.ensureDNSRecords(ctx, a, m.dns); err != nil {
+		s.restoreSecrets(a.ID, dep.ID)
+		s.forgetTeamPasswords(ctx, shown)
+		return asResult(s.fail(rec, err))
+	}
+
+	// The variable a static site's task reads its destination's key from (feature 064), before the job names it.
+	if err := s.writeSiteVariables(ctx, a); err != nil {
 		s.restoreSecrets(a.ID, dep.ID)
 		s.forgetTeamPasswords(ctx, shown)
 		return asResult(s.fail(rec, err))
@@ -673,6 +690,7 @@ func (s *Service) fail(rec store.DeploymentRecord, cause error) (store.Deploymen
 	if upd, err := s.write(id, store.DeploymentUpdate{Status: store.StatusFailed, Error: cause.Error()}); err == nil {
 		rec = upd
 		s.notifyDeploy(rec)
+		s.siteDeploymentEnded(rec)
 	} else {
 		s.log.Error("record failed deployment", "deployment", id, "error", err)
 	}
@@ -876,6 +894,7 @@ func (s *Service) finish(appID, deploymentID string, status store.Status, msg st
 		// Only the write that ended the record tells the owner: a resumed
 		// deployment that was already final fails the write and says nothing.
 		s.notifyDeploy(rec)
+		s.siteDeploymentEnded(rec)
 		// A new image is scanned once the deploy that brought it is healthy (feature 044).
 		if status == store.StatusHealthy {
 			s.scanAfterDeploy(rec)

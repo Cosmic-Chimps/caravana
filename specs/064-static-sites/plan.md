@@ -143,6 +143,20 @@ start while Caravana is down); no image is built.
 - **`__MACOSX/`** (Finder's zip metadata) is left out with a warning, or a Finder zip of `dist/` would never unwrap.
 - **Memory:** `Normalize` holds the unpacked files (up to 200 MB) in memory; the service runs one normalization at a time.
 
+## Deviations (phase B)
+
+- **Bucket operations are in `service`** (`sitearchives.go`) over `internal/s3` through 063's injectable client factory; `deploy` only
+  writes the task's variable.
+- **A grace of 10 minutes:** the clean-up never deletes an archive younger than that, because an upload is in the bucket a moment
+  before the app naming it is saved, and a concurrent deployment's clean-up could otherwise remove it. The clean-up runs in the
+  background, never under the deploy lock or in the watcher's path.
+- **The exists check is a `List` of the exact key with its size**, so a truncated object isn't trusted.
+- **The clean-up reads the stored app and the 500 newest deployments** to find the destinations an app used; an archive left in a
+  destination only older deployments named is reached by the app's delete.
+- **A promotion between a site service and a non-site service is refused** (`not_a_site` on `services.<name>`); a target with no
+  services yet becomes a site app.
+- **`SiteOptions.Domain`** gives a new site its domain (the console's tab asks for one).
+
 ## Research to confirm in the lab
 
 - R1 The Caddyfile above: `/` serves `index.html`, a subfolder's `index.html`, `404.html` with status 404 when present (a bare 404 when

@@ -50,7 +50,8 @@ type ServiceChange struct {
 	ImageTo, DigestTo string
 	// Changed names the parts of the service's shape the promotion replaces
 	// with the source's and that differ: any of "entrypoint", "command", "args", "ports",
-	// "health", "volumes", "stopTimeout", "dns", "ulimits", "sysctls", "files", "placement", "disconnect" and "build".
+	// "health", "volumes", "stopTimeout", "dns", "ulimits", "sysctls", "files", "placement", "disconnect", "build"
+	// and "site".
 	Changed []string
 }
 
@@ -87,6 +88,8 @@ type promotion struct {
 	from   store.DeploymentRecord // the source's newest deployment
 	result app.App                // the target as it will be deployed
 	view   PromotionPreview
+	// siteCopies are the static site archives the target needs from the source's folder (feature 064).
+	siteCopies []siteCopy
 }
 
 // PreviewPromotion answers what Promote(appID, to) would deploy. It saves and
@@ -146,7 +149,20 @@ func (s *Service) Promote(ctx context.Context, appID, to string, cond Condition,
 	default:
 		return store.DeploymentRecord{}, fmt.Errorf("app %q is now at revision %s: %w", p.target.App.ID, p.target.Revision, ErrAppChanged)
 	}
-	return recordOnly(s.saveAndDeploy(ctx, p.result, cond, trigger, made{action: audit.ActionPromoted}, &pinned{digests: p.from.Deployment.Digests, source: p.from.Deployment.ID}))
+	m := made{action: audit.ActionPromoted}
+	if len(p.siteCopies) > 0 {
+		// The target's own folder holds every archive it uses (feature 064, D8): they are copied once the
+		// deploy's checks have passed, before the target is saved.
+		m.upload = func(ctx context.Context) error {
+			for _, c := range p.siteCopies {
+				if err := s.copySiteArchive(ctx, p.result.ID, c); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}
+	return recordOnly(s.saveAndDeploy(ctx, p.result, cond, trigger, m, &pinned{digests: p.from.Deployment.Digests, source: p.from.Deployment.ID}))
 }
 
 // targetPlace is the place appID's counterpart has in environment to of the
@@ -225,6 +241,11 @@ func (s *Service) planPromotion(ctx context.Context, appID, to string) (promotio
 	if err := s.deployer.Validate(result); err != nil {
 		return promotion{}, err
 	}
+	// A site the target takes is kept in a destination the target's own rules choose (feature 064, D8).
+	siteCopies, err := s.promotedSites(ctx, appID, targetID, *from.Definition, &result)
+	if err != nil {
+		return promotion{}, err
+	}
 	// A promotion keeps the target's own domains and adds services without any,
 	// so it can't bring the console's address in. The target may already have it
 	// (saved before this check), and the preview should say so before Promote does.
@@ -266,9 +287,10 @@ func (s *Service) planPromotion(ctx context.Context, appID, to string) (promotio
 		warnings = []app.Warning{}
 	}
 	return promotion{
-		target: target,
-		from:   from,
-		result: result,
+		target:     target,
+		from:       from,
+		result:     result,
+		siteCopies: siteCopies,
 		view: PromotionPreview{
 			From: appID, To: targetID,
 			FromEnvironment: src.Place.Environment, ToEnvironment: to,
@@ -352,6 +374,13 @@ func promoted(target, source app.App) (result app.App, changes []ServiceChange, 
 		if !sameBuild(t.Build, s.Build) {
 			change.Changed = append(change.Changed, "build")
 		}
+		if (t.Site == nil) != (s.Site == nil) {
+			return app.App{}, nil, nil, &RefusalError{Field: "services." + t.Name,
+				Err: fmt.Errorf("%w: service %q serves a static site in only one of the two apps", ErrNotASite, t.Name)}
+		}
+		if !sameSite(t.Site, s.Site) {
+			change.Changed = append(change.Changed, "site")
+		}
 		changes = append(changes, change)
 
 		t.Image, t.Command = s.Image, s.Command
@@ -366,6 +395,7 @@ func promoted(target, source app.App) (result app.App, changes []ServiceChange, 
 		t.Placement = clonePlacement(s.Placement)
 		t.Disconnect = cloneDisconnect(s.Disconnect)
 		t.Build = cloneBuild(s.Build)
+		t.Site = promotedSite(t.Site, s.Site)
 		result.Services = append(result.Services, t)
 	}
 	for _, s := range source.Services {
@@ -376,6 +406,7 @@ func promoted(target, source app.App) (result app.App, changes []ServiceChange, 
 		changes = append(changes, ServiceChange{Name: s.Name, ImageTo: s.Image})
 		s.Domains = nil
 		s.Ports = unpublished(s.Ports)
+		s.Site = s.Site.Clone() // its destination is the target's to choose (promotedSites)
 		if s.Scale != nil && s.Scale.Target.NeedsDomain() {
 			// Requests and latency are measured at the proxy, which sees a domain
 			// and this service arrives with none: it arrives without the scale
@@ -384,7 +415,81 @@ func promoted(target, source app.App) (result app.App, changes []ServiceChange, 
 		}
 		result.Services = append(result.Services, s)
 	}
+	// An app with no services yet becomes what the source is, and a site app is told apart by its source.
+	if !target.Defined() && source.Source.Kind == app.SourceSite {
+		result.Source = source.Source
+	}
 	return result, changes, added, nil
+}
+
+// sameSite reports whether two services serve the same site: the same archive, in the same mode. Where it is
+// kept belongs to each app, so it isn't compared.
+func sameSite(a, b *app.Site) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Archive == b.Archive && a.Size == b.Size && a.Files == b.Files && a.SinglePage == b.SinglePage
+}
+
+// promotedSite is the site a promoted service serves: the source's, kept in the destination the target already
+// uses (an empty one when the target's service has no site yet: promotedSites chooses).
+func promotedSite(target, source *app.Site) *app.Site {
+	if source == nil {
+		return nil
+	}
+	out := source.Clone()
+	if target != nil {
+		out.Destination = target.Destination
+	}
+	return out
+}
+
+// promotedSites finishes the sites of a promotion that promoted couldn't, being pure: a service the target
+// gets a site for without having one is kept in the destination the target's own rules choose, as an upload to
+// it would (D2), and each archive the target doesn't already hold is listed to be copied from the source's
+// folder. It changes result.
+func (s *Service) promotedSites(ctx context.Context, sourceID, targetID string, source app.App, result *app.App) ([]siteCopy, error) {
+	var copies []siteCopy
+	for i := range result.Services {
+		svc := &result.Services[i]
+		if svc.Site == nil {
+			continue
+		}
+		var from *app.Site
+		for _, ss := range source.Services {
+			if ss.Name == svc.Name {
+				from = ss.Site
+			}
+		}
+		if from == nil {
+			continue
+		}
+		if !s.hasStoredSite(ctx, targetID, svc.Name) {
+			// A service the target had no site for: it arrived with the source's destination, and the target
+			// chooses its own.
+			name, err := s.siteDestinationName(ctx, targetID, "", "")
+			if err != nil {
+				return nil, err
+			}
+			svc.Site.Destination = name
+		}
+		copies = append(copies, siteCopy{service: svc.Name, site: *svc.Site, fromApp: sourceID, fromDest: from.Destination})
+	}
+	return copies, nil
+}
+
+// hasStoredSite reports whether the stored app appID has a service called name that serves a site.
+func (s *Service) hasStoredSite(ctx context.Context, appID, name string) bool {
+	rec, err := s.store.GetApp(ctx, appID)
+	if err != nil {
+		return false
+	}
+	for _, svc := range rec.App.Services {
+		if svc.Name == name && svc.Site != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // withoutDomainScales is a copy of a without the scale of any service that
@@ -590,6 +695,21 @@ func (s *Service) CopyApp(ctx context.Context, appID, to string) (store.AppRecor
 		}
 	}
 
+	// A site is copied into the new app's own folder before the app exists (feature 064, D8): a copy the
+	// bucket refuses inserts nothing.
+	if a.HasSite() {
+		// An app that exists is refused first, so no archive is put in its folder.
+		if _, err := s.store.GetApp(ctx, a.ID); err == nil {
+			return store.AppRecord{}, nil, &RefusalError{Field: "to",
+				Err: fmt.Errorf("%w: %q already has app %q", ErrAppExists, to, place.Name)}
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return store.AppRecord{}, nil, err
+		}
+		if err := s.copiedSites(ctx, appID, &a); err != nil {
+			return store.AppRecord{}, nil, err
+		}
+	}
+
 	rec, err := s.store.InsertApp(ctx, a, file)
 	if errors.Is(err, store.ErrAlreadyExists) {
 		return store.AppRecord{}, nil, &RefusalError{Field: "to",
@@ -612,4 +732,25 @@ func (s *Service) CopyApp(ctx context.Context, appID, to string) (store.AppRecor
 		}
 	}
 	return rec, missing, nil
+}
+
+// copiedSites puts the site archives of the copy a (which names the source's destinations still) in the
+// destination the new app's own rules choose, and in its own folder there (feature 064, D8).
+func (s *Service) copiedSites(ctx context.Context, sourceID string, a *app.App) error {
+	for i := range a.Services {
+		svc := &a.Services[i]
+		if svc.Site == nil {
+			continue
+		}
+		from := svc.Site.Destination
+		name, err := s.siteDestinationName(ctx, a.ID, "", "")
+		if err != nil {
+			return err
+		}
+		svc.Site.Destination = name
+		if err := s.copySiteArchive(ctx, a.ID, siteCopy{service: svc.Name, site: *svc.Site, fromApp: sourceID, fromDest: from}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

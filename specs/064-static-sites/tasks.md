@@ -23,11 +23,11 @@ The decisions are in `plan.md` (D1–D14, R1–R3). Each phase ends with `go bui
 
 ## Phase B: flow, API, CLI
 
-- [ ] B1 `internal/deploy`: `WriteSiteVariable(ctx, appID, service, dest)` (`remoteKeys("SITE", dest)` + `SITE_PATH`), deleted with the
+- [x] B1 `internal/deploy`: `WriteSiteVariable(ctx, appID, service, dest)` (`remoteKeys("SITE", dest)` + `SITE_PATH`), deleted with the
   app's other variables; `CARAVANA_STATIC_IMAGE` in `internal/config` and `cmd/caravana`. The bucket operations live in `service`
   (`sitearchives.go`) over `internal/s3` through the injectable client factory 063 uses (`s3ClientOf`), keyed
   `<prefix>/_sites/<app>/<sha>.tar.gz`, as 063's self-backup does: `deploy` is for Nomad.
-- [ ] B2 `internal/service`: `DeploySite` (D6) with the `made.upload` hook, destination resolution (D2), `ErrNotASite`, `*SiteStoreError`,
+- [x] B2 `internal/service`: `DeploySite` (D6) with the `made.upload` hook, destination resolution (D2), `ErrNotASite`, `*SiteStoreError`,
   the variable write before `Register` in `deployRecorded`, rollback check (D8), `Promote`/`CopyApp` copy the archive (D8), prune after a
   site deployment ends and delete with the app (D9), `UsedBy` counts site apps. Tests with the fake bucket (`s3test`) and the fake Nomad,
   and a sentinel test: the destination's key in no job, answer, record, log or SQLite file.

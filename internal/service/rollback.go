@@ -49,6 +49,10 @@ func (s *Service) RedeployVersion(ctx context.Context, appID, deploymentID strin
 	if err := s.deployer.CheckDigests(ctx, a, rec.Deployment.Digests); err != nil {
 		return store.DeploymentRecord{}, err
 	}
+	// A static site's archive may have been removed since: only the newest versions keep theirs (feature 064).
+	if err := s.checkSiteArchives(ctx, a); err != nil {
+		return store.DeploymentRecord{}, err
+	}
 	// The version's Compose file comes back with its definition, so the editor
 	// shows what that version was made from. A version made from a definition has
 	// none: the kept file is dropped, with the warning saveAndDeploy adds.

@@ -1,0 +1,559 @@
+package service
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
+	"github.com/cosmic-chimps/caravana/internal/site"
+	"github.com/cosmic-chimps/caravana/internal/store"
+)
+
+// caddyDigest is the digest of the built-in static site image, which the fake registry must know.
+const caddyDigest = "sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
+
+const (
+	siteID     = "shop--staging--home"
+	siteProdID = "shop--production--home"
+)
+
+// siteLab is an installation with a fake bucket as its default backup destination "main" (prefix "caravana"),
+// project shop with staging and production, and a registry that knows the static site image.
+type siteLab struct {
+	*selfEnv
+}
+
+func newSiteLab(t *testing.T) *siteLab {
+	t.Helper()
+	l := &siteLab{newSelfEnv(t, true)}
+	ctx := context.Background()
+	l.registry.AddIndex("library/caddy", "latest", caddyDigest)
+	if _, err := l.svc.CreateProject(ctx, "shop", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.svc.CreateEnvironment(ctx, "shop", "staging"); err != nil {
+		t.Fatal(err)
+	}
+	l.svc.siteGrace.Store(0) // the clean-up may delete what the test just uploaded
+	return l
+}
+
+// page is the HTML of a one-file site that is different for each n.
+func page(n string) []byte {
+	return []byte("<!doctype html><title>" + n + "</title><h1>hello " + n + "</h1>")
+}
+
+// zipOf is a zip of the files, in the order of the slice.
+func zipOf(t *testing.T, files ...[2]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for _, f := range files {
+		fw, err := w.Create(f[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fw.Write([]byte(f[1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// upload deploys data to appID as Caravana itself and waits for the deployment to end healthy.
+func (l *siteLab) upload(t *testing.T, ctx context.Context, appID string, data []byte, o SiteOptions) store.DeploymentRecord {
+	t.Helper()
+	res, err := l.svc.DeploySite(ctx, appID, bytes.NewReader(data), "", o, Condition{}, app.TriggerManual)
+	if err != nil {
+		t.Fatalf("DeploySite(%s) = %v", appID, err)
+	}
+	final := waitFinal(t, l.store, res.Deployment.ID)
+	if final.Status != store.StatusHealthy {
+		t.Fatalf("site deployment = %s (%s), want healthy", final.Status, final.Error)
+	}
+	return final
+}
+
+// archiveKeys are the keys under an app's folder in the fake bucket.
+func (l *siteLab) archiveKeys(prefix, appID string) []string {
+	var out []string
+	for _, k := range l.s3.Keys() {
+		if strings.HasPrefix(k, prefix+"/_sites/"+appID+"/") {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func (l *siteLab) storedSite(t *testing.T, appID string) *app.Site {
+	t.Helper()
+	rec, err := l.svc.GetApp(context.Background(), appID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.App.Services) != 1 || rec.App.Services[0].Site == nil {
+		t.Fatalf("app %s has no site: %+v", appID, rec.App)
+	}
+	return rec.App.Services[0].Site
+}
+
+func TestDeploySiteNewApp(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	rec := l.upload(t, ctx, siteID, page("one"), SiteOptions{Domain: "home.example.com"})
+
+	st := l.storedSite(t, siteID)
+	stored, _ := l.svc.GetApp(ctx, siteID)
+	if stored.App.Source.Kind != app.SourceSite {
+		t.Errorf("source kind = %q, want site", stored.App.Source.Kind)
+	}
+	if st.Destination != "main" || st.Files != 1 || st.SinglePage {
+		t.Errorf("site = %+v", st)
+	}
+	if got := stored.App.Services[0].Image; got != nomadjob.DefaultStaticImage {
+		t.Errorf("image = %q, want the built-in static image", got)
+	}
+	if hosts := stored.App.Services[0].Domains; len(hosts) != 1 || hosts[0].Host != "home.example.com" {
+		t.Errorf("domains = %+v, want the one asked for", hosts)
+	}
+
+	// The archive is in the bucket under the app's own folder, named by its SHA-256.
+	key := "caravana/_sites/" + siteID + "/" + st.Archive + ".tar.gz"
+	data, ok := l.s3.Object(key)
+	if !ok {
+		t.Fatalf("no object %s; the bucket has %v", key, l.s3.Keys())
+	}
+	if int64(len(data)) != st.Size {
+		t.Errorf("object is %d bytes, the definition says %d", len(data), st.Size)
+	}
+
+	// The task's variable names the folder and holds the key; the job holds neither.
+	v := l.nomad.Variable(nomadjob.SiteVariablePath(siteID, "web"))
+	if v["SITE_PATH"] != "backups/caravana/_sites/"+siteID {
+		t.Errorf("SITE_PATH = %q", v["SITE_PATH"])
+	}
+	if v["RCLONE_CONFIG_SITE_SECRET_ACCESS_KEY"] != selfDestinationKey {
+		t.Errorf("the variable lacks the destination's key: %v", v)
+	}
+	job := mustMarshal(t, l.nomad.Job(siteID))
+	if !strings.Contains(job, nomadjob.SiteTaskName) {
+		t.Error("the job has no caravana-site task")
+	}
+	if rec.Deployment.Digests["web"] == "" {
+		t.Errorf("the deployment pinned no image: %v", rec.Deployment.Digests)
+	}
+}
+
+func TestDeploySiteSamePayloadAgain(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	l.upload(t, ctx, siteID, page("one"), SiteOptions{})
+	versions := l.nomad.Versions(siteID)
+
+	// A bucket that refuses writes: the same files must not be put again.
+	l.s3.Fail("PUT", 500)
+	rec := l.upload(t, ctx, siteID, page("one"), SiteOptions{})
+	l.s3.Fail("PUT", 0)
+	if got := l.nomad.Versions(siteID); got != versions {
+		t.Errorf("job versions = %d, want %d: the same site makes no new version", got, versions)
+	}
+	if rec.Status != store.StatusHealthy {
+		t.Errorf("status = %s", rec.Status)
+	}
+	if keys := l.archiveKeys("caravana", siteID); len(keys) != 1 {
+		t.Errorf("archives = %v, want one", keys)
+	}
+}
+
+func TestDeploySiteRefusals(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+
+	// A zip with a file that climbs out of the site's folder: refused, nothing saved or put.
+	bad := zipOf(t, [2]string{"index.html", "<h1>x</h1>"}, [2]string{"../evil.txt", "x"})
+	_, err := l.svc.DeploySite(ctx, siteID, bytes.NewReader(bad), "application/zip", SiteOptions{}, Condition{}, app.TriggerManual)
+	var se *site.Error
+	if !errors.As(err, &se) || se.Entry != "../evil.txt" {
+		t.Fatalf("DeploySite(zip slip) = %v, want a *site.Error naming ../evil.txt", err)
+	}
+	if _, err := l.svc.GetApp(ctx, siteID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the refused upload stored an app: %v", err)
+	}
+	if keys := l.archiveKeys("caravana", siteID); len(keys) != 0 {
+		t.Errorf("the refused upload put %v in the bucket", keys)
+	}
+
+	// A destination that doesn't exist is a field error on destination, before anything is put.
+	_, err = l.svc.DeploySite(ctx, siteID, bytes.NewReader(page("one")), "", SiteOptions{Destination: "nowhere"}, Condition{}, app.TriggerManual)
+	if fieldOf(err) != "destination" {
+		t.Errorf("DeploySite(unknown destination) = %v, want a field error on destination", err)
+	}
+
+	// A bucket that can't be reached: no app is saved, and the message names no address or key.
+	l.s3.Fail("PUT", 403)
+	_, err = l.svc.DeploySite(ctx, siteID, bytes.NewReader(page("one")), "", SiteOptions{}, Condition{}, app.TriggerManual)
+	var storeErr *SiteStoreError
+	if !errors.As(err, &storeErr) {
+		t.Fatalf("DeploySite(bucket refuses) = %v, want a *SiteStoreError", err)
+	}
+	for _, leak := range []string{l.s3.URL, selfDestinationKey, "127.0.0.1"} {
+		if strings.Contains(err.Error(), leak) {
+			t.Errorf("the error holds %q: %v", leak, err)
+		}
+	}
+	l.s3.Fail("PUT", 0)
+	if _, err := l.svc.GetApp(ctx, siteID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a failed upload stored an app: %v", err)
+	}
+}
+
+func TestDeploySiteWithoutDestination(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t) // no destination at all
+	_, err := e.svc.DeploySite(ctx, "web", bytes.NewReader(page("one")), "", SiteOptions{}, Condition{}, app.TriggerManual)
+	if !errors.Is(err, ErrNoBackupDestination) {
+		t.Fatalf("DeploySite with no destination = %v, want ErrNoBackupDestination", err)
+	}
+	if !strings.Contains(err.Error(), "Settings › Backup storage") {
+		t.Errorf("message = %q, want it to say where to add a destination", err)
+	}
+}
+
+func TestDeploySiteToAnAppThatIsNotASite(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	l.registry.AddIndex("traefik/whoami", "latest", whoamiDigest)
+	a := whoamiAs(siteID)
+	deployHealthy(t, l.env, a)
+	_, err := l.svc.DeploySite(ctx, siteID, bytes.NewReader(page("one")), "", SiteOptions{}, Condition{}, app.TriggerManual)
+	if !errors.Is(err, ErrNotASite) {
+		t.Fatalf("DeploySite to an image app = %v, want ErrNotASite", err)
+	}
+	if keys := l.archiveKeys("caravana", siteID); len(keys) != 0 {
+		t.Errorf("the refused upload put %v in the bucket", keys)
+	}
+}
+
+func TestDeploySiteBecomesTheAppOfAnUndefinedOne(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	if _, err := l.svc.CreateAppOnly(ctx, app.App{ID: siteID}); err != nil {
+		t.Fatal(err)
+	}
+	l.upload(t, ctx, siteID, page("one"), SiteOptions{})
+	l.storedSite(t, siteID)
+}
+
+func TestDeploySiteKeepsTheStoredAppsOwnSettings(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	l.upload(t, ctx, siteID, page("one"), SiteOptions{Domain: "home.example.com"})
+	single := true
+	rec := l.upload(t, ctx, siteID, zipOf(t, [2]string{"index.html", "<h1>2</h1>"}, [2]string{"a/b.css", "x"}), SiteOptions{SinglePage: &single})
+	stored, _ := l.svc.GetApp(ctx, siteID)
+	svc := stored.App.Services[0]
+	if len(svc.Domains) != 1 || svc.Domains[0].Host != "home.example.com" {
+		t.Errorf("domains = %+v, want the first upload's kept", svc.Domains)
+	}
+	if !svc.Site.SinglePage || svc.Site.Files != 2 {
+		t.Errorf("site = %+v, want single-page with two files", svc.Site)
+	}
+	if !strings.Contains(svc.Files[0].Content, "/index.html") {
+		t.Errorf("Caddyfile = %q, want the single-page fallback", svc.Files[0].Content)
+	}
+	if rec.Definition == nil || rec.Definition.Services[0].Site.Archive != svc.Site.Archive {
+		t.Errorf("the deployment's recorded definition doesn't pin the new archive")
+	}
+}
+
+func TestSiteRollbackToAPrunedArchive(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	var recs []store.DeploymentRecord
+	for _, n := range []string{"one", "two", "three", "four"} {
+		recs = append(recs, l.upload(t, ctx, siteID, page(n), SiteOptions{}))
+	}
+	// The clean-up (after a deployment ends) keeps the newest three healthy versions.
+	waitFor(t, "the oldest archive to be pruned", func() bool { return len(l.archiveKeys("caravana", siteID)) == 3 })
+	_, err := l.svc.RedeployVersion(ctx, siteID, recs[0].Deployment.ID, app.TriggerManual)
+	if !errors.Is(err, ErrSiteArchiveMissing) {
+		t.Fatalf("RedeployVersion of the pruned version = %v, want ErrSiteArchiveMissing", err)
+	}
+	var missing *SiteArchiveMissingError
+	if !errors.As(err, &missing) || missing.Destination != "main" || missing.Keep != 3 {
+		t.Errorf("error = %#v, want main and 3", err)
+	}
+	// A version that is still kept deploys again.
+	back, err := l.svc.RedeployVersion(ctx, siteID, recs[1].Deployment.ID, app.TriggerManual)
+	if err != nil {
+		t.Fatalf("RedeployVersion of a kept version = %v", err)
+	}
+	if final := waitFinal(t, l.store, back.Deployment.ID); final.Status != store.StatusHealthy {
+		t.Errorf("rollback = %s (%s)", final.Status, final.Error)
+	}
+	if got := l.storedSite(t, siteID).Archive; got != recs[1].Definition.Services[0].Site.Archive {
+		t.Errorf("stored archive after the rollback = %s, want version two's", got)
+	}
+}
+
+func TestSitePruneTouchesOnlyArchives(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	// A stored site app and no deployment: nothing else is deleting while this test looks.
+	archive, err := site.Normalize(bytes.NewReader(page("one")), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.store.SaveApp(ctx, site.NewApp(siteID, archive, site.Options{Destination: "main"}), nil); err != nil {
+		t.Fatal(err)
+	}
+	folder := "caravana/_sites/" + siteID + "/"
+	kept := folder + archive.SHA256 + ".tar.gz"
+	other := "caravana/_sites/shop--staging--home2/" + strings.Repeat("a", 64) + ".tar.gz"
+	backup := "caravana/sites/web/1700000000.sqlite.gz"
+	notes := folder + "notes.txt"
+	stale := folder + strings.Repeat("b", 64) + ".tar.gz"
+	for _, k := range []string{kept, other, backup, notes, stale} {
+		l.s3.Put(k, []byte("x"))
+	}
+
+	// A young archive is left alone: its deploy may be about to need it.
+	l.svc.siteGrace.Store(int64(defaultSiteGrace))
+	if err := l.svc.pruneSiteArchives(ctx, siteID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := l.s3.Object(stale); !ok {
+		t.Error("the clean-up deleted an archive younger than the grace period")
+	}
+
+	l.svc.siteGrace.Store(0)
+	if err := l.svc.pruneSiteArchives(ctx, siteID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := l.s3.Object(stale); ok {
+		t.Error("an archive nothing keeps survived the clean-up")
+	}
+	for _, k := range []string{kept, other, backup, notes} {
+		if _, ok := l.s3.Object(k); !ok {
+			t.Errorf("the clean-up deleted %s", k)
+		}
+	}
+}
+
+func TestSitePromotionCopiesTheArchive(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	stage := l.upload(t, ctx, siteID, page("staging"), SiteOptions{})
+	// production is a name only: the promotion defines it.
+	if _, err := l.svc.CreateAppOnly(ctx, app.App{ID: siteProdID}); err != nil {
+		t.Fatal(err)
+	}
+	prod, err := l.svc.Promote(ctx, siteID, "production", Condition{}, app.TriggerManual)
+	if err != nil {
+		t.Fatalf("Promote = %v", err)
+	}
+	if final := waitFinal(t, l.store, prod.Deployment.ID); final.Status != store.StatusHealthy {
+		t.Fatalf("promotion = %s (%s)", final.Status, final.Error)
+	}
+	want := stage.Definition.Services[0].Site.Archive
+	got := l.storedSite(t, siteProdID)
+	if got.Archive != want || got.Destination != "main" {
+		t.Errorf("production's site = %+v, want archive %s in main", got, want)
+	}
+	if keys := l.archiveKeys("caravana", siteProdID); len(keys) != 1 || !strings.HasSuffix(keys[0], want+".tar.gz") {
+		t.Errorf("production's folder = %v, want the archive copied into it", keys)
+	}
+	if keys := l.archiveKeys("caravana", siteID); len(keys) != 1 {
+		t.Errorf("staging's folder = %v, want its own archive still", keys)
+	}
+	// production can now be uploaded to as a site, and its next promotion into a site that has another page
+	// takes the new archive.
+	l.upload(t, ctx, siteProdID, page("production only"), SiteOptions{})
+	next := l.upload(t, ctx, siteID, page("staging two"), SiteOptions{})
+	p, err := l.svc.PreviewPromotion(ctx, siteID, "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(p.Services[0].Changed, "site") {
+		t.Errorf("the preview says %v changes, want site among them", p.Services[0].Changed)
+	}
+	if _, err := l.svc.Promote(ctx, siteID, "production", Condition{}, app.TriggerManual); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "production to serve the new page", func() bool {
+		return l.storedSite(t, siteProdID).Archive == next.Definition.Services[0].Site.Archive
+	})
+	if _, ok := l.s3.Object("caravana/_sites/" + siteProdID + "/" + next.Definition.Services[0].Site.Archive + ".tar.gz"); !ok {
+		t.Error("the second promotion didn't copy the archive into production's folder")
+	}
+}
+
+func TestSiteCopyAppCopiesTheArchive(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	stage := l.upload(t, ctx, siteID, page("staging"), SiteOptions{})
+	rec, _, err := l.svc.CopyApp(ctx, siteID, "production")
+	if err != nil {
+		t.Fatalf("CopyApp = %v", err)
+	}
+	want := stage.Definition.Services[0].Site.Archive
+	if rec.App.ID != siteProdID || rec.App.Services[0].Site.Archive != want {
+		t.Errorf("copy = %+v", rec.App)
+	}
+	if keys := l.archiveKeys("caravana", siteProdID); len(keys) != 1 {
+		t.Errorf("the copy's folder = %v, want the archive in it", keys)
+	}
+	// Copying again is refused and puts nothing in the existing app's folder.
+	if _, _, err := l.svc.CopyApp(ctx, siteID, "production"); !errors.Is(err, ErrAppExists) {
+		t.Errorf("the second CopyApp = %v, want ErrAppExists", err)
+	}
+}
+
+func TestDeleteAppRemovesItsArchivesOnly(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	l.upload(t, ctx, siteID, page("one"), SiteOptions{})
+	l.upload(t, ctx, siteID, page("two"), SiteOptions{})
+	l.upload(t, ctx, siteProdID, page("elsewhere"), SiteOptions{})
+	backup := "caravana/sites/web/1700000000.sqlite.gz"
+	l.s3.Put(backup, []byte("x"))
+	// Retention was kept above 2, so two archives are in the folder.
+	if keys := l.archiveKeys("caravana", siteID); len(keys) != 2 {
+		t.Fatalf("archives before the delete = %v", keys)
+	}
+	if err := l.svc.DeleteApp(ctx, siteID); err != nil {
+		t.Fatal(err)
+	}
+	if keys := l.archiveKeys("caravana", siteID); len(keys) != 0 {
+		t.Errorf("the app's archives survived its delete: %v", keys)
+	}
+	if keys := l.archiveKeys("caravana", siteProdID); len(keys) != 1 {
+		t.Errorf("another app's archives = %v, want untouched", keys)
+	}
+	if _, ok := l.s3.Object(backup); !ok {
+		t.Error("the delete removed a backup")
+	}
+	// The site variable goes with the app's other variables (secrets.Provider.Delete; the deploy package's
+	// TestDeleteRemovesTheSiteVariable covers the Nomad one: this service runs on an in-memory store).
+}
+
+func TestADestinationASiteUsesCannotBeRemoved(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	secret := l.s3.SecretAccessKey
+	if _, err := l.svc.SaveBackupDestination(ctx, "offsite", DestinationInput{Endpoint: l.s3.URL, Region: l.s3.Region,
+		Bucket: l.s3.Bucket, Prefix: "offsite", AccessKeyID: l.s3.AccessKeyID, SecretAccessKey: &secret}); err != nil {
+		t.Fatal(err)
+	}
+	l.upload(t, ctx, siteID, page("one"), SiteOptions{Destination: "offsite"})
+	if keys := l.archiveKeys("offsite", siteID); len(keys) != 1 {
+		t.Fatalf("offsite folder = %v, want the archive", keys)
+	}
+	err := l.svc.DeleteBackupDestination(ctx, "offsite")
+	var inUse *DestinationInUseError
+	if !errors.As(err, &inUse) || !strings.Contains(err.Error(), siteID+"/web (static site)") {
+		t.Fatalf("DeleteBackupDestination(offsite) = %v, want it refused for the site", err)
+	}
+	// A later upload keeps the destination the site has, unless another is asked for.
+	l.upload(t, ctx, siteID, page("two"), SiteOptions{})
+	if got := l.storedSite(t, siteID).Destination; got != "offsite" {
+		t.Errorf("destination after another upload = %q, want offsite kept", got)
+	}
+}
+
+func TestSiteRights(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	l.upload(t, ctx, siteID, page("one"), SiteOptions{})
+	member := asPerson(shopMember()) // deploy on staging, view on production
+
+	// A deploy-level person uploads a new version of a stored site.
+	res, err := l.svc.DeploySite(member, siteID, bytes.NewReader(page("two")), "", SiteOptions{}, Condition{}, app.TriggerManual)
+	if err != nil {
+		t.Fatalf("a member's upload to a stored site = %v, want it allowed", err)
+	}
+	waitFinal(t, l.store, res.Deployment.ID)
+
+	// But not a new app, nor a changed single-page choice, nor another destination.
+	_, err = l.svc.DeploySite(member, "shop--staging--other", bytes.NewReader(page("x")), "", SiteOptions{}, Condition{}, app.TriggerManual)
+	if !errors.Is(err, ErrNotAllowed) {
+		t.Errorf("a member's new site = %v, want ErrNotAllowed", err)
+	}
+	single := true
+	_, err = l.svc.DeploySite(member, siteID, bytes.NewReader(page("three")), "", SiteOptions{SinglePage: &single}, Condition{}, app.TriggerManual)
+	if !errors.Is(err, ErrNotAllowed) {
+		t.Errorf("a member's single-page change = %v, want ErrNotAllowed", err)
+	}
+	if got := l.storedSite(t, siteID); got.SinglePage {
+		t.Error("a refused change was stored")
+	}
+	// Production is view for this member.
+	if _, err := l.svc.DeploySite(member, siteProdID, bytes.NewReader(page("x")), "", SiteOptions{}, Condition{}, app.TriggerManual); !errors.Is(err, ErrNotAllowed) {
+		t.Errorf("a member's upload where they may only look = %v, want ErrNotAllowed", err)
+	}
+}
+
+// The destination's secret key is in the destination's Nomad Variable and the task's own: nowhere else.
+func TestSiteSentinel(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	var errs []error
+	collect := func(err error) {
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	rec := l.upload(t, ctx, siteID, page("one"), SiteOptions{})
+	l.upload(t, ctx, siteID, page("two"), SiteOptions{})
+	bad := zipOf(t, [2]string{"../x", "x"})
+	_, err := l.svc.DeploySite(ctx, siteID, bytes.NewReader(bad), "", SiteOptions{}, Condition{}, app.TriggerManual)
+	collect(err)
+	l.s3.Fail("LIST", 403)
+	_, err = l.svc.DeploySite(ctx, siteID, bytes.NewReader(page("three")), "", SiteOptions{}, Condition{}, app.TriggerManual)
+	collect(err)
+	_, err = l.svc.RedeployVersion(ctx, siteID, rec.Deployment.ID, app.TriggerManual)
+	collect(err)
+	l.s3.Fail("LIST", 0)
+	_, _, err = l.svc.CopyApp(ctx, siteID, "production")
+	collect(err)
+	collect(l.svc.DeleteApp(ctx, siteID))
+
+	for _, err := range errs {
+		if strings.Contains(err.Error(), selfDestinationKey) || strings.Contains(err.Error(), l.s3.URL) {
+			t.Errorf("an error holds the key or the address: %v", err)
+		}
+	}
+	if strings.Contains(l.logs.String(), selfDestinationKey) {
+		t.Error("the log holds the destination's key")
+	}
+	for _, id := range []string{siteID, siteProdID} {
+		if j := l.nomad.Job(id); j != nil && strings.Contains(mustMarshal(t, j), selfDestinationKey) {
+			t.Errorf("job %s holds the key", id)
+		}
+	}
+	if strings.Contains(mustMarshal(t, rec), selfDestinationKey) {
+		t.Error("the deployment record holds the key")
+	}
+	for _, row := range storeRows(t, l.dir) {
+		if strings.Contains(row, selfDestinationKey) {
+			t.Errorf("a stored row holds the key: %s", row)
+		}
+	}
+	files, _ := filepath.Glob(filepath.Join(l.dir, "caravana.db*"))
+	for _, f := range files {
+		if b, _ := os.ReadFile(f); bytes.Contains(b, []byte(selfDestinationKey)) {
+			t.Errorf("the SQLite file %s holds the key", filepath.Base(f))
+		}
+	}
+}

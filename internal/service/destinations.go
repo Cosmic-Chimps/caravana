@@ -39,7 +39,8 @@ type DestinationInput struct {
 }
 
 // DestinationUse says what uses a destination: a service's policy, as its
-// destination or as a copy (Role), or a project's default (Project).
+// destination or as a copy (Role), a service that serves a static site kept
+// there, or a project's default (Project).
 type DestinationUse struct {
 	App, Service string
 	// Role is "destination" or "copy" for a service; empty for a project.
@@ -52,6 +53,8 @@ type DestinationUse struct {
 const (
 	UseDestination = "destination"
 	UseCopy        = "copy"
+	// UseSite: a stored app serves a static site kept there (feature 064).
+	UseSite = "site"
 )
 
 // String is the use as words an error message can list.
@@ -61,6 +64,8 @@ func (u DestinationUse) String() string {
 		return "project " + u.Project
 	case u.Role == UseCopy:
 		return u.App + "/" + u.Service + " (copy)"
+	case u.Role == UseSite:
+		return u.App + "/" + u.Service + " (static site)"
 	}
 	return u.App + "/" + u.Service
 }
@@ -461,6 +466,9 @@ func (s *Service) destinationUses(ctx context.Context) (map[string][]Destination
 				uses[c] = append(uses[c], DestinationUse{App: rec.App.ID, Service: svc.Name, Role: UseCopy})
 			}
 		}
+	}
+	for name, used := range siteUses(apps) {
+		uses[name] = append(uses[name], used...)
 	}
 	ids := make([]string, 0, len(projects))
 	for id := range projects {

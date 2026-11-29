@@ -220,6 +220,11 @@ type Service struct {
 	// Caravana's own backup (feature 063), see selfbackup.go.
 	selfBackup selfBackupState
 
+	// Static sites (feature 064), see sites.go and sitearchives.go: siteSem holds one token per upload being
+	// normalized, and siteGrace is how old an archive must be before the clean-up may delete it.
+	siteSem   chan struct{}
+	siteGrace atomic.Int64 // nanoseconds; atomic because a clean-up after a deployment reads it while a test changes it
+
 	// The audit log (feature 057), see audit.go and auditlog.go: when the prune pass first runs after
 	// Start, and how often after that.
 	auditFirstGap, auditGap time.Duration
@@ -329,9 +334,12 @@ func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Lo
 
 		selfBackup: newSelfBackupState(),
 
+		siteSem: make(chan struct{}, siteNormalizations),
+
 		auditFirstGap: defaultAuditFirstGap,
 		auditGap:      defaultAuditGap,
 	}
+	s.siteGrace.Store(int64(defaultSiteGrace))
 	// Copies show the deployment's version where Nomad's is a scale step's
 	// (feature 043, see autoscale.go).
 	if d != nil {

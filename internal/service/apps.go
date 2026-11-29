@@ -561,6 +561,10 @@ func (s *Service) deleteApp(ctx context.Context, id string) error {
 		return fmt.Errorf("delete the secrets of app %q: %w", id, err)
 	}
 
+	// The archives of a static site (feature 064) go with it, read from the app's definitions before they
+	// do. A failure is logged: an archive left in a bucket is no reason to keep the app.
+	s.deleteAppSiteArchives(ctx, id)
+
 	// The DNS records Caravana made for the app's hosts go with it (feature 048).
 	// A failure is logged and the rows kept: the pass removes them later, since
 	// store.DeleteApp leaves them for that.

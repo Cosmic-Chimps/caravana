@@ -23,6 +23,9 @@ import (
 // only make every deploy warn that the tag is ignored.
 const DefaultStaticImage = "caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
 
+// SiteImage is the image that serves a static site under these settings: StaticImage, or the built-in one.
+func (s Settings) SiteImage() string { return s.staticImage() }
+
 // staticImage is the static site image these settings use.
 func (s Settings) staticImage() string {
 	if s.StaticImage == "" {
