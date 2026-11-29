@@ -430,11 +430,14 @@ in place never shifts its neighbors.
   whole row a link to its app). What needs a human is said in the headline, not in a rail panel.
   Under 1452px the rail narrows to 360px, so it stays beside the main column on a 1440px laptop; it drops
   below the main column under 1412px, when the column beside even the narrow rail would be under 720px.
-- **App pages:** five tabs by intent, in this order: Running, Deployments, Configure, Logs, Backups. The tab
-  is named "Deployments", never "Ship". Running is the app's own page (the copies in a live
+- **App pages:** seven tabs by intent, in this order: Running, Deployments, Configure, Logs, Requests, Backups,
+  Security. The tab is named "Deployments", never "Ship". Running is the app's own page (the copies in a live
   table), Deployments holds the deploy form and the history, Configure is six sections (Overview, Source,
   Services, Variables & secrets, Domains, Integrations; see "Configure, Variables, Domains and Backups"),
-  Logs the output of the copies, Backups the app's backed-up services. Each tab is its own URL. Every
+  Logs the output of the copies, Requests the requests Traefik served, Backups the app's backed-up services,
+  Security the image findings of the live version: it exists only while the image scanner is installed (no tab,
+  and a 404 at its address, without it) and carries the findings tag's mark and count (see the
+  Findings-Are-Debt Rule); the history's count line links to it. Each tab is its own URL. Every
   Configure section is its own URL too (`/apps/{id}/configure`, `.../configure/source`, `.../services`,
   `.../integrations`, and the older `/apps/{id}/variables` and `/apps/{id}/domains`): each draws the app
   header with the Configure tab current, the section nav, and no second back link.
@@ -998,7 +1001,7 @@ reach the owner, but the page leads with what is happening, so findings are quie
   every other item whatever its level: a native `<details>` with a stable id (`needs-security`), closed, the worst
   mark (failed when any is critical, else warning) and one sentence ("**3 apps** have fixable vulnerabilities: 14
   critical packages, 2 known exploited."). Opened it has one line per app (its place label, "9 critical, 1 known
-  exploited", **Open findings**) and no package rows: the app's Security panel has those. An admin's head links to
+  exploited", **Open findings**) and no package rows: the app's Security tab has those. An admin's head links to
   Operator › Security. The API and the notifications keep one item per package.
 - **Not trouble.** The headline and the state filter don't count an app whose only items are findings; a last clause
   names the findings, not a set of apps (an app with an outage can have findings too), and judges each app by its own
@@ -1007,7 +1010,7 @@ reach the owner, but the page leads with what is happening, so findings are quie
 - **A tag, never a second pill.** An app with findings has a second line in its Status cell, 4px under the pill: the
   worst level's mark and count in mono 12px ("■ 9 critical", "◆ 4 high"): the mark in the level's hue, the text in
   Body Text, so the colour carries the level and a finding never reads like "not running". No ground and no border; a
-  link to the app's Security panel (a plain span where the whole row is already a link, as on the project page).
+  link to the app's Security tab (a plain span where the whole row is already a link, as on the project page).
   Nothing is drawn without findings: no "0". In the Operator table a row with a tag has 6px of block padding.
 - **One line per app in the feed.** Live activity says an app's findings twice at most: when its first appear
   ("`uptime-kuma`: 9 fixable critical vulnerabilities found.", or "16 fixable vulnerabilities found: 12 critical, 4

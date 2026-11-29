@@ -162,7 +162,7 @@ func TestSecurityPageListsImagesAndRuns(t *testing.T) {
 	}
 	words := text(body)
 	for _, want := range []string{
-		"traefik/whoami@sha256:", `<span class="cv-secuse"><a href="/apps/whoami/deployments#security"><span class="cv-inline-mono text-fg-1 cv-nowrap">whoami</span></a></span>`,
+		"traefik/whoami@sha256:", `<span class="cv-secuse"><a href="/apps/whoami/security"><span class="cv-inline-mono text-fg-1 cv-nowrap">whoami</span></a></span>`,
 		"1 critical", "1 high", "1 medium", "1 fixable", "1 known exploited",
 		"database of Nov 19", "Scanned", "daily", "the registry", "took 42s", "0.117.0",
 	} {
@@ -216,12 +216,12 @@ func TestSecurityImagesNameAppsByTheirPlace(t *testing.T) {
 	table := imagesTable(t, body)
 	words := text(table)
 	for _, want := range []string{
-		`<span class="cv-secuse"><a href="/apps/whoami/deployments#security"><span class="cv-inline-mono text-fg-1 cv-nowrap">whoami</span></a></span>`,
+		`<span class="cv-secuse"><a href="/apps/whoami/security"><span class="cv-inline-mono text-fg-1 cv-nowrap">whoami</span></a></span>`,
 		// A place label wraps only at its separators: every word is kept on one line.
-		`<span class="cv-secuse"><a href="/apps/shop--production--web/deployments#security"><span class="text-fg-3 cv-nowrap">Shop</span>` +
+		`<span class="cv-secuse"><a href="/apps/shop--production--web/security"><span class="text-fg-3 cv-nowrap">Shop</span>` +
 			`<span class="text-fg-3"> › </span><span class="cv-inline-mono text-fg-3 cv-nowrap">production</span>` +
 			`<span class="text-fg-3"> › </span><span class="cv-inline-mono text-fg-1 cv-nowrap">web</span></a></span>`,
-		`<a href="/apps/shop--production--blog/deployments#security">`,
+		`<a href="/apps/shop--production--blog/security">`,
 		`<span class="cv-inline-mono text-fg-1 cv-nowrap">blog</span></a><span class="cv-inline-mono text-fg-2 cv-nowrap">/web</span></span>`,
 		`<span class="cv-inline-mono text-fg-1 cv-nowrap">blog</span></a><span class="cv-inline-mono text-fg-2 cv-nowrap">/worker</span></span>`,
 	} {
@@ -404,31 +404,72 @@ func TestSecurityScanAllNow(t *testing.T) {
 	}
 }
 
-func TestSecurityPanelOnTheDeploymentsTab(t *testing.T) {
+func TestSecurityTab(t *testing.T) {
 	t.Run("not installed", func(t *testing.T) {
 		e := newConsoleEnv(t)
 		e.seed(t, whoamiApp(), seedDeploy{ID: "w1", Trigger: app.TriggerConsole, Status: store.StatusHealthy, Version: 7})
-		resp, body := e.get(t, "/apps/whoami/deployments")
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("GET = %d", resp.StatusCode)
-		}
-		for _, want := range []string{"The image scanner isn't installed.", `<a href="/ops/security">Open Security</a>`,
-			`hx-get="/parts/apps/whoami/security" hx-trigger="sse:scans, sse:sync"`} {
-			if !strings.Contains(body, want) {
-				t.Errorf("the panel lacks %q", want)
+		// The tab doesn't exist and its address is a 404 inside the shell, like any page that isn't there.
+		for _, path := range []string{"/apps/whoami", "/apps/whoami/deployments"} {
+			_, body := e.get(t, path)
+			if strings.Contains(body, `id="tab-security"`) {
+				t.Errorf("GET %s draws a Security tab without the scanner", path)
 			}
 		}
+		resp, body := e.get(t, "/apps/whoami/security")
+		if resp.StatusCode != http.StatusNotFound || strings.Contains(body, `id="security"`) {
+			t.Errorf("GET /apps/whoami/security = %d without the scanner, want the 404 page:\n%s", resp.StatusCode, text(body))
+		}
+		_, body = e.get(t, "/apps/whoami/deployments")
 		if strings.Contains(body, "Scan now") || strings.Contains(body, "cv-deploy-vulns") {
-			t.Error("the panel offers a scan, or a history line, without the scanner")
+			t.Error("the page offers a scan, or a history line, without the scanner")
+		}
+		// While the add-on is being installed or removed the tab is still absent.
+		e.setAddon(t, store.AddonInstalling, "")
+		_, body = e.get(t, "/apps/whoami")
+		if strings.Contains(body, `id="tab-security"`) {
+			t.Error("a Security tab while the scanner is installing")
+		}
+		if resp, _ := e.get(t, "/apps/whoami/security"); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("GET /apps/whoami/security while installing = %d, want 404", resp.StatusCode)
+		}
+	})
+	t.Run("the tab is last and the deployments keep only the history", func(t *testing.T) {
+		e := installedWithScan(t)
+		_, body := e.get(t, "/apps/whoami/deployments")
+		tabs := regionBetween(t, body, `<nav aria-label="App sections"`, `</nav>`)
+		if i, j := strings.Index(tabs, `id="tab-backups"`), strings.Index(tabs, `id="tab-security"`); i < 0 || j < i {
+			t.Errorf("the Security tab isn't after Backups:\n%s", tabs)
+		}
+		if strings.Count(tabs, `class="cv-tab"`) != 7 || !strings.Contains(tabs[strings.LastIndex(tabs, "<a "):], `id="tab-security"`) {
+			t.Errorf("Security isn't the last of the 7 tabs:\n%s", tabs)
+		}
+		if strings.Contains(body, `id="security"`) || strings.Contains(body, "security-region") || strings.Contains(body, "/parts/apps/whoami/security") {
+			t.Error("the Deployments tab still draws the Security panel")
+		}
+		// Its entry says the counts in one line that leads to the tab.
+		if !strings.Contains(body, `<p class="cv-data-muted"><a href="/apps/whoami/security">1 critical · 1 high</a></p>`) {
+			t.Errorf("the history entry's counts don't link to the Security tab:\n%s", text(body))
 		}
 	})
 	t.Run("scanned", func(t *testing.T) {
 		e := installedWithScan(t)
-		resp, body := e.get(t, "/apps/whoami/deployments")
+		resp, body := e.get(t, "/apps/whoami/security")
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("GET = %d", resp.StatusCode)
 		}
-		panel := regionBetween(t, body, `id="security"`, `id="history-title"`)
+		if !strings.Contains(body, `id="tab-security" aria-current="page"`) {
+			t.Error("the Security tab isn't the current one")
+		}
+		if want := "Known vulnerabilities in the images the live version runs, checked again every day against a new database."; !strings.Contains(text(body), want) {
+			t.Errorf("the lede is missing: %q", want)
+		}
+		if !strings.Contains(body, `hx-get="/parts/apps/whoami/security" hx-trigger="sse:scans, sse:sync"`) {
+			t.Error("the panel isn't a live region")
+		}
+		if strings.Contains(body, `id="security-title"`) {
+			t.Error("the tab draws a Security heading: the tab names the page")
+		}
+		panel := regionBetween(t, body, `id="security"`, `</section>`)
 		words := text(panel)
 		for _, want := range []string{
 			"web", "traefik/whoami@sha256:", "1 critical", "1 high", "1 medium", "1 fixable", "1 known exploited",
@@ -449,10 +490,6 @@ func TestSecurityPanelOnTheDeploymentsTab(t *testing.T) {
 		}
 		if strings.Contains(strings.SplitN(panel, "<details", 2)[0], "busybox") {
 			t.Error("a finding without a fix is in the fixable list")
-		}
-		// The history says it in one line.
-		if !strings.Contains(text(body), "1 critical · 1 high") {
-			t.Errorf("the history entry lacks its counts:\n%s", text(body))
 		}
 	})
 	t.Run("other states of the scan", func(t *testing.T) {
@@ -517,7 +554,7 @@ func TestSecurityPanelOnTheDeploymentsTab(t *testing.T) {
 func TestSecurityScanNowOfAnApp(t *testing.T) {
 	e := installedWithScan(t)
 	resp, body := e.postForm(t, "/apps/whoami/security/scan", url.Values{})
-	if resp.StatusCode != http.StatusSeeOther || location(t, resp) != "/apps/whoami/deployments#security" {
+	if resp.StatusCode != http.StatusSeeOther || location(t, resp) != "/apps/whoami/security" {
 		t.Fatalf("POST scan = %d to %q:\n%s", resp.StatusCode, location(t, resp), text(body))
 	}
 
@@ -525,7 +562,7 @@ func TestSecurityScanNowOfAnApp(t *testing.T) {
 		e := newConsoleEnv(t)
 		e.seed(t, whoamiApp(), seedDeploy{ID: "w1", Trigger: app.TriggerConsole, Status: store.StatusHealthy, Version: 7})
 		resp, body := e.postForm(t, "/apps/whoami/security/scan", url.Values{})
-		if resp.StatusCode != http.StatusConflict || !strings.Contains(text(regionBetween(t, body, `id="security"`, `id="history-title"`)), "The image scanner isn't installed: install it in Operator › Security first.") {
+		if resp.StatusCode != http.StatusConflict || !strings.Contains(text(regionBetween(t, body, `id="security"`, `</section>`)), "The image scanner isn't installed: install it in Operator › Security first.") {
 			t.Errorf("POST scan while not installed = %d:\n%s", resp.StatusCode, text(body))
 		}
 	})

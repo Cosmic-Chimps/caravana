@@ -322,6 +322,7 @@ func (s *server) routeTable() []route {
 		{"GET", "/parts/apps/{id}/actions", s.requirePart(s.partActions)},
 		{"GET", "/parts/apps/{id}/deployments", s.requirePart(s.partDeployments)},
 		{"GET", "/parts/apps/{id}/deployments/{deploymentId}/build", s.requirePart(s.partBuildLog)},
+		{"GET", "/apps/{id}/security", s.requireSession(s.showSecurity)},
 		{"GET", "/parts/apps/{id}/security", s.requirePart(s.partSecurity)},
 		{"POST", "/apps/{id}/security/scan", s.protected(s.requireSession(s.scanApp))},
 		{"GET", "/live", s.liveApps},

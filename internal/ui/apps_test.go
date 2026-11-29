@@ -507,7 +507,7 @@ func TestAppPage(t *testing.T) {
 		`<a href="/projects/default?env=production" class="cv-crumb">Default</a>`, `cv-crumb-current">production</span>`,
 		`<a href="/apps" class="cv-backlink" id="app-home">← Home</a>`,
 		`hx-ext="sse" sse-connect="/live/apps/whoami?tab=running" sse-close="ended" data-live`,
-		`hx-get="/parts/apps/whoami/header" hx-trigger="sse:app, sse:deleted, sse:sync"`,
+		`hx-get="/parts/apps/whoami/header" hx-trigger="sse:app, sse:deleted, sse:scans, sse:sync"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the app page lacks %q:\n%s", want, body)

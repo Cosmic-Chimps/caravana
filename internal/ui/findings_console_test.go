@@ -80,7 +80,7 @@ func TestSecurityGroupComesLastAndClosed(t *testing.T) {
 		t.Errorf("%d lines in the group, want 5", n)
 	}
 	for _, id := range []string{"app-a", "app-b", "app-c", "app-d", "app-e"} {
-		if !strings.Contains(body, `href="/apps/`+id+`/deployments#security"`) {
+		if !strings.Contains(body, `href="/apps/`+id+`/security"`) {
 			t.Errorf("the group has no link for %s", id)
 		}
 	}
@@ -155,7 +155,7 @@ func TestFindingsTagUnderTheStatus(t *testing.T) {
 			t.Fatalf("the row:\n%s", row)
 		}
 		cell := row[i:j]
-		for _, want := range []string{`class="cv-find cv-find-critical"`, `href="/apps/app-a/deployments#security"`, `cv-mark cv-mark-failed`} {
+		for _, want := range []string{`class="cv-find cv-find-critical"`, `href="/apps/app-a/security"`, `cv-mark cv-mark-failed`} {
 			if !strings.Contains(cell, want) {
 				t.Errorf("the status cell lacks %q:\n%s", want, cell)
 			}
@@ -334,5 +334,74 @@ func TestMembersSeeTheirOwnAppsInTheGroup(t *testing.T) {
 	region = needsRegion(t, adminPage)
 	if n := strings.Count(region, ">Open findings</a>"); n != 3 || !strings.Contains(region, `href="/ops/security"`) {
 		t.Errorf("the admin's group has %d lines (want 3) or lacks the link:\n%s", n, text(region))
+	}
+}
+
+// securityTabOf is the Security tab's link in an app page's header.
+func securityTabOf(t *testing.T, page string) string {
+	t.Helper()
+	i := strings.Index(page, `id="tab-security"`)
+	if i < 0 {
+		t.Fatalf("no Security tab:\n%s", text(page))
+	}
+	j := strings.Index(page[i:], "</a>")
+	return page[i : i+j]
+}
+
+// The Security tab's mark and count are the findings tag's: the worst level and its packages, and nothing for
+// findings that aren't critical or high, or have no fix.
+func TestSecurityTabCarriesTheFindingsTag(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		findings []vulns.Finding
+		want     []string // in the tab's link
+		not      []string
+	}{
+		{"fixable critical", []vulns.Finding{
+			secFindingFor("f1", "CVE-2024-0001", vulns.Critical, "zlib", "1.2.11-r3", "1.2.12-r0"),
+			secFindingFor("f2", "CVE-2024-0002", vulns.Critical, "openssl", "3.0.1", "3.0.2"),
+			secFindingFor("f3", "CVE-2024-0003", vulns.High, "busybox", "1.35.0", "1.35.1")},
+			[]string{`cv-mark cv-mark-failed cv-tab-mark`, `2 critical packages with a fixable vulnerability: </span>`, `<span class="cv-tab-count">2</span>`}, nil},
+		{"fixable high only", []vulns.Finding{
+			secFindingFor("f1", "CVE-2024-0001", vulns.High, "zlib", "1.2.11-r3", "1.2.12-r0")},
+			[]string{`cv-mark cv-mark-warning cv-tab-mark`, `1 high package with a fixable vulnerability: </span>`, `<span class="cv-tab-count">1</span>`}, nil},
+		{"only medium", []vulns.Finding{
+			secFindingFor("f1", "CVE-2024-0001", vulns.Medium, "zlib", "1.2.11-r3", "1.2.12-r0")},
+			nil, []string{"cv-tab-mark", "cv-tab-count"}},
+		{"critical with no fix", []vulns.Finding{
+			secFindingFor("f1", "CVE-2024-0001", vulns.Critical, "busybox", "1.35.0", "")},
+			nil, []string{"cv-tab-mark", "cv-tab-count"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newConsoleEnv(t)
+			e.setAddon(t, store.AddonInstalled, "")
+			// The owner's notify level is high, so a fixable high is an item too.
+			if err := e.Store.SaveScanSettings(context.Background(), store.ScanSettings{NotifyLevel: "high"}); err != nil {
+				t.Fatal(err)
+			}
+			e.scanWith(t, secImageRef, c.findings...)
+			e.flagged(t, "app-a")
+			for _, path := range []string{"/apps/app-a", "/apps/app-a/deployments", "/apps/app-a/security"} {
+				_, page := e.get(t, path)
+				tab := securityTabOf(t, page)
+				if !strings.Contains(tab, "Security") {
+					t.Errorf("GET %s: the tab doesn't say Security: %s", path, tab)
+				}
+				for _, want := range c.want {
+					if !strings.Contains(tab, want) {
+						t.Errorf("GET %s: the tab lacks %q: %s", path, want, tab)
+					}
+				}
+				for _, not := range c.not {
+					if strings.Contains(tab, not) {
+						t.Errorf("GET %s: the tab has %q: %s", path, not, tab)
+					}
+				}
+			}
+			// The Apps row's tag says the same: it is there exactly when the tab has a mark.
+			if row := e.rowOf(t, "app-a"); strings.Contains(row, "cv-find") != (len(c.want) > 0) {
+				t.Errorf("the Apps row's tag and the tab's mark disagree:\n%s", text(row))
+			}
+		})
 	}
 }

@@ -26,7 +26,7 @@ import (
 // tabSpec is one tab of the app page. Path is appended to /apps/{id}; the
 // Running tab's is "".
 type tabSpec struct {
-	Key   string // running, deployments, configure, logs, requests or backups
+	Key   string // running, deployments, configure, logs, requests, backups or security
 	Label string
 	Path  string
 }
@@ -41,6 +41,8 @@ var builtTabs = []tabSpec{
 	{Key: "logs", Label: "Logs", Path: "/logs"},
 	{Key: "requests", Label: "Requests", Path: "/requests"},
 	{Key: "backups", Label: "Backups", Path: "/backups"},
+	// Security is drawn only while the image scanner is installed (see header).
+	{Key: "security", Label: "Security", Path: "/security"},
 }
 
 // tabLink is a tab as the header draws it.
@@ -122,6 +124,8 @@ type appPage struct {
 	// Variables and Domains are Configure's own pages (feature 021); the Configure tab is current on both.
 	VariablesTab *variablesTab
 	DomainsTab   *domainsTab
+	// SecurityTab is the Security tab: the image findings of the live version (feature 044).
+	SecurityTab *securityTab
 }
 
 // hasTab says whether the named tab's page exists yet.
@@ -298,6 +302,17 @@ func (s *server) header(ctx context.Context, sum service.AppSummary, current str
 			tab.Mark = tabMark(h.Status)
 			if tab.Mark != "" {
 				tab.MarkText = h.Status.Word
+			}
+		}
+		if t.Key == "security" {
+			// The tab exists only while the image scanner is installed; its mark and count are the
+			// findings tag's (feature 2npj), so the two never disagree.
+			installed, tag := s.securityTagOf(ctx, sum.App.ID)
+			if !installed {
+				continue
+			}
+			if tag != nil {
+				tab.Mark, tab.Count, tab.MarkText = tag.Mark, strconv.Itoa(tag.Count), tag.Words
 			}
 		}
 		h.Tabs = append(h.Tabs, tab)
@@ -809,8 +824,9 @@ type historyEntry struct {
 	// (feature 015); "" when it wasn't made from one.
 	ComposeHref string
 	// Vulns is the one line of the image scanner's counts for the images it ran (feature 044): "1 critical ·
-	// 9 high"; "" when the scanner isn't installed or none of the images has a scan.
-	Vulns string
+	// 9 high"; "" when the scanner isn't installed or none of the images has a scan. VulnsHref is the
+	// Security tab it links to.
+	Vulns, VulnsHref string
 }
 
 // historyRegion is what the "deployments" region draws: the history, newest
@@ -829,10 +845,6 @@ type historyRegion struct {
 type deploymentsTab struct {
 	Form    deployForm
 	History historyRegion
-	// Security is the Security panel (feature 044); ScanRefusal is why a Scan now was turned down, drawn above
-	// the panel, outside its live region.
-	Security    secPanel
-	ScanRefusal sentence
 }
 
 // errBadCursor is a ?before= that isn't a time.
@@ -903,6 +915,9 @@ func (s *server) loadHistory(r *http.Request, appID string) (historyRegion, erro
 	for i, rec := range recs {
 		e := s.historyEntry(ctx, now, rec, facts[i])
 		e.Vulns = vulnLine(rec.Deployment.Digests, scans)
+		if e.Vulns != "" {
+			e.VulnsHref = "/apps/" + url.PathEscape(appID) + "/security"
+		}
 		addVersionActions(&e, rec, current.App)
 		if e.Source != nil && e.Source.Refresh {
 			// "Refreshed secrets (v2's version)": the version that was live is the source's.
@@ -1042,17 +1057,12 @@ func (s *server) appNotFound(w http.ResponseWriter, r *http.Request, id string) 
 // refused, when set, is a refused redeploy of a past version, shown in its
 // entry.
 func (s *server) deploymentsPage(w http.ResponseWriter, r *http.Request, status int, sum service.AppSummary, form deployForm, refused *refusedRedeploy) {
-	s.deploymentsPageWith(w, r, status, sum, form, refused, nil, s.installedNoticeOf(r, sum.AppRecord))
-}
-
-// deploymentsPageNotice draws the Deployments tab with the sentence of a Scan now that was turned down.
-func (s *server) deploymentsPageNotice(w http.ResponseWriter, r *http.Request, status int, sum service.AppSummary, scanRefusal sentence) {
-	s.deploymentsPageWith(w, r, status, sum, deployFormOf(sum.App), nil, scanRefusal, s.installedNoticeOf(r, sum.AppRecord))
+	s.deploymentsPageWith(w, r, status, sum, form, refused, s.installedNoticeOf(r, sum.AppRecord))
 }
 
 // deploymentsPageWith draws the Deployments tab. installed is the notice of a template install, nil
 // for none.
-func (s *server) deploymentsPageWith(w http.ResponseWriter, r *http.Request, status int, sum service.AppSummary, form deployForm, refused *refusedRedeploy, scanRefusal sentence, installed *installedNotice) {
+func (s *server) deploymentsPageWith(w http.ResponseWriter, r *http.Request, status int, sum service.AppSummary, form deployForm, refused *refusedRedeploy, installed *installedNotice) {
 	id := sum.App.ID
 	form.ReadOnly = !s.can(r.Context(), "deploy", id)
 	if sum.StoppedAt != nil && len(form.Notice) == 0 {
@@ -1090,13 +1100,8 @@ func (s *server) deploymentsPageWith(w http.ResponseWriter, r *http.Request, sta
 		return
 	}
 	head.LiveURL = "/live/apps/" + id
-	panel, err := s.loadSecurityPanel(r.Context(), id)
-	if err != nil {
-		s.serverError(w, r, "read the security panel", err)
-		return
-	}
 	s.render(w, status, "app", appPage{pageData: head, appHeader: s.header(r.Context(), sum, "deployments"),
-		Deployments: &deploymentsTab{Form: form, History: history, Security: panel, ScanRefusal: scanRefusal},
+		Deployments: &deploymentsTab{Form: form, History: history},
 		Installed:   installed})
 }
 

@@ -123,6 +123,11 @@ func (s *Service) liveUses(ctx context.Context) ([]scanUse, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.liveUsesIn(ctx, recs)
+}
+
+// liveUsesIn is liveUses for the given apps only.
+func (s *Service) liveUsesIn(ctx context.Context, recs []store.AppRecord) ([]scanUse, error) {
 	var out []scanUse
 	for _, rec := range recs {
 		dep, err := s.store.LatestHealthyDeployment(ctx, rec.App.ID)

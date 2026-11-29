@@ -22,7 +22,17 @@
 </tr>
 {{end}}
 
-{{/* security-region: the body of the Security panel on an app's Deployments tab, drawn inside a live
+{{/* security-tab: an app's Security tab: the lede, a refused Scan now above the panel, and the panel in its
+     live region. Takes a securityTab. */}}
+{{define "security-tab"}}
+<section id="security" aria-label="Security" class="flex flex-col gap-2">
+  <p class="cv-foot">Known vulnerabilities in the images the live version runs, checked again every day against a new database.</p>
+  {{with .ScanRefusal}}<div role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
+  <div class="cv-panel" hx-get="/parts/apps/{{.Panel.ID}}/security" hx-trigger="sse:scans, sse:sync" hx-swap="innerHTML" aria-live="polite">{{template "security-region" .Panel}}</div>
+</section>
+{{end}}
+
+{{/* security-region: the body of the Security panel on an app's Security tab, drawn inside a live
      region and alone by /parts/apps/{id}/security. Takes a secPanel. */}}
 {{define "security-region"}}
 {{if not .Installed}}

@@ -421,8 +421,10 @@ var consoleParity = map[string]parity{
 	"POST /ops/security/remove":   {ops: []string{"removeAddon"}},
 	"POST /ops/security/settings": {ops: []string{"putScanSettings"}},
 	"POST /ops/security/scan":     {ops: []string{"requestScan"}},
-	// An app's Security panel (feature 044) is getAppScan; Scan now is requestScan for the app. The history's
-	// one-line counts read the scans of the listed deployments' images (getDeploymentScan).
+	// An app's Security tab (feature 044) is getAppScan, drawn under the app's header (getApp); Scan now is requestScan
+	// for the app. The Deployments history's one-line counts read the scans of the listed deployments' images
+	// (getDeploymentScan) and link to the tab.
+	"GET /apps/{id}/security":       {ops: []string{"getApp", "getAppScan", "listAddons"}},
 	"GET /parts/apps/{id}/security": {ops: []string{"getAppScan", "listAddons"}},
 	"POST /apps/{id}/security/scan": {ops: []string{"requestScan"}},
 }

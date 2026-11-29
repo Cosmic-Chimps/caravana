@@ -84,8 +84,12 @@ func (c *console) consoleSecurity(t *testing.T) {
 	if final := c.g.waitFinalOf(t, id, first.ID, 5*time.Minute); final.Status != "healthy" {
 		t.Fatalf("deploy of %s ended %s: %s", id, final.Status, final.Error)
 	}
-	if text := pageText(get("/apps/" + id + "/deployments")); !strings.Contains(text, "The image scanner isn't installed") {
-		t.Errorf("the app's Security panel before the install doesn't say it isn't installed:\n%s", text)
+	// Without the scanner the app has no Security tab and its address is a 404.
+	if body := get("/apps/" + id + "/deployments"); strings.Contains(body, `id="tab-security"`) {
+		t.Error("the app has a Security tab before the scanner is installed")
+	}
+	if resp, _ := c.get(t, "/apps/"+id+"/security"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("GET /apps/%s/security before the install = %d, want 404", id, resp.StatusCode)
 	}
 
 	// 2. Install through the form; the page shows it going, then installed.
@@ -144,14 +148,20 @@ func (c *console) consoleSecurity(t *testing.T) {
 	if text := pageText(get("/ops/security")); !strings.Contains(text, "database of") {
 		t.Errorf("Operator › Security doesn't give the database's date after the first scan:\n%s", text)
 	}
-	page = get("/apps/" + id + "/deployments")
+	page = get("/apps/" + id + "/security")
 	text = pageText(page)
+	if !strings.Contains(page, `id="tab-security"`) || !strings.Contains(text, "Known vulnerabilities in the images the live version runs") {
+		t.Errorf("the app's Security tab is missing or has no lede:\n%s", text)
+	}
 	if !strings.Contains(text, "critical") || !strings.Contains(text, "zlib") || !strings.Contains(text, scanAdvisory) ||
 		!strings.Contains(text, "Fixable") || !regexp.MustCompile(`All \d+ findings`).MatchString(text) {
 		t.Errorf("the app's Security panel lacks the chips, the fixable list or the table:\n%s", text)
 	}
-	if !regexp.MustCompile(`\d+ critical · \d+ high`).MatchString(text) && !regexp.MustCompile(`\d+ critical`).MatchString(text) {
-		t.Errorf("the history entry has no counts:\n%s", text)
+	// The Deployments history says the counts in one line that links to the tab, and holds no panel.
+	deployments := get("/apps/" + id + "/deployments")
+	if !regexp.MustCompile(`\d+ critical`).MatchString(pageText(deployments)) || !strings.Contains(deployments, `href="/apps/`+id+`/security"`) ||
+		strings.Contains(deployments, `id="security"`) {
+		t.Errorf("the history entry has no counts linking to the Security tab, or the Deployments tab still has the panel:\n%s", pageText(deployments))
 	}
 	if strings.Contains(page, "<script") && strings.Contains(page, "CVE-") && strings.Contains(page, "javascript:") {
 		t.Error("the Security panel draws a script link")
@@ -174,7 +184,7 @@ func (c *console) consoleSecurity(t *testing.T) {
 		t.Errorf("the Security group is open: %s", open)
 	}
 	if gt := pageText(group); !strings.Contains(gt, "fixable vulnerabilities") || !strings.Contains(gt, "critical") || !strings.Contains(gt, id) ||
-		!strings.Contains(group, `href="/apps/`+id+`/deployments#security"`) || !strings.Contains(gt, "Open findings") {
+		!strings.Contains(group, `href="/apps/`+id+`/security"`) || !strings.Contains(gt, "Open findings") {
 		t.Errorf("the Security group lacks its sentence or the app's line:\n%s", gt)
 	}
 	if strings.Contains(pageText(group), "zlib") {
@@ -184,7 +194,7 @@ func (c *console) consoleSecurity(t *testing.T) {
 		if !strings.Contains(row, `href="/apps/`+id+`"`) {
 			continue
 		}
-		if !strings.Contains(row, `class="cv-find cv-find-critical"`) || !strings.Contains(row, `href="/apps/`+id+`/deployments#security"`) ||
+		if !strings.Contains(row, `class="cv-find cv-find-critical"`) || !strings.Contains(row, `href="/apps/`+id+`/security"`) ||
 			!regexp.MustCompile(`\d+ critical`).MatchString(pageText(row)) {
 			t.Errorf("the app's row has no findings tag under its status:\n%s", pageText(row))
 		}
@@ -196,7 +206,7 @@ func (c *console) consoleSecurity(t *testing.T) {
 
 	// 5. Scan now: a new owner run for the image.
 	before := len(c.g.scanRuns(t))
-	post303("/apps/"+id+"/security/scan", url.Values{}, "/apps/"+id+"/deployments")
+	post303("/apps/"+id+"/security/scan", url.Values{}, "/apps/"+id+"/security")
 	waitFor(t, "the owner's scan run to be recorded and end", 5*time.Minute, func() bool {
 		for _, r := range c.g.scanRuns(t) {
 			if r.Trigger == "owner" && r.Image != "" && (r.Status == "ok" || r.Status == "failed") {
@@ -220,8 +230,11 @@ func (c *console) consoleSecurity(t *testing.T) {
 	if text := pageText(get("/ops/security")); !strings.Contains(text, "Install the image scanner") {
 		t.Errorf("Operator › Security after the removal doesn't offer the install:\n%s", text)
 	}
-	if text := pageText(get("/apps/" + id + "/deployments")); !strings.Contains(text, "The image scanner isn't installed") {
-		t.Errorf("the app's panel after the removal doesn't say it isn't installed:\n%s", text)
+	if body := get("/apps/" + id + "/deployments"); strings.Contains(body, `id="tab-security"`) {
+		t.Error("the app still has a Security tab after the removal")
+	}
+	if resp, _ := c.get(t, "/apps/"+id+"/security"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("GET /apps/%s/security after the removal = %d, want 404", id, resp.StatusCode)
 	}
 	// With the scanner gone the Apps home draws no group and no tag.
 	if home := get("/apps"); strings.Contains(home, "needs-security") || strings.Contains(home, "cv-find") {

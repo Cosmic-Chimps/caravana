@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -263,5 +265,49 @@ func TestDiffProblemsDoesNotJudgeImageVulnerableWithoutTheScanner(t *testing.T) 
 func TestTheStoreAndTheServiceAgreeOnTheKind(t *testing.T) {
 	if store.ProblemImageVulnerable != string(AttentionImageVulnerable) {
 		t.Errorf("store says %q, service says %q", store.ProblemImageVulnerable, AttentionImageVulnerable)
+	}
+}
+
+// AppScanItems is Attention's image_vulnerable items for one app, from the same code, and says whether the
+// scanner is installed (which the app's Security tab depends on).
+func TestAppScanItemsAreAttentionsItemsForTheApp(t *testing.T) {
+	e, _ := newScanEnv(t)
+	ctx := context.Background()
+	var text atomic.Value
+	curl := matchLine("CVE-2023-0001", "High", "fixed", "8.1", "curl", "8.0")
+	text.Store(resultText(zlibLine, curl, busyboxLine))
+	scannedWhoami(t, e, &text)
+	if _, err := e.svc.SetScanSettings(ctx, ScanSettings{NotifyLevel: "high", DailyHour: 4}); err != nil {
+		t.Fatal(err)
+	}
+
+	want := vulnerableItems(t, e)
+	if len(want) != 2 {
+		t.Fatalf("Attention's items = %+v, want zlib and curl", want)
+	}
+	got, installed, err := e.svc.AppScanItems(ctx, "whoami")
+	if err != nil || !installed {
+		t.Fatalf("AppScanItems = %v, installed %v", err, installed)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("AppScanItems = %+v\nAttention  = %+v", got, want)
+	}
+
+	// An app nobody has is store.ErrNotFound, for the page's 404.
+	if _, _, err := e.svc.AppScanItems(ctx, "nope"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("AppScanItems of an unknown app = %v, want store.ErrNotFound", err)
+	}
+
+	// Without the scanner: no items and not installed, whatever findings are left behind.
+	if _, err := e.svc.RemoveImageScanner(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the removal", func() bool {
+		_, err := e.store.GetAddon(ctx, store.AddonImageScanner)
+		return err != nil
+	})
+	got, installed, err = e.svc.AppScanItems(ctx, "whoami")
+	if err != nil || installed || len(got) != 0 {
+		t.Errorf("AppScanItems without the scanner = %+v, installed %v, %v; want none and not installed", got, installed, err)
 	}
 }
