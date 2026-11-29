@@ -447,7 +447,7 @@ func TestSecurityTab(t *testing.T) {
 			t.Error("the Deployments tab still draws the Security panel")
 		}
 		// Its entry says the counts in one line that leads to the tab.
-		if !strings.Contains(body, `<p class="cv-data-muted"><a href="/apps/whoami/security">1 critical · 1 high</a></p>`) {
+		if !strings.Contains(body, `<p class="cv-data-muted cv-deploy-vulns"><a href="/apps/whoami/security">1 critical · 1 high</a></p>`) {
 			t.Errorf("the history entry's counts don't link to the Security tab:\n%s", text(body))
 		}
 	})

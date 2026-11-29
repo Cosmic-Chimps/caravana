@@ -308,7 +308,7 @@ func problemPath(kind AttentionKind, appID, subject string) string {
 	case AttentionServerDown, AttentionServerCertExpiring, AttentionServerMoveIncomplete:
 		return "/ops/servers/" + url.PathEscape(subject)
 	case AttentionImageVulnerable:
-		return deploymentPath(appID, "")
+		return "/apps/" + url.PathEscape(appID) + "/security" // the app's Security tab
 	case AttentionCertificateExpiring:
 		return "/settings/certificates"
 	case AttentionSelfBackupNoKey, AttentionSelfBackupFailed, AttentionSelfBackupOld:

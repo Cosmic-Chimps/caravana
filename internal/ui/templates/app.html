@@ -1049,7 +1049,7 @@
   {{end}}
   <p class="cv-deploy-sentence">{{template "sentence" .Sentence}}</p>
   {{with .Build}}<p class="cv-data-muted">Build · {{if .Commit}}<span class="cv-inline-mono">{{.Commit}}</span> {{end}}{{with .Subject}}{{.}} · {{end}}<span class="cv-inline-mono">{{.Branch}}</span> · <a href="{{.LogHref}}">Build log</a></p>{{end}}
-  {{if .Vulns}}<p class="cv-data-muted"><a href="{{.VulnsHref}}">{{.Vulns}}</a></p>{{end}}
+  {{if .Vulns}}<p class="cv-data-muted cv-deploy-vulns"><a href="{{.VulnsHref}}">{{.Vulns}}</a></p>{{end}}
   {{with .Progress}}<p class="cv-deploy-progress"><span class="cv-mark cv-mark-rolling" aria-hidden="true"></span><span>{{.}}</span></p>{{end}}
   {{if .Error}}<p class="cv-data-muted cv-detail">{{with .ErrorLead}}<span class="cv-detail-lead">{{.}}</span>{{end}}{{.Error}}</p>{{end}}
   {{range .Hints}}<p class="cv-deploy-hint"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span>{{template "sentence" .}}</span></p>{{end}}
