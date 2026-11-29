@@ -5,21 +5,21 @@ The decisions are in `plan.md` (D1–D14, R1–R3). Each phase ends with `go bui
 
 ## Phase A: model and pure parts
 
-- [ ] A1 `internal/site` (pure, no disk, no network): `Normalize(r io.Reader, contentType string) (Archive, error)` with `Archive{Bytes,
+- [x] A1 `internal/site` (pure, no disk, no network): `Normalize(r io.Reader, contentType string) (Archive, error)` with `Archive{Bytes,
   SHA256, Size, Files, HasIndex, Warnings}`, the limits and refusals of D4 as `*site.Error{Entry, Reason}`, the single-folder unwrap,
   the deterministic tar.gz of D3, `Caddyfile(singlePage bool) string`, `NewApp(id string, a Archive, o Options) app.App` and
   `Apply(stored app.App, a Archive, o Options) (app.App, error)` (keeps everything but `Site`, the Caddyfile and the health path).
   Table tests: each refusal names its entry, zip slip, symlink and hardlink in zip and tar, a zip bomb by ratio, too many entries,
   duplicate after unwrap, a single HTML file, a top-level folder unwrapped, same files in another order give the same bytes and SHA,
   no `index.html` warns. A test forbids `net`, `os` file access and `internal/store|service|deploy` imports.
-- [ ] A2 `internal/app`: `SourceSite`, `Service.Site *Site` (`site`, `omitzero`), validation of D1 with field paths
+- [x] A2 `internal/app`: `SourceSite`, `Service.Site *Site` (`site`, `omitzero`), validation of D1 with field paths
   (`services[i].site.archive`, …), `ImagesOnlyChange` treats `site.archive`, `site.size`, `site.files` like `image` (D7), `WithoutSecretValues`
   and clones keep it.
-- [ ] A3 `internal/nomadjob`: `Settings.StaticImage`/`DefaultStaticImage`, `HelperImages` gains it; the `caravana-site` prestart task
+- [x] A3 `internal/nomadjob`: `Settings.StaticImage`/`DefaultStaticImage`, `HelperImages` gains it; the `caravana-site` prestart task
   (D5) with `SiteVariablePath`, `SiteScript`, the template; reserved task name; goldens `site` and `site-singlepage`; the HCL export writes
   the task and its header names the variable; the script tested under a real `sh` with a fake `rclone` (good archive, wrong SHA, download
   failure: each exits non-zero with its step, never the key).
-- [ ] A4 Constitution 1.3.1: II names the `caravana-site` prestart task (064); Sync Impact Report updated.
+- [x] A4 Constitution 1.3.1: II names the `caravana-site` prestart task (064); Sync Impact Report updated.
 
 ## Phase B: flow, API, CLI
 

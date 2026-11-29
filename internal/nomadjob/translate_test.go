@@ -86,6 +86,7 @@ func goldenCases() []goldenCase {
 	cases = append(cases, disconnectCases()...)
 	cases = append(cases, publishedCases()...)
 	cases = append(cases, domainCases()...)
+	cases = append(cases, siteCases()...)
 	return append(cases, privateRegistryCases()...)
 }
 

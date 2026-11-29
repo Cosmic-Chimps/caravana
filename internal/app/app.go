@@ -26,7 +26,7 @@ type App struct {
 	ID string `json:"id"`
 	// Name is the display name and the Nomad job name. Empty means ID.
 	Name string `json:"name,omitempty"`
-	// Source says where the app came from. Only SourceImage is supported.
+	// Source says where the app came from: SourceImage, SourceCompose or SourceSite.
 	Source Source `json:"source"`
 	// Services run in this order, one task group each. At least one.
 	Services []Service `json:"services"`
@@ -68,6 +68,10 @@ type Service struct {
 	// 050): Image is then the repository the build pushes to, without a tag or
 	// digest. nil means Image already exists.
 	Build *Build `json:"build,omitzero"`
+	// Site says the service serves an uploaded static site (feature 064): the
+	// archive that is kept in a backup destination and unpacked in every copy
+	// before Caddy starts. nil means no site.
+	Site *Site `json:"site,omitzero"`
 	// Entrypoint overrides the image's entrypoint: the program and its first
 	// arguments, in full. Empty keeps the image's. Command and Args follow it.
 	Entrypoint []string `json:"entrypoint,omitempty"`

@@ -127,6 +127,22 @@ start while Caravana is down); no image is built.
 - **D14 Not in it:** a build step (CI builds `dist/` and uploads it), `_redirects`/`_headers`, an MCP upload tool, serving without a
   bucket, a site inside a Compose app, several site services in one app, editing the Caddyfile.
 
+## Deviations (phase A)
+
+- **The image is pinned by digest alone** (`caddy@sha256:003a…`): with the tag beside it, the registry resolver warns on every deploy
+  that the tag is ignored.
+- **The health check is always `/.well-known/caravana-health`,** answered by Caddy itself. With D1's "`/` when there is an
+  `index.html`", an upload that adds or removes the root `index.html` changed `health.path` too, so a deploy-level person couldn't
+  upload it (D7). The files are checked against their SHA-256 by `caravana-site` before Caddy starts.
+- **Validation doesn't read `Source`** (constitution II): a service with a `Site` must be the app's only service, whatever the
+  source kind; `site.Apply` (the input side) is what checks a stored app is a site.
+- **The Caddyfile has two `handle` blocks:** the health path in its own, the files in the other, because with `try_files` before
+  `file_server` a single-page site's health path was rewritten to `/index.html`. Run with the pinned image and `caddy validate`
+  (R1, docker on the Mac): `/` and a subfolder's index, `404.html` with 404, the single-page fallback, the health path (also with no
+  `index.html`), a bare 404 with no `404.html`, gzip.
+- **`__MACOSX/`** (Finder's zip metadata) is left out with a warning, or a Finder zip of `dist/` would never unwrap.
+- **Memory:** `Normalize` holds the unpacked files (up to 200 MB) in memory; the service runs one normalization at a time.
+
 ## Research to confirm in the lab
 
 - R1 The Caddyfile above: `/` serves `index.html`, a subfolder's `index.html`, `404.html` with status 404 when present (a bare 404 when

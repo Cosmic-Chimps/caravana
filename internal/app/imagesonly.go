@@ -12,6 +12,10 @@ import (
 // the API's own words ("services[0].env", "services", "name"), so the refusal can say what needs
 // more than deploy.
 //
+// A service's site (feature 064) is the same kind of artifact as an image: a new archive is a new
+// version of the same site, so site.archive, site.size and site.files may differ. Where the archive is
+// kept (site.destination) and whether the site is a single-page app (site.singlePage) may not.
+//
 // The comparison is on the JSON the API and the store use, so a field left out and one sent empty
 // are the same, as they are everywhere else. An image that is the same is "no change" too: a
 // deploy of the stored app as it is passes.
@@ -42,12 +46,38 @@ func ImagesOnlyChange(stored, next App) (field string, ok bool) {
 			if key == "image" {
 				continue
 			}
+			if key == "site" && sameSiteSettings(sa[key], sb[key]) {
+				continue
+			}
 			if string(sa[key]) != string(sb[key]) {
 				return fmt.Sprintf("services[%d].%s", i, key), false
 			}
 		}
 	}
 	return "", true
+}
+
+// sameSiteSettings reports whether two encoded sites differ in nothing but the archive they name, its
+// size and its file count. Either may be nil (no site).
+func sameSiteSettings(a, b json.RawMessage) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	ma, mb := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	if json.Unmarshal(a, &ma) != nil || json.Unmarshal(b, &mb) != nil {
+		return false
+	}
+	for _, m := range []map[string]json.RawMessage{ma, mb} {
+		delete(m, "archive")
+		delete(m, "size")
+		delete(m, "files")
+	}
+	for _, k := range unionKeys(ma, mb) {
+		if string(ma[k]) != string(mb[k]) {
+			return false
+		}
+	}
+	return true
 }
 
 // fields is v's JSON object as raw values by key.

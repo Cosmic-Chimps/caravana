@@ -60,6 +60,7 @@ const (
 //     identities, dns, ulimits, sysctls, placement, scale, ports, domains, health, disconnect, then volumes
 //     and files;
 //     a second built service is refused after the service that comes first
+//     and, once every service is read, the app's site (see validateSite)
 //  3. deployment: id, trigger, a digest for each service in order, then any
 //     extra digest keys in sorted order
 //
@@ -82,8 +83,8 @@ func ValidateApp(a App) error {
 	if strings.ContainsFunc(a.Name, unicode.IsControl) {
 		return NewFieldError("name", "must not contain control characters")
 	}
-	if a.Source.Kind != SourceImage && a.Source.Kind != SourceCompose {
-		return NewFieldError("source.kind", "%q is not supported; only %q and %q are", a.Source.Kind, SourceImage, SourceCompose)
+	if a.Source.Kind != SourceImage && a.Source.Kind != SourceCompose && a.Source.Kind != SourceSite {
+		return NewFieldError("source.kind", "%q is not supported; only %q, %q and %q are", a.Source.Kind, SourceImage, SourceCompose, SourceSite)
 	}
 	if len(a.Services) == 0 {
 		return NewFieldError("services", "an app needs at least one service")
@@ -115,6 +116,9 @@ func ValidateApp(a App) error {
 		if err := validateBackup(fmt.Sprintf("services[%d].backup", i), svc); err != nil {
 			return err
 		}
+	}
+	if err := validateSite(a); err != nil {
+		return err
 	}
 	return validateRedirectPairs(a)
 }
@@ -407,6 +411,9 @@ func validateService(appID string, i int, svc Service, names, hosts map[string]b
 	}
 	if svc.Name == SQLiteTaskName || svc.Name == UploadTaskName {
 		return NewFieldError(field+".name", "%q is reserved: Caravana runs a task of that name beside every service with a sqlite backup", svc.Name)
+	}
+	if svc.Name == SiteTaskName {
+		return NewFieldError(field+".name", "%q is reserved: Caravana runs a task of that name beside every service that serves a static site", svc.Name)
 	}
 	if n := len(appID) + 1 + len(svc.Name); n > maxLabelLen {
 		return NewFieldError(field+".name", "%s-%s is %d characters; the Nomad service name allows at most %d", appID, svc.Name, n, maxLabelLen)

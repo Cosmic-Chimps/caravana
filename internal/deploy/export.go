@@ -55,7 +55,7 @@ func exportHeader(a app.App, dep app.Deployment, deployed time.Time, s nomadjob.
 	fmt.Fprintf(&b, "Run it with: nomad job run %s.nomad.hcl\n", a.ID)
 	b.WriteString("\nWhat it needs from the cluster:\n")
 
-	var routes, teamAuth, volumes, volumeVars, secrets, pulls, backups, published, scaled []string
+	var routes, teamAuth, volumes, volumeVars, siteVars, secrets, pulls, backups, published, scaled []string
 	for _, svc := range a.Services {
 		if entry, ok := nomadjob.PrivateRegistry(dep.Digests[svc.Name], private); ok {
 			host := registry.EntryHost(entry)
@@ -97,6 +97,16 @@ func exportHeader(a app.App, dep app.Deployment, deployed time.Time, s nomadjob.
 				"- Nomad Variable %s, which the %s task of service %s reads before the service starts.\n"+
 					"  Create it before running the job, e.g. nomad var put %s LIMIT=1800",
 				path, nomadjob.VolumeTaskName, svc.Name, path))
+		}
+		if svc.Site != nil {
+			// Without the variable, the caravana-site task waits for it and the service never starts.
+			path := nomadjob.SiteVariablePath(a.ID, svc.Name)
+			siteVars = append(siteVars, fmt.Sprintf(
+				"- Nomad Variable %s, which the %s task of service %s reads before the service starts. It holds the key of the\n"+
+					"  backup destination %q (RCLONE_CONFIG_SITE_* for the S3 account) and SITE_PATH, the bucket folder the site's\n"+
+					"  archive is in. Caravana writes it before each register; its value is not in this file.\n"+
+					"  The archive %s.tar.gz must be in that folder: it is the site this deployment serves.",
+				path, nomadjob.SiteTaskName, svc.Name, svc.Site.Destination, svc.Site.Archive))
 		}
 		if len(svc.Secrets) > 0 {
 			names := make([]string, len(svc.Secrets))
@@ -140,6 +150,9 @@ func exportHeader(a app.App, dep app.Deployment, deployed time.Time, s nomadjob.
 	for _, v := range volumeVars {
 		b.WriteString(v + "\n")
 	}
+	for _, v := range siteVars {
+		b.WriteString(v + "\n")
+	}
 	for _, s := range secrets {
 		b.WriteString(s + "\n")
 	}
@@ -160,7 +173,7 @@ func exportHeader(a app.App, dep app.Deployment, deployed time.Time, s nomadjob.
 			"  which the names tasks read so the services find each other by name. Without it they don't.\n"+
 			"  Create it before running the job, e.g. nomad var put %s %s\n", path, path, strings.Join(items, " "))
 	}
-	if len(routes)+len(volumes)+len(secrets)+len(pulls)+len(published)+len(names) == 0 {
+	if len(routes)+len(volumes)+len(siteVars)+len(secrets)+len(pulls)+len(published)+len(names) == 0 {
 		b.WriteString("- Nothing beyond a Nomad client with Docker.\n")
 	}
 	if len(backups) > 0 {

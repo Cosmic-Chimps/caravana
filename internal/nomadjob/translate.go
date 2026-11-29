@@ -59,13 +59,18 @@ type Settings struct {
 	// Both must be pinned by digest. Empty means DefaultBuilderImage and
 	// DefaultGitImage.
 	BuilderImage, GitImage string
+	// StaticImage is the image that serves an uploaded static site (Caddy,
+	// feature 064). It must be pinned by digest. Empty means
+	// DefaultStaticImage.
+	StaticImage string
 }
 
 // HelperImages are the images of the helper tasks and jobs these settings give an app (the names
-// sidecar, the backup and volume tool, the SQLite sidecar), each pinned by digest. Clean-up keeps them
+// sidecar, the backup and volume tool, the SQLite sidecar) and the image that serves a static site, each
+// pinned by digest. Clean-up keeps them
 // on a server so a deploy never waits on a pull of one.
 func (s Settings) HelperImages() []string {
-	return []string{s.namesImage(), s.backupImage(), s.sqliteImage()}
+	return []string{s.namesImage(), s.backupImage(), s.sqliteImage(), s.staticImage()}
 }
 
 // DefaultBackupImage is rclone 1.71, pinned by digest (an index, so it runs
@@ -249,6 +254,9 @@ func (s Settings) Validate() error {
 	}
 	if s.GitImage != "" && !pinnedImageRE.MatchString(s.GitImage) {
 		return app.NewFieldError("settings.gitImage", "%q must be an image pinned by digest (repo@sha256:...), without a tag", s.GitImage)
+	}
+	if s.StaticImage != "" && !pinnedImageRE.MatchString(s.StaticImage) {
+		return app.NewFieldError("settings.staticImage", "%q must be an image pinned by digest (repo@sha256:...), without a tag", s.StaticImage)
 	}
 	return nil
 }
@@ -436,6 +444,9 @@ func taskGroup(a app.App, svc app.Service, image, deploymentID string, s Setting
 	}
 	if hasOpenSearchBackup(svc) {
 		tg.Tasks = append(tg.Tasks, uploadTask(svc, s))
+	}
+	if svc.Site != nil {
+		tg.Tasks = append(tg.Tasks, siteTask(a.ID, svc, s))
 	}
 	// Every group resolves names, last of its tasks: a worker without ports
 	// still reaches its database.

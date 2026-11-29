@@ -1,0 +1,21 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:80 {
+	root * /alloc/data/site
+	encode zstd gzip
+	handle /.well-known/caravana-health {
+		respond 200
+	}
+	handle {
+		try_files {path} {path}/ /index.html
+		file_server
+	}
+	handle_errors 404 {
+		rewrite * /404.html
+		file_server
+	}
+}

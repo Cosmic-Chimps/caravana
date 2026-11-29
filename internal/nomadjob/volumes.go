@@ -160,15 +160,25 @@ func volumeTemplate(appID, service, destPath string, destination bool) *api.Temp
 	if !destination {
 		filter = "not (" + filter + ")"
 	}
-	tmpl := `{{ with nomadVar "` + VolumeVariablePath(appID, service) + `" }}` +
-		`{{ range .Tuples }}{{ if ` + filter + ` }}{{ .K }}='{{ .V | replaceAll "'" "'\\''" }}'` + "\n" +
-		`{{ end }}{{ end }}{{ end }}`
 	return &api.Template{
-		EmbeddedTmpl: new(tmpl),
+		EmbeddedTmpl: new(shellEnvTemplate(VolumeVariablePath(appID, service), filter)),
 		DestPath:     new(destPath),
 		Envvars:      new(false),
 		ChangeMode:   new("noop"),
 	}
+}
+
+// shellEnvTemplate is the template text that renders the Nomad Variable at varPath as KEY='value' lines for a
+// shell to source, quoted as volumeTemplate describes. filter is an expression over a tuple (.K) that picks the
+// keys; empty renders every key. The caravana-site task (siteTask) uses it too.
+func shellEnvTemplate(varPath, filter string) string {
+	open, closing := "", ""
+	if filter != "" {
+		open, closing = `{{ if `+filter+` }}`, `{{ end }}`
+	}
+	return `{{ with nomadVar "` + varPath + `" }}` +
+		`{{ range .Tuples }}` + open + `{{ .K }}='{{ .V | replaceAll "'" "'\\''" }}'` + "\n" +
+		closing + `{{ end }}{{ end }}`
 }
 
 // VolumeScript is the task's command, run as /bin/sh -c in the backup image

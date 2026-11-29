@@ -1,0 +1,450 @@
+{
+  "Job": {
+    "Region": null,
+    "Namespace": null,
+    "ID": "landing",
+    "Name": "landing",
+    "Type": "service",
+    "Priority": null,
+    "AllAtOnce": null,
+    "Datacenters": [
+      "*"
+    ],
+    "NodePool": null,
+    "Constraints": null,
+    "Affinities": null,
+    "TaskGroups": [
+      {
+        "Name": "web",
+        "Count": 1,
+        "Constraints": null,
+        "Affinities": null,
+        "Tasks": [
+          {
+            "Name": "web",
+            "Driver": "docker",
+            "User": "",
+            "Lifecycle": null,
+            "Config": {
+              "image": "caddy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "mount": [
+                {
+                  "readonly": true,
+                  "source": "local/caravana-files/0",
+                  "target": "/etc/caddy/Caddyfile",
+                  "type": "bind"
+                }
+              ]
+            },
+            "Constraints": null,
+            "Affinities": null,
+            "Env": null,
+            "Services": null,
+            "Resources": {
+              "CPU": 100,
+              "Cores": null,
+              "MemoryMB": 64,
+              "MemoryMaxMB": 256,
+              "DiskMB": null,
+              "Networks": null,
+              "Devices": null,
+              "NUMA": null,
+              "SecretsMB": null,
+              "IOPS": null
+            },
+            "RestartPolicy": null,
+            "Meta": null,
+            "KillTimeout": null,
+            "LogConfig": null,
+            "Artifacts": null,
+            "Vault": null,
+            "Consul": null,
+            "Templates": [
+              {
+                "SourcePath": null,
+                "DestPath": "local/caravana-files/0",
+                "EmbeddedTmpl": "{\n\tadmin off\n\tauto_https off\n\tpersist_config off\n}\n\n:80 {\n\troot * /alloc/data/site\n\tencode zstd gzip\n\thandle /.well-known/caravana-health {\n\t\trespond 200\n\t}\n\thandle {\n\t\ttry_files {path} {path}/ /index.html\n\t\tfile_server\n\t}\n\thandle_errors 404 {\n\t\trewrite * /404.html\n\t\tfile_server\n\t}\n}\n",
+                "ChangeMode": "noop",
+                "ChangeScript": null,
+                "ChangeSignal": null,
+                "Once": null,
+                "Splay": null,
+                "Perms": "0644",
+                "Uid": null,
+                "Gid": null,
+                "LeftDelim": "[[cv0",
+                "RightDelim": "cv0]]",
+                "Envvars": null,
+                "VaultGrace": null,
+                "Wait": null,
+                "ErrMissingKey": null
+              }
+            ],
+            "DispatchPayload": null,
+            "VolumeMounts": null,
+            "Leader": false,
+            "ShutdownDelay": 0,
+            "KillSignal": "",
+            "Kind": "",
+            "ScalingPolicies": null,
+            "Secrets": null,
+            "Identity": null,
+            "Identities": null,
+            "Actions": null,
+            "Schedule": null
+          },
+          {
+            "Name": "caravana-site",
+            "Driver": "docker",
+            "User": "",
+            "Lifecycle": {
+              "Hook": "prestart",
+              "Sidecar": false
+            },
+            "Config": {
+              "args": [
+                "[ -n \"$DATA\" ] || DATA=/alloc/data\n[ -n \"$SITE_ENV_FILE\" ] || SITE_ENV_FILE=/secrets/site.env\n\nfail() {\n  echo \"caravana-site: $1\" \u003e\u00262\n  exit 1\n}\n\nsha=$SITE_ARCHIVE\ncase \"$sha\" in\n  ''|*[!0-9a-f]*) fail \"the site's checksum is not a SHA-256\" ;;\nesac\n[ \"$(printf '%s' \"$sha\" | wc -c | tr -d ' ')\" = 64 ] || fail \"the site's checksum is not a SHA-256\"\n\n# The destination's settings. A damaged file ends a subshell first, so the script stops with a line of its own.\n( . \"$SITE_ENV_FILE\" ) \u003e /dev/null 2\u003e\u00261 || fail \"the site's storage settings are missing or unreadable\"\nset -a\n. \"$SITE_ENV_FILE\"\nset +a\n[ -n \"$SITE_PATH\" ] || fail \"the site has no storage path\"\n\narchive=\"$DATA/caravana-site.tar.gz\"\nrm -f \"$archive\"\ntimeout 300 rclone copyto \"site:$SITE_PATH/$sha.tar.gz\" \"$archive\" \u003e /dev/null 2\u003e\u00261 || {\n  status=$?\n  rm -f \"$archive\"\n  fail \"the download of the site failed (exit status $status)\"\n}\n\ngot=$(sha256sum \"$archive\" 2\u003e /dev/null)\nset -- $got\n[ \"$1\" = \"$sha\" ] || {\n  rm -f \"$archive\"\n  fail \"the downloaded site does not match its checksum\"\n}\n\nrm -rf \"$DATA/site.new\" \"$DATA/site\"\nmkdir -p \"$DATA/site.new\" || fail \"the folder for the site can't be made\"\ntar -xzf \"$archive\" -C \"$DATA/site.new\" \u003e /dev/null 2\u003e\u00261 || {\n  rm -rf \"$DATA/site.new\" \"$archive\"\n  fail \"unpacking the site failed\"\n}\nmv \"$DATA/site.new\" \"$DATA/site\" || fail \"the unpacked site can't be put in place\"\nrm -f \"$archive\"\necho \"caravana-site: serving the site $sha\"\n"
+              ],
+              "entrypoint": [
+                "/bin/sh",
+                "-c"
+              ],
+              "image": "rclone/rclone@sha256:3103526c506266a9ecdf064efe99bf3677d92ef6407af124d8c56b4f49cbaa51"
+            },
+            "Constraints": null,
+            "Affinities": null,
+            "Env": {
+              "SITE_ARCHIVE": "abababababababababababababababababababababababababababababababab"
+            },
+            "Services": null,
+            "Resources": {
+              "CPU": 50,
+              "Cores": null,
+              "MemoryMB": 32,
+              "MemoryMaxMB": 256,
+              "DiskMB": null,
+              "Networks": null,
+              "Devices": null,
+              "NUMA": null,
+              "SecretsMB": null,
+              "IOPS": null
+            },
+            "RestartPolicy": null,
+            "Meta": null,
+            "KillTimeout": null,
+            "LogConfig": null,
+            "Artifacts": null,
+            "Vault": null,
+            "Consul": null,
+            "Templates": [
+              {
+                "SourcePath": null,
+                "DestPath": "secrets/site.env",
+                "EmbeddedTmpl": "{{ with nomadVar \"nomad/jobs/landing/web/caravana-site\" }}{{ range .Tuples }}{{ .K }}='{{ .V | replaceAll \"'\" \"'\\\\''\" }}'\n{{ end }}{{ end }}",
+                "ChangeMode": "noop",
+                "ChangeScript": null,
+                "ChangeSignal": null,
+                "Once": null,
+                "Splay": null,
+                "Perms": null,
+                "Uid": null,
+                "Gid": null,
+                "LeftDelim": null,
+                "RightDelim": null,
+                "Envvars": false,
+                "VaultGrace": null,
+                "Wait": null,
+                "ErrMissingKey": null
+              }
+            ],
+            "DispatchPayload": null,
+            "VolumeMounts": null,
+            "Leader": false,
+            "ShutdownDelay": 0,
+            "KillSignal": "",
+            "Kind": "",
+            "ScalingPolicies": null,
+            "Secrets": null,
+            "Identity": null,
+            "Identities": null,
+            "Actions": null,
+            "Schedule": null
+          },
+          {
+            "Name": "names",
+            "Driver": "docker",
+            "User": "",
+            "Lifecycle": {
+              "Hook": "prestart",
+              "Sidecar": true
+            },
+            "Config": {
+              "args": [
+                "-c",
+                "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names \u003e /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 \u0026 wait $!; done\n"
+              ],
+              "command": "/bin/sh",
+              "image": "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
+            },
+            "Constraints": null,
+            "Affinities": null,
+            "Env": null,
+            "Services": null,
+            "Resources": {
+              "CPU": 20,
+              "Cores": null,
+              "MemoryMB": 16,
+              "MemoryMaxMB": null,
+              "DiskMB": null,
+              "Networks": null,
+              "Devices": null,
+              "NUMA": null,
+              "SecretsMB": null,
+              "IOPS": null
+            },
+            "RestartPolicy": null,
+            "Meta": null,
+            "KillTimeout": 1000000000,
+            "LogConfig": null,
+            "Artifacts": null,
+            "Vault": null,
+            "Consul": null,
+            "Templates": [
+              {
+                "SourcePath": null,
+                "DestPath": "local/names",
+                "EmbeddedTmpl": "{{ if nomadVarExists \"nomad/jobs/landing\" }}{{ with nomadVar \"nomad/jobs/landing\" }}{{ range $s, $r := . }}{{ scratch.Set (printf \"own:%s\" $s) true }}{{ range nomadService (printf \"%s\" $r) }}{{ if not (.Tags | contains \"caravana.canary=true\") }}{{ .Address }} {{ $s }}\n{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ range nomadServices }}{{ if .Tags | contains \"caravana-place=default/production\" }}{{ $svc := .Name }}{{ range .Tags }}{{ if regexMatch \"^caravana-name=\" . }}{{ $n := regexReplaceAll \"^caravana-name=\" \"\" . }}{{ $k := printf \"n:%s\" $n }}{{ if scratch.Key $k }}{{ scratch.Set $k \"\" }}{{ else }}{{ scratch.Set $k $svc }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ range nomadServices }}{{ if .Tags | contains \"caravana-place=default/production\" }}{{ $svc := .Name }}{{ range .Tags }}{{ if regexMatch \"^caravana-name=\" . }}{{ $n := regexReplaceAll \"^caravana-name=\" \"\" . }}{{ if and (eq (scratch.Get (printf \"n:%s\" $n)) $svc) (not (scratch.Key (printf \"own:%s\" $n))) }}{{ range nomadService $svc }}{{ if not (.Tags | contains \"caravana.canary=true\") }}{{ .Address }} {{ $n }}\n{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}",
+                "ChangeMode": "script",
+                "ChangeScript": {
+                  "Command": "/bin/sh",
+                  "Args": [
+                    "-c",
+                    "cat /local/base /local/names \u003e /etc/hosts"
+                  ],
+                  "Timeout": 5000000000,
+                  "FailOnError": false,
+                  "RunOnFirstRender": null
+                },
+                "ChangeSignal": null,
+                "Once": null,
+                "Splay": null,
+                "Perms": null,
+                "Uid": null,
+                "Gid": null,
+                "LeftDelim": null,
+                "RightDelim": null,
+                "Envvars": null,
+                "VaultGrace": null,
+                "Wait": null,
+                "ErrMissingKey": null
+              }
+            ],
+            "DispatchPayload": null,
+            "VolumeMounts": null,
+            "Leader": false,
+            "ShutdownDelay": 0,
+            "KillSignal": "",
+            "Kind": "",
+            "ScalingPolicies": null,
+            "Secrets": null,
+            "Identity": null,
+            "Identities": null,
+            "Actions": null,
+            "Schedule": null
+          }
+        ],
+        "Spreads": null,
+        "Volumes": null,
+        "RestartPolicy": null,
+        "Disconnect": {
+          "LostAfter": 300000000000,
+          "StopOnClientAfter": null,
+          "Replace": true,
+          "Reconcile": "keep_original"
+        },
+        "ReschedulePolicy": null,
+        "EphemeralDisk": null,
+        "Update": {
+          "Stagger": null,
+          "MaxParallel": null,
+          "HealthCheck": null,
+          "MinHealthyTime": null,
+          "HealthyDeadline": null,
+          "ProgressDeadline": null,
+          "Canary": 1,
+          "AutoRevert": null,
+          "AutoPromote": null
+        },
+        "Migrate": null,
+        "Networks": [
+          {
+            "Mode": "bridge",
+            "Device": "",
+            "CIDR": "",
+            "IP": "",
+            "DNS": null,
+            "ReservedPorts": null,
+            "DynamicPorts": [
+              {
+                "Label": "http",
+                "Value": 0,
+                "To": 80,
+                "HostNetwork": "",
+                "IgnoreCollision": false
+              }
+            ],
+            "Hostname": "",
+            "MBits": null,
+            "CNI": null
+          }
+        ],
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "554d7163fce8f03d"
+        },
+        "Services": [
+          {
+            "Name": "landing-web",
+            "Tags": [
+              "traefik.enable=true",
+              "traefik.http.routers.landing-web.rule=Host(`landing.example.com`)",
+              "traefik.http.routers.landing-web.entrypoints=websecure",
+              "traefik.http.routers.landing-web.tls=true",
+              "traefik.http.routers.landing-web.middlewares=landing-web-retry",
+              "traefik.http.middlewares.landing-web-retry.retry.attempts=3",
+              "traefik.http.services.landing-web.loadbalancer.healthcheck.path=/.well-known/caravana-health",
+              "traefik.http.services.landing-web.loadbalancer.healthcheck.interval=10s",
+              "traefik.http.services.landing-web.loadbalancer.healthcheck.timeout=2s"
+            ],
+            "CanaryTags": [
+              "caravana.canary=true"
+            ],
+            "EnableTagOverride": false,
+            "PortLabel": "http",
+            "AddressMode": "",
+            "Address": "",
+            "Checks": [
+              {
+                "Name": "health",
+                "Type": "http",
+                "Command": "",
+                "Args": null,
+                "Path": "/.well-known/caravana-health",
+                "Protocol": "",
+                "PortLabel": "",
+                "Expose": false,
+                "AddressMode": "",
+                "Advertise": "",
+                "Interval": 10000000000,
+                "Timeout": 2000000000,
+                "InitialStatus": "",
+                "Notes": "",
+                "TLSServerName": "",
+                "TLSSkipVerify": false,
+                "Header": null,
+                "Method": "",
+                "CheckRestart": null,
+                "GRPCService": "",
+                "GRPCUseTLS": false,
+                "TaskName": "",
+                "SuccessBeforePassing": 0,
+                "FailuresBeforeCritical": 0,
+                "FailuresBeforeWarning": 0,
+                "Body": "",
+                "OnUpdate": ""
+              }
+            ],
+            "CheckRestart": null,
+            "Connect": null,
+            "Meta": null,
+            "CanaryMeta": null,
+            "TaggedAddresses": null,
+            "TaskName": "",
+            "OnUpdate": "",
+            "Identity": null,
+            "Weights": null,
+            "Provider": "nomad",
+            "Cluster": "",
+            "Kind": ""
+          },
+          {
+            "Name": "landing-web-internal",
+            "Tags": [
+              "caravana-place=default/production",
+              "caravana-name=landing-web",
+              "caravana-name=landing"
+            ],
+            "CanaryTags": [
+              "caravana-place=default/production",
+              "caravana-name=landing-web",
+              "caravana-name=landing",
+              "caravana.canary=true"
+            ],
+            "EnableTagOverride": false,
+            "PortLabel": "http",
+            "AddressMode": "alloc",
+            "Address": "",
+            "Checks": null,
+            "CheckRestart": null,
+            "Connect": null,
+            "Meta": null,
+            "CanaryMeta": null,
+            "TaggedAddresses": null,
+            "TaskName": "",
+            "OnUpdate": "",
+            "Identity": null,
+            "Weights": null,
+            "Provider": "nomad",
+            "Cluster": "",
+            "Kind": ""
+          }
+        ],
+        "ShutdownDelay": 5000000000,
+        "MaxRunDuration": null,
+        "StopAfterClientDisconnect": null,
+        "MaxClientDisconnect": null,
+        "Scaling": null,
+        "Consul": null,
+        "PreventRescheduleOnLost": null
+      }
+    ],
+    "Update": {
+      "Stagger": null,
+      "MaxParallel": 1,
+      "HealthCheck": "checks",
+      "MinHealthyTime": 10000000000,
+      "HealthyDeadline": 180000000000,
+      "ProgressDeadline": 600000000000,
+      "Canary": null,
+      "AutoRevert": true,
+      "AutoPromote": true
+    },
+    "Multiregion": null,
+    "Spreads": null,
+    "Periodic": null,
+    "ParameterizedJob": null,
+    "Reschedule": null,
+    "Migrate": null,
+    "Meta": {
+      "caravana.app": "landing"
+    },
+    "UI": null,
+    "Stop": null,
+    "ParentID": null,
+    "Dispatched": false,
+    "DispatchIdempotencyToken": null,
+    "Payload": null,
+    "ConsulNamespace": null,
+    "VaultNamespace": null,
+    "NomadTokenID": null,
+    "Status": null,
+    "StatusDescription": null,
+    "Stable": null,
+    "Version": null,
+    "SubmitTime": null,
+    "CreateIndex": null,
+    "ModifyIndex": null,
+    "JobModifyIndex": null,
+    "VersionTag": null
+  }
+}
