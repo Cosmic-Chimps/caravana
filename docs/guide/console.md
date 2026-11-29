@@ -77,7 +77,7 @@ repository to build, or a template. [Your first app](first-app.md) walks through
 ## An app's pages
 
 Click an app to open it. Its header shows its name, status, addresses and a summary, with **Restart**,
-**Stop…** and **Deploy** buttons. Under it are six tabs:
+**Stop…** and **Deploy** buttons. Under it are seven tabs (the last, **Security**, only while the image scanner is installed):
 
 | Tab | What it shows |
 | --- | --- |
@@ -87,6 +87,7 @@ Click an app to open it. Its header shows its name, status, addresses and a summ
 | **Logs** | The Logs page, filtered to this app. |
 | **Requests** | The Requests page, filtered to this app. |
 | **Backups** | Backups and restores of the app's databases and volumes. [Backups and restore](operate/backups.md) |
+| **Security** | The known vulnerabilities of the images the live version runs, for each service, with **Scan now** for owners and admins. The tab is there only while the [image scanner](../image-scanning.md) is installed, and it carries the same mark and count as the tag under the app's status: ■ with the number of packages that have a fixable critical vulnerability, or ◆ for high. [Image scanning](../image-scanning.md#what-you-see) |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/app-running-dark.png">
