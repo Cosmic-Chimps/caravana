@@ -17,12 +17,21 @@ earlier version.
    uses a floating tag, and a deploy with no change to the app still looks the tag up again, so it picks up a new push to the
    same tag. If the image cannot be found the deploy fails here, before anything starts; see
    [Private registries](registries.md).
-2. **Makes a new version.** Every deploy is a new version of the app, numbered `v0`, `v1`, `v2`… even when nothing in the
-   definition changed. The history lists them newest first.
-3. **Rolls out.** The new copies start next to the old ones. The old version keeps serving every request while the new one
-   starts, and no traffic goes to a new copy until it passes its health check. Each new copy has 3 minutes to pass its checks
-   and has to stay healthy for 10 seconds; a rollout that makes no progress for 10 minutes fails. When the whole new set is
-   healthy, the old copies are stopped (after a few seconds, so the proxy drops them first) and the new version is **live**.
+2. **Makes a new version, if something changed.** A deploy that changes the app is a new version of it, numbered `v0`,
+   `v1`, `v2`… The history lists them newest first. A deploy that changes nothing, the same definition, the same images and
+   the same secret values as the version that is live, makes no new version and restarts nothing. It is still a new entry
+   in the history, and it carries the live version's number, so two entries can show the same `v7`. It ends healthy in
+   seconds and says *No copy was replaced: the copies already running match this version*. To restart an app's copies, use
+   **Restart**; see [Stop, start and restart](../operate/commands.md).
+3. **Rolls out, for the services that changed.** A deploy replaces the copies of the services it changes, and only those. In
+   an app of several services, the others keep running untouched: a deploy of the web service does not restart the database
+   beside it. A service changes when its image, its settings or the values of its secrets change. Adding or removing a
+   service that has a port replaces every service of the app, since each one's list of names changes, and so does a deploy
+   after one that failed with no good version running. The entry says which services it replaced (*Replaced the copies of weblate; the copies of postgres and valkey kept running*). The new copies start next to the
+   old ones. The old version keeps serving every request while the new one starts, and no traffic goes to a new copy until it
+   passes its health check. Each new copy has 3 minutes to pass its checks and has to stay healthy for 10 seconds; a rollout
+   that makes no progress for 10 minutes fails. When the whole new set is healthy, the old copies are stopped (after a few
+   seconds, so the proxy drops them first) and the new version is **live**.
 4. **Reverts on failure.** If the new version does not get healthy, it is rolled back automatically to the last good version,
    which never stopped serving. You do not have to do anything, and the history says what happened.
 
@@ -31,11 +40,12 @@ gone. (Naming a secret without a value keeps the value it has.)
 
 Two things do not follow the rule of running old and new side by side. A service with a **volume**, and a service with a
 **published port**, cannot have two copies at once, since the new copy would need the volume or the port while the old one
-still holds it. These services **stop, then start**: the old copy stops and the new one starts, so there is a short gap.
-They are still health-checked, and a failure is still reverted. See [Volumes](../configure/volumes.md).
+still holds it. When a deploy changes one of these services, it **stops, then starts**: the old copy stops and the new one
+starts, so there is a short gap. A deploy that changes only other services leaves it running. They are still health-checked, and a failure is still reverted. See [Volumes](../configure/volumes.md).
 
 Deploys of one app go one at a time. If you deploy again while a rollout is going, the newest deploy wins: the older one is
-marked **superseded** and the newer one carries on. If Caravana restarts during a rollout, it picks the rollout up again.
+marked **superseded** and the newer one carries on. The exception is a deploy that changes nothing compared with the one
+rolling out: it joins that rollout, and both entries end with its result. If Caravana restarts during a rollout, it picks the rollout up again.
 
 ## Reading the history
 
@@ -44,6 +54,13 @@ Each entry in the history is one deployment.
 - **The version** (`v7`) and a status: **rolling out**, **healthy**, **failed**, **reverted** or **superseded**. *Failed*
   means it never started (for example the image was not found) or failed during its rollout. *Reverted* means it failed its
   health checks and the previous version was put back. *Superseded* means a newer deploy replaced it.
+- **What it replaced**, under the sentence, once Nomad has accepted the deploy: *Replaced the copies of weblate; the copies
+  of postgres and valkey kept running* for an app of several services where only some changed, or *No copy was replaced:
+  the copies already running match this version* for a deploy that replaced none (its **Roll out** stage reads *none
+  replaced*). A deploy that only changes a number of copies replaces none either: Nomad adds or stops copies and leaves the
+  others alone. The one exception is going between one copy and two on a service that does not autoscale, which replaces
+  that service once. A deploy that replaced every service says nothing here, and neither does an entry that failed, was
+  reverted or was superseded.
 - **Who and what started it**, in plain words: *by you* or *by ana@example.com* for the console, *through the API by ci*
   for a token, *by the webhook*, *pushed to main by ana · 4e0a77c* for a deploy from [CI](ci.md) (with a **run** link),
   *promoted from staging* for a [promotion](../operate/projects.md), *Redeploy of* and the short ID of the deployment it repeats, for a redeploy of an earlier

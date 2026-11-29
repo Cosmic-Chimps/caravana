@@ -65,3 +65,10 @@ every configuration change rebuilds the balancer) and its passive health check (
 and would take a single copy out of the pool). It is in the tags, not in Traefik's configuration, so an app gets it at
 its next deploy without rerunning the installer, and an exported job carries it. It also covers a copy placed by a
 move off a server or a reschedule.
+
+## Later change (task sg56, 2026-11-29): the marker is on the group
+
+R1 and R2 say a scale step keeps `caravana.deployment`; it is now each task group's meta. A scale step changes only the
+group's count, and the group's `caravana.spec` hash leaves out the count and the canary count (which equals it), so a
+deploy that translates the count the group has now and a scale step agree: the marker is kept and Nomad scales in place.
+A scale version is still aliased to the deployment it scaled (`VersionAliases`).

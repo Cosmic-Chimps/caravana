@@ -65,8 +65,8 @@ is), and a save of that form keeps them; they are not edited there.
   volume runs one copy`). A volume is written by one copy at a time.
 - **Deploys stop the old copy before they start the new one.** Other services roll out blue/green, with the new
   copy running beside the old one until it is healthy. A service with a volume cannot, because the old copy
-  still holds the volume. So a deploy stops the running copy, then starts the new one: the service is down for
-  that gap, however short. The new copy must still pass its health check, and a failed deploy is reverted like
+  still holds the volume. So a deploy that changes this service stops the running copy, then starts the new one: the service is down for
+  that gap, however short. A deploy that only changes other services leaves it running. The new copy must still pass its health check, and a failed deploy is reverted like
   any other.
 - **It gets a longer stop time.** Unless you set `stopTimeout`, a service with a volume gets 30 seconds to shut
   down after the stop signal (Nomad's own default is 5), so a database can finish cleanly. The most you can set

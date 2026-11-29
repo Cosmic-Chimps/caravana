@@ -8,6 +8,7 @@ import (
 	"github.com/hashicorp/nomad/api"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 )
 
 // scaledWhoami is whoami with its one service scaled 1 to 3 on cpu and no
@@ -39,7 +40,7 @@ func TestRegisterKeepsTheScaledCount(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		a := scaledWhoami()
 		a.Services[0].Replicas = new(2)
-		reg, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil)
+		reg, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -59,7 +60,7 @@ func TestRegisterKeepsTheScaledCount(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		a := scaledWhoami()
 		a.Services[0].Scale.Min = 2
-		if _, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil); err != nil {
+		if _, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if g := groupOf(t, nomad.Job("whoami"), "web"); *g.Count != 2 {
@@ -70,13 +71,13 @@ func TestRegisterKeepsTheScaledCount(t *testing.T) {
 	t.Run("a deploy keeps the count the group has", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		a := scaledWhoami()
-		if _, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil); err != nil {
+		if _, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, found, err := d.Scale(ctx, "whoami", "web", 3, "test"); err != nil || !found {
 			t.Fatalf("Scale = %v, %v", found, err)
 		}
-		reg, err := d.Register(ctx, a, deployment("d2"), ownsIDs("d1"), nil)
+		reg, err := d.Register(ctx, a, deployment("d2"), ownsIDs("d1"), nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -95,14 +96,14 @@ func TestRegisterKeepsTheScaledCount(t *testing.T) {
 	t.Run("a smaller max brings the count down", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		a := scaledWhoami()
-		if _, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil); err != nil {
+		if _, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := d.Scale(ctx, "whoami", "web", 3, "test"); err != nil {
 			t.Fatal(err)
 		}
 		a.Services[0].Scale.Max = 2
-		if _, err := d.Register(ctx, a, deployment("d2"), ownsIDs("d1"), nil); err != nil {
+		if _, err := d.Register(ctx, a, deployment("d2"), ownsIDs("d1"), nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if g := groupOf(t, nomad.Job("whoami"), "web"); *g.Count != 2 {
@@ -113,14 +114,14 @@ func TestRegisterKeepsTheScaledCount(t *testing.T) {
 	t.Run("removing scale returns to replicas", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		a := scaledWhoami()
-		if _, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil); err != nil {
+		if _, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := d.Scale(ctx, "whoami", "web", 3, "test"); err != nil {
 			t.Fatal(err)
 		}
 		a.Services[0].Scale = nil
-		reg, err := d.Register(ctx, a, deployment("d2"), ownsIDs("d1"), nil)
+		reg, err := d.Register(ctx, a, deployment("d2"), ownsIDs("d1"), nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -136,7 +137,7 @@ func TestRegisterKeepsTheScaledCount(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		a := scaledWhoami()
 		a.Services[0].Replicas = new(2)
-		if _, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil); err != nil {
+		if _, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := d.Scale(ctx, "whoami", "web", 3, "test"); err != nil {
@@ -145,7 +146,7 @@ func TestRegisterKeepsTheScaledCount(t *testing.T) {
 		if err := d.StopApp(ctx, "whoami", nil, nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := d.Register(ctx, a, deployment("d2"), ownsIDs("d1"), nil); err != nil {
+		if _, err := d.Register(ctx, a, deployment("d2"), ownsIDs("d1"), nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if g := groupOf(t, nomad.Job("whoami"), "web"); *g.Count != 2 {
@@ -161,7 +162,7 @@ func TestScaleAndState(t *testing.T) {
 	if st, err := d.ScaleState(ctx, "whoami"); err != nil || st.Exists {
 		t.Fatalf("ScaleState of no job = %+v, %v; want not existing", st, err)
 	}
-	if _, err := d.Register(ctx, scaledWhoami(), deployment("d1"), ownsIDs(), nil); err != nil {
+	if _, err := d.Register(ctx, scaledWhoami(), deployment("d1"), ownsIDs(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	st, err := d.ScaleState(ctx, "whoami")
@@ -177,8 +178,8 @@ func TestScaleAndState(t *testing.T) {
 	if len(reqs) != 1 || reqs[0].Group != "web" || reqs[0].Count != 2 || reqs[0].Message != "62 requests a second" || reqs[0].Meta["caravana.scale"] != "1" {
 		t.Errorf("scale requests = %+v", reqs)
 	}
-	if job := nomad.Job("whoami"); job.Meta["caravana.deployment"] != "d1" {
-		t.Errorf("a scale changed the job's deployment meta: %v", job.Meta)
+	if job := nomad.Job("whoami"); job.TaskGroups[0].Meta[nomadjob.MetaDeployment] != "d1" {
+		t.Errorf("a scale changed the group's deployment meta: %v", job.TaskGroups[0].Meta)
 	}
 	if st, _ := d.ScaleState(ctx, "whoami"); st.Counts["web"] != 2 || st.Version != 1 {
 		t.Errorf("after the scale: %+v", st)

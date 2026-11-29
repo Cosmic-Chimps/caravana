@@ -452,7 +452,7 @@ func TestStopAppStopsItsRuns(t *testing.T) {
 	ctx := context.Background()
 	d, _, nomad := newTestDeployer(t)
 	a := whoami()
-	if _, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil); err != nil {
+	if _, err := d.Register(ctx, a, deployment("d1"), ownsIDs(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	other := "other_run-cccccccccccc"

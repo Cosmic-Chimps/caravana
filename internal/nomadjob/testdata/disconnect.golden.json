@@ -193,7 +193,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "808ff81fcbff853e"
+        },
         "Services": [
           {
             "Name": "shop-web",
@@ -476,7 +479,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "56ef8e5ed99a15ec"
+        },
         "Services": [
           {
             "Name": "shop-api",
@@ -881,7 +887,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "a89a64c7ae232cac"
+        },
         "Services": [
           {
             "Name": "shop-db",
@@ -1160,7 +1169,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "c58f9217093a4f46"
+        },
         "Services": [
           {
             "Name": "shop-turn",
@@ -1423,7 +1435,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "47e101982f6ac8d5"
+        },
         "Services": null,
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
@@ -1607,7 +1622,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "5a416cd68d2bab19"
+        },
         "Services": [
           {
             "Name": "shop-legacy",
@@ -1727,8 +1745,7 @@
     "Reschedule": null,
     "Migrate": null,
     "Meta": {
-      "caravana.app": "shop",
-      "caravana.deployment": "d1"
+      "caravana.app": "shop"
     },
     "UI": null,
     "Stop": null,

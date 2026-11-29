@@ -426,7 +426,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "616640ed1ca0aedd"
+        },
         "Services": [
           {
             "Name": "searchlogs-indexer",
@@ -539,8 +542,7 @@
     "Reschedule": null,
     "Migrate": null,
     "Meta": {
-      "caravana.app": "searchlogs",
-      "caravana.deployment": "d1"
+      "caravana.app": "searchlogs"
     },
     "UI": null,
     "Stop": null,

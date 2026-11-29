@@ -164,7 +164,7 @@ func TestRegisterPublishing(t *testing.T) {
 
 	t.Run("no public network", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
-		_, err := d.Register(ctx, publishing(), deployment("d1"), ownsIDs(), nil)
+		_, err := d.Register(ctx, publishing(), deployment("d1"), ownsIDs(), nil, nil)
 		if !errors.Is(err, ErrNoPublicNetwork) {
 			t.Fatalf("Register() = %v, want ErrNoPublicNetwork", err)
 		}
@@ -177,7 +177,7 @@ func TestRegisterPublishing(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		nomad.AddNode("n2", "two", "ready", "10.99.0.2")
 		nomad.SetPublicNetwork("n2", true)
-		if _, err := d.Register(ctx, publishing(), deployment("d1"), ownsIDs(), nil); err != nil {
+		if _, err := d.Register(ctx, publishing(), deployment("d1"), ownsIDs(), nil, nil); err != nil {
 			t.Fatalf("Register() = %v", err)
 		}
 		job := nomad.Job("whoami")

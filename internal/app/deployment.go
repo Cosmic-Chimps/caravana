@@ -24,13 +24,16 @@ const (
 
 // Deployment is one go-live event for an App. Image tags are resolved to
 // digests before translation, so Nomad always sees an exact image and every
-// deploy is a new, revertable job version.
+// deploy that changes something is a new, revertable job version.
 //
 // Status, timing and the Nomad job version belong to the deploy flow, which
 // records them; they are not part of the translator's input.
 type Deployment struct {
-	// ID is unique per deploy. It goes into the job's meta, which makes every
-	// deploy a new job version even when nothing else changed.
+	// ID is unique per deploy. It goes into the meta of each task group the deploy
+	// changes (nomadjob.MetaDeployment), which is how Nomad knows to replace that
+	// group's copies; a group the deploy leaves as it was keeps the ID of the
+	// deployment that last changed it. A deploy that changes nothing makes no job
+	// version.
 	ID string `json:"id"`
 	// Trigger is TriggerManual, TriggerWebhook, TriggerConsole or TriggerRestore.
 	Trigger Trigger `json:"trigger"`

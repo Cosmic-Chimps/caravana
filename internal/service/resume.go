@@ -46,10 +46,17 @@ func (s *Service) settle(ctx context.Context, rec store.DeploymentRecord) {
 	if ctx.Err() != nil {
 		return
 	}
+	if !found && rec.Status == store.StatusRunning {
+		// Register answered: a deploy that changed nothing has no version of its own.
+		var markers map[string]string
+		if v, markers, found = s.unchangedVersion(ctx, rec.AppID, id); found {
+			running.Markers = markers
+		}
+	}
 	if !found {
 		msg := "Caravana stopped before registering this deployment"
 		if rec.Status == store.StatusRunning {
-			msg = "Nomad has no job version for this deployment"
+			msg = noVersionMessage
 		}
 		s.finish(rec.AppID, id, store.StatusFailed, msg)
 		return

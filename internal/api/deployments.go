@@ -61,6 +61,11 @@ type deploymentJSON struct {
 	// SecretsRefreshed is true only for a deployment made by Refresh secrets
 	// (feature 037): the live version rolled out again with new secret values.
 	SecretsRefreshed bool `json:"secretsRefreshed,omitempty"`
+	// ReplacedServices names the services whose copies the deployment replaced.
+	// nil (omitted) while that isn't known; a pointer to an empty list, written
+	// as [], when it changed nothing. omitzero, not omitempty: the JSON encoder
+	// drops anything that encodes as empty under omitempty, the [] included.
+	ReplacedServices *[]string `json:"replacedServices,omitzero"`
 	// RegisteredAt is when Nomad accepted the job; null until it did (and for
 	// deployments recorded before migration 0016, or that failed before it).
 	RegisteredAt *time.Time `json:"registeredAt"`
@@ -144,6 +149,9 @@ func toDeploymentJSON(rec store.DeploymentRecord) deploymentJSON {
 	d.Actor = rec.Deployment.Actor
 	d.SecretsRefreshed = rec.Deployment.Refresh
 	d.RegisteredAt = rec.RegisteredAt
+	if services, known := rec.Replaced(); known {
+		d.ReplacedServices = &services
+	}
 	d.Build = toBuildSummaryJSON(rec.Build)
 	// Never null in the JSON: clients can always iterate them.
 	if d.Digests == nil {

@@ -220,7 +220,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "8d1be2ffa2b85a2f"
+        },
         "Services": [
           {
             "Name": "mix-web",
@@ -530,7 +533,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "25be4de0a74dc56e"
+        },
         "Services": [
           {
             "Name": "mix-api",
@@ -801,7 +807,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "f2970c0ac6f3cd56"
+        },
         "Services": [
           {
             "Name": "mix-cache",
@@ -912,8 +921,7 @@
     "Reschedule": null,
     "Migrate": null,
     "Meta": {
-      "caravana.app": "mix",
-      "caravana.deployment": "d1"
+      "caravana.app": "mix"
     },
     "UI": null,
     "Stop": null,

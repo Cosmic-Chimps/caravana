@@ -7,7 +7,6 @@ job "searchlogs" {
   datacenters = ["*"]
   meta = {
     "caravana.app" = "searchlogs"
-    "caravana.deployment" = "d1"
   }
   update {
     max_parallel = 1
@@ -21,6 +20,10 @@ job "searchlogs" {
   group "indexer" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "616640ed1ca0aedd"
+    }
     update {
       canary = 0
       auto_promote = false

@@ -24,11 +24,17 @@ import (
 // the caller holds credentials for today (as for Translate): an image from one
 // of them is exported with the docker auth block and its credentials variable
 // named in the header, never with a credential.
-func (d *Deployer) Export(a app.App, dep app.Deployment, deployed time.Time, private map[string]bool) ([]byte, error) {
+//
+// markers are the deployment markers each group was registered with (the
+// deployment's Markers); nil, as for a deployment recorded before groups had
+// their own, gives every group dep.ID.
+func (d *Deployer) Export(a app.App, dep app.Deployment, deployed time.Time, private map[string]bool,
+	markers map[string]string) ([]byte, error) {
 	res, err := nomadjob.Translate(a.WithoutSecretValues(), dep, d.settings, private)
 	if err != nil {
 		return nil, fmt.Errorf("export deployment %q of %q: %w", dep.ID, a.ID, err)
 	}
+	nomadjob.WithMarkers(res.Job, markers)
 	return nomadjob.HCL(res.Job, exportHeader(a, dep, deployed, d.settings, private)), nil
 }
 

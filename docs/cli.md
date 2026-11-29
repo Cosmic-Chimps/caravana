@@ -134,7 +134,8 @@ The overlay is a JSON file with the `services` object of the API's compose reque
 `--name` sets the app's display name. `--image` and `--compose` cannot be used together.
 
 `--wait` waits for the deployment to end and exits 0 only if it is healthy. `--timeout` (default `10m`) is how
-long it waits.
+long it waits. When nothing changed, no copy is restarted and the deployment ends healthy at once; to restart copies use
+the console's **Restart** or the API's `restartApp`.
 
 ### `caravana redeploy`
 
@@ -144,7 +145,8 @@ caravana redeploy web --version k7xq2m... --wait
 ```
 
 Without `--version` it deploys the app again as stored: every image tag is resolved again, so a moving tag
-such as `latest` picks up a new image. With `--version` it deploys a past healthy deployment again, with the
+such as `latest` picks up a new image; when nothing changed, no copy is restarted (to restart copies use the console's
+**Restart** or the API's `restartApp`). With `--version` it deploys a past healthy deployment again, with the
 images it pinned: a rollback. The ID is what `deploy` and `wait` print, `lastDeployment.id` in
 `caravana apps --json`, or the console's history. A rollback carries no [origin](#origin-of-a-deploy), because the API does not
 take one there.

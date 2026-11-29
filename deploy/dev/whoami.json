@@ -5,8 +5,7 @@
     "Type": "service",
     "Datacenters": ["*"],
     "Meta": {
-      "caravana.app": "whoami",
-      "caravana.deployment": "lab-manual"
+      "caravana.app": "whoami"
     },
     "Update": {
       "MaxParallel": 1,
@@ -21,6 +20,10 @@
       {
         "Name": "web",
         "Count": 2,
+        "Meta": {
+          "caravana.deployment": "lab-manual",
+          "caravana.spec": "5693ff9e73669f37"
+        },
         "Update": { "Canary": 2 },
         "Spreads": [{ "Attribute": "${node.unique.id}", "Weight": 100 }],
         "ShutdownDelay": 5000000000,

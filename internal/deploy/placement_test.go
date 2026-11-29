@@ -266,7 +266,7 @@ func TestRegisterChecksPlacement(t *testing.T) {
 
 	d, _, nomad := newTestDeployer(t)
 	nomad.SetPlanFailure("web", "${meta.caravana.label.gpu} = true", 2)
-	_, err := d.Register(ctx, rule, deployment("d1"), ownsIDs(), nil)
+	_, err := d.Register(ctx, rule, deployment("d1"), ownsIDs(), nil, nil)
 	var pe *PlacementError
 	if !errors.As(err, &pe) || pe.Field != "services[0].placement.require.gpu" {
 		t.Fatalf("Register = %v, want a *PlacementError on require.gpu", err)
@@ -276,7 +276,7 @@ func TestRegisterChecksPlacement(t *testing.T) {
 	}
 
 	nomad.ClearPlanFailures()
-	if _, err := d.Register(ctx, rule, deployment("d2"), ownsIDs(), nil); err != nil {
+	if _, err := d.Register(ctx, rule, deployment("d2"), ownsIDs(), nil, nil); err != nil {
 		t.Fatalf("Register after the rule can be met: %v", err)
 	}
 	planned := nomad.PlannedJob()
@@ -286,7 +286,7 @@ func TestRegisterChecksPlacement(t *testing.T) {
 
 	// An app without a rule is registered without a plan.
 	d2, _, nomad2 := newTestDeployer(t)
-	if _, err := d2.Register(ctx, whoami(), deployment("d1"), ownsIDs(), nil); err != nil || nomad2.PlanRequests() != 0 {
+	if _, err := d2.Register(ctx, whoami(), deployment("d1"), ownsIDs(), nil, nil); err != nil || nomad2.PlanRequests() != 0 {
 		t.Errorf("Register = %v, plans = %d, want nil and 0", err, nomad2.PlanRequests())
 	}
 }

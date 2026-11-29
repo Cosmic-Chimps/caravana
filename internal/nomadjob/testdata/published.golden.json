@@ -208,7 +208,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "670aa05b602e63cc"
+        },
         "Services": [
           {
             "Name": "calls-turn",
@@ -479,7 +482,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "36b51d52778e15e7"
+        },
         "Services": [
           {
             "Name": "calls-web",
@@ -602,8 +608,7 @@
     "Reschedule": null,
     "Migrate": null,
     "Meta": {
-      "caravana.app": "calls",
-      "caravana.deployment": "d1"
+      "caravana.app": "calls"
     },
     "UI": null,
     "Stop": null,

@@ -160,7 +160,7 @@ project and environment reach a service with a port as `<app>-<service>` (for ex
 
 A named volume becomes a volume Caravana creates on the server, named after the app and the key you gave it. It survives
 deploys, and it is deleted when you delete the app. See [Volumes](../configure/volumes.md). A service with a volume runs
-one copy, and its deploys stop the old copy before starting the new one, so there is a short gap. A volume name is
+one copy, and a deploy that changes it stops the old copy before starting the new one, so there is a short gap. A volume name is
 lowercase letters, digits, dashes and underscores (no dots: Aspire names its volumes with dots, and the publisher renames them), and may not start
 with `caravana-`.
 

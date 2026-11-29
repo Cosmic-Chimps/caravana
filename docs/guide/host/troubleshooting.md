@@ -6,7 +6,7 @@ On the host, the commands here need `sudo`.
 
 ## A deploy failed, or was reverted
 
-A deploy is health-checked. Caravana starts the new copies beside the old ones, and the old ones keep serving until the new ones pass their checks. A copy has to stay healthy for 10 seconds. A copy that isn't healthy within 3 minutes is counted unhealthy, and a deploy in which no copy becomes healthy within 10 minutes fails and is reverted to the last good version, which was never stopped. So a failed deploy usually costs you nothing but the new version. The exception is a service with a volume or a published port: it runs one copy, which is stopped before the new one starts, so its deploys have a short gap. The needs-you item says which version keeps running.
+A deploy is health-checked. Caravana starts the new copies beside the old ones, and the old ones keep serving until the new ones pass their checks. A copy has to stay healthy for 10 seconds. A copy that isn't healthy within 3 minutes is counted unhealthy, and a deploy in which no copy becomes healthy within 10 minutes fails and is reverted to the last good version, which was never stopped. So a failed deploy usually costs you nothing but the new version. The exception is a service with a volume or a published port: it runs one copy, which is stopped before the new one starts, so a deploy that changes it has a short gap. The needs-you item says which version keeps running.
 
 To find out why:
 

@@ -7,7 +7,6 @@ job "kuma" {
   datacenters = ["*"]
   meta = {
     "caravana.app" = "kuma"
-    "caravana.deployment" = "d1"
   }
   update {
     max_parallel = 1
@@ -21,6 +20,10 @@ job "kuma" {
   group "web" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "f2f5af35542e4fee"
+    }
     update {
       canary = 0
       auto_promote = false

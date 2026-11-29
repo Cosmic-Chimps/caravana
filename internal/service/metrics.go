@@ -494,6 +494,11 @@ func (s *Service) healthyDeploys(ctx context.Context, project, environment, only
 		if onlyApp != "" && d.AppID != onlyApp {
 			continue
 		}
+		// A deploy that replaced no copy (task sg56) can't explain a change in
+		// what the copies do, so it draws no marker.
+		if replaced, known := d.Replaced(); known && len(replaced) == 0 {
+			continue
+		}
 		end := d.UpdatedAt.UTC()
 		name := names[d.AppID]
 		if name == "" {

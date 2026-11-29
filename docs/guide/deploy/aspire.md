@@ -16,8 +16,8 @@ Caravana's reason if the deploy fails.
 - **One AppHost is one Caravana app**, and each resource is a service. The app lives in the project and environment you
   set in the AppHost (`default` and `production` unless you say otherwise), and its ID follows the usual rule: the bare
   name in `default`/`production`, otherwise `<project>--<environment>--<name>`.
-- **Run it again and the same app is updated.** Each deploy sends the whole definition, so Caravana records it as a new
-  version of the app that you can [roll back](rollback.md), like any other deploy.
+- **Run it again and the same app is updated.** Each deploy sends the whole definition, so Caravana records each run as a
+  deployment you can [roll back](rollback.md) to, like any other deploy; a run that changes nothing restarts nothing.
 - The app is kept with its Compose file, like any [Compose app](compose.md#the-file-is-kept): the console shows it on
   **Configure › Source** and in the history.
 

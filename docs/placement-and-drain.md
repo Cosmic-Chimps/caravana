@@ -43,7 +43,7 @@ A service may carry `placement` with three rules, through the API, the Compose o
 - **require**: labels a server must have. A copy runs only on a server that has every one. At most 8.
 - **prefer**: labels the scheduler favours when more than one server fits, each with a weight from 1 to 100 (50
   when left out). A copy still runs elsewhere when no preferred server has room. At most 8. A preference changes
-  where the *next* copies go: the copies of the next deploy land on the preferred server; running copies don't move.
+  where the *next* copies go: the copies of the next deploy that replaces the service's copies land on the preferred server; running copies don't move.
 - **avoid**: names of servers the service never runs on. At most 16. It is a `!=` test on the name Caravana writes
   on every managed server, so it can only keep copies off servers Caravana manages (a Nomad node it doesn't manage,
   like the lab's, is never avoided).

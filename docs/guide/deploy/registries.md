@@ -75,7 +75,8 @@ login is accepted, and says that the first deploy of an image under that path sh
 
 - **Edit** changes the user name or the password. Leave **Password or token** empty to keep the current one.
 - When you save, Caravana rewrites the credentials of every app already deployed with that entry. Nothing restarts:
-  a running copy picks up the new login the next time its task starts, which is any redeploy or restart. If Caravana cannot
+  a running copy picks up the new login the next time its task starts, which is a restart, or a deploy that replaces that
+  service's copies. If Caravana cannot
   reach the secret store while doing this, the page says *saved, but apps already deployed still have the old
   credentials*.
 - **Remove** deletes the entry. Apps already running keep running. The next deploy of a private image it covered fails

@@ -47,7 +47,7 @@ var hclCovers = []string{
 	"ID", "Name", "Type", "Datacenters", "Meta",
 	"Update.MaxParallel", "Update.HealthCheck", "Update.MinHealthyTime", "Update.HealthyDeadline",
 	"Update.ProgressDeadline", "Update.Canary", "Update.AutoRevert", "Update.AutoPromote",
-	"TaskGroups[].Name", "TaskGroups[].Count", "TaskGroups[].ShutdownDelay",
+	"TaskGroups[].Name", "TaskGroups[].Count", "TaskGroups[].ShutdownDelay", "TaskGroups[].Meta",
 	"TaskGroups[].Update.Canary", "TaskGroups[].Update.AutoPromote",
 	"TaskGroups[].Spreads[].Attribute", "TaskGroups[].Spreads[].Weight",
 	"TaskGroups[].Constraints[].LTarget", "TaskGroups[].Constraints[].RTarget", "TaskGroups[].Constraints[].Operand",

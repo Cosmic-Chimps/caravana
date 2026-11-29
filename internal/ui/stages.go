@@ -47,6 +47,9 @@ func (st stageView) Word() string {
 
 const noValue = "—"
 
+// nothingToReplace is the Roll out stage of a deployment that replaced no service.
+const nothingToReplace = "none replaced"
+
 // stagesOf says where a deployment stands in its three stages. p is the
 // rollout's progress, read only for a running deployment (nil when Nomad can't
 // say). The stage after a failed or ended one reads "—" and a ○ mark.
@@ -58,6 +61,10 @@ const noValue = "—"
 //   - Roll out: active while it runs ("1 of 2 new copies healthy"), done with its
 //     duration, failed when it failed or was reverted.
 //   - Live: done with the time the deployment ended healthy.
+//
+// A deployment that replaced no service (replacedNothing: the definition was
+// already running) has no rollout of its own, so its Roll out stage reads "none
+// replaced" in place of a count of new copies or a duration.
 func stagesOf(rec store.DeploymentRecord, p *service.Progress) [3]stageView {
 	queued := stageView{Name: "Queued", Mark: "idle", Value: noValue}
 	roll := stageView{Name: "Roll out", Mark: "idle", Value: noValue}
@@ -73,12 +80,17 @@ func stagesOf(rec store.DeploymentRecord, p *service.Progress) [3]stageView {
 	case store.StatusRunning:
 		roll.Mark, roll.Active = "rolling", true
 		roll.Value = "waiting"
-		if p != nil && (p.Wanted > 0 || p.Healthy > 0) {
+		switch {
+		case replacedNothing(rec):
+			roll.Value = nothingToReplace
+		case p != nil && (p.Wanted > 0 || p.Healthy > 0):
 			roll.Value = newCopiesHealthy(*p)
 		}
 	case store.StatusHealthy:
 		roll.Mark, roll.Value = "healthy", noValue
-		if rec.RegisteredAt != nil {
+		if replacedNothing(rec) {
+			roll.Value = nothingToReplace
+		} else if rec.RegisteredAt != nil {
 			roll.Value = spanText(*rec.RegisteredAt, &rec.UpdatedAt)
 		}
 		live.Mark, live.Value = "healthy", rec.UpdatedAt.UTC().Format("15:04:05 UTC")

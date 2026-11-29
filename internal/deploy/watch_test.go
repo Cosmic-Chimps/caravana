@@ -18,7 +18,7 @@ func state(status, desc string) api.Deployment {
 func registered(t *testing.T) (*Deployer, *deploytest.Nomad) {
 	t.Helper()
 	d, _, nomad := newTestDeployer(t)
-	if _, err := d.Register(context.Background(), whoami(), deployment("d1"), ownsIDs(), nil); err != nil {
+	if _, err := d.Register(context.Background(), whoami(), deployment("d1"), ownsIDs(), nil, nil); err != nil {
 		t.Fatalf("Register() = %v", err)
 	}
 	return d, nomad
@@ -99,7 +99,7 @@ func TestRolloutOutcomeNoDeploymentYet(t *testing.T) {
 
 func TestRolloutOutcomeNewerVersionWithoutOurs(t *testing.T) {
 	d, nomad := registered(t)
-	if _, err := d.Register(context.Background(), whoami(), deployment("d2"), ownsIDs("d1"), nil); err != nil {
+	if _, err := d.Register(context.Background(), whoami(), deployment("d2"), ownsIDs("d1"), nil, nil); err != nil {
 		t.Fatalf("Register(d2) = %v", err)
 	}
 	nomad.Script("whoami", 1, state(api.DeploymentStatusRunning, ""))

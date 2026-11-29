@@ -79,7 +79,8 @@ form with:
   <img alt="The Backups tab of the search app, an OpenSearch service, with Change the policy… opened: Engine set to OpenSearch or Elasticsearch snapshot, Database file, Snapshot folder, Schedule and Backups to keep, and Save and deploy." src="../../images/app-backups-policy-light.png" width="760">
 </picture>
 
-**Save and deploy** changes the policy and deploys the app. The service's restore schedule, where its backups go and
+**Save and deploy** changes the policy and deploys the app. For a database engine (PostgreSQL, MySQL or MariaDB, MongoDB)
+only the backup jobs change, so the history entry reads *No copy was replaced* and the service keeps running. The service's restore schedule, where its backups go and
 its copies stay as they are, and a refusal is drawn at the field it is about. The button is not offered while the app is
 stopped, or to someone who may not configure the app. For an app that keeps its Compose file, the change is written
 into the app's Compose settings, beside the file, which is not rewritten.

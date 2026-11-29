@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.73.0
+  version: 0.74.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -2663,7 +2663,8 @@ paths:
         per provider) and compares each value with the one the app has. When one differs it
         deploys the running version again: the same images, pinned by the same digests (no tag
         is resolved), with the values read now. It is a normal health-checked deployment of a
-        new Nomad job version; its record has `secretsRefreshed: true` and `source` is the
+        new Nomad job version that replaces the copies of only the services whose values
+        changed; its record has `secretsRefreshed: true` and `source` is the
         deployment that was live. When nothing differs it answers 200 `{"changed": false}` and
         deploys nothing. A definition saved after the live version that never got healthy is
         replaced by what runs, as for `redeployDeployment`.
@@ -6738,14 +6739,21 @@ paths:
         The images of its other services resolve as usual. A newer deploy of the app cancels a
         build that is going. A failed build makes the deployment `failed`.
 
-        Every image tag is resolved to a digest, the app becomes a new Nomad job version, and
-        the response comes back as soon as Nomad has accepted it. Follow the rollout by
-        reading the deployment at the `Location` header until its status is final
+        Every image tag is resolved to a digest, the app becomes a new Nomad job version when
+        it changed, and the response comes back as soon as Nomad has accepted it. Follow the
+        rollout by reading the deployment at the `Location` header until its status is final
         (`healthy`, `failed`, `reverted` or `superseded`).
 
-        The same body sent twice leaves the stored app unchanged and creates a new deployment
-        and a new job version. When two deploys of one app overlap, the one requested last
-        wins and the others end `superseded`.
+        A deploy replaces the copies of only the services it changes: those whose image,
+        settings or secret values differ from what runs. The others keep running untouched, and
+        the deployment's `replacedServices` names the ones it replaced. The same body sent twice
+        leaves the stored app unchanged, makes a new deployment and nothing else: no new job
+        version, no copy restarted, and `replacedServices` is `[]` once Nomad has accepted it.
+        A redeploy with the same images restarts no copy; `restartApp` restarts an app's copies.
+        A deploy that changes nothing compared with a rollout still going joins it: it follows
+        that rollout's version and ends as it does.
+        When two deploys of one app overlap, the one requested last wins and the others end
+        `superseded`.
 
         With a body, `If-Match` with the `revision` from `getApp` saves only if the stored app
         still has it, else `412 app_changed` and nothing is saved or deployed. Without a body
@@ -6942,7 +6950,8 @@ paths:
         Deploys what that deployment deployed: its app definition, with each service's image
         pinned by the same digest (tags are not resolved again). The definition becomes the
         stored app, and the new deployment's `source` names the one it came from. It is a new
-        deployment and a new Nomad job version, followed like any other (see `deployApp`).
+        deployment, followed like any other (see `deployApp`): a new Nomad job version that
+        replaces the services the version differs in, or none when the version is what runs.
 
         The Compose file that version was made from becomes the app's kept file again (see
         `getCompose`). A version made from a definition has none, so a kept file is dropped,
@@ -7064,8 +7073,8 @@ paths:
         on `services[i].secrets[j].value`, as for any deploy). A service only the target has
         refuses the promotion (`409 promotion_removes_service`, `field` `services.<name>`).
 
-        It is a new deployment of the target and a new Nomad job version, followed like any
-        other (see `deployApp`). The deployment's `promotedFrom` names the source. A target
+        It is a new deployment of the target, followed like any other (see `deployApp`): it
+        replaces the copies of the services the promotion changes. The deployment's `promotedFrom` names the source. A target
         that keeps a Compose file loses it, with a warning, as a deploy from a definition
         does. Nothing is saved when it refuses; an image that is gone from its registry is
         refused before anything changes.
@@ -15825,6 +15834,17 @@ components:
             Present and true only for a deployment made by `refreshSecrets`: the live version
             rolled out again because a value changed in a secret provider. `source` is the
             deployment that was live.
+        replacedServices:
+          type: array
+          items:
+            type: string
+          description: |
+            The services whose copies this deployment replaced. Empty when nothing changed:
+            Nomad already ran this definition, so the deployment runs the live version and no
+            copy was restarted (restart an app's copies with `restartApp`). A service whose only
+            change was its number of copies is not in it: Nomad adds or removes copies without
+            replacing the others. Absent while it isn't known: before Nomad accepted the job, and
+            for deployments recorded before version 0.74.0.
         registeredAt:
           type: [string, "null"]
           format: date-time

@@ -295,7 +295,7 @@ func TestCheckProblems(t *testing.T) {
 	// A deploy that Nomad reverts.
 	desc := "Failed due to unhealthy allocations - rolling back to job version 0"
 	e.nomad.Script("whoami", 1, api.Deployment{Status: api.DeploymentStatusFailed, StatusDescription: desc})
-	second, err := e.svc.Deploy(ctx, whoami(), app.TriggerManual)
+	second, err := e.svc.Deploy(ctx, changedWhoami(), app.TriggerManual)
 	if err != nil {
 		t.Fatal(err)
 	}

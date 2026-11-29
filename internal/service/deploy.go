@@ -582,7 +582,7 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 	if err != nil {
 		return asResult(s.fail(rec, err))
 	}
-	sets, err := s.buildSecrets(ctx, a, resolved)
+	sets, changedSecrets, err := s.buildSecrets(ctx, a, resolved)
 	if err != nil {
 		return asResult(s.fail(rec, err))
 	}
@@ -616,7 +616,7 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 	}
 
 	dep.Digests = digests
-	reg, err := s.deployer.Register(ctx, a, dep, s.owns(a.ID), private)
+	reg, err := s.deployer.Register(ctx, a, dep, s.owns(a.ID), private, changedSecrets)
 	if err != nil {
 		s.restoreSecrets(a.ID, dep.ID)
 		s.forgetTeamPasswords(ctx, shown)
@@ -646,7 +646,7 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 	if warnings == nil {
 		warnings = []app.Warning{}
 	}
-	running := store.DeploymentUpdate{Status: store.StatusRunning, JobVersion: reg.JobVersion, Digests: digests, Warnings: warnings}
+	running := store.DeploymentUpdate{Status: store.StatusRunning, JobVersion: reg.JobVersion, Digests: digests, Warnings: warnings, Markers: reg.Markers}
 	// One try only: the watcher retries this write, and the client
 	// shouldn't wait on a struggling store.
 	writeCtx, cancelWrite := context.WithTimeout(context.Background(), 5*time.Second)
@@ -657,7 +657,7 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 		s.deploymentChanged(a.ID)
 	} else {
 		s.log.Error("record running deployment; the watcher will retry", "deployment", dep.ID, "error", err)
-		rec.Status, rec.JobVersion, rec.Deployment.Digests, rec.Warnings = store.StatusRunning, reg.JobVersion, digests, warnings
+		rec.Status, rec.JobVersion, rec.Deployment.Digests, rec.Warnings, rec.Markers = store.StatusRunning, reg.JobVersion, digests, warnings, reg.Markers
 	}
 	s.startWatcher(a.ID, dep.ID, reg.JobVersion, running)
 	if len(shown) > 0 {
@@ -697,9 +697,15 @@ func (s *Service) startWatcher(appID, deploymentID string, version *uint64, runn
 func (s *Service) follow(ctx context.Context, appID, deploymentID string, version *uint64, running store.DeploymentUpdate) {
 	if version == nil {
 		v, found := s.findVersion(ctx, appID, deploymentID)
+		if !found && ctx.Err() == nil {
+			var markers map[string]string
+			if v, markers, found = s.unchangedVersion(ctx, appID, deploymentID); found {
+				running.Markers = markers
+			}
+		}
 		if !found {
 			if ctx.Err() == nil {
-				s.finish(appID, deploymentID, store.StatusFailed, "Nomad accepted the job, but has no job version for this deployment")
+				s.finish(appID, deploymentID, store.StatusFailed, noVersionMessage)
 			}
 			return
 		}
@@ -786,6 +792,52 @@ func (s *Service) awaitRollout(ctx context.Context, appID string, version uint64
 			return deploy.Outcome{}, nil, ctx.Err()
 		}
 	}
+}
+
+// noVersionMessage is a running deployment's error when Nomad accepted its job
+// but Caravana can't tell which job version it made.
+const noVersionMessage = "Nomad accepted the job, but Caravana couldn't tell which job version this deployment made"
+
+// unchangedVersion is the version a running deployment follows when no job
+// version carries its marker (task sg56): a deploy that changed no service made
+// no version of its own, and Caravana stopped (or couldn't read Nomad's versions)
+// before it recorded the live one. It is that live version, with its groups'
+// markers, when the live job is Stable and every one of its markers names an
+// earlier deployment of this app: then the job runs what was live before, and
+// nothing this deployment could have changed is left to wait for. A marker of a
+// deployment created after this one means a newer deploy registered since, so it
+// doesn't count. found is false
+// otherwise, and the caller records the deployment failed. Only a running
+// deployment may take it: a pending one may never have reached Nomad.
+func (s *Service) unchangedVersion(ctx context.Context, appID, deploymentID string) (version uint64, markers map[string]string, found bool) {
+	live, ok, err := s.deployer.Live(ctx, appID)
+	if err != nil || !ok || !live.Stable || len(live.Markers) == 0 {
+		return 0, nil, false
+	}
+	self, err := s.store.GetDeployment(ctx, deploymentID)
+	if err != nil {
+		return 0, nil, false
+	}
+	markers = map[string]string{}
+	for group, id := range live.Markers {
+		if id == "" || id == deploymentID {
+			return 0, nil, false
+		}
+		// Each marker must be an earlier deployment of this app: a newer one that
+		// registered since would make the live version its own, not this one's.
+		rec, err := s.store.GetDeployment(ctx, id)
+		if err != nil || rec.AppID != appID || !rec.CreatedAt.Before(self.CreatedAt) {
+			return 0, nil, false
+		}
+		if group != "" {
+			markers[group] = id
+		}
+	}
+	if len(markers) == 0 {
+		// A job from before the markers moved: it doesn't say what each group ran.
+		markers = nil
+	}
+	return live.Version, markers, true
 }
 
 // findVersion asks Nomad for the job version carrying deploymentID until it

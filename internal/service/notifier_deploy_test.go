@@ -135,7 +135,7 @@ func TestNotifyDeployOutcomes(t *testing.T) {
 		e.settle()
 		// The first deploy told the channels that want successes. Look only at what comes next.
 		e.nomad.Script("whoami", 1, api.Deployment{Status: api.DeploymentStatusFailed, StatusDescription: revert})
-		rec, err := e.svc.Redeploy(ctx, "whoami", app.TriggerWebhook)
+		rec, err := e.svc.Deploy(ctx, changedWhoami(), app.TriggerWebhook)
 		if err != nil {
 			t.Fatal(err)
 		}

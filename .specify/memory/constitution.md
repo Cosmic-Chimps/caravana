@@ -1,5 +1,17 @@
 <!--
 Sync Impact Report
+- Version change: 1.2.3 → 1.3.0 (2026-11-29, MINOR: a MUST of III changes meaning, CodeAlta task sg56)
+- Modified principles: III. Safe, Reversible Deploys (the first bullet: "every deploy is a new Nomad
+  job version" becomes "a deploy that changes the job is a new version, and it replaces the copies of
+  only the services it changes"; a deploy that changes nothing makes no version and is recorded
+  against the live one. This makes the idempotence bullet, "the same payload twice changes nothing
+  except a new deployment record", true; before, the two bullets disagreed)
+- Added sections: none
+- Removed sections: none
+- Templates: ✅ no change (plan, spec and tasks templates read this file); ✅ CLAUDE.md links here
+- Deferred TODOs: none
+
+Earlier report (1.2.3):
 - Version change: 1.2.2 → 1.2.3 (2026-11-23, PATCH: II's list of helpers names those of feature 052,
   several backup destinations and a second copy, which its plan names; the rule itself is unchanged)
 - Modified principles: II. One Model, Many Inputs (the list only: the copy jobs
@@ -164,8 +176,10 @@ Rationale: one model keeps translation, routing and deploys testable and the sam
 
 ### III. Safe, Reversible Deploys
 
-- A deploy MUST NOT use a floating tag. Tags resolve to `repo@sha256:...` on every deploy, and
-  every deploy is a new Nomad job version.
+- A deploy MUST NOT use a floating tag. Tags resolve to `repo@sha256:...` on every deploy. A
+  deploy that changes the job is a new Nomad job version, and it MUST replace the copies of only
+  the services whose definition or secret values it changes; the others keep running untouched.
+  A deploy that changes nothing makes no new version and is recorded against the live one.
 - The update strategy MUST be health-checked with `AutoRevert: true`. Every service that
   receives traffic MUST have a health check.
 - Env and secrets are declarative: each deploy fully replaces them. Values are never merged with
@@ -290,4 +304,4 @@ Rationale: the maintainer is learning Go; code must be easy to read, change and 
   section, or materially expands one; PATCH clarifies wording.
 - Reviews check compliance with this document; the plan's Constitution Check is the first gate.
 
-**Version**: 1.2.3 | **Ratified**: 2026-09-30 | **Last Amended**: 2026-11-23
+**Version**: 1.3.0 | **Ratified**: 2026-09-30 | **Last Amended**: 2026-11-29

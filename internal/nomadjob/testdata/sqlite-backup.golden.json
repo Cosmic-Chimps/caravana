@@ -458,7 +458,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "22bce79094c1fa9f"
+        },
         "Services": [
           {
             "Name": "fhodor-web",
@@ -583,8 +586,7 @@
     "Reschedule": null,
     "Migrate": null,
     "Meta": {
-      "caravana.app": "fhodor",
-      "caravana.deployment": "d1"
+      "caravana.app": "fhodor"
     },
     "UI": null,
     "Stop": null,

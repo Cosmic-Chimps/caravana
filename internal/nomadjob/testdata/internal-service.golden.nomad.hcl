@@ -7,7 +7,6 @@ job "api" {
   datacenters = ["*"]
   meta = {
     "caravana.app" = "api"
-    "caravana.deployment" = "d1"
   }
   update {
     max_parallel = 1
@@ -21,6 +20,10 @@ job "api" {
   group "grpc" {
     count = 1
     shutdown_delay = "5s"
+    meta = {
+      "caravana.deployment" = "d1"
+      "caravana.spec" = "64e0510449bc1788"
+    }
     update {
       canary = 1
     }

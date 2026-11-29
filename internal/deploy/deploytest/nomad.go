@@ -7,6 +7,11 @@
 // Like Nomad, registering a newer version cancels every older rollout that
 // hasn't ended.
 //
+// Like Nomad, registering a job identical to its latest version makes no new
+// version (the answer carries that version's modify index), and a version
+// becomes Stable when a rollout read hands out a successful state for it (or
+// SetStable says so).
+//
 // Allocations ("copies") are scripted too: SetCopies(jobID, stubs...) replaces a
 // job's allocations and moves the allocations index, which blocking queries on
 // GET /v1/allocations wait on.
@@ -57,6 +62,7 @@
 package deploytest
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -364,6 +370,7 @@ func (n *Nomad) store(job *api.Job) *api.Job {
 	if j.Stop == nil {
 		j.Stop = new(false)
 	}
+	j.Stable = new(false) // a new version isn't stable until its rollout succeeds
 	n.jobs[*j.ID] = append(versions, &j)
 	n.emitJob(*j.ID, "JobRegistered")
 	return &j
@@ -495,6 +502,18 @@ func (n *Nomad) register(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	n.registrations++
+	// Like Nomad, a job identical to the latest version makes no new version:
+	// the answer carries the existing job's ModifyIndex (nomad/job_endpoint.go),
+	// which a Stable flag set since has moved past the version's JobModifyIndex.
+	if versions := n.jobs[*req.Job.ID]; len(versions) > 0 && sameSpec(versions[len(versions)-1], req.Job) {
+		n.writeJSON(w, api.JobRegisterResponse{
+			EvalID:         fmt.Sprintf("eval-%d", n.index),
+			JobModifyIndex: *versions[len(versions)-1].ModifyIndex,
+			Warnings:       n.warnings,
+		})
+		return
+	}
 	j := n.store(req.Job)
 	n.cancelOlder(*j.ID, *j.Version)
 	if states, ok := n.scripts[*j.ID][*j.Version]; ok || len(n.defaultStates) > 0 {
@@ -505,7 +524,6 @@ func (n *Nomad) register(w http.ResponseWriter, r *http.Request) {
 			n.emitDeployment(*j.ID, *j.Version, states[0].Status)
 		}
 	}
-	n.registrations++
 	if f := n.onRegister[*j.ID]; f != nil {
 		go f(j) // blocks on n.mu until this handler returns
 	} else {
@@ -521,6 +539,54 @@ func (n *Nomad) register(w http.ResponseWriter, r *http.Request) {
 		JobModifyIndex: *j.JobModifyIndex,
 		Warnings:       n.warnings,
 	})
+}
+
+// sameSpec says two jobs are the same job as Nomad sees it: equal once the
+// fields Nomad itself sets (version, indexes, submit time, stability, status)
+// are left out. A nil Stop is false. Neither job is modified.
+func sameSpec(a, b *api.Job) bool {
+	norm := func(j *api.Job) []byte {
+		c := *j
+		c.Version, c.JobModifyIndex, c.ModifyIndex, c.CreateIndex = nil, nil, nil, nil
+		c.SubmitTime, c.Stable, c.Status, c.StatusDescription = nil, nil, nil, nil
+		if c.Stop == nil {
+			c.Stop = new(false)
+		}
+		data, err := json.Marshal(&c)
+		if err != nil {
+			return nil
+		}
+		return data
+	}
+	x, y := norm(a), norm(b)
+	return x != nil && bytes.Equal(x, y)
+}
+
+// Versions counts the stored versions of jobID.
+func (n *Nomad) Versions(jobID string) int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return len(n.jobs[jobID])
+}
+
+// SetStable marks version of jobID Stable, as Nomad does once its rollout
+// succeeds (and bumps its modify index, as Nomad does). It does nothing for a
+// version the fake doesn't have.
+func (n *Nomad) SetStable(jobID string, version uint64) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.markStable(jobID, version)
+}
+
+// markStable is SetStable with n.mu held.
+func (n *Nomad) markStable(jobID string, version uint64) {
+	versions := n.jobs[jobID]
+	if version >= uint64(len(versions)) || *versions[version].Stable {
+		return
+	}
+	n.index++
+	versions[version].Stable = new(true)
+	versions[version].ModifyIndex = new(n.index)
 }
 
 // JobInfoRequests counts the job reads (GET /v1/job/{id}) answered so far.
@@ -741,6 +807,9 @@ func (n *Nomad) deployments(w http.ResponseWriter, id string) {
 		d.ID = id + "-deployment-" + strconv.FormatUint(v, 10)
 		d.JobID = id
 		d.JobVersion = v
+		if d.Status == api.DeploymentStatusSuccessful {
+			n.markStable(id, v)
+		}
 		out = append(out, &d)
 	}
 	n.writeJSON(w, out)

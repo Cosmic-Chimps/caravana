@@ -359,8 +359,8 @@ func (g *gate) projectsPromoteStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if image := job.TaskGroups[0].Tasks[0].Config["image"]; image != stagingV2.Digests["web"] || job.Meta["caravana.deployment"] != promoted.ID {
-		t.Errorf("Nomad runs %v for deployment %s, want %s for %s", image, job.Meta["caravana.deployment"], stagingV2.Digests["web"], promoted.ID)
+	if image := job.TaskGroups[0].Tasks[0].Config["image"]; image != stagingV2.Digests["web"] || groupMarker(job, "web") != promoted.ID {
+		t.Errorf("Nomad runs %v for deployment %s, want %s for %s", image, groupMarker(job, "web"), stagingV2.Digests["web"], promoted.ID)
 	}
 	if env := g.taskEnv(t, prodID, "web"); env["FOO"] != "production" {
 		t.Errorf("production's FOO = %q after the promotion, want production (env is the target's own)", env["FOO"])

@@ -193,7 +193,10 @@
             "CNI": null
           }
         ],
-        "Meta": null,
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "64e0510449bc1788"
+        },
         "Services": [
           {
             "Name": "api-grpc",
@@ -306,8 +309,7 @@
     "Reschedule": null,
     "Migrate": null,
     "Meta": {
-      "caravana.app": "api",
-      "caravana.deployment": "d1"
+      "caravana.app": "api"
     },
     "UI": null,
     "Stop": null,

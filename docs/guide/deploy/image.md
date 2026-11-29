@@ -64,8 +64,8 @@ The app keeps the image you typed. There are three ways to move to a new version
   token. See [From CI](ci.md).
 - **From the API.** Send the new image in a deploy request. See [The HTTP API](../reference/api.md).
 
-Each deploy is a new version of the app, and the previous version keeps serving until the new copies pass their health
-check. [How a deploy works](rollback.md) has the details.
+A deploy that changes something is a new version of the app, and the previous version keeps serving until the new copies
+pass their health check. [How a deploy works](rollback.md) has the details.
 
 ## When the image is missing or private
 

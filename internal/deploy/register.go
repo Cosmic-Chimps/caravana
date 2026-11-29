@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,9 +15,10 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 )
 
-// metaDeployment is the job meta key the translator sets to the deployment
-// ID. It is how Caravana recognizes its own jobs and job versions.
-const metaDeployment = "caravana.deployment"
+// metaDeployment is the meta key that carries a deployment ID. Since the
+// marker moved to the task groups (nomadjob.MetaDeployment) only jobs
+// registered before that carry it on the job itself; both count as Caravana's.
+const metaDeployment = nomadjob.MetaDeployment
 
 // Registered is what Register returns once Nomad has accepted the job.
 type Registered struct {
@@ -30,6 +32,14 @@ type Registered struct {
 	// Unscaled services are not in it. The service stores them, so the app's
 	// status counts the copies the service has now.
 	Counts map[string]int
+	// Markers is the deployment ID each service's group was registered with:
+	// this deployment's for a group that changed, the live group's for one
+	// that didn't. The service records it with the deployment, so an export
+	// of it carries the same markers.
+	Markers map[string]string
+	// Unchanged says Nomad took the job as it already was and made no new
+	// version: nothing changed, and JobVersion is the live version.
+	Unchanged bool
 }
 
 // Register translates the app and registers it as a new version of its Nomad
@@ -39,34 +49,53 @@ type Registered struct {
 // its starting count. Every deploy path goes through here, so a deploy, a
 // redeploy, a rollback, a promotion and a webhook all keep the count.
 //
-// An existing job that isn't stopped must be Caravana's: its deployment meta
-// must be a deployment owns recognizes, or Register
-// fails with ErrJobConflict and registers nothing (R7). The write enforces
-// the job's modify index, so a change between the check and the write fails
-// too, instead of being overwritten.
+// An existing job that isn't stopped must be Caravana's: one of its deployment
+// markers (the job's, for jobs from before the markers moved to the groups, or
+// a group's) must be a deployment owns recognizes, or Register fails with
+// ErrJobConflict and registers nothing (R7). The write enforces the job's
+// modify index, so a change between the check and the write fails too, instead
+// of being overwritten.
+//
+// A deploy rolls only the services that changed. Each group carries the ID of
+// the deployment that last changed it: this deployment's when its translated
+// spec differs from the live group's (a group without the spec hash, from
+// before, counts as changed), when its secret values changed (changed names
+// those services) or when the live job can't be trusted to be running the
+// version it says (forced, below); the live group's ID otherwise. Nomad
+// compares the groups' meta, so a group with its old marker keeps its copies.
+// A deploy that changes nothing makes no new version (Registered.Unchanged).
+//
+// forced: no live job, a stopped one, or a live version that isn't Stable and
+// has no rollout going (it failed, or was reverted away from): then nothing
+// says its copies match its spec, so every group rolls.
 //
 // private is the set of registry hosts Caravana holds credentials for (as for
 // nomadjob.Translate): a service whose image comes from one pulls with them,
 // and gets its pull-credentials variable written before the job is.
 func (d *Deployer) Register(ctx context.Context, a app.App, dep app.Deployment,
-	owns func(ctx context.Context, deploymentID string) (bool, error), private map[string]bool) (Registered, error) {
+	owns func(ctx context.Context, deploymentID string) (bool, error), private map[string]bool,
+	changed map[string]bool) (Registered, error) {
 	var modifyIndex uint64 // 0 with EnforceIndex means "only if the job is new"
+	forced := true
 	current, _, err := d.nomad.Jobs().Info(a.ID, (&api.QueryOptions{}).WithContext(ctx))
 	switch {
 	case statusOf(err) == http.StatusNotFound:
+		current = nil
 	case err != nil:
 		return Registered{}, d.callError("read job "+a.ID, err)
 	default:
-		if current.Stop == nil || !*current.Stop {
-			ours := false
-			if id := current.Meta[metaDeployment]; id != "" {
-				if ours, err = owns(ctx, id); err != nil {
-					return Registered{}, fmt.Errorf("check who owns job %q: %w", a.ID, err)
-				}
+		stopped := current.Stop != nil && *current.Stop
+		if !stopped {
+			ours, err := ownedBy(ctx, current, owns)
+			if err != nil {
+				return Registered{}, fmt.Errorf("check who owns job %q: %w", a.ID, err)
 			}
 			if !ours {
 				return Registered{}, fmt.Errorf("%w: Nomad already runs a job %q that Caravana didn't create; stop it, or deploy under another app ID",
 					ErrJobConflict, a.ID)
+			}
+			if forced, err = d.mustRoll(ctx, current); err != nil {
+				return Registered{}, err
 			}
 		}
 		if current.JobModifyIndex != nil {
@@ -80,6 +109,8 @@ func (d *Deployer) Register(ctx context.Context, a app.App, dep app.Deployment,
 	if err != nil {
 		return Registered{}, fmt.Errorf("translate %q: %w", a.ID, err)
 	}
+	markers := groupMarkers(res.Job, current, dep.ID, forced, changed)
+	nomadjob.WithMarkers(res.Job, markers)
 
 	// A published port needs a server that can open it (spec 041): ask first,
 	// so a refusal creates nothing.
@@ -113,31 +144,177 @@ func (d *Deployer) Register(ctx context.Context, a app.App, dep app.Deployment,
 		return Registered{}, d.registerError(a.ID, err)
 	}
 
-	out := Registered{Warnings: res.Warnings, Counts: counts}
+	out := Registered{Warnings: res.Warnings, Counts: counts, Markers: markers}
 	if w := strings.TrimSpace(resp.Warnings); w != "" {
 		out.Warnings = append(out.Warnings, app.Warning{Message: "nomad: " + w})
 	}
-	out.JobVersion = d.versionAfterRegister(ctx, a.ID, dep.ID)
+	out.JobVersion, out.Unchanged = d.versionAfterRegister(ctx, a.ID, resp.JobModifyIndex, current)
 	return out, nil
 }
 
-// versionAfterRegister reads back the version Nomad gave this deployment,
-// with a few retries. nil means it couldn't: the job is accepted anyway.
-func (d *Deployer) versionAfterRegister(ctx context.Context, appID, deploymentID string) *uint64 {
+// ownedBy says whether one of job's deployment markers is a deployment owns
+// recognizes. The job's own marker is from before the markers moved to the
+// groups; every group's is checked too.
+func ownedBy(ctx context.Context, job *api.Job, owns func(ctx context.Context, deploymentID string) (bool, error)) (bool, error) {
+	for _, id := range jobMarkers(job) {
+		ours, err := owns(ctx, id)
+		if err != nil || ours {
+			return ours, err
+		}
+	}
+	return false, nil
+}
+
+// jobMarkers lists the distinct, non-empty deployment markers of job: the
+// job's own (jobs from before the markers moved) and every group's.
+func jobMarkers(job *api.Job) []string {
+	var ids []string
+	add := func(id string) {
+		if id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	add(job.Meta[metaDeployment])
+	for _, g := range job.TaskGroups {
+		add(g.Meta[metaDeployment])
+	}
+	return ids
+}
+
+// statusInitializing is Nomad's status of a rollout that is starting; the api
+// package doesn't export it.
+const statusInitializing = "initializing"
+
+// mustRoll says every group of the live job has to roll with this deploy,
+// whether or not its spec changed: its latest rollout didn't end well, so its
+// copies may not match its spec. A Stable version ended well. One that isn't
+// stable is trusted only while its own rollout is still going. Nomad keeps
+// no rollout for a version it garbage collected, which also reads as "can't
+// tell", the safe side.
+func (d *Deployer) mustRoll(ctx context.Context, live *api.Job) (bool, error) {
+	if live.Stable != nil && *live.Stable {
+		return false, nil
+	}
+	latest, _, err := d.nomad.Jobs().LatestDeployment(*live.ID, (&api.QueryOptions{}).WithContext(ctx))
+	if err != nil && statusOf(err) != http.StatusNotFound {
+		return false, d.callError("read the rollout of job "+*live.ID, err)
+	}
+	if latest == nil || live.Version == nil || latest.JobVersion != *live.Version {
+		return true, nil
+	}
+	switch latest.Status {
+	case api.DeploymentStatusRunning, api.DeploymentStatusPending, api.DeploymentStatusPaused,
+		api.DeploymentStatusBlocked, api.DeploymentStatusUnblocking, statusInitializing:
+		return false, nil
+	}
+	return true, nil
+}
+
+// groupMarkers is the deployment marker for each of job's (just translated)
+// groups, by service name: depID for a group that changed, the live group's
+// own for one that didn't (see Register).
+func groupMarkers(job, live *api.Job, depID string, forced bool, changed map[string]bool) map[string]string {
+	liveGroups := map[string]*api.TaskGroup{}
+	if live != nil {
+		for _, g := range live.TaskGroups {
+			liveGroups[*g.Name] = g
+		}
+	}
+	markers := make(map[string]string, len(job.TaskGroups))
+	for _, g := range job.TaskGroups {
+		name := *g.Name
+		old, existed := liveGroups[name]
+		same := existed && old.Meta[nomadjob.MetaSpec] != "" && old.Meta[nomadjob.MetaSpec] == g.Meta[nomadjob.MetaSpec]
+		if forced || changed[name] || !same || old.Meta[metaDeployment] == "" {
+			markers[name] = depID
+			continue
+		}
+		markers[name] = old.Meta[metaDeployment]
+	}
+	return markers
+}
+
+// versionAfterRegister reads back the job version a register made, by the
+// modify index Nomad answered, with a few retries. Nomad answers a job that is
+// identical to the live one with the live job's modify index and makes no new
+// version: then no version has it and the live version (current) is the answer,
+// with unchanged true (also when the version found is the live one). A job
+// that was new always has its version, so a missing one is retried. nil means
+// the versions couldn't be read: the job is accepted anyway.
+func (d *Deployer) versionAfterRegister(ctx context.Context, appID string, jobModifyIndex uint64, current *api.Job) (version *uint64, unchanged bool) {
 	retries := d.Timing.withDefaults().VersionRetries
 	for attempt := 0; ; attempt++ {
-		v, found, err := d.FindVersion(ctx, appID, deploymentID)
-		if err == nil && found {
-			return &v
+		v, found, err := d.versionByIndex(ctx, appID, jobModifyIndex)
+		switch {
+		case err == nil && found:
+			return &v, current != nil && current.Version != nil && *current.Version == v
+		case err == nil && current != nil && current.Version != nil:
+			return new(*current.Version), true
 		}
 		if attempt >= len(retries) || !sleep(ctx, retries[attempt]) {
-			return nil
+			return nil, false
 		}
 	}
 }
 
-// FindVersion looks for the job version that carries deploymentID in its
-// meta. found is false when no version does.
+// versionByIndex finds the job version whose modify index is jobModifyIndex.
+func (d *Deployer) versionByIndex(ctx context.Context, appID string, jobModifyIndex uint64) (version uint64, found bool, err error) {
+	versions, _, _, err := d.nomad.Jobs().Versions(appID, false, (&api.QueryOptions{}).WithContext(ctx))
+	if statusOf(err) == http.StatusNotFound {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, d.callError("read versions of job "+appID, err)
+	}
+	for _, v := range versions {
+		if v.JobModifyIndex != nil && *v.JobModifyIndex == jobModifyIndex && v.Version != nil {
+			return *v.Version, true, nil
+		}
+	}
+	return 0, false, nil
+}
+
+// LiveJob is what UnchangedVersion's caller needs of the live job: its version,
+// whether that version is Stable, and each group's deployment marker by service.
+type LiveJob struct {
+	Version uint64
+	Stable  bool
+	// Markers is each group's MetaDeployment by group name; a job from before the
+	// markers moved to the groups has its job-level marker under "".
+	Markers map[string]string
+}
+
+// Live reads appID's job as it runs now. found is false when Nomad has no job,
+// or a stopped one.
+func (d *Deployer) Live(ctx context.Context, appID string) (live LiveJob, found bool, err error) {
+	job, _, err := d.nomad.Jobs().Info(appID, (&api.QueryOptions{}).WithContext(ctx))
+	if statusOf(err) == http.StatusNotFound {
+		return LiveJob{}, false, nil
+	}
+	if err != nil {
+		return LiveJob{}, false, d.callError("read job "+appID, err)
+	}
+	if (job.Stop != nil && *job.Stop) || job.Version == nil {
+		return LiveJob{}, false, nil
+	}
+	live = LiveJob{Version: *job.Version, Stable: job.Stable != nil && *job.Stable, Markers: map[string]string{}}
+	if id := job.Meta[metaDeployment]; id != "" {
+		live.Markers[""] = id
+	}
+	for _, g := range job.TaskGroups {
+		if g.Name != nil {
+			live.Markers[*g.Name] = g.Meta[metaDeployment]
+		}
+	}
+	return live, true, nil
+}
+
+// FindVersion looks for the job version deployment deploymentID registered:
+// the oldest version in which a group (or, for a job from before the markers
+// moved, the job) carries it. Later versions carry the markers of the groups
+// they didn't change, so the newest match would be a later deployment's
+// version. found is false when no version carries it: a deploy that changed
+// nothing has none.
 func (d *Deployer) FindVersion(ctx context.Context, appID, deploymentID string) (version uint64, found bool, err error) {
 	versions, _, _, err := d.nomad.Jobs().Versions(appID, false, (&api.QueryOptions{}).WithContext(ctx))
 	if statusOf(err) == http.StatusNotFound {
@@ -147,11 +324,14 @@ func (d *Deployer) FindVersion(ctx context.Context, appID, deploymentID string) 
 		return 0, false, d.callError("read versions of job "+appID, err)
 	}
 	for _, v := range versions {
-		if v.Meta[metaDeployment] == deploymentID && v.Version != nil {
-			return *v.Version, true, nil
+		if v.Version == nil || !slices.Contains(jobMarkers(v), deploymentID) {
+			continue
+		}
+		if !found || *v.Version < version {
+			version, found = *v.Version, true
 		}
 	}
-	return 0, false, nil
+	return version, found, nil
 }
 
 // registerError turns a failed register into one of our errors, with what

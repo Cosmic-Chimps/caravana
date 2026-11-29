@@ -1,0 +1,335 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/hashicorp/nomad/api"
+
+	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/app/apptest"
+	"github.com/cosmic-chimps/caravana/internal/deploy/deploytest"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
+)
+
+// threeServices is an app of three services: web and db with a port, worker
+// without. They share one image digest, which is enough: each group is its
+// own translation.
+func threeServices() (app.App, app.Deployment) {
+	a := whoami()
+	web := a.Services[0]
+	web.Domains = nil
+	web.Replicas = new(1)
+	db := web
+	db.Name = "db"
+	worker := web
+	worker.Name = "worker"
+	worker.Ports, worker.Health = nil, nil
+	a.Services = []app.Service{web, worker, db}
+	return a, app.Deployment{ID: "d1", Trigger: app.TriggerManual, Digests: map[string]string{
+		"web": apptest.WhoamiDigest, "worker": apptest.WhoamiDigest, "db": apptest.WhoamiDigest,
+	}}
+}
+
+// markersOf reads the deployment marker of each group of the live job.
+func markersOf(job *api.Job) map[string]string {
+	out := map[string]string{}
+	for _, g := range job.TaskGroups {
+		out[*g.Name] = g.Meta[nomadjob.MetaDeployment]
+	}
+	return out
+}
+
+func wantMarkers(t *testing.T, got map[string]string, want map[string]string) {
+	t.Helper()
+	for name, id := range want {
+		if got[name] != id {
+			t.Errorf("group %s carries %q, want %q (all: %v)", name, got[name], id, got)
+		}
+	}
+}
+
+func TestRegisterRollsOnlyWhatChanged(t *testing.T) {
+	ctx := context.Background()
+
+	// deployFirst registers d1 and makes its version Stable, as a successful rollout does.
+	deployFirst := func(t *testing.T, prepare ...func(a *app.App)) (*Deployer, *threeFixture) {
+		t.Helper()
+		d, _, nomad := newTestDeployer(t)
+		a, dep := threeServices()
+		for _, p := range prepare {
+			p(&a)
+		}
+		reg, err := d.Register(ctx, a, dep, ownsIDs(), nil, nil)
+		if err != nil {
+			t.Fatalf("first Register() = %v", err)
+		}
+		if reg.Unchanged {
+			t.Error("the first deploy is Unchanged")
+		}
+		wantMarkers(t, reg.Markers, map[string]string{"web": "d1", "worker": "d1", "db": "d1"})
+		wantMarkers(t, markersOf(nomad.Job("whoami")), map[string]string{"web": "d1", "worker": "d1", "db": "d1"})
+		nomad.SetStable("whoami", 0)
+		return d, &threeFixture{app: a, nomad: nomad}
+	}
+	second := func(f *threeFixture, mutate func(a *app.App)) (app.App, app.Deployment) {
+		a := f.app
+		a.Services = append([]app.Service(nil), a.Services...)
+		mutate(&a)
+		_, dep := threeServices()
+		dep.ID = "d2"
+		return a, dep
+	}
+
+	t.Run("one service changed", func(t *testing.T) {
+		d, f := deployFirst(t)
+		a, dep := second(f, func(a *app.App) { a.Services[1].Env = []app.EnvVar{{Name: "MODE", Value: "fast"}} })
+		reg, err := d.Register(ctx, a, dep, ownsIDs("d1"), nil, nil)
+		if err != nil {
+			t.Fatalf("Register() = %v", err)
+		}
+		want := map[string]string{"web": "d1", "worker": "d2", "db": "d1"}
+		wantMarkers(t, reg.Markers, want)
+		wantMarkers(t, markersOf(f.nomad.Job("whoami")), want)
+		if reg.Unchanged || reg.JobVersion == nil || *reg.JobVersion != 1 {
+			t.Errorf("Unchanged = %v, JobVersion = %v; want a new version 1", reg.Unchanged, reg.JobVersion)
+		}
+	})
+
+	t.Run("nothing changed", func(t *testing.T) {
+		d, f := deployFirst(t)
+		a, dep := second(f, func(a *app.App) {})
+		reg, err := d.Register(ctx, a, dep, ownsIDs("d1"), nil, nil)
+		if err != nil {
+			t.Fatalf("Register() = %v", err)
+		}
+		if !reg.Unchanged || reg.JobVersion == nil || *reg.JobVersion != 0 {
+			t.Errorf("Unchanged = %v, JobVersion = %v; want unchanged at the live version 0", reg.Unchanged, reg.JobVersion)
+		}
+		wantMarkers(t, reg.Markers, map[string]string{"web": "d1", "worker": "d1", "db": "d1"})
+		if f.nomad.Versions("whoami") != 1 {
+			t.Errorf("versions = %d, want 1: an identical deploy makes no version", f.nomad.Versions("whoami"))
+		}
+	})
+
+	t.Run("secret values changed", func(t *testing.T) {
+		d, f := deployFirst(t)
+		a, dep := second(f, func(a *app.App) {})
+		reg, err := d.Register(ctx, a, dep, ownsIDs("d1"), nil, map[string]bool{"web": true})
+		if err != nil {
+			t.Fatalf("Register() = %v", err)
+		}
+		want := map[string]string{"web": "d2", "worker": "d1", "db": "d1"}
+		wantMarkers(t, reg.Markers, want)
+		wantMarkers(t, markersOf(f.nomad.Job("whoami")), want)
+		if reg.Unchanged {
+			t.Error("a changed secret is Unchanged")
+		}
+	})
+
+	t.Run("a scale step keeps the marker", func(t *testing.T) {
+		// An autoscale step changes only the count (a new job version). The
+		// next deploy translates the count the group has now, so the spec is
+		// the same and the marker stays.
+		d, f := deployFirst(t, func(a *app.App) {
+			a.Services[0].Scale = &app.Scale{Min: 1, Max: 3, Target: app.ScaleTarget{CPU: 70}}
+		})
+		if v, found, err := d.Scale(ctx, "whoami", "web", 2, "load"); err != nil || !found || v != 1 {
+			t.Fatalf("Scale = %d, %v, %v; want version 1", v, found, err)
+		}
+		f.nomad.SetStable("whoami", 1)
+		a, dep := second(f, func(a *app.App) {})
+		reg, err := d.Register(ctx, a, dep, ownsIDs("d1"), nil, nil)
+		if err != nil {
+			t.Fatalf("Register() = %v", err)
+		}
+		wantMarkers(t, reg.Markers, map[string]string{"web": "d1", "worker": "d1", "db": "d1"})
+		// A new version (the canary count follows the count, which a scale step
+		// leaves alone), but the groups keep their markers, so no copy is replaced.
+		if reg.Unchanged || reg.JobVersion == nil || *reg.JobVersion != 2 || reg.Counts["web"] != 2 {
+			t.Errorf("Unchanged = %v, JobVersion = %v, counts %v; want version 2 with 2 copies",
+				reg.Unchanged, reg.JobVersion, reg.Counts)
+		}
+	})
+
+	t.Run("a failed live version rolls everything", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		a, dep := threeServices()
+		if _, err := d.Register(ctx, a, dep, ownsIDs(), nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		nomad.SetDeployment("whoami", 0, api.DeploymentStatusFailed)
+		dep.ID = "d2"
+		reg, err := d.Register(ctx, a, dep, ownsIDs("d1"), nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantMarkers(t, reg.Markers, map[string]string{"web": "d2", "worker": "d2", "db": "d2"})
+		if reg.Unchanged {
+			t.Error("a forced deploy is Unchanged")
+		}
+	})
+
+	t.Run("a running rollout doesn't force", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		a, dep := threeServices()
+		if _, err := d.Register(ctx, a, dep, ownsIDs(), nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		nomad.SetDeployment("whoami", 0, api.DeploymentStatusRunning)
+		a.Services = append([]app.Service(nil), a.Services...)
+		a.Services[2].Env = []app.EnvVar{{Name: "X", Value: "1"}}
+		dep.ID = "d2"
+		reg, err := d.Register(ctx, a, dep, ownsIDs("d1"), nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantMarkers(t, reg.Markers, map[string]string{"web": "d1", "worker": "d1", "db": "d2"})
+	})
+
+	t.Run("a stopped live job rolls everything", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		a, dep := threeServices()
+		if _, err := d.Register(ctx, a, dep, ownsIDs(), nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		nomad.SetStable("whoami", 0)
+		if err := d.StopApp(ctx, a.ID, nil, nil); err != nil {
+			t.Fatalf("StopApp: %v", err)
+		}
+		dep.ID = "d2"
+		reg, err := d.Register(ctx, a, dep, ownsIDs("d1"), nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantMarkers(t, reg.Markers, map[string]string{"web": "d2", "worker": "d2", "db": "d2"})
+	})
+}
+
+type threeFixture struct {
+	app   app.App
+	nomad *deploytest.Nomad
+}
+
+// A job registered before the markers moved to the groups has the marker on
+// the job and no spec hash on its groups: it is ours, and every group changes.
+func TestRegisterOverAJobFromBeforeGroupMarkers(t *testing.T) {
+	ctx := context.Background()
+	d, _, nomad := newTestDeployer(t)
+	a, dep := threeServices()
+
+	old := &api.Job{
+		ID: new("whoami"), Name: new("whoami"),
+		Meta: map[string]string{"caravana.app": "whoami", nomadjob.MetaDeployment: "d0"},
+		TaskGroups: []*api.TaskGroup{
+			{Name: new("web")}, {Name: new("worker")}, {Name: new("db")},
+		},
+	}
+	nomad.AddForeignJob(old)
+	nomad.SetStable("whoami", 0)
+
+	reg, err := d.Register(ctx, a, dep, ownsIDs("d0"), nil, nil)
+	if err != nil {
+		t.Fatalf("Register() = %v, want the job owned through its job-level marker", err)
+	}
+	wantMarkers(t, reg.Markers, map[string]string{"web": "d1", "worker": "d1", "db": "d1"})
+	if reg.Unchanged {
+		t.Error("a first change over an old job is Unchanged")
+	}
+}
+
+func TestOwnershipThroughAGroupMarker(t *testing.T) {
+	ctx := context.Background()
+	d, _, nomad := newTestDeployer(t)
+	a, dep := threeServices()
+	if _, err := d.Register(ctx, a, dep, ownsIDs(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Only the web group's marker is known: that is enough.
+	job := nomad.Job("whoami")
+	job.TaskGroups[1].Meta[nomadjob.MetaDeployment] = "someone-else"
+	job.TaskGroups[2].Meta[nomadjob.MetaDeployment] = "someone-else"
+	dep.ID = "d2"
+	if _, err := d.Register(ctx, a, dep, ownsIDs("d1"), nil, nil); err != nil {
+		t.Errorf("Register() = %v, want the job ours through the web group's marker", err)
+	}
+
+	// A job none of whose markers we own is refused, and Purge leaves it.
+	nomad.AddForeignJob(labJobWithGroups())
+	if _, err := d.Register(ctx, a, dep, ownsIDs("d1"), nil, nil); !errors.Is(err, ErrJobConflict) {
+		t.Errorf("Register over a foreign job = %v, want ErrJobConflict", err)
+	}
+	if err := d.Purge(ctx, "whoami", ownsIDs("d1")); err != nil || nomad.Purged("whoami") {
+		t.Errorf("Purge of a foreign job = %v, purged = %v; want it left alone", err, nomad.Purged("whoami"))
+	}
+}
+
+func labJobWithGroups() *api.Job {
+	return &api.Job{
+		ID: new("whoami"), Name: new("whoami"),
+		Meta:       map[string]string{"caravana.app": "whoami"},
+		TaskGroups: []*api.TaskGroup{{Name: new("web"), Meta: map[string]string{nomadjob.MetaDeployment: "lab-manual"}}},
+	}
+}
+
+func TestPurgeOwnedThroughAGroupMarker(t *testing.T) {
+	ctx := context.Background()
+	d, _, nomad := newTestDeployer(t)
+	a, dep := threeServices()
+	if _, err := d.Register(ctx, a, dep, ownsIDs(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Purge(ctx, "whoami", ownsIDs("d1")); err != nil || !nomad.Purged("whoami") {
+		t.Errorf("Purge = %v, purged = %v; want the job purged through a group marker", err, nomad.Purged("whoami"))
+	}
+}
+
+func TestFindVersionByGroupAndJobMarker(t *testing.T) {
+	ctx := context.Background()
+	d, _, nomad := newTestDeployer(t)
+
+	// Version 0: an old job with the marker on the job. Version 1 and 2: group markers.
+	nomad.AddForeignJob(&api.Job{ID: new("whoami"), Name: new("whoami"),
+		Meta:       map[string]string{nomadjob.MetaDeployment: "old"},
+		TaskGroups: []*api.TaskGroup{{Name: new("web")}}})
+	a, dep := threeServices()
+	nomad.SetStable("whoami", 0)
+	if _, err := d.Register(ctx, a, dep, ownsIDs("old"), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	nomad.SetStable("whoami", 1)
+	a.Services = append([]app.Service(nil), a.Services...)
+	a.Services[1].Env = []app.EnvVar{{Name: "A", Value: "1"}}
+	dep.ID = "d2"
+	if _, err := d.Register(ctx, a, dep, ownsIDs("old", "d1"), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, want := range map[string]uint64{"old": 0, "d1": 1, "d2": 2} {
+		if v, found, err := d.FindVersion(ctx, "whoami", id); err != nil || !found || v != want {
+			t.Errorf("FindVersion(%s) = %d, %v, %v; want %d", id, v, found, err, want)
+		}
+	}
+	if _, found, _ := d.FindVersion(ctx, "whoami", "nobody"); found {
+		t.Error("FindVersion found a deployment nobody carries")
+	}
+}
+
+func TestRolloutOutcomeOfAStableVersionWithoutARollout(t *testing.T) {
+	ctx := context.Background()
+	d, _, nomad := newTestDeployer(t)
+	a, dep := threeServices()
+	if _, err := d.Register(ctx, a, dep, ownsIDs(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, done, err := d.RolloutOutcome(ctx, "whoami", 0); err != nil || done {
+		t.Fatalf("RolloutOutcome with no rollout and no stable version = done %v, %v; want not done", done, err)
+	}
+	nomad.SetStable("whoami", 0)
+	out, done, err := d.RolloutOutcome(ctx, "whoami", 0)
+	if err != nil || !done || out.Result != OutcomeHealthy {
+		t.Errorf("RolloutOutcome of a stable version = %+v, done %v, %v; want healthy", out, done, err)
+	}
+}
