@@ -2706,6 +2706,11 @@ app no longer restarts the others. Migration 0052, API 0.74.0, no new module, no
   mid-rollout still ends healthy) and the changed `same-payload`, `broken-reverts` and `webhook-redeploy` (the webhook's deploy of the
   same images during the first rollout now follows that version, or supersedes it when Nomad hadn't started the rollout yet) passed in
   the lab on 2026-11-29 (22 min with `deploy`, `webhook-unchanged`, `missing-tag` and `rollback-export`; `deploy-one-service` 689 s).
+  Its part 6 (cache 1 → 3 → 2 copies: the version that only lowered a count ends Stable, as Nomad's reconciler makes a deployment
+  for in-place updates, and a later change to web replaces web alone) passed the same day (`deploy-one-service` 730 s, with
+  `app-actions`, `secret-references`, `deploy-from-ci`, `previews` and `placement`), and the whole `TestConsoleLab` passed (48 steps,
+  36 min). A running deployment no version carries follows the live version when the live job is Stable and every marker names an
+  earlier deployment of the app (`service.unchangedVersion`, `deploy.Live`); a deploy that replaced no copy draws no Monitoring marker.
 
 The documentation site (branch `docs-site`, 2026-11-26): the user guide is the Markdown under `docs/` (new
 pages in `docs/guide/`, the per-feature docs in `docs/*.md`), published to GitHub Pages
