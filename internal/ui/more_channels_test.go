@@ -245,7 +245,7 @@ func TestSettingsMoreChannelKinds(t *testing.T) {
 		if f.Values.Get("url") != "" {
 			t.Errorf("the Teams URL field holds %q, want it empty", f.Values.Get("url"))
 		}
-		if !strings.Contains(text(page), "Leave empty to keep it.") {
+		if !strings.Contains(text(page), "A URL is set: leave it empty to keep it.") {
 			t.Error("the Teams edit form lacks the keep hint")
 		}
 		resp, body := e.submit(t, f, url.Values{"name": {"team renamed"}, "events": {"problems"}})

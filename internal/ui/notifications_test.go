@@ -362,7 +362,7 @@ func TestSettingsNotifications(t *testing.T) {
 		if got := notifyEditForm(t, page, slackID).Values.Get("url"); got != "" {
 			t.Errorf("the Slack edit form's URL field is %q, want empty: the URL is a secret", got)
 		}
-		if !strings.Contains(text(page), "Leave empty to keep it.") {
+		if !strings.Contains(text(page), "A URL is set: leave it empty to keep it.") {
 			t.Error("the Slack edit form lacks its hint")
 		}
 
