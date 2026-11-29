@@ -10,6 +10,70 @@ released sections only. `tools/release.sh unreleased` shows what the next releas
 Each section has the changes that matter to a user, in this order and only as needed: Added,
 Changed, Fixed, Security, then **Upgrade** when an upgrade needs more than rerunning the installer.
 
+## 0.23.4 - 2026-11-29
+
+### Added
+- **Browse and download the files inside a running copy.** Each copy on the Running tab has a **Files** link next
+  to Terminal. It lists the folders Nomad keeps for the copy (`alloc` with `data`, `logs` and `tmp`, and one
+  folder per task with `local` and `tmp`, where a service's own files are), shows a text file up to 512 KB on the
+  page and downloads any file. The container's own files and its volumes are not in that directory: the page says
+  so and points to the Terminal. A task's `secrets` and `private` folders are never listed or read, and links are
+  never followed (Nomad itself follows a relative link into `secrets`). Viewing or
+  downloading a file is recorded in the audit log (`read a file`, with the copy, the path and whether it was a view or a download, never the content; a listing isn't, nor the page of a file too large to show). It
+  needs the maintain role, like Run a command. The API has `listCopyFiles` and `downloadCopyFile` (0.69.0). It
+  needs no policy change: the policy has had `read-fs` since volume backups.
+- **Four more kinds of notification channel**: Microsoft Teams (a Workflows webhook), Mattermost (an
+  incoming webhook), Gotify and Pushover, beside ntfy, Slack, Discord, webhook, email and Telegram. They
+  use the same queue, retries, delivery history, Send a test, Pause, Edit and Remove. Gotify and Pushover
+  have a priority for what needs you (the calm messages are sent quieter); tokens and keys are kept in
+  Nomad's secret store and never shown again.
+- **Server load alerts**: a server whose CPU or memory stays at or above 90 % for 10 minutes is now an
+  item on the needs-you list (`server_cpu_high`, `server_memory_high`, a warning, one per server), told to
+  your channels as "opened" and "resolved" like the disk. The limits (50 to 99 %) are set in Settings ›
+  Notifications › Server load, or with `PUT /v1/alerts/settings`.
+- **Apps of one project and environment reach each other by name.** Every service with ports answers
+  to `<app>-<service>` for the other apps of its environment, and to `<app>` when it is the app's only
+  service with ports: the PostgreSQL template installed as `postgres` is reached at
+  `postgres-postgres:5432`, and a lone Postgres service in an app named `postgres` at `postgres:5432`. A name two
+  services claim answers to neither, and says so. Configure's Overview, the Running tab, the template's
+  installed notice and `getApp`'s `addresses` say where each service answers.
+- **A remote command line for CI and scripts.** `caravana apps`, `app`, `deploy`, `redeploy`, `wait`, `logs`,
+  `promote` and `status` call the API with a token (`CARAVANA_URL` and `CARAVANA_TOKEN`), so a Bitbucket
+  Pipelines or GitLab CI job can run `caravana deploy web --image web=ghcr.io/acme/web:$COMMIT --wait` and fail
+  when the deployment does not become healthy. A deploy sends the CI run's commit, branch and link, from the
+  variables of GitHub Actions, GitLab CI or Bitbucket Pipelines. See [The remote CLI](docs/cli.md).
+
+### Changed
+- **A health check refused because the app listens only on localhost now says so.** Dev servers (Vite, Astro,
+  Next dev, Flask's default) listen on 127.0.0.1, which a copy's health check can't reach, so the deploy failed
+  with only Nomad's "unhealthy allocations". When a rollout fails and the service's check last got a refused
+  connection, the deployment's error adds: "The app refused connections on port 8080: it may be listening only on
+  localhost, or not listening yet. Make it listen on 0.0.0.0", naming a start flag for the common dev servers
+  (`vite --host`, `next dev -H 0.0.0.0`, `flask run --host=0.0.0.0`) and `HOST=0.0.0.0` for servers that read
+  it. The console draws that advice on its own line after Nomad's words. The Running tab marks such an unhealthy
+  copy "refused connections" and says the same under the table, and the API's copies have `refusedConnections`
+  (0.73.0).
+- **The template catalog built into Caravana is now catalog 2026.11.28.** A new install lists Continuwuity,
+  Frunchy, PeerTube and Wazuh before its first catalog check, and the PostgreSQL and Adminer notes give the
+  address other apps of the same environment reach the database at (`postgres-postgres:5432`), instead of
+  saying they can't reach it by name.
+
+### Fixed
+- **Following an app's logs no longer shows its output again when the follow starts.**
+  `GET /v1/apps/{id}/logs?follow=true` sent the copy's whole newest log file a second time, as new lines,
+  right after the tail; now only what the copy writes after that arrives. For the same reason, turning
+  Live on in Logs and Requests no longer reads each copy's (and Traefik's) newest log file through first.
+- **An app checked over TCP can be deployed back as it reads.** `getApp` left out a service's empty health
+  check (`"health": {}`, which Compose gives a service with ports and no health check in the overlay), so sending the app back
+  with a new image, as `caravana mcp`'s `deploy_image` and CI scripts do, was refused for want of a health check.
+- A service named `alloc` is refused when the app is saved, naming `services[i].name` (`services.alloc.name` in a
+  Compose file). Nomad keeps the folder a copy's tasks share under that name and refused the job only at the deploy. API 0.69.1 (text only).
+
+### Upgrade
+- Every app gets the names sidecar and its internal registration at its next deploy: redeploy both apps
+  of a pair before they reach each other by name. The sidecar reserves 16 MB and 20 MHz per group, now in
+  one-service apps too.
+
 ## 0.23.3 - 2026-11-27
 
 ### Added
