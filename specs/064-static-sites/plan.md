@@ -134,6 +134,10 @@ start while Caravana is down); no image is built.
 - R2 The rclone image has `sha256sum` and `tar -xzf` (BusyBox), and the prestart task's non-zero exit fails the copy so the rollout
   reverts.
 - R3 A copy restarted (`alloc restart`) while Caravana is stopped runs the prestart task again and serves.
+- R4 The lab's reach: the gate's bucket (`gate-s3`, bridge, static port 9000) is at the node's address, which the copies reach and the
+  Mac, where the in-process Caravana runs, does not (Lima forwards only sockets the guest listens on, and Nomad's port mapping is a
+  DNAT rule). The lab gives the in-process Caravana an S3 transport whose dialer sends the node's `:9000` to a port Lima forwards
+  (a small host-network forwarder job, or the bucket job on host networking), keeping the signed Host header as it is. Test only.
 
 ## Constitution check
 
@@ -154,7 +158,7 @@ start while Caravana is down); no image is built.
 
 - **A** Model and pure parts: `internal/site`, `app.Site` + validation + `ImagesOnlyChange`, `nomadjob` (helper task, script,
   `StaticImage`/`DefaultStaticImage`, `HelperImages`, goldens `site*`, HCL export), constitution 1.3.1.
-- **B** Flow: `deploy` (site variable, bucket operations), `service` (`DeploySite`, upload hook, rollback check, promotion and copy,
+- **B** Flow: `deploy` (site variable), `service` (bucket operations over `internal/s3`, `DeploySite`, upload hook, rollback check, promotion and copy,
   prune and delete, destination usage), API route and openapi 0.75.0 with the scope, access and audit tables, CLI.
 - **C** Console: New app tab, upload form, history line, Configure; designer pass.
 - **D** Lab: gate step `static-site`, console step `console-static-site`; caravana-action `site:`; changelog note; CLAUDE.md; docs via
