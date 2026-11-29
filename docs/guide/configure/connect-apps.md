@@ -114,7 +114,8 @@ and the one that calls, before they reach each other by name.
 Every service with a port registers its address in Nomad under its names. Every group of every app has a small
 helper task, `names`, that rewrites the group's `/etc/hosts` from that list and keeps it up to date. It reserves
 16 MB of memory and 20 MHz of CPU per group, in apps with one service too. You can see it as a task in an app's
-exported jobspec.
+exported jobspec. A service you add to an app answers to its name for the app's other services at once; they need no
+deploy.
 
 ## Next
 

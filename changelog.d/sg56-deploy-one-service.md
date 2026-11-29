@@ -2,10 +2,11 @@
 - **A deploy replaces only the copies of the services it changes.** Before, every deploy restarted every service of the
   app, so saving one service of a three-service app stopped and started a database that had nothing to do with it. Now a
   service is replaced when its definition (image, settings, health check, domains, files…) or the values of its secrets
-  change, and the others keep running untouched. Adding or removing a service replaces that service alone, except when an
-  app goes between one service with a port and two (the service that had the port is replaced too, since it stops or
-  starts answering to the app's name across its environment), and removing a service also replaces the app's services
-  that have a volume (Nomad's scheduler can't update them in place while the removed service's copy is being stopped). A deploy while no good version runs (the last one failed)
+  change, and the others keep running untouched. Adding a service starts that service alone and removing one stops it
+  alone, except when an app goes between one service with a port and two (the service that had the port is replaced too,
+  since it stops or starts answering to the app's name across its environment), and removing a service also replaces the
+  app's services that have a volume, which stop and start again with a short gap (a limit of Nomad's scheduler with
+  volumes). A deploy while no good version runs (the last one failed)
   replaces every service. Changing
   a number of copies adds or stops copies without replacing the others, except going between one copy and two, which
   replaces that service once.
