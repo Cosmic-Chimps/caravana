@@ -44,7 +44,7 @@ var caravana = builder.PublishToCaravana("shop", s =>
     s.Environment = "production";
 });
 
-builder.AddProject<Projects.Shop_Web>("web")
+builder.AddDotnetProject("web", "../Shop.Web/Shop.Web.csproj")
     .WithExternalHttpEndpoints()
     .WithCaravanaDomain(caravana, "shop.example.com")
     .WithCaravanaHealthCheck(caravana, "/health");
@@ -56,7 +56,10 @@ You also need a container registry that `aspire deploy` can push to and Caravana
 to Caravana first (see [Private registries](registries.md)). The package's README has the complete example, the list of
 settings, and a GitHub Actions workflow that runs `aspire deploy`.
 
-The package needs .NET 10 and Aspire 13.6, and Caravana 0.9.0 or later. Its version number follows Aspire's.
+The package needs .NET 10 and Aspire 17.0, with the Aspire 17 CLI to run `aspire deploy`, and Caravana 0.9.0 or later.
+Its version number follows Aspire's: the 17.0.x packages are for Aspire 17.0, and the 13.6.x packages for Aspire 13.6,
+where the web project in the example is written `builder.AddProject<Projects.Shop_Web>("web")`. The README has the
+requirements of each line.
 
 ## What you can say about a resource
 
