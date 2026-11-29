@@ -10,6 +10,23 @@ released sections only. `tools/release.sh unreleased` shows what the next releas
 Each section has the changes that matter to a user, in this order and only as needed: Added,
 Changed, Fixed, Security, then **Upgrade** when an upgrade needs more than rerunning the installer.
 
+## 0.23.5 - 2026-11-29
+
+### Changed
+- **An app's image findings have their own Security tab.** The panel that was on the Deployments tab is now the
+  last tab of the app, shown only while the image scanner is installed, with the same mark and count as the tag on
+  the Apps list. Each history entry's vulnerability count and the needs-you links lead to it.
+
+### Fixed
+- **Backups to Google Cloud Storage work.** A backup destination at `storage.googleapis.com` failed every Test and
+  every backup with "SignatureDoesNotMatch" or "Forbidden", whatever the key's rights: Google rewrites a header after
+  rclone signs the request. Caravana now gives rclone its Google Cloud Storage settings for that endpoint. Other
+  S3-compatible destinations are unchanged.
+
+### Upgrade
+- After updating, open Settings › Backup storage and save each Google Cloud Storage destination once (the secret
+  key can stay empty), so the scheduled backup jobs already deployed get the new settings. Test works at once.
+
 ## 0.23.4 - 2026-11-29
 
 ### Added
