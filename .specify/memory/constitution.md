@@ -1,5 +1,16 @@
 <!--
 Sync Impact Report
+- Version change: 1.3.0 → 1.3.1 (2026-11-29, PATCH: II's list of helpers names the prestart task of feature 064,
+  static sites, CodeAlta task hb43, which its plan names; the rule itself is unchanged)
+- Modified principles: II. One Model, Many Inputs (the list only: the `caravana-site` prestart task of a
+  service that serves an uploaded static site, which fetches the site's archive from a backup destination
+  and unpacks it before the service starts)
+- Added sections: none
+- Removed sections: none
+- Templates: ✅ no change (plan, spec and tasks templates read this file); ✅ CLAUDE.md links here
+- Deferred TODOs: none
+
+Earlier report (1.3.0):
 - Version change: 1.2.3 → 1.3.0 (2026-11-29, MINOR: a MUST of III changes meaning, CodeAlta task sg56)
 - Modified principles: III. Safe, Reversible Deploys (the first bullet: "every deploy is a new Nomad
   job version" becomes "a deploy that changes the job is a new version, and it replaces the copies of
@@ -160,7 +171,8 @@ Rationale: the target user runs budget VMs; every extra moving part is a cost th
   the user's model. Caravana may add helper tasks to a service's group and helper jobs beside the
   app's job, each named in the feature's plan. Today these are the `names` prestart sidecar (009),
   the `caravana-volumes` prestart task (016), the `caravana-sqlite` and `caravana-upload`
-  poststart sidecars of a service with a `sqlite` backup (029), the backup and restore jobs
+  poststart sidecars of a service with a `sqlite` backup (029), the `caravana-site` prestart task of a
+  service that serves an uploaded static site (064), the backup and restore jobs
   `<app>_<service>_backup` and `<app>_<service>_restore` (010) with the copy jobs
   `<app>_<service>_copy-<id>` that copy a backup to another destination (052), the schedule run jobs
   `<app>_run-<id>` (022) and the build jobs `<app>_build-<id>` with each app's build cache, the host volume
@@ -304,4 +316,4 @@ Rationale: the maintainer is learning Go; code must be easy to read, change and 
   section, or materially expands one; PATCH clarifies wording.
 - Reviews check compliance with this document; the plan's Constitution Check is the first gate.
 
-**Version**: 1.3.0 | **Ratified**: 2026-09-30 | **Last Amended**: 2026-11-29
+**Version**: 1.3.1 | **Ratified**: 2026-09-30 | **Last Amended**: 2026-11-29
