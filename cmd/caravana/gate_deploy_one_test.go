@@ -304,11 +304,11 @@ func (s oneStep) addAndRemoveExtra(t *testing.T, cur *oneApp, before map[string]
 	// 7. A service with a port is added, then removed (task zk3k): the names sidecars read the
 	// app's own names from its Nomad Variable, so only extra starts, the others keep their
 	// copies (db's task isn't even restarted), and web resolves extra by name without being
-	// replaced. Once extra is removed, Caravana replaces no group and its name goes; cache and
-	// web keep their copies, but db's is replaced by Nomad: its scheduler finds a single-writer
-	// host volume unavailable while a copy on the node belongs to a group the new job no longer
-	// has (feasible.go, hostVolumeIsAvailable; lab, observed: the plan diff of db is None and
-	// still a create/destroy update), so db isn't checked there.
+	// replaced. Once extra is removed, Caravana replaces no group and its name goes; db, cache and
+	// web keep their copies, and db's task isn't restarted. extra stays in the job at count 0 for
+	// that deploy (task 423s): without its group, Nomad's scheduler finds db's single-writer host
+	// volume unavailable while extra's copy is on the node (feasible.go, hostVolumeIsAvailable)
+	// and replaces db's copy. The next deploy drops the group, again replacing nothing.
 	g := s.g
 	cacheCopies := max(cur.cacheCopies, 1)
 	dbStart, _ := s.startedAt(t, before["db"][0], "db")
@@ -335,9 +335,36 @@ func (s oneStep) addAndRemoveExtra(t *testing.T, cur *oneApp, before map[string]
 		t.Fatalf("extra removed: %s (%s), replacedServices %v; want healthy, replacing nothing", d.Status, d.Error, d.ReplacedServices)
 	}
 	without := s.settledWith(t, cacheCopies, false)
-	untouched(t, "extra removed", withExtra, without, "cache", "web")
-	s.explainIfMoved(t, withExtra, without, "cache", "web")
+	untouched(t, "extra removed", withExtra, without, "db", "cache", "web")
+	s.explainIfMoved(t, withExtra, without, "db", "cache", "web")
+	if start, disturbed := s.startedAt(t, without["db"][0], "db"); !start.Equal(dbStart) || disturbed != 0 {
+		t.Errorf("db's task started %v and was disturbed %d times after extra was removed, want it started %v and left alone", start, disturbed, dbStart)
+	}
 	waitFor(t, "extra's name to leave web's copy", 2*time.Minute, resolves(false))
+	job := s.stable(t)
+	if g := jobGroup(job, "extra"); g == nil || g.Count == nil || *g.Count != 0 {
+		t.Fatalf("right after extra's removal its group is %+v, want it kept at count 0", g)
+	}
+	// The next deploy (the same app again) drops the group and replaces nothing.
+	if d := s.deploy(t, *cur, 6*time.Minute); d.Status != "healthy" || len(replaced(t, d)) != 0 {
+		t.Fatalf("the deploy after extra's removal: %s (%s), replacedServices %v; want healthy, replacing nothing", d.Status, d.Error, d.ReplacedServices)
+	}
+	after := s.settledWith(t, cacheCopies, false)
+	untouched(t, "the deploy after extra's removal", without, after, "db", "cache", "web")
+	s.explainIfMoved(t, without, after, "db", "cache", "web")
+	if g := jobGroup(s.stable(t), "extra"); g != nil {
+		t.Errorf("a deploy after extra's removal its group is still there: %+v", g)
+	}
+}
+
+// jobGroup is job's task group called name, or nil.
+func jobGroup(job *api.Job, name string) *api.TaskGroup {
+	for _, g := range job.TaskGroups {
+		if g.Name != nil && *g.Name == name {
+			return g
+		}
+	}
+	return nil
 }
 
 // explainIfMoved logs every copy of the app, with its job version and what Nomad says about it,

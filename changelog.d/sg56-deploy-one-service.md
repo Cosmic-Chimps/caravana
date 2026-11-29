@@ -4,9 +4,7 @@
   service is replaced when its definition (image, settings, health check, domains, files…) or the values of its secrets
   change, and the others keep running untouched. Adding a service starts that service alone and removing one stops it
   alone, except when an app goes between one service with a port and two (the service that had the port is replaced too,
-  since it stops or starts answering to the app's name across its environment), and removing a service also replaces the
-  app's services that have a volume, which stop and start again with a short gap (a limit of Nomad's scheduler with
-  volumes). A deploy while no good version runs (the last one failed)
+  since it stops or starts answering to the app's name across its environment). A deploy while no good version runs (the last one failed)
   replaces every service. Changing
   a number of copies adds or stops copies without replacing the others, except going between one copy and two, which
   replaces that service once.

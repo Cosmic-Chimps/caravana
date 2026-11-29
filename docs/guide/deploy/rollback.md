@@ -26,11 +26,9 @@ earlier version.
 3. **Rolls out, for the services that changed.** A deploy replaces the copies of the services it changes, and only those. In
    an app of several services, the others keep running untouched: a deploy of the web service does not restart the database
    beside it. A service changes when its image, its settings or the values of its secrets change. Adding a service
-   starts that service alone, and removing one stops it alone; the others keep their copies, with two exceptions. When an
+   starts that service alone, and removing one stops it alone; the others keep their copies, with one exception. When an
    app goes between one service with a port and two, the service that had the port is replaced too, since it stops (or
-   starts) answering to the app's name for the other apps of its environment. And removing a service also replaces the
-   app's services that have a volume, which stop and start again, so they have a short gap (a limit of Nomad's scheduler
-   with volumes). A deploy after one that failed with no good version running replaces every service. The entry says which services it replaced (*Replaced the copies of weblate; the copies of postgres and valkey kept running*). The new copies start next to the
+   starts) answering to the app's name for the other apps of its environment. A deploy after one that failed with no good version running replaces every service. The entry says which services it replaced (*Replaced the copies of weblate; the copies of postgres and valkey kept running*). The new copies start next to the
    old ones. The old version keeps serving every request while the new one starts, and no traffic goes to a new copy until it
    passes its health check. Each new copy has 3 minutes to pass its checks and has to stay healthy for 10 seconds; a rollout
    that makes no progress for 10 minutes fails. When the whole new set is healthy, the old copies are stopped (after a few

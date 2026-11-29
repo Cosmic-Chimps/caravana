@@ -2589,9 +2589,13 @@ no new module, no policy change (a job's template lists its namespace's registra
   Since task zk3k the app's job reads its own names from the Nomad Variable `nomad/jobs/<app>` (`nomadjob.NamesVariablePath`, one
   item per service with ports: bare name = internal registration, guarded by `nomadVarExists`, lab-checked), so the template is the
   same whatever services the app has and adding or removing one replaces no other group (only the 1↔2 port-services edge moves the
-  lone service's `<app>` claim). Lab, observed: removing a service still replaces the app's groups with a volume, by Nomad: for a
+  lone service's `<app>` claim). Removing a service would still replace the app's groups with a volume, by Nomad: for a
   single-writer host volume its scheduler (`feasible.go`, `hostVolumeIsAvailable`) treats the volume as unavailable while a copy on the
-  node belongs to a group the new job no longer has, so the in-place update fails its fit check (plan diff None, create/destroy). `deploy.Register` writes it before the job (`ensureNamesVariable`: the new app's names plus the live
+  node belongs to a group the new job no longer has, so the in-place update fails its fit check (plan diff None, create/destroy; lab,
+  observed). So since task 423s `Register` keeps a removed group in the job at count 0 for one deploy (`keepRemovedGroups`: a copy
+  of the live group with its marker, no canaries, left out of `Markers`; the next deploy drops it, a live group at count 0 is
+  never kept and counts as absent for the markers and `JobOwnNames`); an export of that deployment lacks the count-0 group; `deploy-one-service` part 7 checks db's task untouched on removal
+  and the group dropped a deploy later (lab, 2026-11-29, 786 s). `deploy.Register` writes it before the job (`ensureNamesVariable`: the new app's names plus the live
   job's, so a reverted rollout still finds a removed service; dropped at the next deploy), `DeleteAppJobs` deletes it, the export
   header names it. A schedule run can't read the app's variable and keeps the names in its template (`ownInTemplate`). Own names
   are marked in `scratch` (`own:<name>`), so a service that is down still keeps another app's claim on its name out.

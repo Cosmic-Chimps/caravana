@@ -42,6 +42,16 @@ func markersOf(job *api.Job) map[string]string {
 	return out
 }
 
+// findGroup is job's group called name, or nil.
+func findGroup(job *api.Job, name string) *api.TaskGroup {
+	for _, g := range job.TaskGroups {
+		if *g.Name == name {
+			return g
+		}
+	}
+	return nil
+}
+
 func wantMarkers(t *testing.T, got map[string]string, want map[string]string) {
 	t.Helper()
 	for name, id := range want {
@@ -131,8 +141,16 @@ func TestRegisterRollsOnlyWhatChanged(t *testing.T) {
 			t.Fatalf("Register() = %v", err)
 		}
 		wantMarkers(t, reg.Markers, map[string]string{"web": "d1", "worker": "d1", "db": "d1"})
+		if _, named := reg.Markers["cache"]; named {
+			t.Errorf("Markers = %v, want cache, which only stops, left out", reg.Markers)
+		}
 		if got := f.nomad.Variable(namesPath); len(got) != 3 {
 			t.Errorf("names right after removing cache = %v, want cache still listed", got)
+		}
+		// Task 423s: cache stays in the job at count 0 for this deploy, so
+		// Nomad's volume check still finds its copies' group.
+		if g := findGroup(f.nomad.Job("whoami"), "cache"); g == nil || *g.Count != 0 || g.Meta[nomadjob.MetaDeployment] != "d2" {
+			t.Fatalf("cache right after its removal = %+v, want the group at count 0 with its marker d2", g)
 		}
 		f.nomad.SetStable("whoami", 2)
 		dep.ID = "d4"
@@ -142,6 +160,9 @@ func TestRegisterRollsOnlyWhatChanged(t *testing.T) {
 		if got := f.nomad.Variable(namesPath); len(got) != 2 || got["cache"] != "" {
 			t.Errorf("names a deploy later = %v, want web and db", got)
 		}
+		if g := findGroup(f.nomad.Job("whoami"), "cache"); g != nil {
+			t.Errorf("cache a deploy later = %+v, want the group gone", g)
+		}
 
 		// Deleting the app's jobs takes the list with them.
 		if err := d.DeleteAppJobs(ctx, "whoami"); err != nil {
@@ -149,6 +170,28 @@ func TestRegisterRollsOnlyWhatChanged(t *testing.T) {
 		}
 		if got := f.nomad.Variable(namesPath); got != nil {
 			t.Errorf("names after DeleteAppJobs = %v", got)
+		}
+	})
+
+	t.Run("a removed service added back", func(t *testing.T) {
+		// A group at count 0 runs nothing: the service added back under its
+		// name starts copies, so it carries this deployment's marker.
+		d, f := deployFirst(t)
+		a, dep := second(f, func(a *app.App) { a.Services = []app.Service{a.Services[0], a.Services[2]} })
+		delete(dep.Digests, "worker")
+		if _, err := d.Register(ctx, a, dep, ownsIDs("d1"), nil, nil); err != nil {
+			t.Fatalf("Register() = %v", err)
+		}
+		f.nomad.SetStable("whoami", 1)
+		a, dep = second(f, func(a *app.App) {})
+		dep.ID = "d3"
+		reg, err := d.Register(ctx, a, dep, ownsIDs("d1", "d2"), nil, nil)
+		if err != nil {
+			t.Fatalf("Register() = %v", err)
+		}
+		wantMarkers(t, reg.Markers, map[string]string{"web": "d1", "worker": "d3", "db": "d1"})
+		if g := findGroup(f.nomad.Job("whoami"), "worker"); g == nil || *g.Count != 1 {
+			t.Errorf("worker added back = %+v, want one copy", g)
 		}
 	})
 
@@ -386,5 +429,42 @@ func TestRolloutOutcomeOfAStableVersionWithoutARollout(t *testing.T) {
 	out, done, err := d.RolloutOutcome(ctx, "whoami", 0)
 	if err != nil || !done || out.Result != OutcomeHealthy {
 		t.Errorf("RolloutOutcome of a stable version = %+v, done %v, %v; want healthy", out, done, err)
+	}
+}
+
+func TestKeepRemovedGroups(t *testing.T) {
+	group := func(name string, count int, canary int) *api.TaskGroup {
+		return &api.TaskGroup{Name: new(name), Count: new(count),
+			Update: &api.UpdateStrategy{Canary: new(canary), AutoPromote: new(true), AutoRevert: new(true)},
+			Meta:   map[string]string{nomadjob.MetaDeployment: "d1"}}
+	}
+	live := &api.Job{ID: new("shop"), TaskGroups: []*api.TaskGroup{
+		group("web", 2, 2), group("extra", 3, 3), group("gone", 0, 0),
+	}}
+	job := &api.Job{ID: new("shop"), TaskGroups: []*api.TaskGroup{group("web", 2, 2)}}
+
+	kept := keepRemovedGroups(job, live)
+	if len(kept) != 1 || kept[0] != "extra" {
+		t.Fatalf("kept = %v, want [extra]: gone is at count 0 already", kept)
+	}
+	if len(job.TaskGroups) != 2 {
+		t.Fatalf("job has %d groups, want web and extra", len(job.TaskGroups))
+	}
+	extra := job.TaskGroups[1]
+	if *extra.Name != "extra" || *extra.Count != 0 || *extra.Update.Canary != 0 || *extra.Update.AutoPromote ||
+		!*extra.Update.AutoRevert || extra.Meta[nomadjob.MetaDeployment] != "d1" {
+		t.Errorf("extra = count %d, update %+v, meta %v; want count 0, no canary or auto-promote, its marker", *extra.Count, *extra.Update, extra.Meta)
+	}
+	if *live.TaskGroups[1].Count != 3 || *live.TaskGroups[1].Update.Canary != 3 {
+		t.Error("keepRemovedGroups changed the live job")
+	}
+
+	stopped := &api.Job{ID: new("shop"), Stop: new(true), TaskGroups: live.TaskGroups}
+	job = &api.Job{ID: new("shop"), TaskGroups: []*api.TaskGroup{group("web", 2, 2)}}
+	if kept := keepRemovedGroups(job, stopped); kept != nil || len(job.TaskGroups) != 1 {
+		t.Errorf("over a stopped job kept %v, want nothing: it has no copies", kept)
+	}
+	if kept := keepRemovedGroups(job, nil); kept != nil {
+		t.Errorf("with no live job kept %v", kept)
 	}
 }

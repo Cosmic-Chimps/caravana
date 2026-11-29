@@ -30,6 +30,10 @@ import (
 // markers are the deployment markers each group was registered with (the
 // deployment's Markers); nil, as for a deployment recorded before groups had
 // their own, gives every group dep.ID.
+//
+// A deployment that removed a service registered that service's group at
+// count 0 too (keepRemovedGroups), so its copies stop; the export, made from
+// the app's definition, has no such group.
 func (d *Deployer) Export(a app.App, dep app.Deployment, deployed time.Time, private map[string]bool,
 	markers map[string]string) ([]byte, error) {
 	res, err := nomadjob.Translate(a.WithoutSecretValues(), dep, d.settings, private)

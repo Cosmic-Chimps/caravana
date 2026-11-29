@@ -137,15 +137,16 @@ func OwnNames(a app.App) map[string]string {
 // JobOwnNames are the own names of a registered app job: each group that has
 // its internal registration. deploy.Register keeps them in the list beside the
 // new ones, so a rollout that fails and is reverted still finds the services
-// the deploy removed.
+// the deploy removed. A group at count 0 (a service removed by the deploy
+// before, kept in the job until this one) runs no copy and has no name.
 func JobOwnNames(job *api.Job) map[string]string {
 	names := map[string]string{}
 	if job == nil || job.ID == nil {
 		return names
 	}
 	for _, g := range job.TaskGroups {
-		if g.Name == nil {
-			continue
+		if g.Name == nil || (g.Count != nil && *g.Count == 0) {
+			continue // a removed service, kept at count 0 for a deploy: no copy, no name
 		}
 		reg := internalName(*job.ID, *g.Name)
 		for _, svc := range g.Services {

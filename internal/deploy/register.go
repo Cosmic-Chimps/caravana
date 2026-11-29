@@ -70,6 +70,9 @@ type Registered struct {
 // has no rollout going (it failed, or was reverted away from): then nothing
 // says its copies match its spec, so every group rolls.
 //
+// A service the deploy removes stays in the job for that deploy at count 0
+// (keepRemovedGroups), and goes at the next one.
+//
 // private is the set of registry hosts Caravana holds credentials for (as for
 // nomadjob.Translate): a service whose image comes from one pulls with them,
 // and gets its pull-credentials variable written before the job is.
@@ -112,6 +115,7 @@ func (d *Deployer) Register(ctx context.Context, a app.App, dep app.Deployment,
 	}
 	markers := groupMarkers(res.Job, current, dep.ID, forced, changed)
 	nomadjob.WithMarkers(res.Job, markers)
+	keepRemovedGroups(res.Job, current)
 
 	// A published port needs a server that can open it (spec 041): ask first,
 	// so a refusal creates nothing.
@@ -244,11 +248,16 @@ func (d *Deployer) mustRoll(ctx context.Context, live *api.Job) (bool, error) {
 
 // groupMarkers is the deployment marker for each of job's (just translated)
 // groups, by service name: depID for a group that changed, the live group's
-// own for one that didn't (see Register).
+// own for one that didn't (see Register). A live group at count 0 (a removed
+// service, keepRemovedGroups) runs nothing, so a service added back under its
+// name starts copies: it counts as changed.
 func groupMarkers(job, live *api.Job, depID string, forced bool, changed map[string]bool) map[string]string {
 	liveGroups := map[string]*api.TaskGroup{}
 	if live != nil {
 		for _, g := range live.TaskGroups {
+			if g.Count != nil && *g.Count == 0 {
+				continue
+			}
 			liveGroups[*g.Name] = g
 		}
 	}
@@ -264,6 +273,52 @@ func groupMarkers(job, live *api.Job, depID string, forced bool, changed map[str
 		markers[name] = old.Meta[metaDeployment]
 	}
 	return markers
+}
+
+// keepRemovedGroups adds to job, at count 0, each group of the live job that
+// job no longer has and that still has copies (a count above 0), and returns
+// their names. Its copies stop; the group goes at the next deploy, when the
+// live group is at 0 and so isn't kept again.
+//
+// Without it, removing a service replaces the copies of every service with a
+// single-writer host volume on the node of the removed service's copies.
+// Nomad's scheduler (scheduler/feasible/feasible.go, hostVolumeIsAvailable)
+// looks up the group of every copy on the node in the new job, to see whether
+// it writes the volume, and treats the volume as unavailable when the group
+// is missing; the in-place update of the volume's service then fails its fit
+// check and Nomad replaces the copy instead (task 423s, lab, observed). A
+// group at count 0 is found, and doesn't write the volume (it keeps its own
+// volumes, if it had any). It is a copy of the live group with its meta, so
+// its marker is an earlier deployment's and Registered.Markers doesn't name
+// it. It wants no canaries (it starts no copy), and auto-promotion goes with
+// them, since Nomad refuses auto-promotion without canaries.
+//
+// A stopped live job has no copies, so nothing is kept.
+func keepRemovedGroups(job, live *api.Job) []string {
+	if live == nil || (live.Stop != nil && *live.Stop) {
+		return nil
+	}
+	have := map[string]bool{}
+	for _, g := range job.TaskGroups {
+		have[*g.Name] = true
+	}
+	var kept []string
+	for _, g := range live.TaskGroups {
+		if g == nil || g.Name == nil || have[*g.Name] || g.Count == nil || *g.Count == 0 {
+			continue
+		}
+		zero := *g
+		zero.Count = new(0)
+		u := api.UpdateStrategy{}
+		if g.Update != nil {
+			u = *g.Update
+		}
+		u.Canary, u.AutoPromote = new(0), new(false)
+		zero.Update = &u
+		job.TaskGroups = append(job.TaskGroups, &zero)
+		kept = append(kept, *g.Name)
+	}
+	return kept
 }
 
 // versionAfterRegister reads back the job version a register made, by the
