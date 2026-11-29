@@ -48,7 +48,7 @@ func (st stageView) Word() string {
 const noValue = "—"
 
 // nothingToReplace is the Roll out stage of a deployment that replaced no service.
-const nothingToReplace = "nothing to replace"
+const nothingToReplace = "none replaced"
 
 // stagesOf says where a deployment stands in its three stages. p is the
 // rollout's progress, read only for a running deployment (nil when Nomad can't
@@ -63,8 +63,8 @@ const nothingToReplace = "nothing to replace"
 //   - Live: done with the time the deployment ended healthy.
 //
 // A deployment that replaced no service (replacedNothing: the definition was
-// already running) has no rollout of its own, so its Roll out stage reads "nothing
-// to replace" in place of a count of new copies or a duration.
+// already running) has no rollout of its own, so its Roll out stage reads "none
+// replaced" in place of a count of new copies or a duration.
 func stagesOf(rec store.DeploymentRecord, p *service.Progress) [3]stageView {
 	queued := stageView{Name: "Queued", Mark: "idle", Value: noValue}
 	roll := stageView{Name: "Roll out", Mark: "idle", Value: noValue}

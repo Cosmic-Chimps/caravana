@@ -24,16 +24,16 @@ func TestReplacedSentence(t *testing.T) {
 	}{
 		{"unknown markers say nothing", replacedRec(store.StatusHealthy, "d2", nil), ""},
 		{"nothing replaced", replacedRec(store.StatusHealthy, "d2", map[string]string{"web": "d1"}),
-			"Nothing changed, so no copy was restarted. Restart restarts the copies."},
+			"No copy was replaced: the copies already running match this version. Restart restarts them."},
 		{"nothing replaced and still running", replacedRec(store.StatusRunning, "d2", map[string]string{"web": "d1", "db": "d1"}),
-			"Nothing changed, so no copy was restarted. Restart restarts the copies."},
+			"No copy was replaced: the copies already running match this version. Restart restarts them."},
 		{"nothing replaced but failed", replacedRec(store.StatusFailed, "d2", map[string]string{"web": "d1"}), ""},
 		{"the one service of an app", replacedRec(store.StatusHealthy, "d2", map[string]string{"web": "d2"}), ""},
 		{"every service", replacedRec(store.StatusHealthy, "d1", map[string]string{"web": "d1", "db": "d1"}), ""},
 		{"one of three", replacedRec(store.StatusHealthy, "d3", map[string]string{"weblate": "d3", "postgres": "d1", "valkey": "d2"}),
-			"Replaced the copies of weblate; postgres and valkey kept theirs."},
+			"Replaced the copies of weblate; the copies of postgres and valkey kept running."},
 		{"two of three", replacedRec(store.StatusHealthy, "d3", map[string]string{"web": "d3", "worker": "d3", "db": "d1"}),
-			"Replaced the copies of web and worker; db kept its."},
+			"Replaced the copies of web and worker; the copies of db kept running."},
 		{"a reverted one says nothing", replacedRec(store.StatusReverted, "d3", map[string]string{"web": "d3", "db": "d1"}), ""},
 	}
 	for _, tt := range tests {
@@ -123,7 +123,7 @@ func TestSaveOfOneServiceLeavesTheOtherAlone(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("GET deployments = %d", resp.StatusCode)
 	}
-	if !strings.Contains(text(page), "Replaced the copies of worker; web kept its.") {
+	if !strings.Contains(text(page), "Replaced the copies of worker; the copies of web kept running.") {
 		t.Errorf("the history doesn't say what the save replaced:\n%s", text(page))
 	}
 }

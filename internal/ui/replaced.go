@@ -25,16 +25,19 @@ func replacedNothing(rec store.DeploymentRecord) bool {
 // replacedSentence is the one line under a history entry that says what the
 // deployment replaced, or nil when there is nothing worth saying:
 //
-//   - it replaced nothing: "Nothing changed, so no copy was restarted. Restart
-//     restarts the copies." (Restart is words here: the button is in the app's
-//     header);
+//   - it replaced nothing: "No copy was replaced: the copies already running match
+//     this version. Restart restarts them." It says what the markers know: no
+//     service was replaced, which is also true of a deploy that only changed a
+//     number of copies (the new ones start beside those that match), so it never
+//     claims nothing changed. Restart is words here: the button is in the app's
+//     header;
 //   - it replaced some of an app's services and not all: "Replaced the copies of
-//     weblate; postgres and valkey kept theirs.";
+//     weblate; the copies of postgres and valkey kept running.";
 //   - it replaced every service (a first deploy, or an app of one service): the
 //     usual case, so nothing.
 func replacedSentence(rec store.DeploymentRecord) sentence {
 	if replacedNothing(rec) {
-		return plainS("Nothing changed, so no copy was restarted. Restart restarts the copies.")
+		return plainS("No copy was replaced: the copies already running match this version. Restart restarts them.")
 	}
 	if rec.Status != store.StatusHealthy && rec.Status != store.StatusRunning {
 		return nil
@@ -50,11 +53,7 @@ func replacedSentence(rec store.DeploymentRecord) sentence {
 		}
 	}
 	slices.Sort(kept)
-	keptWords := " kept theirs."
-	if len(kept) == 1 {
-		keptWords = " kept its."
-	}
-	return join(plainS("Replaced the copies of "), monoNames(replaced), plainS("; "), monoNames(kept), plainS(keptWords))
+	return join(plainS("Replaced the copies of "), monoNames(replaced), plainS("; the copies of "), monoNames(kept), plainS(" kept running."))
 }
 
 // monoNames is names in mono, joined as "a", "a and b" or "a, b and c".

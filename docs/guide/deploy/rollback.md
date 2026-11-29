@@ -20,12 +20,12 @@ earlier version.
 2. **Makes a new version, if something changed.** A deploy that changes the app is a new version of it, numbered `v0`,
    `v1`, `v2`… The history lists them newest first. A deploy that changes nothing, the same definition and the same images as
    the version that is live, makes no new version and restarts nothing: it is still a new entry in the history, which says
-   *Nothing changed, so no copy was restarted*. To restart an app's copies, use **Restart**; see
+   *No copy was replaced: the copies already running match this version*. To restart an app's copies, use **Restart**; see
    [Stop, start and restart](../operate/commands.md).
 3. **Rolls out, for the services that changed.** A deploy replaces the copies of the services it changes, and only those. In
    an app of several services, the others keep running untouched: a deploy of the web service does not restart the database
    beside it. A service changes when its image, its settings or the values of its secrets change; the entry says which
-   services it replaced (*Replaced the copies of weblate; postgres and valkey kept theirs*). The new copies start next to the
+   services it replaced (*Replaced the copies of weblate; the copies of postgres and valkey kept running*). The new copies start next to the
    old ones. The old version keeps serving every request while the new one starts, and no traffic goes to a new copy until it
    passes its health check. Each new copy has 3 minutes to pass its checks and has to stay healthy for 10 seconds; a rollout
    that makes no progress for 10 minutes fails. When the whole new set is healthy, the old copies are stopped (after a few
@@ -51,10 +51,11 @@ Each entry in the history is one deployment.
 - **The version** (`v7`) and a status: **rolling out**, **healthy**, **failed**, **reverted** or **superseded**. *Failed*
   means it never started (for example the image was not found) or failed during its rollout. *Reverted* means it failed its
   health checks and the previous version was put back. *Superseded* means a newer deploy replaced it.
-- **What it replaced**, under the sentence, once Nomad has accepted the deploy: *Replaced the copies of weblate; postgres
-  and valkey kept theirs* for an app of several services where only some changed, or *Nothing changed, so no copy was
-  restarted* for a deploy that changed nothing. A deploy that replaced every service, and any deploy of an app of one
-  service, says nothing here.
+- **What it replaced**, under the sentence, once Nomad has accepted the deploy: *Replaced the copies of weblate; the copies
+  of postgres and valkey kept running* for an app of several services where only some changed, or *No copy was replaced:
+  the copies already running match this version* for a deploy that replaced none (its **Roll out** stage reads *none
+  replaced*). A deploy that only changes a number of copies replaces none either: the new copies start beside the ones
+  that match. A deploy that replaced every service, and any deploy of an app of one service, says nothing here.
 - **Who and what started it**, in plain words: *by you* or *by ana@example.com* for the console, *through the API by ci*
   for a token, *by the webhook*, *pushed to main by ana · 4e0a77c* for a deploy from [CI](ci.md) (with a **run** link),
   *promoted from staging* for a [promotion](../operate/projects.md), *Redeploy of* and the short ID of the deployment it repeats, for a redeploy of an earlier
