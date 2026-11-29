@@ -18,7 +18,7 @@ Open **New app** from the Apps page and stay on the **Image** tab. The form has 
 | **Name** | Lowercase letters, digits and dashes, at most 31 characters. It names the app and its one service. |
 | **Project and environment** | Only drawn when you have more than one environment. It decides where the app lives; see [Projects and environments](../operate/projects.md). |
 | **Image** | An image reference such as `ghcr.io/acme/web:1.4`. |
-| **Container port** | Optional. The port your app listens on inside its container. Without one the app is a worker: no address and no health check. |
+| **Container port** | Optional. The port your app listens on inside its container. The app must listen on `0.0.0.0`, not only on localhost (a dev server's default), or its health check is refused: see [Troubleshooting](../host/troubleshooting.md#a-deploy-failed-or-was-reverted). Without a port the app is a worker: no address and no health check. |
 | **Domain** | Optional, and it needs a port. Caravana sets up HTTPS for it. |
 | **Health check path** | Used with a port. It starts as `/`. Leave it empty to get a TCP check instead of an HTTP one. |
 

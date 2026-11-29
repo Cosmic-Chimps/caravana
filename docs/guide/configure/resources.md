@@ -140,6 +140,9 @@ it is refused.
   than the interval, and neither may be shorter than 1 second.
 - The check runs against the port the domains use; if the service has several ports and no domain, name the
   port in `health.port`. The check connects over TCP, so it cannot name a UDP port.
+- The check comes from outside the copy, so the app must listen on `0.0.0.0`, not only on `127.0.0.1`. An app that
+  listens only on localhost refuses the check and the deploy fails: see
+  [A deploy failed, or was reverted](../host/troubleshooting.md#a-deploy-failed-or-was-reverted).
 
 New copies must pass the check before they take traffic; if they do not, the deploy is reverted. A running copy that starts failing is shown as unhealthy and reaches the needs-you list
 ("failing its health check"). Compose's `healthcheck:` cannot be honored (Nomad's checks are HTTP or TCP, and
