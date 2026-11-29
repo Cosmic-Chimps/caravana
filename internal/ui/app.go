@@ -498,7 +498,10 @@ type copyEntry struct {
 	// OutOfMemory marks a copy whose last stop was the kernel killing it for
 	// passing its memory ceiling; the status column says so.
 	OutOfMemory bool
-	Usage       usageView
+	// Refused marks an unhealthy copy whose health check got a refused connection; the status column
+	// says so, and Hints under the table say why.
+	Refused bool
+	Usage   usageView
 	// Live says the copy hasn't ended and its server answers, so a command can be run in it.
 	Live bool
 	// Stopping says Nomad has told the copy to stop: a terminal can't be opened into it.
@@ -542,6 +545,8 @@ type copiesRegion struct {
 	Scaling []scaleLine
 	// Addresses are the names each service with ports answers to (task 2xg2), above the table.
 	Addresses []addrRow
+	// Hints say why a service's copies refused their health check (service.RefusedHint), under the table.
+	Hints []string
 }
 
 // scaleLine is the Running tab's line for a service that scales on its own.
@@ -636,6 +641,7 @@ func (s *server) loadCopies(r *http.Request, appID string) (copiesRegion, error)
 
 	now := s.now()
 	several := len(copies) > 0 && s.multiServer(ctx)
+	refused := map[string]bool{}
 	for _, c := range copies {
 		e := copyEntryOf(now, c)
 		if u, ok := usage[c.ID]; ok {
@@ -645,6 +651,12 @@ func (s *server) loadCopies(r *http.Request, appID string) (copiesRegion, error)
 			e.Server, e.ServerHref = c.Node, "/ops/servers/"+url.PathEscape(c.Node)
 		}
 		region.Rows = append(region.Rows, e)
+		if c.Refused {
+			refused[c.Service] = true
+		}
+	}
+	if recErr == nil {
+		region.Hints = service.RefusedHints(rec.App, refused)
 	}
 	if len(copies) == 0 {
 		recs, err := s.svc.ListDeployments(ctx, appID, 1)
@@ -665,7 +677,7 @@ func (s *server) loadCopies(r *http.Request, appID string) (copiesRegion, error)
 
 func copyEntryOf(now time.Time, c service.Copy) copyEntry {
 	e := copyEntry{ID: c.ID, Short: shortID(c.ID), Service: c.Service, Status: copyStatusView(c.Status),
-		Version: versionLabel(&c.Version), Restarts: c.Restarts, OutOfMemory: c.OutOfMemory, Live: !c.Terminal && c.Status != deploy.CopyDisconnected, Stopping: c.Stopping}
+		Version: versionLabel(&c.Version), Restarts: c.Restarts, OutOfMemory: c.OutOfMemory, Refused: c.Refused, Live: !c.Terminal && c.Status != deploy.CopyDisconnected, Stopping: c.Stopping}
 	switch {
 	case c.Terminal:
 		e.UpFor = "not running"

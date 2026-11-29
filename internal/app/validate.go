@@ -752,19 +752,31 @@ func validateHealth(field string, svc Service, ports map[string]bool) error {
 }
 
 // healthPortSpeaksTCP says whether the port the health check will use speaks
-// TCP. The port is the check's own, else the domains', else the service's only
-// port (the same rule as the translator's).
+// TCP (true when it can't be found: other rules refuse that).
 func healthPortSpeaksTCP(svc Service) bool {
+	if p, ok := svc.HealthPort(); ok {
+		return p.SpeaksTCP()
+	}
+	return true
+}
+
+// HealthPort is the port the health check uses: the check's own, else the
+// domains', else the service's only port (the same rule as the translator's).
+// ok is false when the service has no check or no such port.
+func (svc Service) HealthPort() (Port, bool) {
+	if svc.Health == nil {
+		return Port{}, false
+	}
 	name := svc.Health.Port
 	if name == "" && len(svc.Domains) > 0 {
 		name = svc.Domains[0].Port
 	}
 	for _, p := range svc.Ports {
 		if p.Name == name || (name == "" && len(svc.Ports) == 1) {
-			return p.SpeaksTCP()
+			return p, true
 		}
 	}
-	return true
+	return Port{}, false
 }
 
 func validateDeployment(a App, d Deployment) error {

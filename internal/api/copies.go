@@ -27,6 +27,7 @@ type copyJSON struct {
 	Description string     `json:"description,omitempty"`
 	LastRestart *time.Time `json:"lastRestartAt,omitempty"`
 	OutOfMemory bool       `json:"outOfMemory"`
+	Refused     bool       `json:"refusedConnections,omitempty"`
 	Usage       *usageJSON `json:"usage,omitempty"`
 }
 
@@ -57,7 +58,7 @@ func toUsageJSON(u service.CopyUsage) *usageJSON {
 func toCopyJSON(c service.Copy) copyJSON {
 	return copyJSON{ID: c.ID, Service: c.Service, Node: c.Node, Version: c.Version, Status: string(c.Status),
 		Restarts: c.Restarts, StartedAt: c.StartedAt, Description: c.Description,
-		LastRestart: c.LastRestart, OutOfMemory: c.OutOfMemory}
+		LastRestart: c.LastRestart, OutOfMemory: c.OutOfMemory, Refused: c.Refused}
 }
 
 // listCopies answers GET /v1/apps/{id}/copies: the app's copies, as the

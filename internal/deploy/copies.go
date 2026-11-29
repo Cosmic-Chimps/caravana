@@ -65,7 +65,10 @@ type Copy struct {
 	// these two (feature 027); neither carries Nomad's text.
 	ExitCode    *int
 	StartFailed bool
-	Terminal    bool // true for stopped and failed: it will never run again
+	// Refused marks an unhealthy copy whose failing health check last said the connection was
+	// refused: the app may be listening only on localhost (checksRefused).
+	Refused  bool
+	Terminal bool // true for stopped and failed: it will never run again
 	// Replaced is true when Nomad has already made another copy to take this one's
 	// place (the stub's NextAllocation is set): a rescheduled failure. PreviousID is
 	// the copy this one replaced (the newest event of its reschedule tracker), ""
@@ -319,11 +322,13 @@ const (
 // service checks (Nomad reads them on the client). Only a copy that would
 // otherwise be healthy, whose group has a service with checks, is read; an error
 // for one copy keeps its status and never fails the list.
+//
+// The checks of an unhealthy copy are read too, for Refused only: its status stays.
 func (d *Deployer) settle(ctx context.Context, copies []Copy, stubs []*api.AllocationListStub, active rollouts) {
 	var todo []int
 	for i, c := range copies {
 		key := jobVersion{stubs[i].JobID, c.Version}
-		if c.Status != CopyHealthy || active[key] {
+		if c.Status != CopyUnhealthy && (c.Status != CopyHealthy || active[key]) {
 			continue
 		}
 		if has, err := d.groupHasChecks(ctx, key, c.Service); err == nil && has {
@@ -348,7 +353,10 @@ func (d *Deployer) settle(ctx context.Context, copies []Copy, stubs []*api.Alloc
 			if err != nil {
 				return // keep today's rule for this copy
 			}
-			copies[i].Status = statusByChecks(copies[i], checks, now)
+			if copies[i].Status == CopyHealthy { // only the copies outside a rollout are healthy here
+				copies[i].Status = statusByChecks(copies[i], checks, now)
+			}
+			copies[i].Refused = copies[i].Status == CopyUnhealthy && checksRefused(checks)
 		}()
 	}
 	wg.Wait()

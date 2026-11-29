@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.72.0
+  version: 0.73.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -13096,6 +13096,13 @@ components:
           description: |
             The service's last stop was the kernel killing it for passing its memory ceiling
             (`memoryMaxMB`).
+        refusedConnections:
+          type: boolean
+          description: |
+            The copy is unhealthy and its failing health check last got a refused connection: the
+            app may be listening only on localhost, which the check can't reach in the copy's
+            network. Absent otherwise. A rollout that fails this way says so in the deployment's
+            `error`.
         usage:
           $ref: "#/components/schemas/CopyUsage"
 

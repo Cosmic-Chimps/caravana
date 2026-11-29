@@ -914,7 +914,7 @@
   <div class="cv-row cv-copies-row" role="row">
     <div role="cell" class="cv-k-id"><span class="cv-data text-fg-1" title="{{.ID}}">{{.Short}}</span>{{if .Server}} <a href="{{.ServerHref}}" class="cv-k-server" title="The server this copy runs on">{{.Server}}</a>{{end}}</div>
     <div role="cell" class="cv-k-service" data-label="Service"><span class="cv-data">{{.Service}}</span></div>
-    <div role="cell" class="cv-k-status">{{template "status-quiet" .Status}}{{if .OutOfMemory}}<span class="cv-oom"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span>ran out of memory</span>{{end}}</div>
+    <div role="cell" class="cv-k-status">{{template "status-quiet" .Status}}{{if .OutOfMemory}}<span class="cv-oom"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span>ran out of memory</span>{{end}}{{if .Refused}}<span class="cv-oom"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span>refused connections</span>{{end}}</div>
     <div role="cell" class="cv-k-version" data-label="Version"><span class="cv-data text-fg-1">{{.Version}}</span></div>
     <div role="cell" class="cv-k-restarts" data-label="Restarts"{{if gt .Restarts 0}} title="Restarted {{.Restarts}} time{{if ne .Restarts 1}}s{{end}}"{{end}}><span class="cv-data{{if gt .Restarts 0}} cv-restarts-warn{{end}}">{{.Restarts}}</span></div>
     <div role="cell" class="cv-k-up" data-label="Up for"><span class="cv-data{{if eq .UpFor "not running"}}-muted{{end}}">{{.UpFor}}</span></div>
@@ -937,6 +937,8 @@
   </div>
   {{end}}
 </div>
+{{range .Hints}}<p class="cv-copies-hint"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span>{{.}}</span></p>
+{{end}}
 {{with .Addresses}}<div class="cv-copies-addr">{{template "addr-lines" .}}</div>{{end}}
 {{else if .First}}
 <div class="cv-empty">

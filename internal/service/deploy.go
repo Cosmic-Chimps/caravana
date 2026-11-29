@@ -715,7 +715,7 @@ func (s *Service) follow(ctx context.Context, appID, deploymentID string, versio
 		return
 	}
 
-	out, err := s.awaitRollout(ctx, appID, *version)
+	out, refused, err := s.awaitRollout(ctx, appID, *version)
 	if err != nil {
 		return // shutdown
 	}
@@ -726,8 +726,11 @@ func (s *Service) follow(ctx context.Context, appID, deploymentID string, versio
 		deploy.OutcomeSuperseded: store.StatusSuperseded,
 	}[out.Result]
 	msg := out.Message
-	if status == store.StatusHealthy {
+	switch status {
+	case store.StatusHealthy:
 		msg = "" // error holds why it didn't work; a healthy rollout has none
+	case store.StatusFailed, store.StatusReverted:
+		msg = s.withRefusedHints(ctx, deploymentID, msg, refused)
 	}
 	s.finish(appID, deploymentID, status, msg)
 }
@@ -742,8 +745,12 @@ const defaultRolloutResync = 30 * time.Second
 // rolloutMinGap, so a stream that fires at once can't make it a busy loop. A
 // failed read is retried with backoff for as long as it takes: a lost
 // connection never ends a rollout. It returns an error only when ctx ends.
-func (s *Service) awaitRollout(ctx context.Context, appID string, version uint64) (deploy.Outcome, error) {
+//
+// While the rollout goes it also reads the copies' health checks (refusedWatch), and
+// returns the services whose checks last said the connection was refused.
+func (s *Service) awaitRollout(ctx context.Context, appID string, version uint64) (deploy.Outcome, map[string]bool, error) {
 	backoff := s.retryGap
+	var watch refusedWatch
 	for {
 		start := time.Now()
 		// The wake is taken before the read, so a change that lands while Nomad
@@ -752,19 +759,20 @@ func (s *Service) awaitRollout(ctx context.Context, appID string, version uint64
 		out, done, err := s.deployer.RolloutOutcome(ctx, appID, version)
 		switch {
 		case ctx.Err() != nil:
-			return deploy.Outcome{}, ctx.Err()
+			return deploy.Outcome{}, nil, ctx.Err()
 		case err != nil:
 			s.log.Warn("read the rollout; retrying", "app", appID, "job_version", version, "error", err)
 			sleepCtx(ctx, backoff)
 			if ctx.Err() != nil {
-				return deploy.Outcome{}, ctx.Err()
+				return deploy.Outcome{}, nil, ctx.Err()
 			}
 			backoff = min(2*backoff, 30*time.Second)
 			continue
 		case done:
-			return out, nil
+			return out, watch.refused, nil
 		}
 		backoff = s.retryGap
+		watch.observe(ctx, s, appID, version)
 
 		timer := time.NewTimer(s.rolloutResync)
 		select {
@@ -775,7 +783,7 @@ func (s *Service) awaitRollout(ctx context.Context, appID string, version uint64
 		timer.Stop()
 		sleepCtx(ctx, s.rolloutMinGap-time.Since(start))
 		if ctx.Err() != nil {
-			return deploy.Outcome{}, ctx.Err()
+			return deploy.Outcome{}, nil, ctx.Err()
 		}
 	}
 }

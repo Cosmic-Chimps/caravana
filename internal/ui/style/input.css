@@ -2670,6 +2670,8 @@
   /* In a Services row the sentences take the row's second column on, in the sans face the panel uses. */
   .cv-ovsvc-addr { grid-column: 2 / -1; font-family: var(--font-sans); }
   .cv-copies-scale { margin: 0; padding: 10px 16px 0; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  /* Why a service's copies refused their health check: one sentence per service under the table. */
+  .cv-copies-hint { margin: 0; padding: 12px 16px; border-top: 1px solid var(--color-line-1); display: flex; align-items: baseline; gap: 8px; font-size: 13px; line-height: 1.45; color: var(--color-fg-2); text-wrap: pretty; }
   .cv-scaledetails > summary { display: inline-flex; margin-top: 10px; cursor: pointer; list-style: none; }
   .cv-scaledetails > summary::-webkit-details-marker { display: none; }
   .cv-scaledetails[open] > summary { margin-bottom: 4px; }
