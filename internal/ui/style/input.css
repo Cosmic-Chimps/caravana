@@ -265,6 +265,12 @@
   .cv-copies-row > .cv-k-usage-err { grid-column: span 2; white-space: normal; }
   .cv-usage-of { font: 400 12px/1.35 var(--font-mono); color: var(--color-fg-3); }
   .cv-k-mem .cv-oom { margin-left: 0; }
+  /* On the wide table a status with a note (out of memory, refused connections) wraps, the note on its own
+     line under the status: the 112px column would cut it off. The narrow card keeps it beside the status. */
+  @container (min-width: 880px) {
+    .cv-copies-row > .cv-k-status:has(.cv-oom) { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; white-space: normal; overflow: visible; }
+    .cv-copies-row > .cv-k-status .cv-oom { margin-left: 0; }
+  }
   .cv-meter { appearance: none; display: block; width: 100%; height: 4px; border: 0; border-radius: 2px; background: var(--color-ink-3); overflow: hidden; }
   .cv-meter::-webkit-meter-bar { height: 4px; border: 0; border-radius: 2px; background: var(--color-ink-3); }
   .cv-meter::-webkit-meter-optimum-value, .cv-meter::-webkit-meter-suboptimum-value, .cv-meter::-webkit-meter-even-less-good-value { border-radius: 2px; background: var(--color-fg-3); }
@@ -2670,8 +2676,10 @@
   /* In a Services row the sentences take the row's second column on, in the sans face the panel uses. */
   .cv-ovsvc-addr { grid-column: 2 / -1; font-family: var(--font-sans); }
   .cv-copies-scale { margin: 0; padding: 10px 16px 0; display: flex; flex-wrap: wrap; gap: 4px 10px; }
-  /* Why a service's copies refused their health check: one sentence per service under the table. */
-  .cv-copies-hint { margin: 0; padding: 12px 16px; border-top: 1px solid var(--color-line-1); display: flex; align-items: baseline; gap: 8px; font-size: 13px; line-height: 1.45; color: var(--color-fg-2); text-wrap: pretty; }
+  /* Why a service's copies refused their health check: one sentence per service, under the Running tab's
+     table (in the panel, with its own top border) and after a deployment's error in the history. */
+  .cv-copies-hint, .cv-deploy-hint { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: 13px; line-height: 1.45; color: var(--color-fg-2); text-wrap: pretty; }
+  .cv-copies-hint { padding: 12px 16px; border-top: 1px solid var(--color-line-1); }
   .cv-scaledetails > summary { display: inline-flex; margin-top: 10px; cursor: pointer; list-style: none; }
   .cv-scaledetails > summary::-webkit-details-marker { display: none; }
   .cv-scaledetails[open] > summary { margin-bottom: 4px; }

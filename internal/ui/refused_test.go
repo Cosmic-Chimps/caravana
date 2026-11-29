@@ -2,14 +2,19 @@ package ui
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/hashicorp/nomad/api"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
+
+// mono is how the console draws a value a reader types.
+func monoSpan(s string) string { return `<span class="cv-inline-mono text-fg-1">` + s + `</span>` }
 
 // An unhealthy copy whose health check was refused says so on the Running tab, with the sentence that
 // says why under the table; a copy failing its check another way doesn't.
@@ -40,13 +45,44 @@ func TestRunningTabSaysWhyACheckWasRefused(t *testing.T) {
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("GET copies = %d:\n%s", resp.StatusCode, body)
 			}
-			hint := "The service web refused connections on port 8080: it may be listening only on localhost. " +
-				"Make it listen on 0.0.0.0 (HOST=0.0.0.0 for many frameworks)."
-			for _, want := range []string{"refused connections</span>", `<p class="cv-copies-hint">`, hint} {
+			for _, want := range []string{
+				"refused connections</span>",
+				`<p class="cv-copies-hint">`,
+				"The service " + monoSpan("web") + " refused connections on port " + monoSpan("8080") + ": it may be listening only on localhost",
+				monoSpan("vite --host"), monoSpan("HOST=0.0.0.0"),
+			} {
 				if got := strings.Contains(body, want); got != tc.want {
 					t.Errorf("the copies part has %q: %v, want %v:\n%s", want, got, tc.want, body)
 				}
 			}
 		})
+	}
+}
+
+// A reverted deployment's history entry draws Nomad's words after "Nomad said:" and Caravana's hint on a
+// line of its own, so the advice never reads as Nomad's.
+func TestHistoryDrawsTheRefusedHintApart(t *testing.T) {
+	e := newConsoleEnv(t)
+	def := blogApp()
+	desc := "Failed due to unhealthy allocations - rolling back to job version 6"
+	stored := desc + ". " + service.RefusedHint(def, "web")
+	e.seed(t, def,
+		seedDeploy{ID: "b1", Trigger: app.TriggerManual, Status: store.StatusHealthy, Version: 6, Definition: &def},
+		seedDeploy{ID: "b2", Trigger: app.TriggerManual, Status: store.StatusReverted, Version: 7, Error: stored, Definition: &def})
+
+	resp, body := e.get(t, "/apps/blog/deployments")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET deployments = %d:\n%s", resp.StatusCode, body)
+	}
+	entry := entryOf(t, body, "b2")
+	nomad := regexp.MustCompile(`(?s)<p class="cv-data-muted cv-detail">(.*?)</p>`).FindStringSubmatch(entry)
+	if nomad == nil || !strings.Contains(nomad[1], "Nomad said: </span>"+desc+".") || strings.Contains(nomad[1], "refused") {
+		t.Errorf("the Nomad-said line should hold Nomad's words only:\n%s", entry)
+	}
+	if !strings.Contains(entry, `<p class="cv-deploy-hint"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span>The service `+monoSpan("web")+` refused connections`) {
+		t.Errorf("the hint isn't on its own line:\n%s", entry)
+	}
+	if strings.Contains(entryOf(t, body, "b1"), "cv-deploy-hint") {
+		t.Error("the healthy entry draws a hint")
 	}
 }
