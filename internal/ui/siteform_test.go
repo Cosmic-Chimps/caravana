@@ -836,6 +836,11 @@ func TestSiteAppConfigure(t *testing.T) {
 		if !strings.Contains(body, `name="svc.web.healthInterval"`) {
 			t.Errorf("Services lost the health check's interval")
 		}
+		// Only the request is a value; Every and Timeout stay side by side without the Path input.
+		if !strings.Contains(body, `<span class="cv-inline-mono">GET /.well-known/caravana-health</span>, answered by Caddy.`) ||
+			!strings.Contains(body, `class="grid grid-cols-2 gap-[13px] items-start"`) {
+			t.Errorf("Services' health check for a site isn't drawn as ruled:\n%s", body)
+		}
 	})
 
 	t.Run("a Services save keeps Caddy's health path", func(t *testing.T) {

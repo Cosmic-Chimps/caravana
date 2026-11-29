@@ -1432,8 +1432,8 @@
         {{if .ShowHealth}}
         <div class="cv-cfg-group">
           <h4 class="cv-label">Health check</h4>
-          {{if .Served}}<p class="cv-data text-fg-1">GET <span class="font-mono">{{.Edit.HealthPath}}</span>, answered by Caddy.</p>{{end}}
-          <div class="cv-fields3">
+          {{if .Served}}<p class="text-base text-fg-1"><span class="cv-inline-mono">GET {{.Edit.HealthPath}}</span>, answered by Caddy.</p>{{end}}
+          <div class="{{if .Served}}grid grid-cols-2 gap-[13px] items-start{{else}}cv-fields3{{end}}">
             {{if not .Served}}{{template "field" (.F "healthPath")}}{{end}}
             {{template "field" (.F "healthInterval")}}
             {{template "field" (.F "healthTimeout")}}
