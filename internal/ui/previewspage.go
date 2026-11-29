@@ -369,7 +369,9 @@ func previewLineOf(now time.Time, p service.Preview) *previewLine {
 		if rec.Error != "" {
 			lead = append(lead, plain(":"))
 		}
-		return &previewLine{Kind: previewLineFailed, Lead: lead, Error: rec.Error, ErrorLead: deployErrorLead(rec),
+		// The line is a summary: Caravana's hints are on the deployment "See the deploy" opens.
+		raw, _ := deployErrorHints(rec)
+		return &previewLine{Kind: previewLineFailed, Lead: lead, Error: raw, ErrorLead: deployErrorLead(rec),
 			Href: "/apps/" + url.PathEscape(a.ID) + "/deployments"}
 	}
 	for _, a := range p.Apps {

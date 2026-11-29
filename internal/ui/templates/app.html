@@ -937,7 +937,7 @@
   </div>
   {{end}}
 </div>
-{{range .Hints}}<p class="cv-copies-hint"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span>{{.}}</span></p>
+{{range .Hints}}<p class="cv-copies-hint"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span>{{template "sentence" .}}</span></p>
 {{end}}
 {{with .Addresses}}<div class="cv-copies-addr">{{template "addr-lines" .}}</div>{{end}}
 {{else if .First}}
@@ -1056,6 +1056,7 @@
   {{with .Vulns}}<p class="cv-data-muted">{{.}}</p>{{end}}
   {{with .Progress}}<p class="cv-deploy-progress"><span class="cv-mark cv-mark-rolling" aria-hidden="true"></span><span>{{.}}</span></p>{{end}}
   {{if .Error}}<p class="cv-data-muted cv-detail">{{with .ErrorLead}}<span class="cv-detail-lead">{{.}}</span>{{end}}{{.Error}}</p>{{end}}
+  {{range .Hints}}<p class="cv-deploy-hint"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span>{{template "sentence" .}}</span></p>{{end}}
   {{with .Action}}<p class="cv-deploy-action"><a href="{{.Href}}" class="cv-btn cv-btn-secondary cv-btn-sm">{{.Label}}</a></p>{{end}}
   {{with .Promoted}}<p class="cv-data-muted"><a href="{{.Href}}">Promoted from <span class="cv-inline-mono">{{.Environment}}</span> · deployment <span class="cv-inline-mono">{{.Short}}</span></a></p>{{end}}
   {{with .Source}}<p class="cv-data-muted">{{if .Refresh}}Refreshed secrets{{with .Version}} (<span class="cv-inline-mono">{{.}}</span>'s version){{end}} · deployment {{else}}Redeploy of {{end}}<a href="#deployment-{{.ID}}" class="cv-inline-mono" title="{{.ID}}">{{.Short}}</a></p>{{end}}

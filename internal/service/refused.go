@@ -2,33 +2,44 @@ package service
 
 import (
 	"context"
-	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 )
 
-// RefusedHint is the sentence that says why a service's health check got a refused connection: in
-// a bridge network the check reaches the copy's own address, so an app that listens only on
-// 127.0.0.1 (a dev server) refuses it. It names the port inside the container the check uses, and
-// the service when the app has more than one. The deployment's error and the Running tab both say it.
-func RefusedHint(a app.App, service string) string {
-	who := "The app"
+// RefusedHintParts is the sentence that says why a service's health check got a refused connection:
+// in a bridge network the check reaches the copy's own address, so an app that listens only on
+// 127.0.0.1 (a dev server) refuses it, and so does one that is still starting. It names the port
+// inside the container the check uses, and the service when the app has more than one. It is the
+// one wording: the console draws the parts, the deployment's error takes RefusedHint.
+func RefusedHintParts(a app.App, service string) []TextPart {
+	var who []TextPart
 	if len(a.Services) > 1 {
-		who = "The service " + service
+		who = []TextPart{txt("The service "), mono(service)}
+	} else {
+		who = []TextPart{txt("The app")}
 	}
-	on := "on its port"
+	on := []TextPart{txt(" refused connections on its port")}
 	for _, svc := range a.Services {
 		if svc.Name != service {
 			continue
 		}
 		if p, ok := svc.HealthPort(); ok && p.ContainerPort > 0 {
-			on = fmt.Sprintf("on port %d", p.ContainerPort)
+			on = []TextPart{txt(" refused connections on port "), mono(strconv.Itoa(p.ContainerPort))}
 		}
 	}
-	return who + " refused connections " + on + ": it may be listening only on localhost. " +
-		"Make it listen on 0.0.0.0 (HOST=0.0.0.0 for many frameworks)."
+	return parts(who, on,
+		txt(": it may be listening only on localhost, or not listening yet. Make it listen on "), mono("0.0.0.0"),
+		txt(": a flag of its start command ("), mono("vite --host"), txt(", "), mono("next dev -H 0.0.0.0"),
+		txt(", "), mono("flask run --host=0.0.0.0"), txt(") or, for servers that read it, "), mono("HOST=0.0.0.0"),
+		txt("."))
+}
+
+// RefusedHint is RefusedHintParts as plain text.
+func RefusedHint(a app.App, service string) string {
+	return plainText(RefusedHintParts(a, service))
 }
 
 // RefusedHints is the sentences for the services in refused, in the app's order of services.
@@ -40,6 +51,25 @@ func RefusedHints(a app.App, refused map[string]bool) []string {
 		}
 	}
 	return out
+}
+
+// CutRefusedHints splits a deployment's error into what came before the hints withRefusedHints added
+// and the services those hints are about, in their order, so the console can draw Nomad's words and
+// Caravana's advice apart. def is the definition the deployment recorded.
+func CutRefusedHints(def app.App, msg string) (string, []string) {
+	var services []string
+	for cut := true; cut; {
+		cut = false
+		for _, svc := range def.Services {
+			if rest, ok := strings.CutSuffix(msg, RefusedHint(def, svc.Name)); ok {
+				msg = strings.TrimRight(rest, " ")
+				services = append([]string{svc.Name}, services...)
+				cut = true
+				break
+			}
+		}
+	}
+	return msg, services
 }
 
 // refusedCheckGap is the shortest time between two reads of a rollout's checks: Nomad's events can

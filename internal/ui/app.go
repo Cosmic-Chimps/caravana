@@ -545,8 +545,8 @@ type copiesRegion struct {
 	Scaling []scaleLine
 	// Addresses are the names each service with ports answers to (task 2xg2), above the table.
 	Addresses []addrRow
-	// Hints say why a service's copies refused their health check (service.RefusedHint), under the table.
-	Hints []string
+	// Hints say why a service's copies refused their health check (service.RefusedHintParts), under the table.
+	Hints []sentence
 }
 
 // scaleLine is the Running tab's line for a service that scales on its own.
@@ -656,7 +656,11 @@ func (s *server) loadCopies(r *http.Request, appID string) (copiesRegion, error)
 		}
 	}
 	if recErr == nil {
-		region.Hints = service.RefusedHints(rec.App, refused)
+		for _, svc := range rec.App.Services {
+			if refused[svc.Name] {
+				region.Hints = append(region.Hints, sentenceOfParts(service.RefusedHintParts(rec.App, svc.Name)))
+			}
+		}
 	}
 	if len(copies) == 0 {
 		recs, err := s.svc.ListDeployments(ctx, appID, 1)
@@ -784,9 +788,12 @@ type historyEntry struct {
 	// ErrorLead is what the raw error is, said before it ("Nomad said: ") for a reverted
 	// deployment, whose error is Nomad's own message; "" for the others.
 	ErrorLead string
-	Action    *actionLink // the one fix a failed newest deployment offers; nil for the rest
-	Warnings  []app.Warning
-	Digests   []digestView
+	// Hints are Caravana's advice the stored error ends with (a refused health check), drawn
+	// on lines of their own after the error so they don't read as Nomad's words.
+	Hints    []sentence
+	Action   *actionLink // the one fix a failed newest deployment offers; nil for the rest
+	Warnings []app.Warning
+	Digests  []digestView
 	// Build is the commit line of a deployment that built (feature 050); nil for the others.
 	Build *buildLine
 	// Source is the deployment this one redeployed; nil for the others.
@@ -924,6 +931,21 @@ func deployErrorLead(rec store.DeploymentRecord) string {
 	return ""
 }
 
+// deployErrorHints splits a deployment's stored error into the raw error and the hints Caravana
+// added after it (service.CutRefusedHints), each a sentence of its own. A deployment without a
+// recorded definition keeps its error whole.
+func deployErrorHints(rec store.DeploymentRecord) (string, []sentence) {
+	if rec.Definition == nil || rec.Error == "" {
+		return rec.Error, nil
+	}
+	rest, services := service.CutRefusedHints(*rec.Definition, rec.Error)
+	hints := make([]sentence, 0, len(services))
+	for _, name := range services {
+		hints = append(hints, sentenceOfParts(service.RefusedHintParts(*rec.Definition, name)))
+	}
+	return rest, hints
+}
+
 func (s *server) historyEntry(ctx context.Context, now time.Time, rec store.DeploymentRecord, f deployFacts) historyEntry {
 	e := historyEntry{
 		ID:        rec.Deployment.ID,
@@ -944,6 +966,7 @@ func (s *server) historyEntry(ctx context.Context, now time.Time, rec store.Depl
 		e.Timing = deploymentTiming(rec, now)
 	}
 	e.ErrorLead = deployErrorLead(rec)
+	e.Error, e.Hints = deployErrorHints(rec)
 	multi := len(rec.Deployment.Digests) > 1
 	for service, ref := range rec.Deployment.Digests {
 		d := digestView{Short: shortDigest(ref), Full: ref}
