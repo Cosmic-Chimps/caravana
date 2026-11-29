@@ -59,10 +59,18 @@ type gateTarget struct {
 	// directory, returning once it is healthy; only the lab sets it (the
 	// schedules step restarts it during a run).
 	RestartCaravana func(t *testing.T)
+	// WhileCaravanaStopped stops Caravana, runs during and starts it again on the same data directory
+	// (also when during ends the step with a failure); only the lab sets it. The static-site step restarts
+	// a copy while Caravana is down (feature 064, R3).
+	WhileCaravanaStopped func(t *testing.T, during func())
 	// SetEnv sets a setting the lab's Caravana reads at its next start, in place of the lab's own;
 	// "" gives the lab's back. Only the lab sets it: the certificates step restarts Caravana with
 	// CARAVANA_CERT_RESOLVER so routers ask the ACME issuer (feature 034).
 	SetEnv func(key, value string)
+	// RouteS3 sends the in-process Caravana's S3 calls to from (host:port) to to instead, "" removing the
+	// route; only the lab sets it. The gate's bucket is at the node's address inside the lab VM, which this
+	// process doesn't reach (feature 064, research R4); the static-site step routes it to a forwarder.
+	RouteS3 func(from, to string)
 	// ServerLog is everything Caravana has logged so far, and DataDir its data
 	// directory; only the lab has them, for the checks that nothing secret is
 	// logged or stored.
@@ -169,6 +177,7 @@ func runGate(t *testing.T, target gateTarget) {
 		{"compose-app", false, g.composeAppStep},
 		{"service-dns", false, g.serviceDNSStep},
 		{"names-across-apps", false, g.namesAcrossApps},
+		{"static-site", false, g.staticSiteStep},
 		{"opensearch", false, g.openSearchStep},
 		{"opensearch-snapshot", false, g.openSearchSnapshotStep},
 		{"backup-restore", false, g.backupRestoreStep},

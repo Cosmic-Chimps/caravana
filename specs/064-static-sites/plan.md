@@ -183,6 +183,37 @@ start while Caravana is down); no image is built.
   DNAT rule). The lab gives the in-process Caravana an S3 transport whose dialer sends the node's `:9000` to a port Lima forwards
   (a small host-network forwarder job, or the bucket job on host networking), keeping the signed Host header as it is. Test only.
 
+## Research, lab observed (2026-11-29)
+
+Through the gate step `static-site` and the console step `console-static-site`, in the lab (Nomad 2.x, Caddy 2.11.9 from the pinned
+digest, the rclone image of the backup jobs, Lima VM `caravana-lab`).
+
+- **R1 Caddy serves the archive as the Caddyfile says.** `/alloc/data/site` is what the `web` task serves: `/` the home page (with
+  `Content-Type: text/html`), a subfolder's `index.html` at `/sub/`, `/assets/app.css` as `text/css`, `/missing/page` the site's `404.html`
+  with status 404, a bare 404 when the site has none (not the home page), `Content-Encoding: gzip` for a 1 KB page asked with
+  `Accept-Encoding: gzip`, and the health path `/.well-known/caravana-health` 200 with and without `index.html`. With `?singlePage=true`
+  the same files (the same archive, so nothing is uploaded again) give a new Caddyfile: an unknown path serves `/index.html`, real files
+  and subfolders still serve themselves, and the health path is still 200. A zip of `dist/…` is unwrapped (four files, not a folder).
+  A rollback to an earlier deployment restores the earlier Caddyfile with its archive.
+  One timing fact: right after a rollout reports healthy, Traefik may still send a request to a copy of the old version for a moment
+  (blue/green promotion), so a check of a path that differs between versions must wait for the answer, not read it once.
+- **R2 The prestart task works, and its failure is loud.** The rclone image has `sha256sum` and `tar -xzf` (every deploy above passed the
+  script's checksum and unpack). With the archive in the bucket replaced by other bytes and the copy restarted, the task exits non-zero
+  with `caravana-site: the downloaded site does not match its checksum`; with the object deleted, `caravana-site: the download of the site
+  failed (exit status 4)`. Nomad retried the task by its restart policy between the two (the second line appeared in the same job),
+  and neither line, nor the log, holds the key or the endpoint. The rollout's own revert on a failing prestart task was not run in the lab
+  (the forced failure was on a restart of a live copy, not on a deploy).
+- **R3 A copy restarted while Caravana is stopped serves.** With Caravana stopped (the lab's `WhileCaravanaStopped`), `Allocations().RestartAllTasks`
+  on the live copy ran `caravana-site` again (a new `Started` event), then `web`, and the page answered through Traefik with Caravana
+  still down; Caravana started again afterwards on the same data.
+- **R4 The lab's reach.** From the Mac, the node's address (`192.168.5.15:9000`) and `127.0.0.1:9000` are both closed while the gate's
+  bucket runs: Lima forwards a socket the guest listens on, and Nomad's bridge port mapping is a DNAT rule. A forwarder job in the VM
+  (`alpine/socat`, group network mode `host` **and** the docker config's `network_mode = "host"`: the group's mode alone leaves the
+  container on Docker's bridge, as 044's R5 found) listens on `0.0.0.0:19000` and forwards to `<nodeIP>:9000`; Lima forwards 19000 to the
+  Mac's `127.0.0.1:19000` within seconds. The lab's Caravana reaches it through `Service.SetS3HTTPClientForTests`, an `http.Client`
+  whose dialer sends `<nodeIP>:9000` to `127.0.0.1:19000` (`gateTarget.RouteS3`), the request and its signed `Host` header untouched.
+  Test only: a real host's Caravana runs beside the bucket and the step sets no route there.
+
 ## Constitution check
 
 - I: no new runtime dependency or Go module (archive/zip, archive/tar, compress/gzip are the standard library).

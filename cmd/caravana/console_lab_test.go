@@ -134,6 +134,7 @@ func runConsole(t *testing.T, target gateTarget, email, password string) {
 		{"console-certificates", c.consoleCertificates},
 		{"console-security", c.consoleSecurity},
 		{"console-build", c.consoleBuild},
+		{"console-static-site", c.consoleStaticSite},
 		{"console-delete", c.deleteApp},
 	}
 	for _, s := range steps {

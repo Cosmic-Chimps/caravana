@@ -44,9 +44,9 @@ The decisions are in `plan.md` (D1–D14, R1–R3). Each phase ends with `go bui
 
 ## Phase D: lab, action, docs
 
-- [ ] D1 Gate step `static-site` (`cmd/caravana/gate_static_site_test.go`): the single HTML served through Traefik; a zip with a subfolder;
+- [x] D1 Gate step `static-site` (`cmd/caravana/gate_static_site_test.go`): the single HTML served through Traefik; a zip with a subfolder;
   rollback to the first version; Team only; a copy restarted while Caravana is stopped still serves; refusals (no destination, zip slip,
   a symlink, the size limit); the destination's key in no job, export, answer, log or SQLite file. R1–R3 recorded in this plan.
-- [ ] D2 Console step `console-static-site` uploads through the form.
+- [x] D2 Console step `console-static-site` uploads through the form.
 - [x] D3 `../caravana-action`: inputs `site:` and `single-page:` on its branch `site-input` (`03fb6f6`), not pushed.
 - [ ] D4 `changelog.d/hb43-static-sites.md`, the CLAUDE.md section, docs page and screenshots through `caravana_docs`.

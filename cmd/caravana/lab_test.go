@@ -107,6 +107,25 @@ func startLab(t *testing.T) labEnv {
 		envMu       sync.Mutex
 		envOverride = map[string]string{}
 	)
+	// s3Routes sends an S3 endpoint's address (host:port) to another one for the in-process Caravana's own
+	// bucket calls (feature 064): the gate's bucket listens at the node's address inside the lab VM, which
+	// the copies reach and this process, on the Mac, doesn't (research R4). The request and its Host header
+	// stay as they are, so the signature holds.
+	var (
+		s3Mu     sync.Mutex
+		s3Routes = map[string]string{}
+	)
+	s3Client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			s3Mu.Lock()
+			if to, ok := s3Routes[addr]; ok {
+				addr = to
+			}
+			s3Mu.Unlock()
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
+		}},
+	}
 	getenv := func(key string) string {
 		envMu.Lock()
 		v, ok := envOverride[key]
@@ -178,6 +197,8 @@ func startLab(t *testing.T) labEnv {
 		svc.SetProRunner(labPro{})
 		// DNS zones are Cloudflare's, and Cloudflare is the fake above (feature 048).
 		svc.SetDNSProviders(dns.CloudflareFactory(cloudflare.URL))
+		// The S3 calls of a static site's archive go through s3Routes (feature 064).
+		svc.SetS3HTTPClientForTests(s3Client)
 	}
 	t.Cleanup(func() { serviceHook = nil })
 
@@ -236,6 +257,21 @@ func startLab(t *testing.T) labEnv {
 				t.Helper()
 				stop(t)
 				start(t)
+			},
+			WhileCaravanaStopped: func(t *testing.T, during func()) {
+				t.Helper()
+				stop(t)
+				defer start(t)
+				during()
+			},
+			RouteS3: func(from, to string) {
+				s3Mu.Lock()
+				defer s3Mu.Unlock()
+				if to == "" {
+					delete(s3Routes, from)
+					return
+				}
+				s3Routes[from] = to
 			},
 			SetEnv: func(key, value string) {
 				envMu.Lock()
