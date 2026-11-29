@@ -461,9 +461,12 @@
 {{end}}
 {{end}}
 
-{{/* provider-fields: the inputs of a provider form, as setting rows. Takes a providerFormView. */}}
+{{/* provider-fields: the inputs of a provider form, as setting rows. Takes a providerFormView. A read-only
+     field (the name when editing: the row above names it, and it can't change) is carried as a hidden input
+     and draws no row. */}}
 {{define "provider-fields"}}
 {{range .Fields}}
+{{if .ReadOnly}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{continue}}{{end}}
 {{template "srow-open" (srow .Label .Hint .ID)}}
 {{template "provider-input" .}}
 {{template "srow-close"}}

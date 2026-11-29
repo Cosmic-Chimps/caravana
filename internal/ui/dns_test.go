@@ -191,7 +191,8 @@ func TestSettingsDNSZoneLifecycle(t *testing.T) {
 		if f.Values.Get("edit") != "1" {
 			t.Fatal("the row's form isn't the edit form")
 		}
-		if !strings.Contains(text(page), "Leave empty to keep the one stored.") || !strings.Contains(page, `id="dns-edit-0-zone"`) || !strings.Contains(page, "readonly") {
+		// The zone can't change in an edit: it travels as a hidden input and draws no row (the row above names it).
+		if !strings.Contains(text(page), "Leave empty to keep the one stored.") || !strings.Contains(page, `<input type="hidden" name="zone" value="example.com">`) || strings.Contains(page, `id="dns-edit-0-zone"`) {
 			t.Errorf("the edit form: %s", text(page))
 		}
 		f.Values.Del("proxied") // the box is unchecked
