@@ -431,6 +431,9 @@ func TestNormalizeRefusals(t *testing.T) {
 		{"dot part", []item{ok, {name: "a/./b.html", data: "x"}}, "a/./b.html", false, false},
 		{"NUL", []item{ok, {name: "a\x00b.html", data: "x"}}, "a\x00b.html", false, true}, // Go's tar writer can't encode it
 		{"not UTF-8", []item{ok, {name: "caf\xe9.html", data: "x"}}, "caf\xe9.html", false, false},
+		{"line break", []item{ok, {name: "a\nb.html", data: "x"}}, "a\nb.html", false, false},
+		{"escape", []item{ok, {name: "a\x1b[31mb.html", data: "x"}}, "a\x1b[31mb.html", false, false},
+		{"DEL", []item{ok, {name: "a\x7fb.html", data: "x"}}, "a\x7fb.html", false, false},
 		{"symlink", []item{ok, {name: "link.html", mode: fs.ModeSymlink | 0o777, data: "/etc/passwd", tar: tar.TypeSymlink}}, "link.html", false, false},
 		{"hardlink", []item{ok, {name: "hard.html", data: "index.html", tar: tar.TypeLink}}, "hard.html", true, false},
 		{"device", []item{ok, {name: "tty", mode: fs.ModeDevice | fs.ModeCharDevice | 0o666, tar: tar.TypeChar}}, "tty", false, false},

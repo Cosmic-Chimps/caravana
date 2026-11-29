@@ -178,6 +178,38 @@ func (s *Service) checkSiteArchives(ctx context.Context, a app.App) error {
 	return nil
 }
 
+// checkNamedSiteArchives is the check of a deploy of a definition (plan D8, review): a service whose site names an
+// archive, or a destination, other than the stored app's serves is checked against the bucket before anything is
+// saved, so a typo or a pruned archive is refused naming the field instead of failing the copies' download. An
+// upload brings its own archive and a rollback checks its own, so neither comes here.
+func (s *Service) checkNamedSiteArchives(ctx context.Context, a app.App) error {
+	stored := map[string]*app.Site{}
+	if rec, err := s.store.GetApp(ctx, a.ID); err == nil {
+		for _, svc := range rec.App.Services {
+			stored[svc.Name] = svc.Site
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	for i, svc := range a.Services {
+		if svc.Site == nil {
+			continue
+		}
+		if old := stored[svc.Name]; old != nil && old.Archive == svc.Site.Archive && old.Destination == svc.Site.Destination {
+			continue
+		}
+		err := s.checkSiteArchives(ctx, app.App{ID: a.ID, Services: []app.Service{svc}})
+		var missing *SiteArchiveMissingError
+		if errors.As(err, &missing) {
+			missing.Named, missing.Field = true, fmt.Sprintf("services[%d].site.archive", i)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // writeSiteVariables writes, for every service of a that serves a site, the variable its caravana-site task
 // reads: the destination's key and the archive's folder. It runs before the job is registered, on every deploy
 // (also when nothing changed), so a rotated key reaches the next start.

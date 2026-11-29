@@ -171,6 +171,19 @@ start while Caravana is down); no image is built.
 - **`Source.kind` of the contract gained `site`** (it listed `image` and `compose`).
 - **The CLI's `Env` gained `Stat` and `DirFS`** (nil means every `--site` is a file), so a folder can be told from a file and read in tests.
 
+## Deviations (review)
+
+- **A saved destination reaches the sites at once:** `repointBackups` (a destination saved, the default or a project's default
+  changed, and once at start) also rewrites every site's `caravana-site` variable, written only when it differs. Before, a rotated
+  and revoked key broke every site copy that restarted or moved until its next deploy, and a store restored by 063 (which leaves
+  task variables out) served no site.
+- **A definition deploy checks the archive it names:** when a deploy that is neither an upload nor a rollback or promotion names a
+  site archive or destination the stored app doesn't serve, the archive must be in the bucket, else 409 `site_archive_missing` on
+  `services[i].site.archive`. A typo or a pruned archive no longer registers and fails the copies' download.
+- **The task reserves 64 MB** (was 32), enough for rclone's download on a Nomad without memory oversubscription, which ignores the
+  256 MB ceiling.
+- **Control characters (C0 and DEL) in an entry's name are refused**, beside NUL.
+
 ## Research to confirm in the lab
 
 - R1 The Caddyfile above: `/` serves `index.html`, a subfolder's `index.html`, `404.html` with status 404 when present (a bare 404 when

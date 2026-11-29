@@ -22,7 +22,7 @@ job "landing" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "d1"
-      "caravana.spec" = "554d7163fce8f03d"
+      "caravana.spec" = "6e6bf7983b646bde"
     }
     update {
       canary = 1
@@ -123,7 +123,7 @@ EOT
       }
       resources {
         cpu = 50
-        memory = 32
+        memory = 64
         memory_max = 256
       }
       template {

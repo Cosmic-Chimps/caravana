@@ -577,3 +577,57 @@ func TestDeploySiteIfMatchRefusedBeforeUploading(t *testing.T) {
 		t.Errorf("the bucket changed: %v -> %v", before, after)
 	}
 }
+
+// TestSiteKeyRotationReachesTheSite checks a destination saved with a new key rewrites the site's task variable at
+// once (review fix 1): a copy that restarts or moves downloads with the new key, not only after the next deploy.
+func TestSiteKeyRotationReachesTheSite(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	l.upload(t, ctx, siteID, page("one"), SiteOptions{})
+	path := nomadjob.SiteVariablePath(siteID, "web")
+	if got := l.nomad.Variable(path)["RCLONE_CONFIG_SITE_SECRET_ACCESS_KEY"]; got != selfDestinationKey {
+		t.Fatalf("the variable's key = %q before the rotation", got)
+	}
+	rotated := "rotated-key-064"
+	if _, err := l.svc.SaveBackupDestination(ctx, "main", DestinationInput{Endpoint: l.s3.URL, Region: l.s3.Region,
+		Bucket: l.s3.Bucket, Prefix: "caravana", AccessKeyID: l.s3.AccessKeyID, SecretAccessKey: &rotated}); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.nomad.Variable(path)["RCLONE_CONFIG_SITE_SECRET_ACCESS_KEY"]; got != rotated {
+		t.Errorf("the variable's key after the rotation = %q, want the new one", got)
+	}
+}
+
+// TestDeploySiteNamedArchiveMustBeKept checks a definition deploy (the API's deployApp with a body) that names a
+// site archive the app doesn't serve now is checked against the bucket and refused naming the field (review fix
+// 2), and that one naming the archive the app serves isn't asked about.
+func TestDeploySiteNamedArchiveMustBeKept(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	l.upload(t, ctx, siteID, page("one"), SiteOptions{})
+	stored, err := l.svc.GetApp(ctx, siteID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	typo := stored.App
+	typo.Services = slices.Clone(stored.App.Services)
+	st := *typo.Services[0].Site
+	st.Archive = strings.Repeat("f", 64)
+	typo.Services[0].Site = &st
+	_, err = l.svc.DeployIf(ctx, typo, Condition{IfRevision: stored.Revision}, app.TriggerManual)
+	var missing *SiteArchiveMissingError
+	if !errors.As(err, &missing) || missing.Field != "services[0].site.archive" || !strings.Contains(err.Error(), "isn't kept in main") {
+		t.Fatalf("DeployIf(an archive never uploaded) = %v, want a refusal on services[0].site.archive", err)
+	}
+	if again, _ := l.svc.GetApp(ctx, siteID); again.Revision != stored.Revision {
+		t.Error("the refused deploy saved the app")
+	}
+
+	same := stored.App
+	same.Services = slices.Clone(stored.App.Services)
+	same.Services[0].Env = []app.EnvVar{{Name: "A", Value: "1"}}
+	if _, err := l.svc.DeployIf(ctx, same, Condition{IfRevision: stored.Revision}, app.TriggerManual); err != nil {
+		t.Errorf("DeployIf(the served archive, another env) = %v, want it deployed", err)
+	}
+}
