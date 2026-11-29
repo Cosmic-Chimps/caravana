@@ -85,7 +85,7 @@ func TestImageVulnerableOpensOneItemPerPackage(t *testing.T) {
 	if ev := problemEvent(it, "https://c.example.com", time.Now()); ev.Text != it.Detail || ev.Package != "zlib" || ev.PackageVersion != "1.2.11-r3" ||
 		ev.Advisory != "CVE-2022-37434" || ev.Severity != "critical" || ev.Image != image || len(ev.FixedIn) != 1 ||
 		ev.Title != "whoami/web: zlib has CVE-2022-37434 (critical)" || ev.Kind != "image_vulnerable" ||
-		ev.URL != "https://c.example.com/apps/whoami/deployments" || ev.Detail != "" {
+		ev.URL != "https://c.example.com/apps/whoami/security" || ev.Detail != "" {
 		t.Errorf("event = %+v", ev)
 	}
 
@@ -309,5 +309,13 @@ func TestAppScanItemsAreAttentionsItemsForTheApp(t *testing.T) {
 	got, installed, err = e.svc.AppScanItems(ctx, "whoami")
 	if err != nil || installed || len(got) != 0 {
 		t.Errorf("AppScanItems without the scanner = %+v, installed %v, %v; want none and not installed", got, installed, err)
+	}
+}
+
+// A notification about an image finding links to the app's Security tab, where the findings are, not to the
+// Deployments tab.
+func TestImageVulnerableLinksToTheSecurityTab(t *testing.T) {
+	if got, want := problemPath(AttentionImageVulnerable, "shop--staging--web", "zlib"), "/apps/shop--staging--web/security"; got != want {
+		t.Errorf("problemPath = %q, want %q", got, want)
 	}
 }
