@@ -100,7 +100,7 @@ func (d *Deployer) DeleteBackupSecret(ctx context.Context, path string) error {
 // RCLONE_CONFIG_<remote>_*.
 func remoteKeys(remote string, dest BackupDestination) map[string]string {
 	prefix := "RCLONE_CONFIG_" + remote + "_"
-	return map[string]string{
+	items := map[string]string{
 		prefix + "TYPE":              "s3",
 		prefix + "PROVIDER":          "Other",
 		prefix + "ENDPOINT":          dest.Endpoint,
@@ -113,6 +113,30 @@ func remoteKeys(remote string, dest BackupDestination) map[string]string {
 		// may not do, and the upload fails.
 		prefix + "NO_CHECK_BUCKET": "true",
 	}
+	if isGCS(dest.Endpoint) {
+		// Google Cloud Storage rewrites the Accept-Encoding header after rclone
+		// signs it, so with the provider Other every call failed with
+		// SignatureDoesNotMatch (rclone issue 6670). rclone's GCS provider
+		// leaves that header out of the signature; the two settings say the
+		// same for any rclone that reads them.
+		items[prefix+"PROVIDER"] = "GCS"
+		items[prefix+"SIGN_ACCEPT_ENCODING"] = "false"
+		items[prefix+"USE_ACCEPT_ENCODING_GZIP"] = "false"
+	}
+	return items
+}
+
+// isGCS says whether endpoint is Google Cloud Storage's S3-compatible API,
+// written with or without a scheme, port or path.
+func isGCS(endpoint string) bool {
+	host := strings.ToLower(strings.TrimSpace(endpoint))
+	if _, after, ok := strings.Cut(host, "://"); ok {
+		host = after
+	}
+	if i := strings.IndexAny(host, "/:"); i >= 0 {
+		host = host[:i]
+	}
+	return host == "storage.googleapis.com"
 }
 
 // destinationBase is the bucket and the owner's prefix in it, "bucket/prefix":
