@@ -313,10 +313,10 @@ func TestCopyFilesAuditDoor(t *testing.T) {
 	}
 }
 
-// TestAppTitleNamesThePlace: the files and terminal pages name an app by its
+// TestAppHeadingNamesThePlace: the files and terminal pages name an app by its
 // place label: its name alone while Default › production is the only place, and
 // with its project and environment once there are more.
-func TestAppTitleNamesThePlace(t *testing.T) {
+func TestAppHeadingNamesThePlace(t *testing.T) {
 	e := filesEnv(t)
 	ctx := t.Context()
 	words := func(sn sentence) string {
@@ -326,7 +326,7 @@ func TestAppTitleNamesThePlace(t *testing.T) {
 		}
 		return b.String()
 	}
-	if got := words(e.Server.appTitle(ctx, "whoami", app.Place{Project: "default", Environment: "production", Name: "whoami"})); got != "whoami" {
+	if got := words(e.Server.appHeading(ctx, "whoami", app.Place{Project: "default", Environment: "production", Name: "whoami"})); got != "whoami" {
 		t.Errorf("a home app = %q, want whoami", got)
 	}
 	if _, err := e.Svc.CreateProject(ctx, "shop", "Shop"); err != nil {
@@ -335,7 +335,7 @@ func TestAppTitleNamesThePlace(t *testing.T) {
 	if _, err := e.Svc.CreateEnvironment(ctx, "shop", "staging"); err != nil {
 		t.Fatal(err)
 	}
-	got := words(e.Server.appTitle(ctx, "shop--staging--web", app.Place{Project: "shop", Environment: "staging", Name: "web"}))
+	got := words(e.Server.appHeading(ctx, "shop--staging--web", app.Place{Project: "shop", Environment: "staging", Name: "web"}))
 	if got != "Shop › staging › web" {
 		t.Errorf("an app in shop › staging = %q", got)
 	}

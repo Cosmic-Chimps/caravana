@@ -117,7 +117,7 @@ func (s *server) domainsPageWith(w http.ResponseWriter, r *http.Request, status 
 		s.serverError(w, r, "read app", err)
 		return
 	}
-	head, err := s.shellPage(r, id+" domains", navProjects, s.appCrumbs(ctx, id)...)
+	head, err := s.appShell(r, id, sectionTitle(sectionDomains))
 	if err != nil {
 		s.serverError(w, r, "read admin", err)
 		return

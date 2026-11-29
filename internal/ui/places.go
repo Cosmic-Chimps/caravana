@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -66,29 +67,42 @@ func atHome(pl app.Place) bool {
 	return pl.Project == "" || (pl.Project == app.DefaultProject && pl.Environment == app.DefaultEnvironment)
 }
 
-// appCrumbs are the top bar's crumbs for a page of an app: its project, then
-// its environment, then more (a page that isn't one of the app's tabs adds the
-// app and itself). The app's own name is not a crumb when the page is a tab:
-// the header's h1 carries it. A project or environment is always named, also
-// at home ("Default / production"). The project and the environment both link to
-// the project's page with the app's environment chosen (?env=; the environment's
-// crumb is a link only when it isn't the last). An app that can't be read is a
-// "Projects" crumb before more.
-func (s *server) appCrumbs(ctx context.Context, id string, more ...crumb) []crumb {
+// appShell is shellPage for a page of an app. Its title names the app as
+// appPageTitle says, and its crumbs are the app's project, then its
+// environment, then more (a page that isn't one of the app's tabs adds the app
+// and itself). The app's own name is not a crumb when the page is a tab: the
+// header's h1 carries it. A project or environment is always named, also at
+// home ("Default / production"). The project and the environment both link to
+// the project's page with the app's environment chosen (?env=; the
+// environment's crumb is a link only when it isn't the last). An app that
+// can't be read is a "Projects" crumb before more, and its title reads its
+// place from its ID.
+func (s *server) appShell(r *http.Request, id, tab string, more ...crumb) (pageData, error) {
+	ctx := r.Context()
+	pl, _ := s.loadPlaces(ctx) // unread places name a project by its ID
 	rec, err := s.svc.GetApp(ctx, id)
 	if err != nil {
-		return append([]crumb{{Label: "Projects", Href: "/projects"}}, more...)
+		return s.shellPage(r, appPageTitle(id, placeOfID(id), pl, tab), navProjects,
+			append([]crumb{{Label: "Projects", Href: "/projects"}}, more...)...)
 	}
 	project, environment := rec.Place.Project, rec.Place.Environment
 	if project == "" {
 		project, environment = app.DefaultProject, app.DefaultEnvironment
 	}
-	label := project
-	if pl, err := s.loadPlaces(ctx); err == nil {
-		label = pl.display(project)
-	}
 	href := projectEnvHref(project, environment)
-	return append([]crumb{{Label: label, Href: href}, {Label: environment, Href: href, Container: true}}, more...)
+	crumbs := append([]crumb{{Label: pl.display(project), Href: href}, {Label: environment, Href: href, Container: true}}, more...)
+	return s.shellPage(r, appPageTitle(id, rec.Place, pl, tab), navProjects, crumbs...)
+}
+
+// appPageTitle is the title of an app's page (before " · caravana"): "web ·
+// Deployments" for an app in Default › production, "web (Shop › staging) ·
+// Deployments" elsewhere. It names the app, never by its ID.
+func appPageTitle(id string, place app.Place, pl places, tab string) string {
+	title := appName(id, place)
+	if !atHome(place) && place.Name != "" {
+		title += " (" + pl.display(place.Project) + " › " + place.Environment + ")"
+	}
+	return title + " · " + tab
 }
 
 // projectEnvHref is a project's page on one environment's tab.

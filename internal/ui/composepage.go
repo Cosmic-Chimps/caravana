@@ -535,8 +535,8 @@ func (s *server) composeAppPage(w http.ResponseWriter, r *http.Request, status i
 		s.serverError(w, r, "read app", err)
 		return
 	}
-	head, err := s.shellPage(r, id+" compose", navProjects, s.appCrumbs(r.Context(), id,
-		crumb{Label: id, Href: "/apps/" + id}, crumb{Label: "Deploy from Compose"})...)
+	head, err := s.appShell(r, id, "Deploy from Compose",
+		crumb{Label: cmpName(sum), Href: "/apps/" + id}, crumb{Label: "Deploy from Compose"})
 	if err != nil {
 		s.serverError(w, r, "read admin", err)
 		return

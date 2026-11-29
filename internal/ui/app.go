@@ -353,7 +353,7 @@ func (s *server) runningPage(w http.ResponseWriter, r *http.Request, status int,
 		s.appNotFound(w, r, id)
 		return
 	}
-	head, err := s.shellPage(r, id, navProjects, s.appCrumbs(r.Context(), id)...)
+	head, err := s.appShell(r, id, "Running")
 	if err != nil {
 		s.serverError(w, r, "read admin", err)
 		return
@@ -1099,7 +1099,7 @@ func (s *server) deploymentsPageWith(w http.ResponseWriter, r *http.Request, sta
 		s.serverError(w, r, "list deployments", err)
 		return
 	}
-	head, err := s.shellPage(r, id+" deployments", navProjects, s.appCrumbs(r.Context(), id)...)
+	head, err := s.appShell(r, id, "Deployments")
 	if err != nil {
 		s.serverError(w, r, "read admin", err)
 		return
@@ -1344,7 +1344,7 @@ func (s *server) configurePage(w http.ResponseWriter, r *http.Request, status in
 		s.serverError(w, r, "list deployments", err)
 		return
 	}
-	head, err := s.shellPage(r, id+" configure", navProjects, s.appCrumbs(r.Context(), id)...)
+	head, err := s.appShell(r, id, sectionTitle(section))
 	if err != nil {
 		s.serverError(w, r, "read admin", err)
 		return

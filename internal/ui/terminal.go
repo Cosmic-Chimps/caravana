@@ -97,7 +97,7 @@ func (s *server) showTerminal(w http.ResponseWriter, r *http.Request, session st
 		return
 	}
 
-	v := terminalView{AppID: id, Heading: s.appTitle(r.Context(), id, rec.Place), Service: copies[i].Service, CopyID: copyID, Short: shortID(copyID),
+	v := terminalView{AppID: id, Heading: s.appHeading(r.Context(), id, rec.Place), Service: copies[i].Service, CopyID: copyID, Short: shortID(copyID),
 		Back: "/apps/" + url.PathEscape(id), Socket: "/v1/apps/" + url.PathEscape(id) + "/copies/" + url.PathEscape(copyID) + "/terminal"}
 	picked := r.URL.Query().Get("shell")
 	if picked != "bash" && picked != "sh" {
@@ -108,8 +108,8 @@ func (s *server) showTerminal(w http.ResponseWriter, r *http.Request, session st
 		v.Shells = append(v.Shells, c)
 	}
 
-	head, err := s.shellPage(r, "Terminal "+v.Short, navProjects, s.appCrumbs(r.Context(), id,
-		crumb{Label: appName(id, rec.Place), Href: v.Back}, crumb{Label: "Terminal"})...)
+	head, err := s.appShell(r, id, "Terminal in copy "+v.Short,
+		crumb{Label: appName(id, rec.Place), Href: v.Back}, crumb{Label: "Terminal"})
 	if err != nil {
 		s.serverError(w, r, "read admin", err)
 		return

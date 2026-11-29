@@ -1278,7 +1278,7 @@ func (s *server) showAppLogs(w http.ResponseWriter, r *http.Request, session str
 		s.serverError(w, r, "draw the logs", err)
 		return
 	}
-	head, err := s.shellPage(r, id+" logs", navProjects, s.appCrumbs(ctx, id)...)
+	head, err := s.appShell(r, id, "Logs")
 	if err != nil {
 		s.serverError(w, r, "read admin", err)
 		return

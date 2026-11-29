@@ -303,7 +303,7 @@ func (s *server) variablesPage(w http.ResponseWriter, r *http.Request, status in
 		s.serverError(w, r, "read app", err)
 		return
 	}
-	head, err := s.shellPage(r, id+" variables", navProjects, s.appCrumbs(ctx, id)...)
+	head, err := s.appShell(r, id, sectionTitle(sectionVariables))
 	if err != nil {
 		s.serverError(w, r, "read admin", err)
 		return

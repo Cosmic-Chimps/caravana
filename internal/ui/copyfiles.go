@@ -181,7 +181,7 @@ func (s *server) filesHead(w http.ResponseWriter, r *http.Request, id, copyID st
 		return filesView{}, false
 	}
 	v := filesView{AppID: id, Name: appName(id, rec.Place), CopyID: copyID, Short: shortID(copyID), Back: "/apps/" + url.PathEscape(id),
-		Heading: s.appTitle(r.Context(), id, rec.Place)}
+		Heading: s.appHeading(r.Context(), id, rec.Place)}
 	return v, true
 }
 
@@ -193,9 +193,9 @@ func appName(id string, place app.Place) string {
 	return id
 }
 
-// appTitle is an app named by its place label: its name, with its project and
+// appHeading is an app named by its place label: its name, with its project and
 // environment when there is more than one place.
-func (s *server) appTitle(ctx context.Context, id string, place app.Place) sentence {
+func (s *server) appHeading(ctx context.Context, id string, place app.Place) sentence {
 	pl, err := s.loadPlaces(ctx)
 	if err != nil {
 		return sentence{mono(id)}
@@ -205,8 +205,8 @@ func (s *server) appTitle(ctx context.Context, id string, place app.Place) sente
 
 // renderFiles draws the files page with status.
 func (s *server) renderFiles(w http.ResponseWriter, r *http.Request, status int, v filesView) {
-	head, err := s.shellPage(r, "Files in "+v.Name, navProjects, s.appCrumbs(r.Context(), v.AppID,
-		crumb{Label: v.Name, Href: v.Back}, crumb{Label: "Files"})...)
+	head, err := s.appShell(r, v.AppID, "Files in copy "+v.Short,
+		crumb{Label: v.Name, Href: v.Back}, crumb{Label: "Files"})
 	if err != nil {
 		s.serverError(w, r, "read admin", err)
 		return

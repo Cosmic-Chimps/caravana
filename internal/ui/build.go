@@ -328,7 +328,7 @@ func (s *server) showBuildLog(w http.ResponseWriter, r *http.Request, session st
 		s.serverError(w, r, "read the build", err)
 		return
 	}
-	head, err := s.shellPage(r, id+" build", navProjects, s.appCrumbs(r.Context(), id)...)
+	head, err := s.appShell(r, id, "Build log")
 	if err != nil {
 		s.serverError(w, r, "read admin", err)
 		return

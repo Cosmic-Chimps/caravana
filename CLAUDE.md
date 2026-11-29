@@ -2625,7 +2625,8 @@ running copy. No spec folder, no migration, no module, no policy change (`read-f
   byte, attachment, `nosniff`, `no-store`), code `file_not_found`, path refusals 422 on `path`; maintain role, deploy tokens denied.
 - Console: `/apps/{id}/copies/{copyId}/files?path=` and `/files/download`, a Files link beside Terminal, no script; a refusal that
   knows the app and copy is drawn in the page with the copy's root (422/404/409/502), and the files and terminal pages name the app by
-  its place label (`appTitle`). `CleanFilePath` refuses `secrets`/`private` as the second part under any first part (a service may be
+  its place label (`appHeading`). Every app page's tab title comes from `appShell` (task fg69): "web (Shop › staging) · Deployments",
+  never the ID (`appPageTitle`; `TestAppPagesTitleTheAppByName` walks every app route). `CleanFilePath` refuses `secrets`/`private` as the second part under any first part (a service may be
   named `alloc`). Gate step
   `copy-files` (`gate_files_test.go`: listings, downloads, the app's links into `secrets` listed as links and refused, the audit,
   no sentinel anywhere).

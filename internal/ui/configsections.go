@@ -27,6 +27,25 @@ const (
 	sectionIntegrations = "integrations"
 )
 
+// sectionLabels are the sections as the nav names them.
+var sectionLabels = map[string]string{
+	sectionOverview:     "Overview",
+	sectionSource:       "Source",
+	sectionServices:     "Services",
+	sectionVariables:    "Variables & secrets",
+	sectionDomains:      "Domains",
+	sectionIntegrations: "Integrations",
+}
+
+// sectionTitle is a section's tab in the page's title: "Configure" for
+// Overview, "Configure · Source" for the others.
+func sectionTitle(section string) string {
+	if section == sectionOverview || section == "" {
+		return "Configure"
+	}
+	return "Configure · " + sectionLabels[section]
+}
+
 // configNav is the section nav drawn beside every section's page (contract §1).
 type configNav struct {
 	Items []configNavItem
@@ -60,12 +79,12 @@ func configNavOf(a app.App, current string) *configNav {
 		return strconv.Itoa(n)
 	}
 	items := []struct{ key, label, count string }{
-		{sectionOverview, "Overview", ""},
-		{sectionSource, "Source", ""},
-		{sectionServices, "Services", count(len(a.Services))},
-		{sectionVariables, "Variables & secrets", count(secrets.Variables + secrets.Count)},
-		{sectionDomains, "Domains", count(len(domainRowsOf(a)))},
-		{sectionIntegrations, "Integrations", ""},
+		{sectionOverview, sectionLabels[sectionOverview], ""},
+		{sectionSource, sectionLabels[sectionSource], ""},
+		{sectionServices, sectionLabels[sectionServices], count(len(a.Services))},
+		{sectionVariables, sectionLabels[sectionVariables], count(secrets.Variables + secrets.Count)},
+		{sectionDomains, sectionLabels[sectionDomains], count(len(domainRowsOf(a)))},
+		{sectionIntegrations, sectionLabels[sectionIntegrations], ""},
 	}
 	nav := &configNav{}
 	for _, it := range items {

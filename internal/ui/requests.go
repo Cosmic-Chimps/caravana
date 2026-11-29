@@ -844,7 +844,7 @@ func (s *server) showAppRequests(w http.ResponseWriter, r *http.Request, session
 		s.serverError(w, r, "draw the requests", err)
 		return
 	}
-	head, err := s.shellPage(r, id+" requests", navProjects, s.appCrumbs(ctx, id)...)
+	head, err := s.appShell(r, id, "Requests")
 	if err != nil {
 		s.serverError(w, r, "read admin", err)
 		return

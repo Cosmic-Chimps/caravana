@@ -1028,7 +1028,7 @@ func (s *server) backupsPage(w http.ResponseWriter, r *http.Request, status int,
 		}
 		extra.Places[svc.Name] = resolvedPlaces{Primary: primary, Copies: copies}
 	}
-	head, err := s.shellPage(r, id+" backups", navProjects, s.appCrumbs(ctx, id)...)
+	head, err := s.appShell(r, id, "Backups")
 	if err != nil {
 		s.serverError(w, r, "read admin", err)
 		return
