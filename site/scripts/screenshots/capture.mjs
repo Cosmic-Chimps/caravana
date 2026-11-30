@@ -86,6 +86,10 @@ const SCREENS = {
       await page.locator('#security details.cv-secall[open] table.cv-sectable').first().waitFor();
     },
   },
+  // The Security tab of a static site: its Caddy is Caravana's own image, so the panel says so.
+  'app-security-own-image': {
+    path: `/apps/${DOCS}/security`, ready: '#security .cv-secsvc', h: 900, clip: ['#security'],
+  },
   'app-configure': { path: `/apps/${WEB}/configure`, ready: 'main', h: 1200 },
   'app-configure-source': { path: `/apps/${WEB}/configure/source`, ready: 'main', h: 900 },
   'app-configure-services': { path: `/apps/${WEB}/configure/services`, ready: 'main', h: 1000 },

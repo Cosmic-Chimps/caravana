@@ -73,7 +73,7 @@ staging, and `docs` (a static site served at `docs.shop.example.com`, three uplo
 person `ben@example.com`; a registry `ghcr.io/acme`; a backup destination; a notification channel; API tokens;
 three servers; a week of monitoring history; the image scanner, installed, with the stored result of its last
 scan of every live image (`api` has two critical packages with a fix; `web` in production has three high
-ones, one of them flagged known exploited; the other images are clean), the notify level at high; one needs-you item besides the scanner's (the failed run of `nightly-report`). Every name is
+ones, one of them flagged known exploited; the static site `docs` runs Caravana's own Caddy image, with two medium findings, below the notify level so no needs-you item opens for them; the other images are clean), the notify level at high; one needs-you item besides the scanner's (the failed run of `nightly-report`). Every name is
 made up and ends in `example.com`;
 logs and requests are generated, with no secret in them.
 

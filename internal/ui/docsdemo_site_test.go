@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/nomad/api"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/site"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
@@ -41,7 +42,7 @@ func (d *docsDemo) seedStaticSiteApp(t *testing.T) {
 		demoDeploy{ID: "docs-p2", Ago: 2*24*time.Hour + 2*time.Hour, Took: 31 * time.Second, Trigger: app.TriggerManual, Token: "shop-ci", Actor: docsDemoEmail,
 			Origin: ci, Status: store.StatusHealthy, Version: 2, Site: upload("7e03f9b1", 163*1024+900, 11)},
 		demoDeploy{ID: "docs-p3", Ago: 3 * time.Hour, Took: 32 * time.Second, Trigger: app.TriggerConsole, Actor: docsDemoEmail,
-			Status: store.StatusHealthy, Version: 3, Site: last},
+			Status: store.StatusHealthy, Version: 3, Site: last, Image: nomadjob.DefaultStaticImage},
 	)
 	stubs, _ := d.copyStubs(id, "web", 3, 1, 3*time.Hour, 6, 24)
 	// Caddy reserves little: 100 MHz and 64 MB, a burst up to 256 MB.

@@ -115,7 +115,7 @@ built-in one.
 | `CARAVANA_SCANNER_IMAGE` | `-scanner-image` | The vulnerability scanner of the optional image scanner. |
 | `CARAVANA_BUILDER_IMAGE` | `-builder-image` | The rootless BuildKit that builds an image from a Git repository. |
 | `CARAVANA_GIT_IMAGE` | `-git-image` | The image that clones a Git repository for a build. Built in: `alpine/git`. |
-| `CARAVANA_STATIC_IMAGE` | `-static-image` | The image that serves an uploaded static site, pinned by digest. Built in: Caddy. A site that exists keeps the image it was made with. |
+| `CARAVANA_STATIC_IMAGE` | `-static-image` | The image that serves an uploaded static site, pinned by digest. Built in: Caddy. A site on Caravana's own image follows it, a site on an image of yours keeps it: see [The image that serves it](../deploy/static-sites.md#the-image-that-serves-it). |
 
 ## Notifications
 

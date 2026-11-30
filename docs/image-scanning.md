@@ -66,7 +66,7 @@ through the scan job's own Nomad Variable, which is deleted with the job; no pag
   read yet says "Not scanned yet", and one being read says "Scanning now" or "Queued to scan". **Scan now**, for owners
   and admins, is at the end. Without the scanner the tab is not there, and its address answers "Not found".
   The tab carries the same mark and count as the tag below (■ for critical, ◆ for high); medium, low and findings
-  without a fix add nothing to it. On the **Deployments** tab, each history entry says "1 critical · 9 high" for its
+  without a fix add nothing to it, and neither do findings in [Caravana's own images](#caravanas-own-images). On the **Deployments** tab, each history entry says "1 critical · 9 high" for its
   images, and that line is a link to the Security tab.
 - **Operator › Security** lists every image the installation runs, with who runs it (each app is a link to its Security tab), its counts and its last scan,
   and the recent scan runs.
@@ -77,7 +77,8 @@ through the scan job's own Nomad Variable, which is deleted with the job; no pag
   its counts and **Open findings**, which leads to the app's Security tab; owners and admins also get a link to
   Operator › Security. The row is on the Apps home, the Operator Overview and the side panel of a project's page.
   It goes when a deploy brings an image without the findings. Findings without a fix are listed on the pages but
-  open nothing.
+  open nothing. Findings in [Caravana's own images](#caravanas-own-images) aren't in this row's counts; admins get
+  them as a last line of the row.
 - **A tag under an app's status** in the apps table of the Apps home, the project's page and the Operator
   Overview: "■ 9 critical" or "◆ 4 high", the number of packages with a fixable finding at the app's worst level.
   An app with none has no tag. The tag links to the Security tab, except on the project's page, where the whole
@@ -90,7 +91,8 @@ through the scan job's own Nomad Variable, which is deleted with the job; no pag
   no fixable vulnerabilities left."). A package that comes or goes while the app still has findings adds no line.
 - **Your notification channels** get one message for each app, service and package with a fixable vulnerability at
   or above the notify level, like every other item: it names the package, its version, the advisory and the fixed
-  version. `GET /v1/attention` lists them the same way, one item each.
+  version. `GET /v1/attention` lists them the same way, one item each. A finding in one of
+  [Caravana's own images](#caravanas-own-images) is one message for the image, not one for each app and package.
 
 The needs-you list with its row for image findings opened:
 
@@ -119,12 +121,85 @@ when the database has one, and a remediation sentence. Read them all with `GET /
 `GET /v1/apps/{id}/deployments/{deploymentId}/scan` and `GET /v1/scans`; agents can use the MCP tool
 `get_app_scan`.
 
+## Caravana's own images
+
+Some images you did not choose: Caravana pins them by digest and runs them for you. Today the one that can appear in
+this scanner is the **Caddy that serves a [static site](guide/deploy/static-sites.md)**. You can't rebuild it, so a
+finding in it is not yours to fix, and Caravana treats it differently from a finding in your own image.
+
+**Which images count as Caravana's own.** An image is matched by its digest alone: the one Caravana pins now for each of
+these, or one an earlier release pinned.
+
+| Image | What it does |
+| --- | --- |
+| Caddy for static sites | Serves a static site. |
+| rclone for backups and sites | Uploads and downloads backups, and fetches a site's files. |
+| BusyBox for service names | Lets the services of an app reach each other by name. |
+| SQLite for SQLite file backups | Makes copies of a SQLite database. |
+| Grype for image scanning | The scanner itself. |
+| BuildKit for builds from Git | Builds an image from a Git repository. |
+| Git for builds from Git | Clones the repository for a build. |
+
+Only the Caddy for static sites is the image of an app's service, and the scanner reads the images of your apps'
+services. The others run as helper tasks and jobs, so they never appear on an app's **Security** tab or in **Operator ›
+Security**; they are checked in Caravana's own repository instead (see below). An image you set yourself, with a
+`CARAVANA_*_IMAGE` [setting](guide/reference/settings.md#helper-images) or in a definition, is yours, whatever it is based on: it
+is scanned and marked like any other image, unless its digest is one of Caravana's.
+
+**What changes for a finding in one of these images:**
+
+- The app's **Security** tab names the image above its counts: *Caravana's own image (Caddy for static sites): you can't
+  change it here. Its fixes come with Caravana updates, and the site moves to the fixed image by itself.* The counts and the
+  fixable list stay, so you can see what is in it, but the findings don't say to rebuild the image. The note is drawn
+  whether or not the image has findings.
+- **Nothing on the app is raised.** The tag under the app's status, its line in the needs-you list, the Security tab's mark
+  and count, and the Apps page's last sentence leave these findings out. The history on the **Deployments** tab still
+  gives each entry's counts ("1 critical · 9 high"), since that is a fact about the image the entry ran.
+- **Owners and admins get one needs-you item for each such image**, instead of one for every app and package. It is a
+  warning whatever the severity, because the remedy is an update and not an emergency. It counts the apps that run the
+  image and its fixable packages at or above the notify level, and names the worst one, and its button is **Open
+  Updates**:
+
+  > Caravana's own image `caddy@003a97808e78` (Caddy for static sites), used by 2 apps, has 11 fixable packages, the worst
+  > `zlib` `1.3.2-r1` (`CVE-2022-37434`, critical). It clears when a Caravana update pins a fixed image.
+
+  It is the last line of the closed Security row, after the app lines. When it is the only kind in the row, the row says
+  *Caravana's own images have known vulnerabilities, fixed by Caravana updates.* instead of a count. Only apps that are
+  running count (a stopped app doesn't), and the item goes when no running app uses the image or the image has no such
+  finding left. People who aren't admins never see it, because it belongs to no app. Your notification channels get it as
+  one "opened" message, and one "resolved" when it goes.
+- **Operator › Security** says "Caravana's own: Caddy for static sites" under such an image in the table, and shows the same
+  sentence as a banner with **Open Updates**.
+- **The deploy check never refuses** an image of Caravana's own, even with **Refuse to deploy an image with a fixable
+  critical finding** on, because you can't change it and refusing would block every upload of a site. The deploy goes on
+  with a warning: *web's image is Caravana's own (Caddy for static sites) and has a fixable critical vulnerability. A
+  Caravana update brings the fix.*
+
+An app's Security tab for a static site, whose Caddy is Caravana's own image:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/app-security-own-image-dark.png">
+  <img alt="The Security tab of the docs static site: the Caddy image, the note that it is Caravana's own image and that its fixes come with Caravana updates, two medium findings with a fix, and the All 2 findings and Scan now buttons." src="images/app-security-own-image-light.png" width="760">
+</picture>
+
+**What you do about it: update Caravana** (see [Keeping Caravana and the host up to date](guide/host/upgrade.md)). A release
+that pins a fixed image brings the fix, and a static site on Caravana's image follows it: see
+[Static sites](guide/deploy/static-sites.md#the-image-that-serves-it). Until then the item stays; it asks nothing of you
+except to keep Caravana current. A site whose service you pointed at an image of your own is yours to rebuild.
+
+**How Caravana watches its own pins.** Every Monday Caravana's repository scans each image above, helper images included, and
+keeps one open issue that lists any fixable high or critical finding and whether the upstream image has already
+moved to a fixed one. It also builds a Caddy image of its own for static sites, `ghcr.io/cosmic-chimps/caravana-static`,
+with only the Caddy program and a MIME types file in it, so no operating system package can have a vulnerability. Sites do not use it yet:
+the image Caravana pins today is still Caddy's official one, and a later release is meant to move the pin.
+
 ## Refuse to deploy a fixable critical
 
 Operator › Security › **Refuse to deploy an image with a fixable critical finding** (`refuseFixableCritical`),
 off by default. With it on, a deploy, a redeploy, a rollback, a promotion and a webhook call scan each image they
 bring that has no result from the last 24 hours before Nomad gets the job, and an image with a critical finding that
-has a fix fails the deploy with 422 `image_vulnerable` on `services[i].image`:
+has a fix fails the deploy with 422 `image_vulnerable` on `services[i].image`, unless it is one of
+[Caravana's own images](#caravanas-own-images), which only warn:
 
 ```
 web's image has CVE-2022-37434 (critical) in zlib 1.2.11-r3, fixed in 1.2.12-r2
@@ -137,4 +212,5 @@ doesn't block: the deploy goes on with a warning saying the image wasn't checked
 
 Operator › Updates counts the operating system updates of your servers and names no vulnerability: those packages
 belong to the server and are fixed by `apt`. Operator › Security is about what you deploy: the fix is to rebuild the
-image or bump its base, and the advisory ID is what lets you judge whether a finding matters to your app.
+image or bump its base, and the advisory ID is what lets you judge whether a finding matters to your app. The
+exception is [Caravana's own images](#caravanas-own-images), where the fix is a Caravana update.

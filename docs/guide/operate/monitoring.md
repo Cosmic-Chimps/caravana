@@ -120,6 +120,8 @@ The row is red when any package is critical and amber when they are all high. It
   <img alt="Part of the Apps page: the needs-you list with a failed schedule run, then the row for image findings, opened: 2 apps have fixable vulnerabilities, 2 critical packages, 3 high packages, 1 known exploited, a link to Operator, Security, and one line per app with its counts and an Open findings button." src="../../images/apps-home-security-light.png" width="760">
 </picture>
 
+An image that Caravana pins itself, such as the Caddy that serves a static site, isn't yours to fix, so its findings don't count in that row or put a tag on the app. Owners and admins get a line for each such image at the end of the row instead, always amber: **Caravana's own image `caddy@003a97808e78` (Caddy for static sites), used by 2 apps, has 11 fixable packages, the worst `zlib` `1.3.2-r1` (`CVE-2022-37434`, critical). It clears when a Caravana update pins a fixed image.** (**Open Updates**). When that is all the row holds, it says "Caravana's own images have known vulnerabilities, fixed by Caravana updates." See [Caravana's own images](../../image-scanning.md#caravanas-own-images).
+
 The same row closes the needs-you list on the Operator **Overview** and in the side panel of the [project's page](projects.md). Each app with findings also has a small tag under its status, such as "■ 2 critical" or "◆ 3 high": see [Image scanning](../../image-scanning.md#what-you-see).
 
 [Notifications](notifications.md) are not grouped: a channel that has Problems ticked gets one message for each app, service and package, such as "zlib 1.2.11-r3 in Shop › production › api/api has CVE-2022-37434 (critical), fixed in 1.2.12-r0.".

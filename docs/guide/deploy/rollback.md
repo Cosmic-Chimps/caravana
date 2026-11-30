@@ -65,8 +65,9 @@ Each entry in the history is one deployment.
 - **Who and what started it**, in plain words: *by you* or *by ana@example.com* for the console, *through the API by ci*
   for a token, *by the webhook*, *pushed to main by ana · 4e0a77c* for a deploy from [CI](ci.md) (with a **run** link),
   *promoted from staging* for a [promotion](../operate/projects.md), *Redeploy of* and the short ID of the deployment it repeats, for a redeploy of an earlier
-  version, and *Refreshed secrets* for a [secret refresh](../../secret-providers.md). The time and how long it took
-  follow.
+  version, *Refreshed secrets* for a [secret refresh](../../secret-providers.md), and *by Caravana* for a
+  [static site](static-sites.md#the-image-that-serves-it) that Caravana redeployed itself after an update. The time and how
+  long it took follow.
 - **The stages**: **Queued** (waiting until Caravana has handed the new version to the scheduler), **Roll out** (with
   progress such as *1 of 2 new copies healthy*, and how long it took) and **Live** (the time it became live). An app built
   from [a Git repository](../../building-from-git.md) has a **Build** stage first. A failed stage is marked, and the stage
@@ -93,7 +94,8 @@ An entry that ended **healthy** and has a recorded definition offers **Redeploy 
 **Redeploy** does this:
 
 - It deploys that version's definition again, with the same images, pinned by the same digests. **No tag is looked up**: you
-  get the image that version ran, even if the tag has moved since.
+  get the image that version ran, even if the tag has moved since. (A [static site](static-sites.md#the-image-that-serves-it)
+  gets its files back, but is served by the current image of Caravana's, not the one that version ran.)
 - That definition becomes the app's stored one. **Configure** shows it, and the next deploy starts from it. If the version was
   made from a [Compose file](compose.md), its file becomes the kept file again.
 - It goes through the normal rollout, so it is health-checked and can itself be reverted. The new entry says *Redeploy of* and links to the

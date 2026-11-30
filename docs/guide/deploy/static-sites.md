@@ -117,10 +117,7 @@ The helper holds the destination's key in a variable only it can read, on whiche
 and it is in no job, export or page. Because every copy holds a key that can read and write the bucket, give a destination you
 use for sites a key limited to that one bucket. When you save the destination with another key, Caravana gives it to every
 site at once, without a deploy: a copy that is running already has its files, and uses the key the next time it starts. The servers that run a site must be able to reach the bucket, and they pull the
-Caddy image the first time. That image is Caravana's choice, not yours, and a site on it follows it: after a
-Caravana update brings a newer one, Caravana redeploys each running site on it by itself (the history says *by Caravana*), and any
-other deploy of the site takes it too. `CARAVANA_STATIC_IMAGE` replaces it for sites made afterwards, see
-[Settings](../reference/settings.md); a site made with an image of yours keeps it.
+Caddy image the first time (see [The image that serves it](#the-image-that-serves-it)).
 
 Which destination: for a new site, the one you choose under **Kept in**, else the project's, else the default. A site that
 exists stays where it is, unless `--destination` (or the API's `destination`) names another. A destination that holds a site cannot be removed.
@@ -129,6 +126,32 @@ The newest versions keep their files: the live one, any deploy still running, an
 image clean-up keeps (**Keep the images of the last N deployments of each app** on a server's page, 3 by default; see
 [Reclaim space](../../reclaim-space.md)). Older archives are deleted when a deployment ends, once they are more than 10 minutes old. **Delete app…** deletes all of the
 app's archives.
+
+## The image that serves it
+
+The Caddy image is Caravana's choice, not yours. Caravana pins it by digest, and its findings are treated as Caravana's own,
+not as yours to fix: see [Caravana's own images](../../image-scanning.md#caravanas-own-images). A site on that image follows
+it:
+
+- **Every deploy takes the current image.** An upload, an edit, a redeploy, a rollback (it brings back the version's files,
+  not its old image), a promotion and **Copy to** all put the site on the image Caravana serves sites with at that moment.
+  The deployment's warnings say so when the image changed: *Caravana moved the site to its updated image for static sites:
+  `<new image>`, was `<old image>`.*
+- **After an update, Caravana redeploys the sites itself.** A minute after it starts, Caravana redeploys each running site
+  that is still on an earlier image of its own, one after the other. The history entry says *by Caravana*, and the note
+  under it is the sentence above. Your files, domains and settings stay; only the image under them changes. Like any
+  upload, it is a rollout that keeps the old copy serving until the new one passes its health check, so the site
+  doesn't go down. A site that is stopped, one whose newest deploy didn't end healthy and one made with an image of your own
+  are left alone. If the redeploy fails it goes back like any deploy, shows on the needs-you list, and is tried again the
+  next time Caravana starts. Your notification channels get the usual deploy message, "started by Caravana".
+- **The stored site changes with it**, so its revision moves: a deploy from CI that holds the earlier revision with
+  `If-Match` is answered once with `412` (`app_changed`) and reads the app again (see
+  [The HTTP API](../reference/api.md)).
+
+`CARAVANA_STATIC_IMAGE` (see [Settings](../reference/settings.md#helper-images)) changes the image Caravana serves sites
+with. A new site is made with it, and a site that is on Caravana's own image moves to it, at its next deploy or by
+itself a minute after Caravana starts with the setting; a site that already runs an image of yours keeps it, whatever the
+setting says later.
 
 ## Domains, Team only, previews, promotion
 

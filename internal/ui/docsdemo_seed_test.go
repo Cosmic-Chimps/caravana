@@ -18,6 +18,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/compose"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
@@ -42,6 +43,9 @@ type demoDeploy struct {
 	Warnings []app.Warning
 	// Site is the site the deployment served, for a static site app: each upload has its own.
 	Site *app.Site
+	// Image, when set, is the digest reference the first service ran ("caddy@sha256:..."), instead of a
+	// made-up one: a static site's Caddy is Caravana's own pinned image.
+	Image string
 }
 
 // history stores a (as the app now is) and its deployments, oldest first.
@@ -73,6 +77,10 @@ func (d *docsDemo) historyOf(t *testing.T, a app.App, file *compose.Request, ds 
 			}
 			digest := demoDigest(a.ID + svc.Name + x.ID)
 			digests[svc.Name] = imageRepo(svc.Image) + "@" + digest
+			if x.Image != "" && i == 0 {
+				digests[svc.Name] = x.Image
+				digest = nomadjob.ImageDigest(x.Image)
+			}
 			// The registry has the image, so a promotion or a rollback finds it.
 			repo := strings.TrimPrefix(imageRepo(svc.Image), "ghcr.io/")
 			if !strings.Contains(repo, "/") {
