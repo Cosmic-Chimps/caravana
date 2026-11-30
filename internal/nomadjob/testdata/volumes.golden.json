@@ -367,7 +367,7 @@
                 "/bin/sh",
                 "-c"
               ],
-              "image": "rclone/rclone@sha256:3103526c506266a9ecdf064efe99bf3677d92ef6407af124d8c56b4f49cbaa51"
+              "image": "rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466"
             },
             "Constraints": null,
             "Affinities": null,
@@ -595,7 +595,7 @@
         ],
         "Meta": {
           "caravana.deployment": "d1",
-          "caravana.spec": "cf99d8ee424c4912"
+          "caravana.spec": "c9c296b4907894a0"
         },
         "Services": [
           {

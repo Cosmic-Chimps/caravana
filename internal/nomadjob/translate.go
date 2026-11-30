@@ -73,9 +73,9 @@ func (s Settings) HelperImages() []string {
 	return []string{s.namesImage(), s.backupImage(), s.sqliteImage(), s.staticImage()}
 }
 
-// DefaultBackupImage is rclone 1.71, pinned by digest (an index, so it runs
-// on amd64 and arm64).
-const DefaultBackupImage = "rclone/rclone@sha256:3103526c506266a9ecdf064efe99bf3677d92ef6407af124d8c56b4f49cbaa51"
+// DefaultBackupImage is rclone 1.76.0 on Alpine 3.24.4, pinned by digest (an
+// index, so it runs on amd64 and arm64). OwnImages lists the earlier pins.
+const DefaultBackupImage = "rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466"
 
 // backupImage is the backup tool image these settings use.
 func (s Settings) backupImage() string {
@@ -85,9 +85,10 @@ func (s Settings) backupImage() string {
 	return s.BackupImage
 }
 
-// DefaultSQLiteImage is SQLite 3.53.4 on Alpine 3.24 (the alpine/sqlite
-// image), pinned by digest (an index, so it runs on amd64 and arm64).
-const DefaultSQLiteImage = "alpine/sqlite@sha256:8df11342ae10bd360896a1f721d6e9e0a606520b58289e8a0398854d513b6555"
+// DefaultSQLiteImage is SQLite 3.53.4 on Alpine 3.24.4 (the alpine/sqlite
+// image), pinned by digest (an index, so it runs on amd64 and arm64). OwnImages
+// lists the earlier pins.
+const DefaultSQLiteImage = "alpine/sqlite@sha256:45f075642d636d81f92d03068b4ca74d1b64e912f95189043f1d94e22c46bfd8"
 
 // sqliteImage is the sqlite sidecar image these settings use.
 func (s Settings) sqliteImage() string {
