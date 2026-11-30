@@ -10,6 +10,57 @@ released sections only. `tools/release.sh unreleased` shows what the next releas
 Each section has the changes that matter to a user, in this order and only as needed: Added,
 Changed, Fixed, Security, then **Upgrade** when an upgrade needs more than rerunning the installer.
 
+## 0.24.0 - 2026-11-30
+
+### Added
+- **Static sites without an image.** Upload one HTML file, a `.zip` or a `.tar.gz` of a folder (a landing page, a mockup,
+  an exported docs folder, a front end's `dist/`) and Caravana serves it with Caddy: New app › **Static site** in the
+  console, `PUT /v1/apps/{id}/site` in the API (API 0.75.0), `caravana deploy <app> --site <file|folder>` from the CLI,
+  and the input `site:` of caravana-action. A site app's Deployments tab has **Upload a new version**. The upload is
+  checked first, and each refusal names the file at fault: a path that climbs out, a link, more than 50 MB uploaded or
+  200 MB unpacked, more than 10 000 entries, a zip bomb.
+- **Each upload is a deploy like an image's.** The same files always give the same archive, named by its SHA-256, so
+  sending the same files again changes nothing, and a version can be rolled back to and promoted to another environment.
+  Domains, Team only, previews, Requests, Logs and Monitoring work as for any app. A **single-page app** setting serves
+  `/index.html` for every path the site has no file for.
+- **The site is kept in one of your backup destinations**, under `_sites/<app>/`, not on the server: a copy that moves to
+  another server, or starts while Caravana is down, fetches it from there with the destination's key, which only the
+  site's download task can read. Give that destination a key limited to its bucket. The archives of the newest versions
+  are kept (as many versions as the clean-up keeps images for), and deleting the app deletes them. A static site needs a
+  backup destination. The setting `CARAVANA_STATIC_IMAGE` pins another Caddy image by digest; the default is Caddy 2.11.9.
+
+### Changed
+- **A deploy replaces only the copies of the services it changes.** Before, every deploy restarted every service of the
+  app, so saving one service of a three-service app stopped and started a database that had nothing to do with it. Now a
+  service is replaced when its definition (image, settings, health check, domains, files…) or the values of its secrets
+  change, and the others keep running untouched. Adding a service starts that service alone and removing one stops it
+  alone, except when an app goes between one service with a port and two (the service that had the port is replaced too,
+  since it stops or starts answering to the app's name across its environment). A deploy while no good version runs (the last one failed)
+  replaces every service. Changing
+  a number of copies adds or stops copies without replacing the others, except going between one copy and two, which
+  replaces that service once.
+- **A deploy that changes nothing restarts nothing** and makes no new Nomad job version: its entry in the history carries
+  the live version's number and says no copy was replaced. That includes **Redeploy this version** of the live version and
+  **Deploy** or an API or CI deploy with the same images: if you relied on one of those to restart an app's copies, use
+  **Restart** (or the API's `restartApp`). The history says which services each deploy replaced, and the API's
+  deployments have a new `replacedServices` list (API 0.74.0).
+
+### Fixed
+- **A browser tab names the app, not its ID.** Every page of an app titles its tab with the app's name and the page:
+  "web · Deployments", or "web (Shop › staging) · Deployments" for an app outside Default › production, where the
+  tab used to read "shop--staging--web deployments". Configure's sections, the build log, Stop ("Stop the app"),
+  Promote ("Promote to production"), Files and Terminal read the same way.
+- **A connection's Edit form fits its box.** Editing a backup destination, a secret provider or a DNS zone opened a
+  narrow box whose inputs were squeezed to a sliver beside their labels. The labels now sit above full-width inputs.
+- **Backup jobs take a destination's new settings without a save.** At each start Caravana points every service's
+  backup job at its destination again, writing only what changed. A release that changes how a destination is reached
+  (such as the Google Cloud Storage fix) now reaches the scheduled backups already deployed, with no need to open
+  Settings › Backup storage and save.
+
+### Upgrade
+- The first deploy of each app after the upgrade still replaces every service's copies once, since the jobs from before
+  don't say what each service ran.
+
 ## 0.23.5 - 2026-11-29
 
 ### Changed
