@@ -124,10 +124,11 @@ func (s *Service) gateImages(ctx context.Context, a app.App, digests map[string]
 		if checked[image] != "" || len(list) == 0 {
 			continue
 		}
-		// An image of Caravana's own is never refused (feature 065): the owner can't change it, and refusing
-		// would block every upload of a static site. The deploy goes on with a warning.
-		if name, own := s.ownImageName(image); own {
-			warnings = append(warnings, caravanaImageGateWarning(i, svc.Name, name))
+		// A static site's server, Caravana's own image, is never refused (feature 065): the owner can't change
+		// it, and refusing would block every upload of a site. The deploy goes on with a warning. The same image
+		// under an app's own service is the owner's and is refused.
+		if own, ok := s.ownServiceImage(svc, image); ok {
+			warnings = append(warnings, caravanaImageGateWarning(i, svc.Name, own.Name))
 			continue
 		}
 		return nil, &ImageVulnerableError{Field: fmt.Sprintf("services[%d].image", i), Service: svc.Name, Image: image,

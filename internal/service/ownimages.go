@@ -16,18 +16,36 @@ import (
 // own words say to rebuild the image.
 const CaravanaFix = "A Caravana update brings the fix."
 
-// ownImageName is the console's name for image ("Caddy for static sites") when it is one of Caravana's own
-// images (nomadjob.OwnImageOf), and ok.
-func (s *Service) ownImageName(image string) (name string, ok bool) {
+// An image is Caravana's only where Caravana put it. Caravana puts its static image under a static site's
+// service, and nowhere under an app's own service: its helper images (backup, names, sqlite, scanner, builder,
+// git) run in helper tasks and jobs, never as a service. So an owner's app that runs plain caddy:2-alpine, or the
+// digest of a past rclone, is the owner's: its findings are the owner's to fix and the gate refuses them. The
+// judgement is ownPlacedImage; everything that reads a service's image goes through it, by ownServiceImage or,
+// for a live use known by its record, by scanUse.own.
+
+// ownServiceImage is the Caravana image that svc runs as image, and ok, when it is Caravana's placement: svc is a
+// static site's service and image is one of Caravana's static images, the current pin or an earlier release's.
+func (s *Service) ownServiceImage(svc app.Service, image string) (nomadjob.OwnImage, bool) {
+	return s.ownPlacedImage(svc.Site != nil, image)
+}
+
+// ownPlacedImage is ownServiceImage for a service known only by whether it is a site's (a scanUse).
+func (s *Service) ownPlacedImage(isSite bool, image string) (nomadjob.OwnImage, bool) {
+	if !isSite {
+		return nomadjob.OwnImage{}, false
+	}
 	o, ok := s.ownImage(image)
-	return o.Name, ok
+	if !ok || o.Role != nomadjob.OwnRoleStatic {
+		return nomadjob.OwnImage{}, false
+	}
+	return o, true
 }
 
 // ownStatic says image is one of Caravana's own images for serving static sites, the current pin or an earlier
-// release's.
+// release's. Only a site's service is ever asked (site.FollowImage, followSiteDigests), so the placement is given.
 func (s *Service) ownStatic(image string) bool {
-	o, ok := s.ownImage(image)
-	return ok && o.Role == nomadjob.OwnRoleStatic
+	_, ok := s.ownPlacedImage(true, image)
+	return ok
 }
 
 // caravanaImageGateWarning is the deploy gate's warning for a service whose image is Caravana's own and has a

@@ -110,6 +110,27 @@ func (s *Service) scansChanged() {
 type scanUse struct {
 	App, Service, Image string
 	Stopped             bool
+	// Site says the service is a static site's: the only place Caravana's own image runs (ownimages.go).
+	Site bool
+}
+
+// own is the Caravana image the use runs, and ok, as ownServiceImage says it for the service.
+func (u scanUse) own(s *Service) (nomadjob.OwnImage, bool) { return s.ownPlacedImage(u.Site, u.Image) }
+
+// siteServices is the names of the services of the app that serve a static site, from the definition a
+// deployment recorded when it has one (what ran then), else from the stored app.
+func siteServices(rec store.AppRecord, dep store.DeploymentRecord) map[string]bool {
+	a := rec.App
+	if dep.Definition != nil {
+		a = *dep.Definition
+	}
+	out := map[string]bool{}
+	for _, svc := range a.Services {
+		if svc.Site != nil {
+			out[svc.Name] = true
+		}
+	}
+	return out
 }
 
 // scannable says the image is pinned by digest, which is all that is scanned.
@@ -142,9 +163,10 @@ func (s *Service) liveUsesIn(ctx context.Context, recs []store.AppRecord) ([]sca
 			names = append(names, name)
 		}
 		slices.Sort(names)
+		sites := siteServices(rec, dep)
 		for _, name := range names {
 			if image := dep.Deployment.Digests[name]; scannable(image) {
-				out = append(out, scanUse{App: rec.App.ID, Service: name, Image: image, Stopped: rec.StoppedAt != nil})
+				out = append(out, scanUse{App: rec.App.ID, Service: name, Image: image, Stopped: rec.StoppedAt != nil, Site: sites[name]})
 			}
 		}
 	}
