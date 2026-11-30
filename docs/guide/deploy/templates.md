@@ -8,12 +8,12 @@ other app.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/new-app-templates-dark.png">
-  <img alt="The New app page on the From a template tab: a search box, tag filters, a grid of ten template cards from Adminer to Wazuh, each with a title, a version and a description, and under it the line Catalog 2026.11.28, built in, with Check now and Stop checking for new templates." src="../../images/new-app-templates-light.png" width="760">
+  <img alt="The New app page on the Template tab: a search box, tag filters, a grid of ten template cards from Adminer to Wazuh, each with a title, a version and a description, and under it the line Catalog 2026.11.28, built in, with Check now and Stop checking for new templates." src="../../images/new-app-templates-light.png" width="760">
 </picture>
 
 ## Install one
 
-1. Open **New app** and choose the **From a template** tab.
+1. Open **New app** and choose the **Template** tab.
 2. Pick a card. You can search by name, or filter by tag.
 3. The template's page says **What it makes** (its services, the address each is reached at, which are backed up and
    which secrets they use) and shows its **Notes**: what to do first, for example creating the admin account.

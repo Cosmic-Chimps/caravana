@@ -195,7 +195,7 @@ for it (not the dashboard's domain, which goes through the HTTPS proxy).
 
 ## The Wazuh template
 
-**New app › From a template › Wazuh** installs Wazuh 4.14 on one server as three services:
+**New app › Template › Wazuh** installs Wazuh 4.14 on one server as three services:
 
 | Service | What it is |
 | --- | --- |
@@ -227,7 +227,7 @@ the volume needs free disk for one snapshot of the indexer while it is uploaded.
 facts about its images in this section are as of writing, not checked live.*
 
 *As of writing, it is not in the catalog yet: it is on an unpushed branch of the catalog repository.* It will be in the catalog with Caravana 0.24.0, which has the features on this page; an older Caravana lists it as
-unavailable. **From a template** fetches a newer catalog once a day, and **Check now** does it at once (see [From a
+unavailable. The **Template** tab fetches a newer catalog once a day, and **Check now** does it at once (see [From a
 template](guide/deploy/templates.md)).
 
 ## A single OpenSearch node of your own

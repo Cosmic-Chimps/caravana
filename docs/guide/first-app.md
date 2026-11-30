@@ -20,8 +20,8 @@ record for you once you connect the zone: see [Domains and HTTPS](configure/doma
 Open `https://caravana.example.com/login`, sign in, and click **New app** at the top right of the
 page.
 
-The page has six tabs under the title: **Image**, **Compose file**, **From a GitHub repository**,
-**Build from Git**, **Static site** and **From a template**. Stay on **Image**.
+The page has six tabs under the title: **Image**, **Compose file**, **GitHub repository**,
+**Build from Git**, **Static site** and **Template**. Stay on **Image**.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/new-app-image-dark.png">

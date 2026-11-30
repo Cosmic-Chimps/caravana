@@ -10,7 +10,7 @@ Caravana, where you can change them without touching the pipeline.
 
 This page covers four ways to do it, from the most guided to the most plain:
 
-1. New app › **From a GitHub repository**, which sets everything up for GitHub Actions.
+1. New app › **GitHub repository**, which sets everything up for GitHub Actions.
 2. The GitHub Action `Cosmic-Chimps/caravana-action`, by hand.
 3. The app's **webhook**, when a call with no image is enough.
 4. The `caravana` command or plain `curl`, for any other CI system.
@@ -52,11 +52,11 @@ You can revoke it on **Settings › API tokens**.
 
 ## From a GitHub repository
 
-This is the quickest way to wire up GitHub Actions. Open **New app** and choose the **From a GitHub repository** tab.
+This is the quickest way to wire up GitHub Actions. Open **New app** and choose the **GitHub repository** tab.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/new-app-github-dark.png">
-  <img alt="The New app page on the From a GitHub repository tab: name, image on ghcr.io, port, domain and health check path, and one button, Create the app and its deploy token." src="../../images/new-app-github-light.png" width="760">
+  <img alt="The New app page on the GitHub repository tab: name, image on ghcr.io, port, domain and health check path, and one button, Create the app and its deploy token." src="../../images/new-app-github-light.png" width="760">
 </picture>
 
 Fill in the same fields as for [an image](image.md): the **Name**, the **Image** your workflow pushes (it must be on

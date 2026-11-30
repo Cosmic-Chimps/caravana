@@ -22,7 +22,7 @@ commands:
 remote commands, for CI and scripts: they call the API with a token (docs/cli.md)
   apps      list the apps and their state
   app       show one app
-  deploy    deploy new images or a Compose file (--wait for the result)
+  deploy    deploy new images, a Compose file or a static site (--wait for the result)
   redeploy  deploy the app again, or an earlier version of it
   wait      wait for a deployment to end
   logs      read or follow an app's output

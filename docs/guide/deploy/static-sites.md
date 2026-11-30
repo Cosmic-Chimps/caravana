@@ -25,13 +25,13 @@ Open **New app** and choose the **Static site** tab. It is the fifth of six, aft
    default one, which says **(default)** after its name.
 7. Press **Upload and deploy**, and keep the page open: a large upload takes a while.
 
-You land on the app's **Deployments** tab and watch the rollout. A refusal comes back at the **Site** field, and the
-browser does not keep a chosen file, so choose it again. With no backup destination the tab shows *A static site is kept
+You land on the app's **Deployments** tab and watch the rollout. A refusal of the file comes back at the **Site** field; any
+other comes at its own field or at the top of the form. Either way the browser does not keep a chosen file, so choose it again. With no backup destination the tab shows *A static site is kept
 in a backup destination's bucket, and there is none yet*, and an admin gets a link to **Settings › Backup storage**.
 
 ## What you can upload
 
-Three kinds of file, told apart by their first bytes, not by their name:
+Three kinds of file. A zip and a tar.gz are told apart by their first bytes, not by their name:
 
 - **One HTML file.** It becomes `index.html`.
 - **A `.zip`.**
@@ -45,7 +45,7 @@ had zipped its content. A macOS `__MACOSX` folder is left out, with a warning.
 | Uploaded | 50 MB, and the packed site 50 MB too |
 | Unpacked | 200 MB |
 | Entries (files and folders) | 10 000 |
-| One entry | over 1 MB it may not unpack to more than 100 times its packed size |
+| One entry | over 1 MB it may not unpack to more than 100 times its packed size (in a `.tar.gz`, 100 times the archive read so far) |
 
 An upload that breaks a rule is refused before anything is stored, and the message names the entry:
 
@@ -69,9 +69,11 @@ Caddy listens inside the app and Traefik puts HTTPS in front of it, as for any a
   folders that exist still serve themselves.
 - Responses are compressed (gzip or zstd) when the browser asks.
 
-The Caddyfile has nothing else: no redirects, no custom headers, and `/about` does not open `about.html`. The app's health
+The Caddyfile has nothing else: no redirect rules of yours, no custom headers, and nothing that would open `about.html` for
+`/about`. The app's health
 check is `/.well-known/caravana-health`, which Caddy answers itself, so a site with no `index.html` still passes it. One copy runs by
-default, with 100 MHz and 64 MB reserved and a burst up to 256 MB. Change copies and memory on **Configure › Services**; each
+default, with 100 MHz and 64 MB reserved and a burst up to 256 MB. The helper that fetches the site reserves another 50 MHz and
+64 MB for as long as the copy lives, so a copy takes 150 MHz and 128 MB of the server's room. Change copies and memory on **Configure › Services**; each
 copy fetches the site for itself.
 
 ## Upload a new version
@@ -86,11 +88,14 @@ version keeps serving until the new copy passes, and a failure goes back.
 </picture>
 
 A history entry names the site instead of an image: `site a1b2c3d4 · 176 KB · 12 files`, the first eight digits of the
-archive's SHA-256. The same files always make the same archive, so uploading them again changes nothing and makes no new version.
+archive's SHA-256. The same files always make the same archive, so uploading them again restarts nothing and
+makes no new version: the history gets one more entry, which ends healthy at once.
 
 **Redeploy this version** goes back to an earlier upload, as in [How a deploy works](rollback.md). It only works while that
-version's files are still kept (see below); otherwise the deploy is refused, and the API answers `409`
-`site_archive_missing` with *This version's site was removed from main: only the newest 3 versions are kept.*
+version's files are still kept (see below); otherwise the deploy is refused: the entry opens with *This version's site was
+removed from main: only the newest 3 versions are kept.* (the number is the one the clean-up keeps; the API answers `409`
+`site_archive_missing` with the same sentence). If the bucket cannot be asked, nothing is deployed and the entry says *Caravana
+couldn't check the site in the backup destination "main" (it didn't answer).* (`502` `site_store_unavailable` in the API).
 
 **Configure › Source** shows the site read-only: **Site**, **Size**, **Kept in** and **Unknown paths**, with an **Upload a new
 version** link to the Deployments tab.
@@ -104,22 +109,23 @@ version** link to the Deployments tab.
 
 Caravana stores the site as one archive in the backup destination's bucket, at `<prefix>/_sites/<app ID>/<sha256>.tar.gz`, and
 keeps no copy of its own. Every time a copy starts, a small helper task downloads the archive, checks it against the SHA-256 the
-app's definition holds, and unpacks it for Caddy. So a copy that moves to another server, or restarts while Caravana is down,
+app's definition holds, and unpacks it for Caddy. So a copy that starts on another server, or restarts while Caravana is down,
 still serves the site, provided the bucket answers. If the object is gone or damaged the copy does not start (the helper prints one line, such as
-*the downloaded site does not match its checksum*), so a deploy does not become ● healthy and a restart fails.
+*the downloaded site does not match its checksum*), so a restart fails; a deploy whose copies cannot fetch the site never becomes ● healthy.
 
 The helper holds the destination's key in a variable only it can read, on whichever server the copy runs. Caddy cannot read it,
 and it is in no job, export or page. Because every copy holds a key that can read and write the bucket, give a destination you
 use for sites a key limited to that one bucket. When you save the destination with another key, Caravana gives it to every
 site at once, without a deploy: a copy that is running already has its files, and uses the key the next time it starts. The servers that run a site must be able to reach the bucket, and they pull the
-Caddy image the first time (`CARAVANA_STATIC_IMAGE` changes it, see [Settings](../reference/settings.md)).
+Caddy image the first time (`CARAVANA_STATIC_IMAGE` changes it for sites made afterwards, see [Settings](../reference/settings.md); a site that exists keeps
+its image).
 
-Which destination: the one you choose under **Kept in**, else the one the site already uses, else the project's, else the
-default. A destination that holds a site cannot be removed.
+Which destination: for a new site, the one you choose under **Kept in**, else the project's, else the default. A site that
+exists stays where it is, unless `--destination` (or the API's `destination`) names another. A destination that holds a site cannot be removed.
 
 The newest versions keep their files: the live one, any deploy still running, and the newest healthy deployments, as many as the
 image clean-up keeps (**Keep the images of the last N deployments of each app** on a server's page, 3 by default; see
-[Reclaim space](../../reclaim-space.md)). Older archives are deleted after a deploy ends. **Delete app…** deletes all of the
+[Reclaim space](../../reclaim-space.md)). Older archives are deleted when a deployment ends, once they are more than 10 minutes old. **Delete app…** deletes all of the
 app's archives.
 
 ## Domains, Team only, previews, promotion
@@ -152,7 +158,8 @@ curl -fsS -X PUT -H "Authorization: Bearer $CARAVANA_TOKEN" \
 ```
 
 Send `If-Match` with the app's revision to replace a stored site (see [The HTTP API](../reference/api.md)). The content type is
-`text/html`, `application/zip`, `application/gzip` or `application/octet-stream`. A refused site is `422 site_refused`, an upload
+`text/html`, `application/zip`, `application/gzip` (or `application/x-gzip`, `application/x-tar+gzip`) or
+`application/octet-stream`; any other is `415 unsupported_media_type`. A refused site is `422 site_refused`, an upload
 over 50 MB `413 site_too_large`, no destination `409 no_backup_destination`, and an app that is not a site `409 not_a_site`. A
 deploy token can upload for its own app. A site made through the API or the command has no domain: add one on **Configure ›
 Domains**, or send the app to `deployApp` with `domains` set.

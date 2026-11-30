@@ -155,7 +155,7 @@ sent. Caravana checks every entry again, so a site it doesn't accept is `422 sit
 message.
 
 If the app doesn't exist it is made (`If-None-Match: *`), with no domain: add one in the console, or send the
-app with `domains` set to the API's `deployApp`. If it exists it must be a static site, and it is
+app with `domains` set to the API's `deployApp`. If it exists it must be a static site (or an app created with nothing in it yet), and it is
 changed on the revision the command read (`If-Match`, retried once if the app changed in between).
 `--single-page` makes every path the site has no file for serve `/index.html` (a single-page app), `--single-page=false`
 turns it off, and leaving it out keeps a stored site's choice. `--destination name` picks the backup destination; without
