@@ -43,7 +43,7 @@ func TestNewAppGitHubTab(t *testing.T) {
 	for _, want := range []string{
 		`action="/apps/new/github"`,
 		`>Create the app and its deploy token</button>`,
-		`href="/apps/new?from=github" class="cv-tab" aria-current="page">From a GitHub repository</a>`,
+		`href="/apps/new?from=github" class="cv-tab" aria-current="page">GitHub repository</a>`,
 		`href="/apps/new" class="cv-tab">Image</a>`,
 		`href="/apps/new?from=compose" class="cv-tab">Compose file</a>`,
 		`ghcr.io/you/app`,
@@ -59,7 +59,7 @@ func TestNewAppGitHubTab(t *testing.T) {
 	}
 	// The other tabs link to it, and the plain tab is current there.
 	_, plain := e.get(t, "/apps/new")
-	if !strings.Contains(plain, `href="/apps/new?from=github" class="cv-tab">From a GitHub repository</a>`) ||
+	if !strings.Contains(plain, `href="/apps/new?from=github" class="cv-tab">GitHub repository</a>`) ||
 		!strings.Contains(plain, `href="/apps/new" class="cv-tab" aria-current="page">Image</a>`) {
 		t.Errorf("the Image tab doesn't link the GitHub tab, or isn't current:\n%s", plain)
 	}

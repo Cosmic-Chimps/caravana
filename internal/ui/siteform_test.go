@@ -215,7 +215,7 @@ func TestNewAppStaticSiteTab(t *testing.T) {
 				current += m[3]
 			}
 		}
-		want := []string{"Image", "Compose file", "From a GitHub repository", "Build from Git", "Static site", "From a template"}
+		want := []string{"Image", "Compose file", "GitHub repository", "Build from Git", "Static site", "Template"}
 		if strings.Join(labels, "|") != strings.Join(want, "|") {
 			t.Errorf("tabs = %v, want %v", labels, want)
 		}
