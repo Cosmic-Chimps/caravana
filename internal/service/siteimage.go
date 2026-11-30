@@ -21,14 +21,23 @@ import (
 // siteImageField is the field a site's image warning names: a site app has the one service.
 const siteImageField = "services[0].image"
 
-// siteImageWarning says a site's image was replaced. It is the one sentence: the console draws it as a note on the
-// deployment (the designer's ruling R6), the API lists it with the deployment's warnings.
-func siteImageWarning(replaced, current string) app.Warning {
-	return app.Warning{
-		Field: siteImageField,
-		Message: fmt.Sprintf("Caravana moved the site to its updated image for static sites: `%s`, was `%s`.",
-			nomadjob.ShortImage(current), nomadjob.ShortImage(replaced)),
+// The two sentences of a site's image warning. The console draws either as a note on the deployment (the designer's
+// ruling R6) and parses the names between backticks into mono; the API lists it with the deployment's warnings.
+const (
+	// siteImageMovedWords is for a move to one of Caravana's own images.
+	siteImageMovedWords = "Caravana moved the site to its updated image for static sites: `%s`, was `%s`."
+	// siteImageSetWords is for a move to the image the installation sets itself (CARAVANA_STATIC_IMAGE), which
+	// isn't Caravana's.
+	siteImageSetWords = "Caravana moved the site to the image this installation sets for static sites: `%s`, was `%s`."
+)
+
+// siteImageWarning says a site's image was replaced by current, a Caravana image when ownCurrent is true.
+func siteImageWarning(replaced, current string, ownCurrent bool) app.Warning {
+	words := siteImageSetWords
+	if ownCurrent {
+		words = siteImageMovedWords
 	}
+	return app.Warning{Field: siteImageField, Message: fmt.Sprintf(words, nomadjob.ShortImage(current), nomadjob.ShortImage(replaced))}
 }
 
 // followSiteImage is a with its site service moved onto the image this installation serves sites with, and the
@@ -39,7 +48,8 @@ func (s *Service) followSiteImage(a app.App) (app.App, []app.Warning) {
 	if !changed {
 		return a, nil
 	}
-	return out, []app.Warning{siteImageWarning(replaced, current)}
+	_, own := s.ownImage(current)
+	return out, []app.Warning{siteImageWarning(replaced, current, own)}
 }
 
 // followSiteDigests is digests with each site service's entry replaced by the image a runs now, when it differs:

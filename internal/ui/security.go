@@ -160,9 +160,12 @@ type secService struct {
 	// Caravana is what the image is in the console's words when it is one of Caravana's own (feature 065):
 	// the tab says the owner can't change it, and its findings carry no remedy of the owner's.
 	Caravana string
-	Chips    []secChip
-	Scanned  *clockTime
-	Database string
+	// CaravanaNote says the tab draws that note: only when the image's scan has a finding, since a clean image
+	// has nothing to say.
+	CaravanaNote bool
+	Chips        []secChip
+	Scanned      *clockTime
+	Database     string
 	// Status is the scan's state: a scan going or queued, or the newest try's failure.
 	Status    *statusView
 	Reason    string
@@ -719,6 +722,7 @@ func (s *server) loadSecurityPanel(ctx context.Context, id string) (secPanel, er
 			c := clockOf(now, scan.ScannedAt)
 			svc.Scanned, svc.Database = &c, secDate(now, scan.DBBuilt)
 			svc.AllN = len(sv.Scan.Findings)
+			svc.CaravanaNote = svc.Caravana != "" && svc.AllN > 0
 			for _, f := range sv.Scan.Findings {
 				row := secFindingOf(f)
 				if f.Fixable {

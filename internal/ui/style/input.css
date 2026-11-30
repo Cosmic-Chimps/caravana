@@ -546,6 +546,14 @@
   .cv-volumes-row { grid-template-columns: minmax(0, 1fr); row-gap: 8px; padding: 12px 16px; }
 }
 
+/* One of Caravana's own images in the Security group (feature 065), on a phone: the sentence takes the full
+   width and Open Updates sits under it, at the left. */
+@media (max-width: 639.98px) {
+  .cv-need-img { grid-template-columns: minmax(0, 1fr); }
+  .cv-need-img .cv-need-act { grid-column: 1; justify-content: flex-start; }
+  .cv-need-img .cv-btn { align-self: start; }
+}
+
 /* The Security group's lines in a narrow panel (a phone, the Operator and project rails): the name over its
    counts, the action at the right of both, as the needs-you rows stack. */
 @container (max-width: 479.98px) {
