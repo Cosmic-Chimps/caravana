@@ -266,10 +266,10 @@
   <nav aria-label="What to deploy" class="cv-tabs cv-tabs-wrap">
     <a href="{{.ImageHref}}" class="cv-tab"{{if and (not .Compose) (not .Form.GitHub) (not .Form.Git) (not .Form.Site) (not .Templates)}} aria-current="page"{{end}}>Image</a>
     <a href="{{.ComposeHref}}" class="cv-tab"{{if .Compose}} aria-current="page"{{end}}>Compose file</a>
-    <a href="{{.GitHubHref}}" class="cv-tab"{{if .Form.GitHub}} aria-current="page"{{end}}>From a GitHub repository</a>
+    <a href="{{.GitHubHref}}" class="cv-tab"{{if .Form.GitHub}} aria-current="page"{{end}}>GitHub repository</a>
     <a href="{{.GitHref}}" class="cv-tab"{{if .Form.Git}} aria-current="page"{{end}}>Build from Git</a>
     <a href="{{.SiteHref}}" class="cv-tab"{{if .Form.Site}} aria-current="page"{{end}}>Static site</a>
-    <a href="{{.TemplatesHref}}" class="cv-tab"{{if .Templates}} aria-current="page"{{end}}>From a template</a>
+    <a href="{{.TemplatesHref}}" class="cv-tab"{{if .Templates}} aria-current="page"{{end}}>Template</a>
   </nav>
   {{if .Templates}}{{template "template-grid" .Templates}}{{else if .Compose}}{{template "compose-form" .Compose}}{{else if .Form.Site}}{{template "newapp-site" .Form}}{{else}}{{template "newapp-form" .Form}}{{end}}
 </section>

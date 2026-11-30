@@ -75,7 +75,7 @@ func TestTemplateGrid(t *testing.T) {
 		t.Fatalf("GET /apps/new?from=template = %d:\n%s", resp.StatusCode, body)
 	}
 	for _, want := range []string{
-		`href="/apps/new?from=template" class="cv-tab" aria-current="page">From a template</a>`,
+		`href="/apps/new?from=template" class="cv-tab" aria-current="page">Template</a>`,
 		`href="/apps/new" class="cv-tab">Image</a>`,
 		`href="/apps/new/template/uptime-kuma"`, `href="/apps/new/template/hollo"`, `href="/apps/new/template/codemagic-patch"`,
 		`>Uptime Kuma</span>`, `>2.5.11-1</span>`, `class="cv-chip">monitoring</span>`,
