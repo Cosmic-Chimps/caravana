@@ -316,7 +316,9 @@ func (s *Service) ImageScans(ctx context.Context) ([]ImageScanSummary, error) {
 
 // ScansOf reads the stored scans of the given images in one query, for the
 // history's one-line counts. It is nil while the image scanner isn't installed,
-// and an image with no scan is missing from the map.
+// and an image with no scan is missing from the map. An image of Caravana's own
+// (feature 065) is missing too: the owner can't act on its findings, so a count line
+// never counts them (the designer's ruling R3, as scanItems leaves them out).
 func (s *Service) ScansOf(ctx context.Context, images []string) (map[string]store.ImageScan, error) {
 	installed, err := s.scannerInstalled(ctx)
 	if err != nil || !installed || len(images) == 0 {
@@ -332,7 +334,7 @@ func (s *Service) ScansOf(ctx context.Context, images []string) (map[string]stor
 	}
 	out := map[string]store.ImageScan{}
 	for _, scan := range all {
-		if want[scan.Image] {
+		if _, own := s.ownImageName(scan.Image); want[scan.Image] && !own {
 			out[scan.Image] = scan
 		}
 	}

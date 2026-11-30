@@ -50,14 +50,20 @@ func whoamiIsCaravanas(s *service.Service, _ *deploytest.Nomad) {
 // caravanaScanEnv is a console whose whoami app runs an image of Caravana's own, scanned with a fixable critical.
 func caravanaScanEnv(t *testing.T) *consoleEnv {
 	t.Helper()
+	return caravanaEnvWith(t,
+		secFindingFor("f1", "CVE-2026-0001", vulns.Critical, "zlib", "1.3.2-r1", "1.4-r0"),
+		secFindingFor("f3", "CVE-2024-0003", vulns.Medium, "openssl", "3.0.1", ""))
+}
+
+// caravanaEnvWith is caravanaScanEnv with the findings the scan has (none: a clean image).
+func caravanaEnvWith(t *testing.T, findings ...vulns.Finding) *consoleEnv {
+	t.Helper()
 	e := newConsoleEnvWith(t, whoamiIsCaravanas)
 	e.Clock.Set(secTime(t, "2026-11-19T12:00:00Z"))
 	e.seed(t, whoamiApp(), seedDeploy{ID: "w1", Trigger: app.TriggerConsole, Status: store.StatusHealthy, Version: 7})
 	e.copies("whoami", "web", 7, 2, 0)
 	e.setAddon(t, store.AddonInstalled, "")
-	e.scanWith(t, secImageRef,
-		secFindingFor("f1", "CVE-2026-0001", vulns.Critical, "zlib", "1.3.2-r1", "1.4-r0"),
-		secFindingFor("f3", "CVE-2024-0003", vulns.Medium, "openssl", "3.0.1", ""))
+	e.scanWith(t, secImageRef, findings...)
 	return e
 }
 
@@ -96,6 +102,20 @@ func TestCaravanaImageSecurityTabNote(t *testing.T) {
 	}
 }
 
+// A clean Caravana image has nothing to say: no note. With a finding, even one with no fix, it has it.
+func TestCaravanaImageNoteNeedsAFinding(t *testing.T) {
+	clean := caravanaEnvWith(t)
+	_, body := clean.get(t, "/apps/whoami/security")
+	if strings.Contains(text(body), "Caravana's own image") || !strings.Contains(text(body), "no known vulnerabilities") {
+		t.Errorf("a clean Caravana image's tab:\n%s", text(body))
+	}
+	unfixable := caravanaEnvWith(t, secFindingFor("f3", "CVE-2024-0003", vulns.Medium, "openssl", "3.0.1", ""))
+	_, body = unfixable.get(t, "/apps/whoami/security")
+	if !strings.Contains(text(body), ruleNote) {
+		t.Errorf("a Caravana image with a finding has no note:\n%s", text(body))
+	}
+}
+
 // An owner's image keeps its remedy and has no note.
 func TestOwnersImageSecurityTabKeepsItsRemedy(t *testing.T) {
 	e := installedWithScan(t)
@@ -112,12 +132,13 @@ func TestOwnersImageSecurityTabKeepsItsRemedy(t *testing.T) {
 // R3 and R7: an app whose only findings are in Caravana's image has no tag, no needs-you line and no tab mark.
 func TestCaravanaImageRaisesNothingOnTheApp(t *testing.T) {
 	e := caravanaScanEnv(t)
-	for _, path := range []string{"/apps", "/ops", "/apps/whoami", "/apps/whoami/security"} {
+	for _, path := range []string{"/apps", "/ops", "/apps/whoami", "/apps/whoami/deployments", "/apps/whoami/security"} {
 		resp, body := e.get(t, path)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("GET %s = %d", path, resp.StatusCode)
 		}
-		for _, not := range []string{"cv-find ", "with a fixable vulnerability", "whoami has fixable vulnerabilities"} {
+		// The history entry's count line counts the findings too: none of them is the owner's.
+		for _, not := range []string{"cv-find ", "with a fixable vulnerability", "whoami has fixable vulnerabilities", "cv-deploy-vulns"} {
 			if strings.Contains(body, not) || strings.Contains(text(body), not) {
 				t.Errorf("GET %s has %q", path, not)
 			}
@@ -128,6 +149,29 @@ func TestCaravanaImageRaisesNothingOnTheApp(t *testing.T) {
 				t.Errorf("GET %s: the Security tab has a mark or a count: %s", path, tab)
 			}
 		}
+	}
+}
+
+// R3 for the history entry's count line: an entry that runs a Caravana image and an owner's counts only the
+// owner's, and one that runs only Caravana's has no line.
+func TestHistoryCountLineLeavesCaravanaImagesOut(t *testing.T) {
+	const ownersRef = "acme/web@sha256:7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"
+	e := caravanaScanEnv(t) // secImageRef is Caravana's, with 1 critical and 1 medium
+	e.scanWith(t, ownersRef,
+		secFindingFor("g1", "CVE-2025-0001", vulns.High, "curl", "8.0", "8.1"),
+		secFindingFor("g2", "CVE-2025-0002", vulns.High, "busybox", "1.35.0", ""))
+	scans, err := e.Svc.ScansOf(context.Background(), []string{secImageRef, ownersRef})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, has := scans[secImageRef]; has || len(scans) != 1 {
+		t.Fatalf("ScansOf = %v, want only the owner's image", scans)
+	}
+	if got := vulnLine(map[string]string{"web": secImageRef, "worker": ownersRef}, scans); got != "2 high" {
+		t.Errorf("mixed entry's line = %q, want only the owner's counts", got)
+	}
+	if got := vulnLine(map[string]string{"web": secImageRef}, scans); got != "" {
+		t.Errorf("Caravana-only entry's line = %q, want none", got)
 	}
 }
 
@@ -298,6 +342,33 @@ func TestSiteImageRedeployIsANoteNotAWarning(t *testing.T) {
 	_, home := e.get(t, "/apps")
 	if !strings.Contains(text(home), "by Caravana") {
 		t.Errorf("the Activity rail lacks the who-words:\n%s", text(home))
+	}
+}
+
+// The note is drawn from whichever sentence the service recorded: the move to Caravana's image, or to the image the
+// installation sets.
+func TestSiteImageNoteParsesBothSentences(t *testing.T) {
+	for _, tc := range []struct{ message, want string }{
+		{"Caravana moved the site to its updated image for static sites: `caravana-static@1a2b3c4d5e6f`, was `caddy@003a97808e78`.",
+			"Caravana moved the site to its updated image for static sites: caravana-static@1a2b3c4d5e6f, was caddy@003a97808e78."},
+		{"Caravana moved the site to the image this installation sets for static sites: `mycaddy@1a2b3c4d5e6f`, was `caddy@003a97808e78`.",
+			"Caravana moved the site to the image this installation sets for static sites: mycaddy@1a2b3c4d5e6f, was caddy@003a97808e78."},
+	} {
+		rec := store.DeploymentRecord{Deployment: app.Deployment{Trigger: app.TriggerUpdate},
+			Warnings: []app.Warning{{Field: "services[0].image", Message: tc.message}, {Field: "x", Message: "other"}}}
+		note, rest := siteImageNote(rec)
+		if note.String() != tc.want || len(rest) != 1 || rest[0].Field != "x" {
+			t.Errorf("siteImageNote(%q) = %q, rest %v", tc.message, note.String(), rest)
+		}
+		monos := 0
+		for _, p := range note {
+			if p.Mono {
+				monos++
+			}
+		}
+		if monos != 2 {
+			t.Errorf("the two names aren't in mono: %v", note)
+		}
 	}
 }
 

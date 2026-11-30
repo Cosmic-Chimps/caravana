@@ -311,3 +311,38 @@ func TestUpdateTriggerWords(t *testing.T) {
 		t.Errorf("startedBy = %q", got)
 	}
 }
+
+// The warning says whose image the site moved to: Caravana's updated one, or the one the installation sets.
+func TestSiteImageWarningWords(t *testing.T) {
+	const old = "caddy@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const next = "ghcr.io/cosmic-chimps/caravana-static@sha256:1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d1a2b"
+	if got, want := siteImageWarning(old, next, true).Message,
+		"Caravana moved the site to its updated image for static sites: `caravana-static@1a2b3c4d5e6f`, was `caddy@aaaaaaaaaaaa`."; got != want {
+		t.Errorf("own = %q, want %q", got, want)
+	}
+	if got, want := siteImageWarning(old, next, false).Message,
+		"Caravana moved the site to the image this installation sets for static sites: `caravana-static@1a2b3c4d5e6f`, was `caddy@aaaaaaaaaaaa`."; got != want {
+		t.Errorf("set = %q, want %q", got, want)
+	}
+}
+
+// With an image the installation sets (nothing of Caravana's is the target), a site on an earlier pin moves to it
+// and the warning says so.
+func TestSiteMovesToTheInstallationsOwnImage(t *testing.T) {
+	ctx := context.Background()
+	l := newPastLab(t)
+	l.upload(t, ctx, siteID, page("one"), SiteOptions{})
+	l.setImage(t, siteID, pastCaddy)
+	l.svc.ownImage = func(ref string) (nomadjob.OwnImage, bool) {
+		if nomadjob.ImageDigest(ref) == pastDigest { // the earlier pin is Caravana's; the current image isn't
+			return nomadjob.OwnImage{Role: nomadjob.OwnRoleStatic, Name: "Caddy for static sites"}, true
+		}
+		return nomadjob.OwnImage{}, false
+	}
+	rec := l.upload(t, ctx, siteID, page("two"), SiteOptions{})
+	w, ok := imageWarning(rec)
+	want := "Caravana moved the site to the image this installation sets for static sites: `caddy@003a97808e78`, was `caddy@aaaaaaaaaaaa`."
+	if !ok || w.Message != want {
+		t.Errorf("warnings = %+v, want %q", rec.Warnings, want)
+	}
+}

@@ -51,7 +51,7 @@
   <div class="cv-sechead">
     <span class="cv-inline-mono text-fg-1">{{.Name}}</span> {{template "sec-image" .Image}}
   </div>
-  {{with .Caravana}}<p class="cv-secmeta text-fg-2">Caravana's own image ({{.}}): you can't change it here. Its fixes come with Caravana updates, and the site moves to the fixed image by itself.</p>{{end}}
+  {{if .CaravanaNote}}<p class="cv-secmeta text-fg-2">Caravana's own image ({{.Caravana}}): you can't change it here. Its fixes come with Caravana updates, and the site moves to the fixed image by itself.</p>{{end}}
   {{if .HasResult}}
   <div class="cv-secchips">{{if .Clean}}<span class="cv-sevchip cv-sevchip-plain">no known vulnerabilities</span>{{else}}{{template "sec-chips" .Chips}}{{end}}</div>
   <p class="cv-secmeta">scanned {{template "clock" .Scanned}}{{with .Database}} · database of {{.}}{{end}}{{if .Cut}} · more findings than are kept, so the counts are a lower bound{{end}}</p>
