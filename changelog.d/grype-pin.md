@@ -7,3 +7,6 @@
 ### Upgrade
 - Nothing to do: the next scan uses the new scanner, and it keeps the vulnerability database already downloaded (the
   database format is the same). The Security page names the scanner 0.122.1 once a scan has run with it.
+- The first scans with the new scanner may add or drop a few findings, since Grype matches packages a little
+  differently between versions: a few "needs you" items, and their notifications, may open or resolve once without any
+  image changing.
