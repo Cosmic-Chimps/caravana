@@ -110,7 +110,10 @@ func breakAtSeparators(s sentence) sentence {
 
 // secImageRow is a row of the images table.
 type secImageRow struct {
-	Image     secImage
+	Image secImage
+	// Caravana is what the image is in the console's words when it is one of Caravana's own (feature 065):
+	// Operator › Security says so under the reference.
+	Caravana  string
 	UsedBy    []secUse
 	Chips     []secChip
 	Scanned   *clockTime
@@ -152,8 +155,11 @@ type secFinding struct {
 
 // secService is one service of the live version in the Security panel.
 type secService struct {
-	Name     string
-	Image    secImage
+	Name  string
+	Image secImage
+	// Caravana is what the image is in the console's words when it is one of Caravana's own (feature 065):
+	// the tab says the owner can't change it, and its findings carry no remedy of the owner's.
+	Caravana string
 	Chips    []secChip
 	Scanned  *clockTime
 	Database string
@@ -200,11 +206,21 @@ type secData struct {
 	Cost   secCost
 	Addon  secAddon
 	Images []secImageRow
-	Runs   []secRun
+	// Caravana are the banners of Caravana's own images that have fixable findings (feature 065), the same
+	// sentence the needs-you list and the notification say.
+	Caravana []secCaravana
+	Runs     []secRun
 	// Queued is how many scans are queued or running, for the line that says so.
 	Queued int
 	// NoImages and NoRuns say what an empty list is.
 	NoImages, NoRuns emptyView
+}
+
+// secCaravana is the banner of one of Caravana's own images with fixable findings: the service's sentence for the
+// needs-you item, and the page that brings the fix.
+type secCaravana struct {
+	Text sentence
+	Href string
 }
 
 // secForm is the settings form with what was typed.
@@ -468,7 +484,7 @@ func (s *server) loadSecurity(ctx context.Context) (secData, error) {
 	}
 	use := secUses{s: s, pl: pl, apps: map[string]*store.AppRecord{}}
 	for _, sum := range images {
-		row := secImageRow{Image: secImageOf(sum.Image)}
+		row := secImageRow{Image: secImageOf(sum.Image), Caravana: sum.Caravana}
 		for _, u := range sum.UsedBy {
 			row.UsedBy = append(row.UsedBy, use.of(ctx, u))
 		}
@@ -484,6 +500,15 @@ func (s *server) loadSecurity(ctx context.Context) (secData, error) {
 			row.Scanned, row.Database = &c, secDate(now, sc.DBBuilt)
 		}
 		d.Images = append(d.Images, row)
+	}
+	att, err := s.svc.Attention(ctx)
+	if err != nil {
+		return secData{}, err
+	}
+	for _, it := range att.Items {
+		if it.Kind == service.AttentionCaravanaImageVulnerable {
+			d.Caravana = append(d.Caravana, secCaravana{Text: problemSentence(it, pl), Href: updatesHref})
+		}
 	}
 	runs, err := s.svc.ScanRuns(ctx, secRunsShown)
 	if err != nil {
@@ -675,7 +700,7 @@ func (s *server) loadSecurityPanel(ctx context.Context, id string) (secPanel, er
 	}
 	now := s.now().UTC()
 	for _, sv := range view.Services {
-		svc := secService{Name: sv.Service, Image: secImageOf(sv.Image)}
+		svc := secService{Name: sv.Service, Image: secImageOf(sv.Image), Caravana: sv.Caravana}
 		var scan *store.ImageScan
 		if sv.Scan != nil {
 			scan = &sv.Scan.ImageScan

@@ -63,6 +63,11 @@ const (
 	// AttentionImageVulnerable: a service's live image has an advisory at or above the notify level
 	// that has a known fix (feature 044), one item per package. A warning, failed when one is critical.
 	AttentionImageVulnerable AttentionKind = "image_vulnerable"
+	// AttentionCaravanaImageVulnerable: one of Caravana's own images (feature 065) that a running app's live
+	// deployment uses has a fixable advisory at or above the notify level. One item per image, about the
+	// installation (no app, so only admins see it), always a warning: the owner can't change the image, and
+	// a Caravana update brings the fix. image_vulnerable leaves such images out.
+	AttentionCaravanaImageVulnerable AttentionKind = "caravana_image_vulnerable"
 	// AttentionCertificateExpiring: an uploaded certificate (feature 034) ends inside the warning window
 	// or has ended. One item per certificate; nothing renews it. A warning, failed once it has ended.
 	AttentionCertificateExpiring AttentionKind = "certificate_expiring"
@@ -184,6 +189,12 @@ type AttentionItem struct {
 	Image                   string
 	MoreAdvisories          int
 	KEV                     bool
+	// The facts of caravana_image_vulnerable (feature 065), beside Image and the worst package's
+	// Package, PackageVersion, Advisory, Severity and FixedIn above: the console's name of the image,
+	// how many fixable packages it has at or above the notify level and how many apps run it.
+	ImageName string
+	Fixable   int
+	UsedBy    int
 	// Certificate is the ID of the uploaded certificate of certificate_expiring (feature 034) and
 	// Names its DNS names; ExpiresAt is when it ends. The item has no app: Detail is its sentence, and
 	// Level says warning or failed (once it has ended).
@@ -313,12 +324,13 @@ func (s *Service) Attention(ctx context.Context) (Attention, error) {
 		return Attention{}, fmt.Errorf("attention: %w", err)
 	}
 	out.Items = append(out.Items, copyItems...)
-	scanItems, scansOff, err := s.scanItems(ctx, apps)
+	scanItems, caravanaItems, scansOff, err := s.scanItems(ctx, apps)
 	if err != nil {
 		return Attention{}, fmt.Errorf("attention: %w", err)
 	}
 	out.ScansOff = scansOff
 	out.Items = append(out.Items, scanItems...)
+	out.Items = append(out.Items, caravanaItems...)
 	certItems, err := s.certificateItems(ctx)
 	if err != nil {
 		return Attention{}, fmt.Errorf("attention: %w", err)
@@ -680,6 +692,7 @@ func sortAttention(items []AttentionItem) {
 			strings.Compare(a.Domain, b.Domain),
 			strings.Compare(a.Certificate, b.Certificate),
 			strings.Compare(a.Mount, b.Mount),
+			strings.Compare(a.Image, b.Image),
 		)
 	})
 }

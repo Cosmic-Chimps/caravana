@@ -237,6 +237,8 @@ func triggerLead(trigger string) string {
 		return "on its own"
 	case app.TriggerRestore:
 		return "after a restore"
+	case app.TriggerUpdate:
+		return "by Caravana"
 	}
 	return "by " + trigger
 }

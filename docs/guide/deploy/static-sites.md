@@ -117,8 +117,10 @@ The helper holds the destination's key in a variable only it can read, on whiche
 and it is in no job, export or page. Because every copy holds a key that can read and write the bucket, give a destination you
 use for sites a key limited to that one bucket. When you save the destination with another key, Caravana gives it to every
 site at once, without a deploy: a copy that is running already has its files, and uses the key the next time it starts. The servers that run a site must be able to reach the bucket, and they pull the
-Caddy image the first time (`CARAVANA_STATIC_IMAGE` changes it for sites made afterwards, see [Settings](../reference/settings.md); a site that exists keeps
-its image).
+Caddy image the first time. That image is Caravana's choice, not yours, and a site on it follows it: after a
+Caravana update brings a newer one, Caravana redeploys each running site on it by itself (the history says *by Caravana*), and any
+other deploy of the site takes it too. `CARAVANA_STATIC_IMAGE` replaces it for sites made afterwards, see
+[Settings](../reference/settings.md); a site made with an image of yours keeps it.
 
 Which destination: for a new site, the one you choose under **Kept in**, else the project's, else the default. A site that
 exists stays where it is, unless `--destination` (or the API's `destination`) names another. A destination that holds a site cannot be removed.

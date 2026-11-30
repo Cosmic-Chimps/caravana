@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -156,6 +157,18 @@ func (s *Service) saveAndDeploy(ctx context.Context, a app.App, cond Condition, 
 		return DeployResult{}, err
 	}
 	a = a.WithLowercaseHosts() // a host typed with capitals is the same name, not an error
+	// A static site on one of Caravana's own images runs the current one (feature 065): whatever
+	// brought the old one here, an upload, an edit, a rollback or a promotion. A rollback's or a
+	// promotion's pinned digest follows.
+	a, siteWarnings := s.followSiteImage(a)
+	m.warnings = append(m.warnings, siteWarnings...)
+	if pin != nil {
+		if digests := s.followSiteDigests(a, pin.digests); len(digests) > 0 && !maps.Equal(digests, pin.digests) {
+			moved := *pin
+			moved.digests = digests
+			pin = &moved
+		}
+	}
 	if err := s.deployer.Validate(a); err != nil {
 		return DeployResult{}, err
 	}
@@ -461,8 +474,12 @@ func (s *Service) Redeploy(ctx context.Context, appID string, trigger app.Trigge
 	}
 	// A preview whose project got its password since the app was saved is Team only from this
 	// deploy on (spec 049 D6); the stored app says so too.
-	a, previewWarnings := s.applyPreviewTeamOnly(ctx, rec.App)
-	if len(previewWarnings) > 0 {
+	a, warnings := s.applyPreviewTeamOnly(ctx, rec.App)
+	// A static site on one of Caravana's own images moves to the current one (feature 065, plan D4); the
+	// stored app says so too.
+	a, siteWarnings := s.followSiteImage(a)
+	warnings = append(warnings, siteWarnings...)
+	if len(warnings) > 0 {
 		if err := s.saveApp(ctx, a, Condition{}, rec.Compose); err != nil {
 			return store.DeploymentRecord{}, err
 		}
@@ -470,7 +487,7 @@ func (s *Service) Redeploy(ctx context.Context, appID string, trigger app.Trigge
 	}
 	// The app isn't saved again otherwise, so its kept file stays; the deployment records
 	// it too, so the history keeps the file this deploy came from.
-	return recordOnly(s.deployWarned(ctx, a, trigger, made{file: rec.Compose, warnings: previewWarnings, action: audit.ActionRedeployed}, nil))
+	return recordOnly(s.deployWarned(ctx, a, trigger, made{file: rec.Compose, warnings: warnings, action: audit.ActionRedeployed}, nil))
 }
 
 // deploy runs one deploy of a, which was not made from a Compose file, with

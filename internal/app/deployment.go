@@ -20,6 +20,9 @@ const (
 	// TriggerRestore is what a deployment records when Caravana redeployed the app after it was
 	// restored from its own backup (feature 063).
 	TriggerRestore Trigger = "restore"
+	// TriggerUpdate is what a deployment records when Caravana redeployed a static site itself after an update
+	// moved the image it serves sites with (feature 065). The history says "by Caravana".
+	TriggerUpdate Trigger = "update"
 )
 
 // Deployment is one go-live event for an App. Image tags are resolved to
@@ -35,7 +38,7 @@ type Deployment struct {
 	// deployment that last changed it. A deploy that changes nothing makes no job
 	// version.
 	ID string `json:"id"`
-	// Trigger is TriggerManual, TriggerWebhook, TriggerConsole or TriggerRestore.
+	// Trigger is TriggerManual, TriggerWebhook, TriggerConsole, TriggerRestore or TriggerUpdate.
 	Trigger Trigger `json:"trigger"`
 	// Digests maps each service name to its resolved image, in the form
 	// "repo@sha256:<64 hex>". Exactly one entry per service.

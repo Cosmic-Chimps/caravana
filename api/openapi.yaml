@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.75.0
+  version: 0.76.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -10570,7 +10570,8 @@ components:
             skipped), `domain_dns_elsewhere` (a domain's DNS points at another host) or
             `domain_cert_expiring` (a domain's certificate is near its end and not renewed),
             `certificate_expiring` (an uploaded certificate is near its end or has ended; nothing
-            renews it) or `disk_nearly_full` (a filesystem of the host is 85 % full or more),
+            renews it), `caravana_image_vulnerable` (one of Caravana's own images has fixable vulnerabilities; a Caravana
+            update brings the fix; feature 065) or `disk_nearly_full` (a filesystem of the host is 85 % full or more),
             `server_cpu_high` or `server_memory_high` (a server's CPU or memory has been at or above the
             owner's threshold for 10 minutes; "High CPU on fsn-2: 94%", "High memory: 91%"),
             `os_reboot_required` (the host needs a reboot), `os_security_updates` (security
@@ -10624,8 +10625,9 @@ components:
           type: string
           description: |
             Deploy events only: what started the deployment, as the deployment record says it:
-            `console` (the web console), `manual` (an API call) or `webhook`. Receivers should
-            accept values they don't know.
+            `console` (the web console), `manual` (an API call), `webhook`, or `update` (Caravana
+            redeployed a static site itself after an update moved the image it serves sites with;
+            feature 065). Receivers should accept values they don't know.
         promotedFrom:
           type: string
           description: |
@@ -10705,7 +10707,14 @@ components:
           description: "`problem.opened` of `image_vulnerable`: that advisory's severity."
         image:
           type: string
-          description: "`problem.opened` of `image_vulnerable`: the image's digest (`repo@sha256:...`)."
+          description: "`problem.opened` of `image_vulnerable` and of `caravana_image_vulnerable`: the image's digest (`repo@sha256:...`)."
+        imageName:
+          type: string
+          description: |
+            `problem.opened` of `caravana_image_vulnerable` (feature 065): what the Caravana image is, in the console's words
+            ("Caddy for static sites"). The event has no app; `package`, `packageVersion`, `fixedIn`, `advisory`
+            and `severity` are those of the image's worst fixable package, and `text` says that a Caravana update
+            brings the fix.
         release:
           type: object
           additionalProperties: false
@@ -11879,6 +11888,13 @@ components:
             - $ref: "#/components/schemas/ScanRun"
             - type: "null"
           description: The scan queued or running for the image; null when none is.
+        caravanaImage:
+          type: string
+          description: |
+            Present when the image is one of Caravana's own (feature 065): what it is in the console's words
+            ("Caddy for static sites"). The owner can't change such an image, so every fixable finding's
+            `remediation` is "A Caravana update brings the fix." and an update of Caravana moves the service
+            onto the fixed image. Absent for an image of the owner's.
 
     AppScan:
       type: object
@@ -11932,6 +11948,9 @@ components:
             - $ref: "#/components/schemas/ScanRun"
             - type: "null"
           description: The scan queued or running for the image; null when none is.
+        caravanaImage:
+          type: string
+          description: Present when the image is one of Caravana's own (feature 065), and then what it is in the console's words. Absent for an image of the owner's.
 
     RequestScanRequest:
       type: object
@@ -15406,8 +15425,8 @@ components:
             schedule_failed, schedule_skipping, domain_dns_elsewhere, domain_cert_expiring, disk_nearly_full,
             server_cpu_high, server_memory_high,
             os_reboot_required, os_security_updates, caravana_update_failed, server_down, server_certificate_expiring,
-            copies_unplaced, server_move_incomplete, scale_at_max, image_vulnerable, certificate_expiring,
-            self_backup_no_key, self_backup_failed, self_backup_old]
+            copies_unplaced, server_move_incomplete, scale_at_max, image_vulnerable, caravana_image_vulnerable,
+            certificate_expiring, self_backup_no_key, self_backup_failed, self_backup_old]
           description: |
             What needs a person. `schedule_failed`: a schedule's latest run that ended, not
             counting skipped slots and runs stopped on purpose, failed (an exit code other than 0,
@@ -15486,7 +15505,18 @@ components:
             `self_backup_no_key`, a warning, when a backup destination exists and no recovery key was made;
             `self_backup_failed`, failed, when the newest backup that ended failed (`detail` says why); and
             `self_backup_old`, a warning, when the daily backup is on and none succeeded in 48 hours. Each
-            goes when a backup succeeds or the key is made. Clients should accept kinds they don't know.
+            goes when a backup succeeds or the key is made. `caravana_image_vulnerable` (feature 065), always
+            a warning: one of Caravana's own images (the server of a static site, for one) that a running
+            app's live deployment uses has a package with an advisory at or above the notify level that has
+            a known fix. One item per image, not one per app or package, about the installation: it has no
+            `appId`, so only owners and admins see it. `image` is the digest, `imageName` what it is in the
+            console's words, `fixablePackages` how many packages, `usedByApps` how many apps run it, and
+            `detail` the sentence ("Caravana's own image `caddy@003a97808e78` (Caddy for static sites), used
+            by 2 apps, has 11 fixable packages, the worst zlib 1.3.2-r1 (CVE-2026-0001, critical). It clears
+            when a Caravana update pins a fixed image."). The owner can't change such an image, so the same
+            findings are not `image_vulnerable` items of the apps. It exists only while the image scanner is
+            installed, and goes when an update of Caravana pins an image without the findings. Clients should
+            accept kinds they don't know.
         destination:
           type: string
           description: |
@@ -15495,7 +15525,7 @@ components:
             copy was going to).
         appId:
           type: string
-          description: Absent for `no_backup_destination`, `disk_nearly_full`, `server_cpu_high`, `server_memory_high`, `os_reboot_required`, `os_security_updates`, `caravana_update_failed`, `server_down`, `server_certificate_expiring`, `certificate_expiring` and the `self_backup_*` kinds, which are about the installation, the host or a server.
+          description: Absent for `no_backup_destination`, `disk_nearly_full`, `server_cpu_high`, `server_memory_high`, `os_reboot_required`, `os_security_updates`, `caravana_update_failed`, `server_down`, `server_certificate_expiring`, `certificate_expiring`, `caravana_image_vulnerable` and the `self_backup_*` kinds, which are about the installation, the host or a server.
         project:
           type: string
           description: The project of `appId`'s app. Absent when `appId` is.
@@ -15571,7 +15601,21 @@ components:
         level:
           type: string
           enum: [warning, failed]
-          description: For `disk_nearly_full`, `warning` from 85 % used and `failed` from 95 %. For `server_cpu_high` and `server_memory_high`, `warning`. For `caravana_update_failed`, `failed` for a run that failed and `warning` for the other states. For `server_down`, `failed`; for `server_certificate_expiring` and `server_move_incomplete`, `warning`. For `image_vulnerable`, `failed` when an advisory is critical, else `warning`. For `certificate_expiring`, `failed` once the certificate has ended, else `warning`. For `self_backup_failed`, `failed`; for the other `self_backup_*` kinds, `warning`.
+          description: For `disk_nearly_full`, `warning` from 85 % used and `failed` from 95 %. For `server_cpu_high` and `server_memory_high`, `warning`. For `caravana_update_failed`, `failed` for a run that failed and `warning` for the other states. For `server_down`, `failed`; for `server_certificate_expiring` and `server_move_incomplete`, `warning`. For `image_vulnerable`, `failed` when an advisory is critical, else `warning`. For `certificate_expiring`, `failed` once the certificate has ended, else `warning`. For `self_backup_failed`, `failed`; for the other `self_backup_*` kinds, `warning`. For `caravana_image_vulnerable`, `warning`.
+        image:
+          type: string
+          description: For `caravana_image_vulnerable` (feature 065), the digest of the Caravana image (`repo@sha256:...`).
+        imageName:
+          type: string
+          description: For `caravana_image_vulnerable`, what the image is, in the console's words ("Caddy for static sites").
+        fixablePackages:
+          type: integer
+          minimum: 1
+          description: For `caravana_image_vulnerable`, how many packages of the image have an advisory at or above the notify level that has a fix.
+        usedByApps:
+          type: integer
+          minimum: 1
+          description: For `caravana_image_vulnerable`, how many running apps' live deployments use the image.
         scheduleId:
           type: string
           description: The schedule's ID (`getSchedule`), for the schedule kinds.
@@ -15978,10 +16022,13 @@ components:
         appName: {$ref: "#/components/schemas/PlaceAppName"}
         trigger:
           type: string
-          enum: [manual, webhook, console, restore]
+          enum: [manual, webhook, console, restore, update]
           description: |
             What started it. `restore` is the redeploy Caravana makes of each app after it was
-            restored from its own backup (feature 063).
+            restored from its own backup (feature 063). `update` is the redeploy Caravana makes of a
+            static site after an update of Caravana moved the image it serves sites with (feature 065):
+            the files, domains and settings are the owner's, only the server under them moves, and the
+            deployment's `warnings` say which image replaced which.
         status:
           type: string
           enum: [pending, running, healthy, failed, reverted, superseded]

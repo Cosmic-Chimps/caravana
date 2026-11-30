@@ -790,8 +790,10 @@ func validateDeployment(a App, d Deployment) error {
 	if d.ID == "" {
 		return NewFieldError("deployment.id", "is required")
 	}
-	if d.Trigger != TriggerManual && d.Trigger != TriggerWebhook && d.Trigger != TriggerConsole {
-		return NewFieldError("deployment.trigger", "%q is not %q, %q or %q", d.Trigger, TriggerManual, TriggerWebhook, TriggerConsole)
+	switch d.Trigger {
+	case TriggerManual, TriggerWebhook, TriggerConsole, TriggerUpdate:
+	default:
+		return NewFieldError("deployment.trigger", "%q is not %q, %q, %q or %q", d.Trigger, TriggerManual, TriggerWebhook, TriggerConsole, TriggerUpdate)
 	}
 
 	services := map[string]bool{}

@@ -124,6 +124,11 @@ type Event struct {
 	Advisory       string   `json:"advisory,omitempty"`
 	Severity       string   `json:"severity,omitempty"`
 	Image          string   `json:"image,omitempty"`
+	// ImageName is, for a caravana_image_vulnerable problem (feature 065, one of Caravana's own images),
+	// what the image is in the console's words ("Caddy for static sites"); Image, Package and the rest
+	// above are then its worst package's. Such an event has no app, project or environment: a Caravana
+	// update brings the fix.
+	ImageName string `json:"imageName,omitempty"`
 	// Certificate is the ID of the uploaded certificate of a certificate_expiring problem (feature 034)
 	// when it opens, and Names are the DNS names it covers; ExpiresAt is when it ends. Such an event
 	// has no app, project or environment.

@@ -18,7 +18,8 @@ import (
 // before anything is replaced, and an image with a fixable critical finding
 // fails the deploy. A scan that can't be made doesn't block: the deploy goes on
 // with a warning saying so. Redeploys, rollbacks, promotions and the webhook all
-// go through deployWarned, so they are gated the same way.
+// go through deployWarned, so they are gated the same way. The one exception is an image of Caravana's own
+// (nomadjob.OwnImages, feature 065): a fixable critical in it only warns.
 
 // ErrImageVulnerable is what an ImageVulnerableError unwraps to.
 var ErrImageVulnerable = errors.New("the image has a known critical vulnerability with a fix")
@@ -121,6 +122,12 @@ func (s *Service) gateImages(ctx context.Context, a app.App, digests map[string]
 		image := digests[svc.Name]
 		list := found[image]
 		if checked[image] != "" || len(list) == 0 {
+			continue
+		}
+		// An image of Caravana's own is never refused (feature 065): the owner can't change it, and refusing
+		// would block every upload of a static site. The deploy goes on with a warning.
+		if name, own := s.ownImageName(image); own {
+			warnings = append(warnings, caravanaImageGateWarning(i, svc.Name, name))
 			continue
 		}
 		return nil, &ImageVulnerableError{Field: fmt.Sprintf("services[%d].image", i), Service: svc.Name, Image: image,

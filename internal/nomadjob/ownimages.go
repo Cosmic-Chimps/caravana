@@ -1,0 +1,108 @@
+package nomadjob
+
+import "strings"
+
+// Caravana's own images (feature 065, plan D1). Caravana pins a handful of images by digest: the tools its
+// helper tasks and jobs run, and the server of a static site. This is the one list of them, so a finding in one
+// is known to be Caravana's (an owner can't rebuild it) and the weekly check scans exactly what the code pins.
+//
+// Like Translate, everything here is pure.
+
+// OwnImage is one image Caravana pins.
+type OwnImage struct {
+	// Role is what Caravana uses it for: "static", "backup", "names", "sqlite", "scanner", "builder" or "git".
+	Role string
+	// Name is what it is, in the console's words: "Caddy for static sites".
+	Name string
+	// Image is the default Caravana pins now (the Default*Image constant).
+	Image string
+	// Follows is the upstream tag a newer pin would be taken from, for the weekly check: the moving tag of the
+	// line Caravana stays on ("caddy:2-alpine", "rclone/rclone:latest"), never a frozen release, which would
+	// never show a fix. Its current digest says whether upstream already ships one.
+	Follows string
+	// Past is the defaults earlier releases pinned, newest first. A site made under one of them still follows
+	// Caravana's image (plan D4).
+	Past []string
+}
+
+// The roles of OwnImages.
+const (
+	OwnRoleStatic  = "static"
+	OwnRoleBackup  = "backup"
+	OwnRoleNames   = "names"
+	OwnRoleSQLite  = "sqlite"
+	OwnRoleScanner = "scanner"
+	OwnRoleBuilder = "builder"
+	OwnRoleGit     = "git"
+)
+
+// OwnImages is every image Caravana pins by default, with the ones earlier releases pinned. It returns a new
+// list each time.
+func OwnImages() []OwnImage {
+	return []OwnImage{
+		{Role: OwnRoleStatic, Name: "Caddy for static sites", Image: DefaultStaticImage, Follows: "caddy:2-alpine"},
+		{Role: OwnRoleBackup, Name: "rclone for backups and sites", Image: DefaultBackupImage, Follows: "rclone/rclone:latest"},
+		{Role: OwnRoleNames, Name: "BusyBox for service names", Image: DefaultNamesImage, Follows: "busybox:latest"},
+		{Role: OwnRoleSQLite, Name: "SQLite for SQLite file backups", Image: DefaultSQLiteImage, Follows: "alpine/sqlite:latest"},
+		{Role: OwnRoleScanner, Name: "Grype for image scanning", Image: DefaultScannerImage, Follows: "anchore/grype:latest"},
+		{Role: OwnRoleBuilder, Name: "BuildKit for builds from Git", Image: DefaultBuilderImage, Follows: "moby/buildkit:rootless"},
+		{Role: OwnRoleGit, Name: "Git for builds from Git", Image: DefaultGitImage, Follows: "alpine/git:latest"},
+	}
+}
+
+// OwnImageOf is the Caravana image that ref names, if it is one: ref's sha256 digest is the digest of an image
+// Caravana pins now or pinned before. Only the digest counts, so "caddy@sha256:X" and
+// "docker.io/library/caddy@sha256:X" are the same image. An image the owner chose (a CARAVANA_*_IMAGE setting
+// or a definition) is not Caravana's unless it happens to carry one of Caravana's digests; one with no digest
+// never is.
+func OwnImageOf(ref string) (OwnImage, bool) { return matchOwnImage(OwnImages(), ref) }
+
+// matchOwnImage is OwnImageOf over list.
+func matchOwnImage(list []OwnImage, ref string) (OwnImage, bool) {
+	d := ImageDigest(ref)
+	if d == "" {
+		return OwnImage{}, false
+	}
+	for _, o := range list {
+		if ImageDigest(o.Image) == d {
+			return o, true
+		}
+		for _, p := range o.Past {
+			if ImageDigest(p) == d {
+				return o, true
+			}
+		}
+	}
+	return OwnImage{}, false
+}
+
+// ImageDigest is the "sha256:<hex>" part of an image reference, or "" when it has none.
+func ImageDigest(ref string) string {
+	_, d, ok := strings.Cut(ref, "@")
+	if !ok || !strings.HasPrefix(d, "sha256:") {
+		return ""
+	}
+	return d
+}
+
+// ShortImage is an image reference as the console names it: the repository's last segment and the first 12 hex
+// digits of its digest, "caddy@003a97808e78". A reference with no sha256 digest comes back as it is.
+func ShortImage(ref string) string {
+	repo, d, ok := strings.Cut(ref, "@")
+	hex, isSHA := strings.CutPrefix(d, "sha256:")
+	if !ok || !isSHA {
+		return ref
+	}
+	if i := strings.LastIndex(repo, "/"); i >= 0 {
+		repo = repo[i+1:]
+	}
+	repo, _, _ = strings.Cut(repo, ":") // a tag beside the digest
+	return repo + "@" + hex[:min(12, len(hex))]
+}
+
+// IsOwnStaticImage reports whether ref is one of Caravana's own images for serving static sites, the current
+// pin or an earlier release's.
+func IsOwnStaticImage(ref string) bool {
+	o, ok := OwnImageOf(ref)
+	return ok && o.Role == OwnRoleStatic
+}

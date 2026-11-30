@@ -166,12 +166,32 @@ type securityGroup struct {
 	// Counts are the phrases after Verb, each drawn whole: "14 critical packages," "2 known exploited".
 	Counts []string
 	Apps   []securityApp
+	// Images are the lines of Caravana's own images (kind caravana_image_vulnerable), after the app lines. The
+	// counts leave them out. Only admins have any: the item belongs to no app.
+	Images []securityImage
+	// Whole, when set, is the summary as one sentence with no count: the group holds only Caravana's images.
+	Whole string
 	// OperatorHref is Operator › Security, for the installation's admins; "" for everyone else.
 	OperatorHref string
 }
 
 // Rest is the head's words after Lead, as one line of text.
 func (g securityGroup) Rest() string { return g.Verb + " " + strings.Join(g.Counts, " ") + "." }
+
+// updatesHref is Operator › Updates, where a Caravana update that brings the fix is applied.
+const updatesHref = "/ops/updates"
+
+// securityImage is the line of one of Caravana's own images inside the group (feature 065): the service's
+// sentence, drawn after the app lines, with the one action.
+type securityImage struct {
+	Text   sentence
+	Action string
+	Href   string
+}
+
+// caravanaImagesWhole is the group's summary when the only items in it are Caravana's own images (the
+// designer's ruling R4): no count, the warning mark.
+const caravanaImagesWhole = "Caravana's own images have known vulnerabilities, fixed by Caravana updates."
 
 // securityApp is one app's line inside the group.
 type securityApp struct {
@@ -184,8 +204,21 @@ type securityApp struct {
 // whether the viewer is the installation's admin (or Caravana itself, which has no principal).
 func securityGroupOf(items []service.AttentionItem, pl places, admin bool) *securityGroup {
 	found := findingsOf(items)
+	var images []securityImage
+	for _, it := range items {
+		if it.Kind == service.AttentionCaravanaImageVulnerable {
+			images = append(images, securityImage{Text: problemSentence(it, pl), Action: "Open Updates", Href: updatesHref})
+		}
+	}
 	if len(found) == 0 {
-		return nil
+		if len(images) == 0 {
+			return nil
+		}
+		g := &securityGroup{Mark: "warning", Images: images, Whole: caravanaImagesWhole}
+		if admin {
+			g.OperatorHref = "/ops/security"
+		}
+		return g
 	}
 	first := map[string]service.AttentionItem{} // each app's first item: where the app is
 	order := make([]string, 0, len(found))
@@ -205,7 +238,7 @@ func securityGroupOf(items []service.AttentionItem, pl places, admin bool) *secu
 		return cmp.Or(cmp.Compare(fb.KEV, fa.KEV), cmp.Compare(fb.Critical, fa.Critical), cmp.Compare(fb.High, fa.High),
 			cmp.Compare(label(a), label(b)))
 	})
-	g := &securityGroup{Mark: "warning"}
+	g := &securityGroup{Mark: "warning", Images: images}
 	var sum findings
 	for _, id := range order {
 		sum = sum.add(found[id])

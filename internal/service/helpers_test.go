@@ -160,6 +160,8 @@ func startServiceLogging(t *testing.T, st *store.Store, d *deploy.Deployer, sec 
 	svc.cleanupGap = time.Hour
 	// Previews: the reaper's pass is one gap after Start; tests of it call reapPreviews.
 	svc.previewGap = time.Hour
+	// Sites that follow Caravana's image: no pass after Start; tests call followSiteImages.
+	svc.siteFollowDelay, svc.siteFollowPoll = time.Hour, 5*time.Millisecond
 	// Console address: the pass at Start finds nothing yet; tests of it call consoleAddressPass.
 	svc.consoleAddr.passGap = time.Hour
 	// Caravana's own backup: the daily pass is an hour after Start; tests call selfBackupTick.

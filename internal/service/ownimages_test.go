@@ -1,0 +1,199 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/metrics"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
+)
+
+// whoamiIsCaravanas makes the image the fake registry gives whoami one of Caravana's own, as the Caddy of a static
+// site is: the findings tests need an app running such an image, and Caravana's list names only the pins.
+func whoamiIsCaravanas(e *env) {
+	e.svc.ownImage = func(ref string) (nomadjob.OwnImage, bool) {
+		if strings.HasPrefix(ref, "traefik/whoami@") {
+			return nomadjob.OwnImage{Role: nomadjob.OwnRoleStatic, Name: "Caddy for static sites"}, true
+		}
+		return nomadjob.OwnImageOf(ref)
+	}
+}
+
+func caravanaImageItems(t *testing.T, e *env, ctx context.Context) []AttentionItem {
+	t.Helper()
+	att, err := e.svc.Attention(ctx)
+	if err != nil {
+		t.Fatalf("Attention: %v", err)
+	}
+	var out []AttentionItem
+	for _, it := range att.Items {
+		if it.Kind == AttentionCaravanaImageVulnerable {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// B1: the gate never refuses one of Caravana's own images: the deploy goes on with a warning.
+func TestGateWarnsAboutACaravanaImageInsteadOfRefusing(t *testing.T) {
+	e, _ := newScanEnv(t)
+	playScans(t, e.nomad, everyScanOK(resultText(busyboxLine, zlibLine, opensslLine)))
+	installScanner(t, e)
+	gateOn(t, e)
+	whoamiIsCaravanas(e)
+
+	rec := deployApp(t, e, whoami()) // deployApp fails the test unless the deploy ended healthy
+	want := "web's image is Caravana's own (Caddy for static sites) and has a fixable critical vulnerability. A Caravana update brings the fix."
+	var got []app.Warning
+	for _, w := range rec.Warnings {
+		if w.Field == "services[0].image" {
+			got = append(got, w)
+		}
+	}
+	if len(got) != 1 || got[0].Message != want {
+		t.Errorf("warnings = %+v, want one on services[0].image saying %q", rec.Warnings, want)
+	}
+}
+
+// An owner's image with the same finding is still refused.
+func TestGateStillRefusesTheOwnersImage(t *testing.T) {
+	e, _ := newScanEnv(t)
+	playScans(t, e.nomad, everyScanOK(resultText(zlibLine)))
+	installScanner(t, e)
+	gateOn(t, e)
+	whoamiIsCaravanas(e)
+	a := whoami()
+	a.Services[0].Image = "acme/web:1" // not Caravana's
+	if _, err := e.svc.Deploy(context.Background(), a, app.TriggerManual); !errors.Is(err, ErrImageVulnerable) {
+		t.Fatalf("Deploy of the owner's image = %v, want ErrImageVulnerable", err)
+	}
+}
+
+// B2 and B3: an app is never raised for a finding in a Caravana image; one item per image is, for the installation.
+func TestFindingsInACaravanaImageAreOneItemForTheInstallation(t *testing.T) {
+	e, _ := newScanEnv(t)
+	ctx := context.Background()
+	second := matchLine("CVE-2023-1111", "Critical", "fixed", "2.0", "openssl", "1.0")
+	text := resultText(zlibLine, second, busyboxLine, opensslLine)
+	playScans(t, e.nomad, everyScanOK(text))
+	installScanner(t, e)
+	whoamiIsCaravanas(e)
+	rec := deployApp(t, e, whoami())
+	image := rec.Deployment.Digests["web"]
+	other := whoami()
+	other.ID = "second"
+	other.Services[0].Domains = nil // whoami has the one domain
+	deployApp(t, e, other)
+	waitRun(t, e, image, 1)
+
+	// (The store lists the worst first, then by package: the two criticals tie and openssl comes before zlib.)
+	// image_vulnerable leaves the image out, for the list and for one app's own read.
+	if items := vulnerableItems(t, e); len(items) != 0 {
+		t.Errorf("image_vulnerable items = %+v, want none for Caravana's image", items)
+	}
+	items, installed, err := e.svc.AppScanItems(ctx, "whoami")
+	if err != nil || !installed || len(items) != 0 {
+		t.Errorf("AppScanItems = %+v, %v, %v; want no items", items, installed, err)
+	}
+
+	got := caravanaImageItems(t, e, ctx)
+	if len(got) != 1 {
+		t.Fatalf("caravana_image_vulnerable items = %+v, want one", got)
+	}
+	it := got[0]
+	if it.AppID != "" || it.Service != "" || it.Level != metrics.DiskWarning || it.Image != image || it.ImageName != "Caddy for static sites" ||
+		it.UsedBy != 2 || it.Fixable != 2 || it.Package != "openssl" || it.PackageVersion != "1.0" || it.Severity != "critical" ||
+		it.Advisory != "CVE-2023-1111" || len(it.FixedIn) != 1 || it.FixedIn[0] != "2.0" || it.When.IsZero() {
+		t.Errorf("item = %+v", it)
+	}
+	if key := problemKey(it); key != "caravana_image_vulnerable|||"+image {
+		t.Errorf("key = %q", key)
+	}
+	short := nomadjob.ShortImage(image)
+	wantText := "Caravana's own image " + short + " (Caddy for static sites), used by 2 apps, has 2 fixable packages, the worst openssl 1.0 " +
+		"(CVE-2023-1111, critical). It clears when a Caravana update pins a fixed image."
+	if it.Detail != wantText {
+		t.Errorf("detail = %q, want %q", it.Detail, wantText)
+	}
+	parts := ProblemParts(it, func(s string) string { return s })
+	if plainText(parts) != wantText {
+		t.Errorf("ProblemParts = %q", plainText(parts))
+	}
+	monos := ""
+	for _, p := range parts {
+		if p.Mono {
+			monos += "[" + p.Text + "]"
+		}
+	}
+	if want := "[" + short + "][openssl][1.0][CVE-2023-1111]"; monos != want {
+		t.Errorf("mono parts = %s, want %s", monos, want)
+	}
+
+	// The notification is the same item.
+	ev := problemEvent(it, "https://c.example.com", time.Now())
+	if ev.Kind != "caravana_image_vulnerable" || ev.Text != wantText || ev.ImageName != "Caddy for static sites" || ev.Image != image ||
+		ev.Package != "openssl" || ev.AppID != "" || ev.URL != "https://c.example.com/ops/updates" || ev.Detail != "" ||
+		ev.Title != "Caravana's own image "+short+" has CVE-2023-1111 (critical)" {
+		t.Errorf("event = %+v", ev)
+	}
+
+	// One item per image: the installation's, so a member never sees it.
+	member := WithPrincipal(ctx, Principal{PersonID: "m", Email: "m@example.com", OrgRole: OrgMember})
+	if got := caravanaImageItems(t, e, member); len(got) != 0 {
+		t.Errorf("a member sees %+v, want none", got)
+	}
+	// A problem of the kind is judged only while the scanner is installed.
+	if !notJudged(AttentionCaravanaImageVulnerable, judged{Scans: false}) || notJudged(AttentionCaravanaImageVulnerable, allJudged) {
+		t.Error("caravana_image_vulnerable isn't judged with the scanner off")
+	}
+
+	// The scan views say whose image it is, and each fixable finding's remedy is Caravana's.
+	view, err := e.svc.AppScan(ctx, "whoami")
+	if err != nil || len(view.Services) != 1 {
+		t.Fatalf("AppScan = %+v, %v", view, err)
+	}
+	sv := view.Services[0]
+	if sv.Caravana != "Caddy for static sites" {
+		t.Errorf("ServiceScan.Caravana = %q", sv.Caravana)
+	}
+	for _, f := range sv.Scan.Findings {
+		switch {
+		case f.Fixable && f.Remediation != CaravanaFix:
+			t.Errorf("fixable %s's remediation = %q, want Caravana's", f.Package, f.Remediation)
+		case !f.Fixable && f.Remediation == CaravanaFix:
+			t.Errorf("unfixable %s says a Caravana update brings the fix", f.Package)
+		}
+	}
+	sums, err := e.svc.ImageScans(ctx)
+	if err != nil || len(sums) != 1 || sums[0].Caravana != "Caddy for static sites" || len(sums[0].UsedBy) != 2 {
+		t.Errorf("ImageScans = %+v, %v", sums, err)
+	}
+}
+
+// With no Caravana image anywhere, nothing of the new kind exists and the owner's apps keep their items.
+func TestAnOwnersImageHasNoCaravanaItem(t *testing.T) {
+	e, _ := newScanEnv(t)
+	playScans(t, e.nomad, everyScanOK(resultText(zlibLine)))
+	installScanner(t, e)
+	rec := deployApp(t, e, whoami())
+	waitRun(t, e, rec.Deployment.Digests["web"], 1)
+	if got := caravanaImageItems(t, e, context.Background()); len(got) != 0 {
+		t.Errorf("caravana_image_vulnerable items = %+v, want none", got)
+	}
+	if items := vulnerableItems(t, e); len(items) != 1 {
+		t.Errorf("image_vulnerable items = %+v, want the app's", items)
+	}
+	view, err := e.svc.AppScan(context.Background(), "whoami")
+	if err != nil || view.Services[0].Caravana != "" {
+		t.Errorf("AppScan = %+v, %v; want no Caravana name", view, err)
+	}
+	for _, f := range view.Services[0].Scan.Findings {
+		if f.Remediation == CaravanaFix {
+			t.Errorf("an owner's image says %q", f.Remediation)
+		}
+	}
+}

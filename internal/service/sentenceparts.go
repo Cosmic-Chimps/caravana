@@ -172,6 +172,8 @@ func ProblemParts(it AttentionItem, display func(string) string) []TextPart {
 		return scaleAtMaxParts(it, where)
 	case AttentionImageVulnerable:
 		return imageVulnerableParts(it, where)
+	case AttentionCaravanaImageVulnerable:
+		return caravanaImageParts(it)
 	case AttentionCertificateExpiring:
 		return certificateExpiringParts(it)
 	case AttentionSelfBackupNoKey, AttentionSelfBackupFailed, AttentionSelfBackupOld:
@@ -210,7 +212,7 @@ var AttentionKinds = []AttentionKind{
 	AttentionCaravanaUpdateFailed,
 	AttentionServerDown, AttentionServerCertExpiring,
 	AttentionCopiesUnplaced, AttentionServerMoveIncomplete, AttentionScaleAtMax,
-	AttentionImageVulnerable, AttentionCertificateExpiring,
+	AttentionImageVulnerable, AttentionCaravanaImageVulnerable, AttentionCertificateExpiring,
 	AttentionSelfBackupNoKey, AttentionSelfBackupFailed, AttentionSelfBackupOld,
 }
 

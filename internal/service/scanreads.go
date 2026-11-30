@@ -123,6 +123,10 @@ type ServiceScan struct {
 	Scan *ImageScanView
 	// Open is the run queued or running for the image; nil when none is.
 	Open *store.ScanRun
+	// Caravana is what the image is, in the console's words ("Caddy for static sites"), when it is one of
+	// Caravana's own images (feature 065); "" for an image of the owner's. The owner can't change such an
+	// image, so each of its findings' Remediation is CaravanaFix.
+	Caravana string
 }
 
 // AppScanView is an app's scans: one entry per service of the live deployment.
@@ -200,6 +204,7 @@ func (s *Service) serviceScans(ctx context.Context, appID string, digests map[st
 			continue
 		}
 		entry := ServiceScan{Service: name, Image: image, Open: open[image]}
+		entry.Caravana, _ = s.ownImageName(image)
 		if lookup != nil {
 			entry.Servers = lookup.of(appID, name)
 		}
@@ -227,8 +232,13 @@ func (s *Service) imageScanView(ctx context.Context, image string, findings bool
 			return nil, err
 		}
 		v.Findings = make([]ScanFinding, len(stored))
+		_, own := s.ownImageName(image)
 		for i, f := range stored {
 			v.Findings[i] = ScanFinding{StoredFinding: f, Fixable: f.Fixable(), Remediation: f.Remediation()}
+			if own && v.Findings[i].Fixable {
+				// "Upgrade … and rebuild the image" is the owner's to do; for Caravana's own image it isn't.
+				v.Findings[i].Remediation = CaravanaFix
+			}
 		}
 	}
 	return v, nil
@@ -264,6 +274,9 @@ type ImageScanSummary struct {
 	Scan *store.ImageScan
 	// Open is the run queued or running for it.
 	Open *store.ScanRun
+	// Caravana is what the image is, in the console's words, when it is one of Caravana's own (feature 065);
+	// "" for an owner's image.
+	Caravana string
 }
 
 // ImageScans lists every image an app's live deployment runs, in order of first
@@ -285,6 +298,7 @@ func (s *Service) ImageScans(ctx context.Context) ([]ImageScanSummary, error) {
 	var out []ImageScanSummary
 	for _, image := range distinctImages(uses) {
 		sum := ImageScanSummary{Image: image, Open: open[image]}
+		sum.Caravana, _ = s.ownImageName(image)
 		for _, u := range uses {
 			if u.Image == image {
 				sum.UsedBy = append(sum.UsedBy, ScanUse{App: u.App, Service: u.Service, Servers: lookup.of(u.App, u.Service)})

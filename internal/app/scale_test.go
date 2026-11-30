@@ -183,3 +183,12 @@ func TestAutoscaleIsNotADeploymentTrigger(t *testing.T) {
 		t.Errorf("Validate with the autoscale trigger = %v, want a field error on deployment.trigger", err)
 	}
 }
+
+// A redeploy Caravana makes of a site after an update is a deployment's trigger (feature 065).
+func TestUpdateIsADeploymentTrigger(t *testing.T) {
+	d := validDeployment()
+	d.Trigger = TriggerUpdate
+	if err := Validate(validApp(), d); err != nil {
+		t.Errorf("Validate with the update trigger = %v, want nil", err)
+	}
+}

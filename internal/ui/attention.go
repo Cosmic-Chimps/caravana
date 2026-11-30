@@ -63,7 +63,7 @@ func (s *server) loadAttentionWhere(r *http.Request, pl places, sums []service.A
 	}
 	region := attentionRegion{Unknown: att.CopiesUnknown}
 	for _, it := range att.Items {
-		if it.Kind == service.AttentionImageVulnerable {
+		if it.Kind == service.AttentionImageVulnerable || it.Kind == service.AttentionCaravanaImageVulnerable {
 			continue // the Security group below holds these
 		}
 		var again *uint64
@@ -190,6 +190,11 @@ func (s *server) attentionRowAgain(now time.Time, it service.AttentionItem, pl p
 			row.Mark = "failed"
 		}
 		row.Action, row.Href = "Open findings", appHref+"/security"
+	case service.AttentionCaravanaImageVulnerable:
+		// One of Caravana's own images has fixable findings (feature 065): always a warning, and the fix is a
+		// Caravana update. The needs-you list draws it inside the Security group; any other walker gets the row.
+		row.Mark = "warning"
+		row.Action, row.Href = "Open Updates", updatesHref
 	case service.AttentionCertificateExpiring:
 		// An uploaded certificate near its end (feature 034): its replacement is uploaded in Settings.
 		// A warning, failed once it has ended.

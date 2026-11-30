@@ -625,10 +625,36 @@ func TestRenderImageVulnerable(t *testing.T) {
 	}
 	plain := Event{Type: EventProblemOpened, Kind: "backup_failed", Title: "t", Text: "x", At: fixedNow}
 	raw, _ = json.Marshal(plain)
-	for _, key := range []string{"package", "packageVersion", "fixedIn", "advisory", "severity", "image"} {
+	for _, key := range []string{"package", "packageVersion", "fixedIn", "advisory", "severity", "image", "imageName"} {
 		if strings.Contains(string(raw), `"`+key+`"`) {
 			t.Errorf("an event of another kind has %q: %s", key, raw)
 		}
+	}
+}
+
+// A caravana_image_vulnerable problem (feature 065) is about the installation and says what the image is.
+func TestRenderCaravanaImageVulnerable(t *testing.T) {
+	ev := Event{
+		Type: EventProblemOpened, Kind: "caravana_image_vulnerable",
+		Title:   "Caravana's own image caddy@003a97808e78 has CVE-2022-37434 (critical)",
+		Text:    "Caravana's own image caddy@003a97808e78 (Caddy for static sites), used by 2 apps, has 11 fixable packages. It clears when a Caravana update pins a fixed image.",
+		Package: "zlib", PackageVersion: "1.3.2-r1", FixedIn: []string{"1.4-r0"}, Advisory: "CVE-2022-37434", Severity: "critical",
+		Image: "caddy@sha256:003a", ImageName: "Caddy for static sites", At: fixedNow,
+	}
+	req, err := Render(Channel{Kind: KindWebhook, Address: "https://hooks.example.com/x", Secret: "s"}, ev, "ndl_1", fixedNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(req.Body)
+	var body map[string]any
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["imageName"] != "Caddy for static sites" || body["kind"] != "caravana_image_vulnerable" || body["image"] != ev.Image {
+		t.Errorf("webhook = %s", raw)
+	}
+	if _, has := body["app"]; has {
+		t.Errorf("the event has an app: %s", raw)
 	}
 }
 

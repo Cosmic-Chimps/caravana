@@ -15,7 +15,8 @@ type Options struct {
 	// Domain is the host the site is served at. NewApp only; empty means no domain yet.
 	Domain string
 	// Image is the Caddy image, pinned by digest. NewApp only; empty means nomadjob.DefaultStaticImage. A
-	// stored site keeps the image it has.
+	// stored site on one of Caravana's own static images follows Caravana's current one (FollowImage); a stored
+	// site on any other image keeps it.
 	Image string
 	// Destination is the name of the backup destination the archive is kept in. Required by NewApp; empty
 	// in Apply keeps the stored site's.
@@ -86,6 +87,34 @@ func Apply(stored app.App, a Archive, o Options) (app.App, error) {
 
 	stored.Services = []app.Service{svc}
 	return stored, nil
+}
+
+// FollowImage moves every site service of a that runs one of Caravana's own static images (nomadjob.OwnImageOf:
+// the current pin or an earlier release's) onto current, the image Caravana serves sites with now (feature 065,
+// plan D4). A site on any other image, the owner's own, is left alone, as is one already on current's digest. It
+// returns the app (a is not changed), the first image it replaced and whether anything changed.
+//
+// own says whether an image is one of Caravana's own static images (nomadjob.IsOwnStaticImage); it is a parameter
+// so a test can name past pins.
+func FollowImage(a app.App, current string, own func(string) bool) (out app.App, replaced string, changed bool) {
+	d := nomadjob.ImageDigest(current)
+	if d == "" {
+		return a, "", false
+	}
+	for i, svc := range a.Services {
+		if svc.Site == nil || svc.Image == current || nomadjob.ImageDigest(svc.Image) == d {
+			continue
+		}
+		if !own(svc.Image) {
+			continue
+		}
+		if !changed {
+			a.Services = slices.Clone(a.Services)
+			replaced, changed = svc.Image, true
+		}
+		a.Services[i].Image = current
+	}
+	return a, replaced, changed
 }
 
 // siteOf is the Site that pins archive a.

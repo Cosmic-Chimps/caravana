@@ -171,6 +171,8 @@ func triggerWords(t app.Trigger) string {
 		return "on its own"
 	case app.TriggerRestore:
 		return "after a restore"
+	case app.TriggerUpdate:
+		return "by Caravana"
 	}
 	return "by " + string(t)
 }

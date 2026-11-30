@@ -87,7 +87,11 @@ type promotion struct {
 	target store.AppRecord
 	from   store.DeploymentRecord // the source's newest deployment
 	result app.App                // the target as it will be deployed
-	view   PromotionPreview
+	// digests are the images the target runs: the source's, with a site's server moved to Caravana's current
+	// one (feature 065). siteWarn says so.
+	digests  map[string]string
+	siteWarn []app.Warning
+	view     PromotionPreview
 	// siteCopies are the static site archives the target needs from the source's folder (feature 064).
 	siteCopies []siteCopy
 }
@@ -149,7 +153,7 @@ func (s *Service) Promote(ctx context.Context, appID, to string, cond Condition,
 	default:
 		return store.DeploymentRecord{}, fmt.Errorf("app %q is now at revision %s: %w", p.target.App.ID, p.target.Revision, ErrAppChanged)
 	}
-	m := made{action: audit.ActionPromoted}
+	m := made{action: audit.ActionPromoted, warnings: slices.Clone(p.siteWarn)}
 	if len(p.siteCopies) > 0 {
 		// The target's own folder holds every archive it uses (feature 064, D8): they are copied once the
 		// deploy's checks have passed, before the target is saved.
@@ -162,7 +166,7 @@ func (s *Service) Promote(ctx context.Context, appID, to string, cond Condition,
 			return nil
 		}
 	}
-	return recordOnly(s.saveAndDeploy(ctx, p.result, cond, trigger, m, &pinned{digests: p.from.Deployment.Digests, source: p.from.Deployment.ID}))
+	return recordOnly(s.saveAndDeploy(ctx, p.result, cond, trigger, m, &pinned{digests: p.digests, source: p.from.Deployment.ID}))
 }
 
 // targetPlace is the place appID's counterpart has in environment to of the
@@ -238,6 +242,8 @@ func (s *Service) planPromotion(ctx context.Context, appID, to string) (promotio
 	if err != nil {
 		return promotion{}, err
 	}
+	// The server of a site is Caravana's current one, as for any deploy (feature 065).
+	result, siteWarnings := s.followSiteImage(result)
 	if err := s.deployer.Validate(result); err != nil {
 		return promotion{}, err
 	}
@@ -258,7 +264,7 @@ func (s *Service) planPromotion(ctx context.Context, appID, to string) (promotio
 	if err := s.checkBackups(ctx, result); err != nil {
 		return promotion{}, err
 	}
-	digests := from.Deployment.Digests
+	digests := s.followSiteDigests(result, from.Deployment.Digests)
 	if err := s.deployer.CheckDigests(ctx, result, digests); err != nil {
 		return promotion{}, err
 	}
@@ -279,7 +285,7 @@ func (s *Service) planPromotion(ctx context.Context, appID, to string) (promotio
 	}
 
 	// The warnings the deploy will record for this change (see saveAndDeploy).
-	warnings := unmountedVolumes(target.App, result, s.droppedVolumeServers(ctx, target.App, result))
+	warnings := append(slices.Clone(siteWarnings), unmountedVolumes(target.App, result, s.droppedVolumeServers(ctx, target.App, result))...)
 	if target.Compose != nil {
 		warnings = append(warnings, app.Warning{Message: droppedFileWarning})
 	}
@@ -290,6 +296,8 @@ func (s *Service) planPromotion(ctx context.Context, appID, to string) (promotio
 		target:     target,
 		from:       from,
 		result:     result,
+		digests:    digests,
+		siteWarn:   siteWarnings,
 		siteCopies: siteCopies,
 		view: PromotionPreview{
 			From: appID, To: targetID,
@@ -676,6 +684,7 @@ func (s *Service) CopyApp(ctx context.Context, appID, to string) (store.AppRecor
 		a.Services[i].Domains = nil
 		a.Services[i].Ports = unpublished(a.Services[i].Ports) // an address belongs to an environment
 	}
+	a, _ = s.followSiteImage(a) // a copied site serves with Caravana's current image (feature 065); no deploy to warn on
 	var file *compose.Request
 	if src.Compose != nil {
 		kept := src.Compose.WithoutSecretValues() // its own Services map

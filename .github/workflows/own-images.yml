@@ -1,0 +1,73 @@
+name: own-images
+
+# The weekly check of the images Caravana pins (feature 065, plan D2): every entry of
+# nomadjob.OwnImages (printed by tools/ownimages) is scanned with the pinned Grype. With a fixable high
+# or critical anywhere, the one open issue labelled own-images says which image, which findings, and
+# whether the upstream tag the pin follows has moved to a digest that fixes them (a one-line bump of
+# the pin for the next release). With none, that issue is closed.
+#
+# Findings in caravana-static (Caravana's own image for static sites) also start static-image.yml:
+# a rebuild takes whatever Alpine and Caddy's Go dependencies have fixed since the last build.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write # keep the one issue
+  actions: write # start static-image.yml
+
+concurrency:
+  group: own-images
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Scan the pins
+        run: |
+          go run ./tools/ownimages >"$RUNNER_TEMP/own.json"
+          sh tools/own-images-check.sh "$RUNNER_TEMP/own.json" "$RUNNER_TEMP/report.md"
+
+      - name: Keep the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT: ${{ runner.temp }}/report.md
+        run: |
+          label=own-images
+          gh label create "$label" --color B60205 \
+            --description "Fixable vulnerabilities in an image Caravana pins" 2>/dev/null || true
+          open=$(gh issue list --label "$label" --state open --json number --jq '.[0].number // empty')
+          if [ -s "$REPORT" ]; then
+            if [ -n "$open" ]; then
+              gh issue edit "$open" --body-file "$REPORT"
+            else
+              gh issue create --label "$label" --body-file "$REPORT" \
+                --title "Caravana's own images have fixable vulnerabilities"
+            fi
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --comment "No image Caravana pins has a fixable high or critical vulnerability now."
+          fi
+
+      - name: Rebuild caravana-static
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLES: ${{ runner.temp }}/report.md.roles
+          OWN: ${{ runner.temp }}/own.json
+        run: |
+          # Only once the static pin is Caravana's own build: a rebuild can't fix upstream's Caddy.
+          static=$(jq -r '.[] | select(.role == "static") | .image' "$OWN")
+          case "$static" in
+          ghcr.io/cosmic-chimps/caravana-static@*) ;;
+          *) exit 0 ;;
+          esac
+          if [ -f "$ROLES" ] && grep -qx static "$ROLES"; then
+            gh workflow run static-image.yml
+          fi

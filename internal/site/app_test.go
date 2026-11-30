@@ -298,3 +298,40 @@ func TestApplyRefusesAnAppThatIsNotASite(t *testing.T) {
 		})
 	}
 }
+
+func TestFollowImage(t *testing.T) {
+	const past = "caddy@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const owners = "caddy@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	cur := nomadjob.DefaultStaticImage
+	own := func(ref string) bool { return ref == past || ref == cur }
+	siteApp := func(image string) app.App {
+		return NewApp("home", Archive{SHA256: strings.Repeat("a", 64), Size: 1, Files: 1}, Options{Image: image, Destination: "main"})
+	}
+	notASite := app.App{ID: "web", Services: []app.Service{{Name: "web", Image: past}}}
+
+	tests := []struct {
+		name      string
+		in        app.App
+		current   string
+		wantImage string
+		replaced  string
+		changed   bool
+	}{
+		{"an earlier pin", siteApp(past), cur, cur, past, true},
+		{"already current", siteApp(cur), cur, cur, "", false},
+		{"the same digest under another name", siteApp("docker.io/library/" + cur), cur, "docker.io/library/" + cur, "", false},
+		{"the owner's image", siteApp(owners), cur, owners, "", false},
+		{"not a site", notASite, cur, past, "", false},
+		{"a current image with no digest", siteApp(past), "caddy:2", past, "", false},
+	}
+	for _, tc := range tests {
+		before := tc.in.Services[0].Image
+		got, replaced, changed := FollowImage(tc.in, tc.current, own)
+		if changed != tc.changed || replaced != tc.replaced || got.Services[0].Image != tc.wantImage {
+			t.Errorf("%s: FollowImage = %q, %q, %v; want %q, %q, %v", tc.name, got.Services[0].Image, replaced, changed, tc.wantImage, tc.replaced, tc.changed)
+		}
+		if tc.in.Services[0].Image != before {
+			t.Errorf("%s: the app that was passed in changed", tc.name)
+		}
+	}
+}

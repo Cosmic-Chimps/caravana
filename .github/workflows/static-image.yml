@@ -1,0 +1,130 @@
+name: static-image
+
+# Builds and publishes Caravana's own image for static sites, ghcr.io/cosmic-chimps/caravana-static
+# (feature 065, plan D3): Caddy at its release tag with every Go dependency at its newest patch,
+# on the current Alpine with its packages upgraded (deploy/static/Dockerfile).
+#
+# Each run builds the image for linux/amd64 first and checks it before anything is published:
+#   - deploy/static/smoke.sh serves a site with the Caddyfile Caravana writes (site.Caddyfile);
+#   - the pinned Grype (nomadjob.DefaultScannerImage) fails the run on a fixable critical.
+# Then the same build (its layers are in this job's builder) is pushed for linux/amd64 and
+# linux/arm64 with BuildKit's SBOM and provenance, and GitHub attests the pushed digest:
+#
+#   gh attestation verify oci://ghcr.io/cosmic-chimps/caravana-static@sha256:<digest> -R cosmic-chimps/caravana
+#
+# Caravana pins the image by digest (nomadjob.DefaultStaticImage). A release that adopts a new build
+# moves the pin and puts the old digest in the static image's Past list (nomadjob.OwnImages).
+#
+# It runs every Monday at 05:00 UTC (before own-images.yml checks the pins), when own-images.yml
+# finds a fixable vulnerability in it, on demand, and when deploy/static changes on main.
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/static/**"
+      - ".github/workflows/static-image.yml"
+
+permissions:
+  contents: read
+  packages: write # push the image
+  id-token: write # sign the attestation
+  attestations: write
+
+concurrency:
+  group: static-image
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/cosmic-chimps/caravana-static
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: What to build and test with
+        id: meta
+        run: |
+          go run ./tools/ownimages caddyfile >"$RUNNER_TEMP/Caddyfile"
+          go run ./tools/ownimages caddyfile --single-page >"$RUNNER_TEMP/Caddyfile.spa"
+          go run ./tools/ownimages >"$RUNNER_TEMP/own.json"
+          caddy=$(sed -n 's/^ARG CADDY_VERSION=v//p' deploy/static/Dockerfile)
+          scanner=$(jq -r '.[] | select(.role == "scanner") | .image' "$RUNNER_TEMP/own.json")
+          {
+            echo "caddy=$caddy"
+            echo "scanner=$scanner"
+            echo "date=$(date -u +%Y%m%d)"
+          } >>"$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build for linux/amd64
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: deploy/static
+          platforms: linux/amd64
+          load: true
+          tags: caravana-static:test
+          pull: true
+
+      - name: Smoke test
+        run: sh deploy/static/smoke.sh caravana-static:test "$RUNNER_TEMP/Caddyfile" "$RUNNER_TEMP/Caddyfile.spa"
+
+      - name: No fixable critical
+        env:
+          SCANNER: ${{ steps.meta.outputs.scanner }}
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$SCANNER" \
+            docker:caravana-static:test --only-fixed --fail-on critical
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: deploy/static
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ steps.meta.outputs.caddy }}-${{ steps.meta.outputs.date }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.title=caravana-static
+            org.opencontainers.image.description=Caddy for Caravana's static sites
+            org.opencontainers.image.version=${{ steps.meta.outputs.caddy }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Summary
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          CADDY: ${{ steps.meta.outputs.caddy }}
+        run: |
+          {
+            echo "### caravana-static (Caddy $CADDY)"
+            echo
+            echo "To pin it, set \`DefaultStaticImage\` to:"
+            echo
+            echo "    $IMAGE@$DIGEST"
+          } >>"$GITHUB_STEP_SUMMARY"

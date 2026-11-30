@@ -11,6 +11,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/metrics"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/notify"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
@@ -157,6 +158,11 @@ func problemEvent(it AttentionItem, base string, at time.Time) notify.Event {
 		ev.Text, ev.Detail = it.Detail, "" // the sentence is the whole fact
 		ev.Package, ev.PackageVersion, ev.FixedIn = it.Package, it.PackageVersion, it.FixedIn
 		ev.Advisory, ev.Severity, ev.Image = it.Advisory, it.Severity, it.Image
+	case AttentionCaravanaImageVulnerable:
+		ev.Title = fmt.Sprintf("Caravana's own image %s has %s (%s)", nomadjob.ShortImage(it.Image), it.Advisory, it.Severity)
+		ev.Text, ev.Detail = it.Detail, "" // the sentence is the whole fact
+		ev.Package, ev.PackageVersion, ev.FixedIn = it.Package, it.PackageVersion, it.FixedIn
+		ev.Advisory, ev.Severity, ev.Image, ev.ImageName = it.Advisory, it.Severity, it.Image, it.ImageName
 	case AttentionSelfBackupNoKey, AttentionSelfBackupFailed, AttentionSelfBackupOld:
 		ev.Title = selfBackupTitle(it.Kind)
 		ev.Text, ev.Detail = it.Detail, "" // the sentence is the whole fact
@@ -279,6 +285,8 @@ func startedBy(t app.Trigger) string {
 		return ", started by its webhook"
 	case app.TriggerRestore:
 		return ", started after a restore"
+	case app.TriggerUpdate:
+		return ", started by Caravana"
 	}
 	return ""
 }
@@ -303,7 +311,7 @@ func problemPath(kind AttentionKind, appID, subject string) string {
 			return "/ops/servers/" + url.PathEscape(subject)
 		}
 		return "/monitoring#host"
-	case AttentionOSRebootRequired, AttentionOSSecurityUpdates, AttentionCaravanaUpdateFailed:
+	case AttentionOSRebootRequired, AttentionOSSecurityUpdates, AttentionCaravanaUpdateFailed, AttentionCaravanaImageVulnerable:
 		return "/ops/updates"
 	case AttentionServerDown, AttentionServerCertExpiring, AttentionServerMoveIncomplete:
 		return "/ops/servers/" + url.PathEscape(subject)
@@ -462,6 +470,9 @@ func problemSubject(it AttentionItem) string {
 	if it.Kind == AttentionImageVulnerable {
 		return it.Package // one problem per package, whichever advisory is the worst now
 	}
+	if it.Kind == AttentionCaravanaImageVulnerable {
+		return it.Image // one problem per image, whatever its worst package is now
+	}
 	if it.Kind == AttentionCertificateExpiring {
 		return it.Certificate // one problem per uploaded certificate
 	}
@@ -548,7 +559,7 @@ func notJudged[K ~string](kind K, j judged) bool {
 		return !j.OS
 	case AttentionServerDown, AttentionServerMoveIncomplete:
 		return !j.Servers
-	case AttentionImageVulnerable:
+	case AttentionImageVulnerable, AttentionCaravanaImageVulnerable:
 		return !j.Scans
 	}
 	return false

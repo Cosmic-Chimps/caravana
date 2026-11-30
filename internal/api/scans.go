@@ -148,6 +148,9 @@ type serviceScanJSON struct {
 	Servers []string       `json:"servers"`
 	Scan    *imageScanJSON `json:"scan"`
 	Run     *scanRunJSON   `json:"run"`
+	// CaravanaImage is what the image is, in the console's words, when it is one of Caravana's own (feature
+	// 065); absent for an image of the owner's.
+	CaravanaImage string `json:"caravanaImage,omitempty"`
 }
 
 // appScanJSON is an app's scans (schema AppScan).
@@ -160,7 +163,7 @@ type appScanJSON struct {
 func toAppScanJSON(v service.AppScanView) appScanJSON {
 	out := appScanJSON{App: v.App, Installed: v.Installed, Services: make([]serviceScanJSON, 0, len(v.Services))}
 	for _, sv := range v.Services {
-		e := serviceScanJSON{Service: sv.Service, Image: sv.Image, Servers: sv.Servers, Run: scanRunPtr(sv.Open)}
+		e := serviceScanJSON{Service: sv.Service, Image: sv.Image, Servers: sv.Servers, Run: scanRunPtr(sv.Open), CaravanaImage: sv.Caravana}
 		if e.Servers == nil {
 			e.Servers = []string{}
 		}
@@ -220,6 +223,9 @@ type imageScanSummaryJSON struct {
 	Reason    string         `json:"reason"`
 	TriedAt   *time.Time     `json:"triedAt"`
 	Run       *scanRunJSON   `json:"run"`
+	// CaravanaImage is what the image is, in the console's words, when it is one of Caravana's own (feature
+	// 065); absent for an image of the owner's.
+	CaravanaImage string `json:"caravanaImage,omitempty"`
 }
 
 // listImageScans answers GET /v1/scans: every image an app's live deployment runs,
@@ -232,7 +238,7 @@ func (s *server) listImageScans(w http.ResponseWriter, r *http.Request) error {
 	out := make([]imageScanSummaryJSON, 0, len(list))
 	for _, sum := range list {
 		e := imageScanSummaryJSON{Image: sum.Image, UsedBy: make([]scanUseJSON, 0, len(sum.UsedBy)),
-			Status: "none", Run: scanRunPtr(sum.Open)}
+			Status: "none", Run: scanRunPtr(sum.Open), CaravanaImage: sum.Caravana}
 		for _, u := range sum.UsedBy {
 			use := scanUseJSON{App: u.App, Service: u.Service, Servers: u.Servers}
 			if use.Servers == nil {

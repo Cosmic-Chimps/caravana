@@ -21,6 +21,7 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/dns"
 	"github.com/cosmic-chimps/caravana/internal/hostos"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/secrets"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
@@ -224,6 +225,14 @@ type Service struct {
 	// normalized, and siteGrace is how old an archive must be before the clean-up may delete it.
 	siteSem   chan struct{}
 	siteGrace atomic.Int64 // nanoseconds; atomic because a clean-up after a deployment reads it while a test changes it
+	// Caravana's own images (feature 065), see ownimages.go and siteimage.go: ownImage says whether an image is
+	// one of Caravana's (nomadjob.OwnImageOf; tests name past pins). A static site follows Caravana's current
+	// static image; siteFollowDelay is how long after Start the one pass runs and
+	// siteFollowWait and siteFollowPoll how long it waits for each redeploy to end, and how often it looks.
+	ownImage        func(string) (nomadjob.OwnImage, bool)
+	siteFollowDelay time.Duration
+	siteFollowWait  time.Duration
+	siteFollowPoll  time.Duration
 
 	// The audit log (feature 057), see audit.go and auditlog.go: when the prune pass first runs after
 	// Start, and how often after that.
@@ -335,6 +344,11 @@ func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Lo
 		selfBackup: newSelfBackupState(),
 
 		siteSem: make(chan struct{}, siteNormalizations),
+
+		ownImage:        nomadjob.OwnImageOf,
+		siteFollowDelay: time.Minute,
+		siteFollowWait:  5 * time.Minute,
+		siteFollowPoll:  time.Second,
 
 		auditFirstGap: defaultAuditFirstGap,
 		auditGap:      defaultAuditGap,
@@ -642,6 +656,14 @@ func (s *Service) Start(ctx context.Context) error {
 	go func() {
 		defer s.backupWatcher.Done()
 		s.runCertificateDropPass(ctx, dropGap)
+	}()
+	// A static site on an earlier image of Caravana's moves to the current one, once, a minute after start
+	// (feature 065).
+	followDelay := s.siteFollowDelay // read here: tests set the field after Start
+	s.backupWatcher.Add(1)
+	go func() {
+		defer s.backupWatcher.Done()
+		s.runSiteImageFollow(ctx, followDelay)
 	}()
 	// The daily backup of Caravana itself (feature 063).
 	selfGap := s.selfBackup.gap // read here: tests set the field after Start

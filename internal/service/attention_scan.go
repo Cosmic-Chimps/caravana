@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/cosmic-chimps/caravana/internal/metrics"
@@ -19,18 +20,23 @@ import (
 // judged. A failed item is one with a critical advisory, else a warning.
 //
 // The key is image_vulnerable|<app>|<service>|<package>.
+//
+// A finding in one of Caravana's own images (feature 065) is not the app's: the owner can't change the image.
+// Such uses are left out of image_vulnerable, so the app's tag, its line in the Security group and its Security
+// tab's mark go with it, and one caravana_image_vulnerable item per image tells the admins instead. Its key is
+// caravana_image_vulnerable|||<image>.
 
-// scanItems is the kind's items for the stored apps. off is true while the
-// image scanner isn't installed: the kind isn't judged then, so the notifier
-// sends no "resolved" for it (judged.Scans).
-func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items []AttentionItem, off bool, err error) {
+// scanItems is the kind's items for the stored apps, and the caravana_image_vulnerable items for the images of
+// Caravana's own that they run. off is true while the image scanner isn't installed: neither kind is judged
+// then, so the notifier sends no "resolved" for them (judged.Scans).
+func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items, caravana []AttentionItem, off bool, err error) {
 	installed, err := s.scannerInstalled(ctx)
 	if err != nil || !installed {
-		return nil, true, err
+		return nil, nil, true, err
 	}
 	set, err := s.store.GetScanSettings(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	min := vulns.Critical
 	if set.NotifyLevel == "high" {
@@ -38,7 +44,7 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items 
 	}
 	uses, err := s.liveUsesIn(ctx, apps)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	var running []scanUse
 	for _, u := range uses {
@@ -49,11 +55,11 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items 
 	images := distinctImages(running)
 	found, err := s.store.FixableFindings(ctx, images, min)
 	if err != nil || len(found) == 0 {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	scans, err := s.store.ListImageScans(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	scannedAt := map[string]store.ImageScan{}
 	for _, sc := range scans {
@@ -64,7 +70,14 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items 
 		places[rec.App.ID] = rec
 	}
 
+	usedBy := map[string][]string{} // a Caravana image → the apps that run it
 	for _, u := range running {
+		if _, own := s.ownImageName(u.Image); own {
+			if !slices.Contains(usedBy[u.Image], u.App) {
+				usedBy[u.Image] = append(usedBy[u.Image], u.App)
+			}
+			continue
+		}
 		// found is in the order of the store: the worst first, then by package.
 		var order []string
 		byPackage := map[string][]store.StoredFinding{}
@@ -94,7 +107,27 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items 
 			items = append(items, it)
 		}
 	}
-	return items, false, nil
+	for _, image := range images { // in the order of first use
+		users, ok := usedBy[image]
+		list := found[image]
+		if !ok || len(list) == 0 {
+			continue
+		}
+		name, _ := s.ownImageName(image)
+		worst := list[0]
+		packages := map[string]bool{}
+		for _, f := range list {
+			packages[f.Package] = true
+		}
+		it := AttentionItem{Kind: AttentionCaravanaImageVulnerable, Level: metrics.DiskWarning,
+			Image: image, ImageName: name, Fixable: len(packages), UsedBy: len(users),
+			Package: worst.Package, PackageVersion: worst.Version, FixedIn: worst.FixedIn,
+			Advisory: advisoryOf(worst.Finding), Severity: worst.Severity.String(),
+			When: scannedAt[image].ScannedAt}
+		it.Detail = plainText(caravanaImageParts(it))
+		caravana = append(caravana, it)
+	}
+	return items, caravana, false, nil
 }
 
 // AppScanItems is one app's image_vulnerable items, the same ones Attention
@@ -106,7 +139,7 @@ func (s *Service) AppScanItems(ctx context.Context, appID string) (items []Atten
 	if err != nil {
 		return nil, false, err
 	}
-	items, off, err := s.scanItems(ctx, []store.AppRecord{rec})
+	items, _, off, err := s.scanItems(ctx, []store.AppRecord{rec}) // an app's own: Caravana's images are the installation's
 	if err != nil {
 		return nil, false, fmt.Errorf("scan items of app %q: %w", appID, err)
 	}

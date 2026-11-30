@@ -171,6 +171,11 @@
   .cv-need-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 1.45; color: var(--color-fg-1); }
   .cv-need-counts { min-width: 0; font: 400 12px/1.45 var(--font-mono); color: var(--color-fg-3); }
   .cv-need-app .cv-btn { align-self: center; text-decoration: none; }
+  /* One of Caravana's own images inside the Security group (feature 065): the whole sentence wraps, the action sits beside it. */
+  .cv-need-img { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: baseline; padding: 8px 16px 8px 55px; }
+  .cv-need-imgtext { font-size: 14px; line-height: 1.45; color: var(--color-fg-1); overflow-wrap: anywhere; text-wrap: pretty; }
+  .cv-need-img .cv-need-act { grid-column: auto; width: auto; }
+  .cv-need-img .cv-btn { align-self: center; text-decoration: none; }
   /* An app's findings, the second line of its Status cell under the run-state pill: mark and count in the level's hue,
      no ground and no edge, so it never reads as a second state. */
   .cv-find { display: flex; align-items: center; gap: 6px; width: fit-content; margin-top: 4px; font: 400 12px/1.3 var(--font-mono); color: var(--color-fg-2); text-decoration: none; white-space: nowrap; }

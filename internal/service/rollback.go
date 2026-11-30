@@ -46,7 +46,11 @@ func (s *Service) RedeployVersion(ctx context.Context, appID, deploymentID strin
 		return store.DeploymentRecord{}, fmt.Errorf("deployment %q is %s: %w", deploymentID, rec.Status, ErrDeploymentNotHealthy)
 	}
 	a := *rec.Definition
-	if err := s.deployer.CheckDigests(ctx, a, rec.Deployment.Digests); err != nil {
+	// A site's files come back with the version, its server does not (feature 065): the version's image is
+	// replaced by Caravana's current one before the registry is asked about it.
+	a, siteWarnings := s.followSiteImage(a)
+	digests := s.followSiteDigests(a, rec.Deployment.Digests)
+	if err := s.deployer.CheckDigests(ctx, a, digests); err != nil {
 		return store.DeploymentRecord{}, err
 	}
 	// A static site's archive may have been removed since: only the newest versions keep theirs (feature 064).
@@ -56,5 +60,5 @@ func (s *Service) RedeployVersion(ctx context.Context, appID, deploymentID strin
 	// The version's Compose file comes back with its definition, so the editor
 	// shows what that version was made from. A version made from a definition has
 	// none: the kept file is dropped, with the warning saveAndDeploy adds.
-	return recordOnly(s.saveAndDeploy(ctx, a, Condition{}, trigger, made{file: rec.Compose, action: audit.ActionRolledBack}, &pinned{digests: rec.Deployment.Digests, source: deploymentID}))
+	return recordOnly(s.saveAndDeploy(ctx, a, Condition{}, trigger, made{file: rec.Compose, action: audit.ActionRolledBack, warnings: siteWarnings}, &pinned{digests: digests, source: deploymentID}))
 }

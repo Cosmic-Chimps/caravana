@@ -53,6 +53,13 @@ type attentionItemJSON struct {
 	// when it ends, and level is failed once it has, else warning. The item has no appId.
 	Certificate string   `json:"certificate,omitempty"`
 	Names       []string `json:"names,omitempty"`
+	// caravana_image_vulnerable (feature 065): one of Caravana's own images: its digest, its name in the
+	// console's words, how many fixable packages it has at or above the notify level and how many apps run
+	// it; level is warning. The item has no appId.
+	Image       string `json:"image,omitempty"`
+	ImageName   string `json:"imageName,omitempty"`
+	Fixable     int    `json:"fixablePackages,omitzero"`
+	UsedByCount int    `json:"usedByApps,omitzero"`
 	// scale_at_max (feature 043): the service's count, which is its maximum.
 	Count  int       `json:"count,omitzero"`
 	At     time.Time `json:"at"`
@@ -87,6 +94,9 @@ func toAttentionItemJSON(it service.AttentionItem) attentionItemJSON {
 	}
 	if it.Kind == service.AttentionImageVulnerable {
 		out.Level = string(it.Level) // failed when an advisory is critical, else warning; detail is the sentence
+	}
+	if it.Kind == service.AttentionCaravanaImageVulnerable {
+		out.Image, out.ImageName, out.Fixable, out.UsedByCount, out.Level = it.Image, it.ImageName, it.Fixable, it.UsedBy, string(it.Level)
 	}
 	if it.Kind == service.AttentionCaravanaUpdateFailed {
 		out.Level = string(it.Level) // failed for a run that failed, else warning
