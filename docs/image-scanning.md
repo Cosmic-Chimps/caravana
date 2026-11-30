@@ -151,10 +151,10 @@ is scanned and marked like any other image, unless its digest is one of Caravana
 - The app's **Security** tab names the image above its counts: *Caravana's own image (Caddy for static sites): you can't
   change it here. Its fixes come with Caravana updates, and the site moves to the fixed image by itself.* The counts and the
   fixable list stay, so you can see what is in it, but the findings don't say to rebuild the image. The note is drawn
-  whether or not the image has findings.
+  only when the image has a finding; a clean image has none.
 - **Nothing on the app is raised.** The tag under the app's status, its line in the needs-you list, the Security tab's mark
-  and count, and the Apps page's last sentence leave these findings out. The history on the **Deployments** tab still
-  gives each entry's counts ("1 critical · 9 high"), since that is a fact about the image the entry ran.
+  and count, and the Apps page's last sentence leave these findings out. So does the history on the **Deployments** tab: an entry's count line ("1 critical · 9 high")
+  counts your images only, and an entry that ran only Caravana's image has no count line.
 - **Owners and admins get one needs-you item for each such image**, instead of one for every app and package. It is a
   warning whatever the severity, because the remedy is an update and not an emergency. It counts the apps that run the
   image and its fixable packages at or above the notify level, and names the worst one, and its button is **Open

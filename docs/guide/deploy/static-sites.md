@@ -136,7 +136,8 @@ it:
 - **Every deploy takes the current image.** An upload, an edit, a redeploy, a rollback (it brings back the version's files,
   not its old image), a promotion and **Copy to** all put the site on the image Caravana serves sites with at that moment.
   The deployment's warnings say so when the image changed: *Caravana moved the site to its updated image for static sites:
-  `<new image>`, was `<old image>`.*
+  `<new image>`, was `<old image>`.* (when the image is one you set with `CARAVANA_STATIC_IMAGE`: *Caravana moved the site to the
+  image this installation sets for static sites: …*)
 - **After an update, Caravana redeploys the sites itself.** A minute after it starts, Caravana redeploys each running site
   that is still on an earlier image of its own, one after the other. The history entry says *by Caravana*, and the note
   under it is the sentence above. Your files, domains and settings stay; only the image under them changes. Like any
