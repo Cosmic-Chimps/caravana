@@ -5,5 +5,7 @@
   deploy key or token and pushes with the registry's credentials.
 
 ### Upgrade
-- Nothing to do: the next build pulls and uses the new builder. A builder you set yourself with
-  `CARAVANA_BUILDER_IMAGE` stays as it is.
+- Nothing to do: the next build pulls and uses the new builder, and it reuses the app's existing build cache. A
+  builder you set yourself with `CARAVANA_BUILDER_IMAGE` stays as it is.
+- A build log may now show the warning "failed check for fsverity support" when it reads the cache. It is harmless:
+  the new BuildKit checks whether the host's file system supports fsverity, and carries on without it.
