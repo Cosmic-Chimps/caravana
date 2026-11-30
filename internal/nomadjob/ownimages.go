@@ -63,7 +63,11 @@ func OwnImages() []OwnImage {
 				// Grype 0.117.0, the pin up to release 0.24.0.
 				"anchore/grype@sha256:ddf9e9f204049f3a4a0955ef70873cabab6a31432125ad4f20a490b54950a253",
 			}},
-		{Role: OwnRoleBuilder, Name: "BuildKit for builds from Git", Image: DefaultBuilderImage, Follows: "moby/buildkit:rootless"},
+		{Role: OwnRoleBuilder, Name: "BuildKit for builds from Git", Image: DefaultBuilderImage, Follows: "moby/buildkit:rootless",
+			Past: []string{
+				// BuildKit 0.26.2, the pin up to release 0.24.0.
+				"moby/buildkit:v0.26.2-rootless@sha256:0ffa2fcf6b8757c47d569b3ef0f03f9d5eb3b9ff5ce68d858f994f89b749da0c",
+			}},
 		{Role: OwnRoleGit, Name: "Git for builds from Git", Image: DefaultGitImage, Follows: "alpine/git:latest"},
 	}
 }
