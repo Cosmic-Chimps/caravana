@@ -40,7 +40,7 @@ The decisions are in `plan.md` (D1–D14, R1–R3). Each phase ends with `go bui
 - [x] C1 New app › Static site tab and `POST /apps/new/site` (D12), the no-destination notice, refusals at the file input.
 - [x] C2 Deployments tab: Upload a new version for a site app; history entry line; Configure › Source and Services for a site app.
 - [x] C3 `consoleAccess` and parity tables; `tools/ui-css.sh build`; the roles walk.
-- [ ] C4 Designer pass (caravana_designer) on the tab and the upload form.
+- [x] C4 Designer pass (caravana_designer) on the tab and the upload form: approved after the last look (42e7531, 057b59e).
 
 ## Phase D: lab, action, docs
 
@@ -49,4 +49,5 @@ The decisions are in `plan.md` (D1–D14, R1–R3). Each phase ends with `go bui
   a symlink, the size limit); the destination's key in no job, export, answer, log or SQLite file. R1–R3 recorded in this plan.
 - [x] D2 Console step `console-static-site` uploads through the form.
 - [x] D3 `../caravana-action`: inputs `site:` and `single-page:` on its branch `site-input` (`03fb6f6`), not pushed.
-- [ ] D4 `changelog.d/hb43-static-sites.md`, the CLAUDE.md section, docs page and screenshots through `caravana_docs`.
+- [x] D4 `changelog.d/hb43-static-sites.md` (e05bdfd) and the CLAUDE.md section (cec3d99). The guide page and its screenshots are
+  `caravana_docs`'s, on its own docs branch, asked for on 2026-11-29 with the review's note on the bucket key.
