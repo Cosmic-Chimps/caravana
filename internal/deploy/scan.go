@@ -189,7 +189,8 @@ func (d *Deployer) ScanFailure(ctx context.Context, allocID string) string {
 	return classifyScanFailure(string(stderr))
 }
 
-// classifyScanFailure reads Grype's stderr (lab, v0.117.0, 2026-11-19). Grype
+// classifyScanFailure reads Grype's stderr (lab, v0.117.0, 2026-11-19; the same
+// words from v0.122.1, 2026-11-30). Grype
 // logs warnings and then one error ("[0002] ERROR failed to ..."), whose
 // causes follow on indented lines; only the text from the first ERROR on is
 // read, since a scan that ended well also logs warnings such as the failed

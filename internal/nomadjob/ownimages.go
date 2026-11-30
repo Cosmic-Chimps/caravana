@@ -58,7 +58,11 @@ func OwnImages() []OwnImage {
 				// SQLite 3.53.4 on Alpine 3.24.3, the pin up to release 0.24.0.
 				"alpine/sqlite@sha256:8df11342ae10bd360896a1f721d6e9e0a606520b58289e8a0398854d513b6555",
 			}},
-		{Role: OwnRoleScanner, Name: "Grype for image scanning", Image: DefaultScannerImage, Follows: "anchore/grype:latest"},
+		{Role: OwnRoleScanner, Name: "Grype for image scanning", Image: DefaultScannerImage, Follows: "anchore/grype:latest",
+			Past: []string{
+				// Grype 0.117.0, the pin up to release 0.24.0.
+				"anchore/grype@sha256:ddf9e9f204049f3a4a0955ef70873cabab6a31432125ad4f20a490b54950a253",
+			}},
 		{Role: OwnRoleBuilder, Name: "BuildKit for builds from Git", Image: DefaultBuilderImage, Follows: "moby/buildkit:rootless"},
 		{Role: OwnRoleGit, Name: "Git for builds from Git", Image: DefaultGitImage, Follows: "alpine/git:latest"},
 	}

@@ -98,13 +98,13 @@ func (s Settings) sqliteImage() string {
 	return s.SQLiteImage
 }
 
-// DefaultScannerImage is Grype v0.117.0, pinned by digest (an index, so it runs
-// on amd64 and arm64).
-const DefaultScannerImage = "anchore/grype@sha256:ddf9e9f204049f3a4a0955ef70873cabab6a31432125ad4f20a490b54950a253"
+// DefaultScannerImage is Grype v0.122.1, pinned by digest (an index, so it runs
+// on amd64 and arm64). OwnImages lists the earlier pins.
+const DefaultScannerImage = "anchore/grype@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c"
 
 // DefaultScannerVersion is the version of DefaultScannerImage: the tag its digest
 // was taken from. The version a scan reports comes from the scanner itself.
-const DefaultScannerVersion = "0.117.0"
+const DefaultScannerVersion = "0.122.1"
 
 // ScanImage is the scanner image these settings use. Clean-up keeps it while the image scanner is
 // installed: a scan job runs it for seconds a day, so no running task holds it.

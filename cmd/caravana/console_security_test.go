@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 )
 
 const consoleSecurityApp = "con044"
@@ -106,7 +108,7 @@ func (c *console) consoleSecurity(t *testing.T) {
 	})
 	page = get("/ops/security")
 	text = pageText(page)
-	for _, want := range []string{"Image scanner 0.117.0", "Scan all now", "Remove…", "Recent runs"} {
+	for _, want := range []string{"Image scanner " + nomadjob.DefaultScannerVersion, "Scan all now", "Remove…", "Recent runs"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("Operator › Security, installed, lacks %q:\n%s", want, text)
 		}

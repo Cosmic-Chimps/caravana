@@ -433,7 +433,7 @@ func TestTemplateMakesWhatParseReads(t *testing.T) {
 }
 
 // TestRealScans parses what Grype printed with this template in the lab
-// (v0.117.0): alpine:3.14.0 (testdata/alpine-3.14.0.txt, the whole output) and
+// (v0.122.1): alpine:3.14.0 (testdata/alpine-3.14.0.txt, the whole output) and
 // a log4shell image (testdata/log4shell.txt: its exploited findings and the
 // first fifteen of the others).
 func TestRealScans(t *testing.T) {
@@ -451,7 +451,7 @@ func TestRealScans(t *testing.T) {
 	}
 
 	alpine := read("alpine-3.14.0.txt")
-	if len(alpine.Findings) != 138 || alpine.DBBuilt.IsZero() || alpine.Scanner != "0.117.0" || alpine.DBSchema != "v6.1.10" {
+	if len(alpine.Findings) != 144 || alpine.DBBuilt.IsZero() || alpine.Scanner != "0.122.1" || alpine.DBSchema != "v6.1.10" {
 		t.Fatalf("alpine: %d findings, built %v, scanner %q, schema %q", len(alpine.Findings), alpine.DBBuilt, alpine.Scanner, alpine.DBSchema)
 	}
 	var zlib *Finding

@@ -20,6 +20,7 @@ import (
 	"github.com/hashicorp/nomad/api"
 
 	"github.com/cosmic-chimps/caravana/internal/deploy"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 )
 
 const (
@@ -382,8 +383,8 @@ func (g *gate) imageScanStep(t *testing.T) {
 		len(zlib.ID) != 16 || zlib.FirstSeen.IsZero() || zlib.LastSeen.IsZero() || zlib.Remediation == "" {
 		t.Errorf("the zlib finding = %+v", *zlib)
 	}
-	if sc := firstScan.Scan; sc.Scanner != "0.117.0" || sc.DBBuilt == nil || !sc.SBOMKept || sc.Counts.FixableCritical == 0 {
-		t.Errorf("the scan = %+v, want scanner 0.117.0, a database date, a kept SBOM and a fixable critical", *sc)
+	if sc := firstScan.Scan; sc.Scanner != nomadjob.DefaultScannerVersion || sc.DBBuilt == nil || !sc.SBOMKept || sc.Counts.FixableCritical == 0 {
+		t.Errorf("the scan = %+v, want scanner %s, a database date, a kept SBOM and a fixable critical", *sc, nomadjob.DefaultScannerVersion)
 	}
 	var list []struct {
 		Image  string `json:"image"`
