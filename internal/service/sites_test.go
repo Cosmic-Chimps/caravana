@@ -280,13 +280,26 @@ func TestDeploySiteKeepsTheStoredAppsOwnSettings(t *testing.T) {
 func TestSiteRollbackToAPrunedArchive(t *testing.T) {
 	ctx := context.Background()
 	l := newSiteLab(t)
+	// The clean-ups that run as each deployment ends keep everything while the versions are uploaded: one that
+	// read what to keep just before the next upload was saved would delete that upload (the grace period is what
+	// stops it outside tests). The test then cleans up itself, with what to keep read after the last upload.
+	l.svc.siteGrace.Store(int64(defaultSiteGrace))
 	var recs []store.DeploymentRecord
 	for _, n := range []string{"one", "two", "three", "four"} {
 		recs = append(recs, l.upload(t, ctx, siteID, page(n), SiteOptions{}))
 	}
-	// The clean-up (after a deployment ends) keeps the newest three healthy versions.
-	waitFor(t, "the oldest archive to be pruned", func() bool { return len(l.archiveKeys("caravana", siteID)) == 3 })
-	_, err := l.svc.RedeployVersion(ctx, siteID, recs[0].Deployment.ID, app.TriggerManual)
+	kept, _, err := l.svc.sitesOf(ctx, siteID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.svc.deleteSiteArchives(ctx, siteID, kept, func(destination, sha string) bool { return kept.archives[destination+"/"+sha] }, 0); err != nil {
+		t.Fatal(err)
+	}
+	// The clean-up keeps the newest three healthy versions.
+	if keys := l.archiveKeys("caravana", siteID); len(keys) != 3 {
+		t.Fatalf("archives after the clean-up = %v, want the newest three", keys)
+	}
+	_, err = l.svc.RedeployVersion(ctx, siteID, recs[0].Deployment.ID, app.TriggerManual)
 	if !errors.Is(err, ErrSiteArchiveMissing) {
 		t.Fatalf("RedeployVersion of the pruned version = %v, want ErrSiteArchiveMissing", err)
 	}
@@ -423,6 +436,9 @@ func TestSiteCopyAppCopiesTheArchive(t *testing.T) {
 func TestDeleteAppRemovesItsArchivesOnly(t *testing.T) {
 	ctx := context.Background()
 	l := newSiteLab(t)
+	// The clean-ups after each upload keep everything (see TestSiteRollbackToAPrunedArchive); deleting the app
+	// doesn't wait for the grace period.
+	l.svc.siteGrace.Store(int64(defaultSiteGrace))
 	l.upload(t, ctx, siteID, page("one"), SiteOptions{})
 	l.upload(t, ctx, siteID, page("two"), SiteOptions{})
 	l.upload(t, ctx, siteProdID, page("elsewhere"), SiteOptions{})
