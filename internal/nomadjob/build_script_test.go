@@ -432,7 +432,7 @@ func TestBuildScriptBuildsAndPushes(t *testing.T) {
 	src := filepath.Join(r.alloc, "data", "src")
 	for _, want := range []string{
 		"build --progress=plain --frontend dockerfile.v0", "--local context=" + src, "--local dockerfile=" + src,
-		"--opt filename=Dockerfile", "--output type=image,name=ghcr.io/acme/shop:git-4e0a77c1b2d3,push=true",
+		"--opt filename=Dockerfile", "--opt image-resolve-mode=pull", "--output type=image,name=ghcr.io/acme/shop:git-4e0a77c1b2d3,push=true",
 		"--metadata-file " + r.path("build.json"),
 	} {
 		if !strings.Contains(call, want) {

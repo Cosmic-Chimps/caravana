@@ -131,7 +131,9 @@ output="type=image,name=$BUILD_IMAGE:$tag,push=true"
 [ -z "$(printenv BUILD_INSECURE || true)" ] || output="$output,registry.insecure=true"
 
 rm -f "$out/build.json"
-set -- build --progress=plain --frontend dockerfile.v0 --local "context=$ctx" --local "dockerfile=$(dirname "$dockerfile")" --opt "filename=$(basename "$dockerfile")" --output "$output" --metadata-file "$out/build.json"
+# image-resolve-mode=pull resolves every FROM from its registry, as docker build --pull does: a rebuild takes
+# the newest base image, so rebuilding is how a built app gets the base's fixes (feature 066, plan D9).
+set -- build --progress=plain --frontend dockerfile.v0 --local "context=$ctx" --local "dockerfile=$(dirname "$dockerfile")" --opt "filename=$(basename "$dockerfile")" --opt image-resolve-mode=pull --output "$output" --metadata-file "$out/build.json"
 if [ -n "$(printenv BUILD_CACHE_MB || true)" ]; then
   [ ! -f "$cache/index.json" ] || set -- "$@" --import-cache "type=local,src=$cache"
   set -- "$@" --export-cache "type=local,dest=$cache,mode=max"

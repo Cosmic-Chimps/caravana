@@ -287,6 +287,25 @@ func (d *Deployer) ResolveWith(ctx context.Context, a app.App, prepinned map[str
 	return digests, warnings, nil
 }
 
+// ResolveImage pins one image reference by digest ("repo@sha256:…"), as Resolve
+// does for each service of an app, reading with the stored credentials within
+// the image timeout. A registry that can't be read is an *ImageError with no
+// field: the caller names the service. Feature 066 uses it to find what a tag
+// points at now.
+func (d *Deployer) ResolveImage(ctx context.Context, image string) (string, error) {
+	ref, err := registry.Parse(image)
+	if err != nil {
+		return "", fmt.Errorf("resolve %q: %w", image, err)
+	}
+	imageCtx, cancel := context.WithTimeout(ctx, d.Timing.withDefaults().ImageTimeout)
+	defer cancel()
+	pinned, err := d.registry.Resolve(imageCtx, ref)
+	if err != nil {
+		return "", &ImageError{Image: image, Err: err, kind: imageKind(err)}
+	}
+	return pinned, nil
+}
+
 // ListTags lists the tags of image's repository (the tag or digest in image is
 // ignored), reading them with the stored credentials like a deploy does, within
 // the image timeout. A registry that can't be read is an *ImageError (it matches

@@ -127,6 +127,15 @@ type ServiceScan struct {
 	// Caravana's own images (feature 065); "" for an image of the owner's. The owner can't change such an
 	// image, so each of its findings' Remediation is CaravanaFix.
 	Caravana string
+	// Update is the newer image found for the service (feature 066) and what is
+	// known of it; nil when there is none, or when the view isn't of the live
+	// deployment.
+	Update *ImageUpdateView
+	// Rebuild says the service's image is the owner's own build: "git" (built
+	// from a Git repository here, so Build again takes the newest base) or "ci"
+	// (built by the owner's CI). RebuildFrom is the repository, RebuildBranch the
+	// branch for "git". Such a service has no Update.
+	Rebuild, RebuildFrom, RebuildBranch string
 }
 
 // AppScanView is an app's scans: one entry per service of the live deployment.
@@ -136,13 +145,17 @@ type AppScanView struct {
 	// empty and the page says so.
 	Installed bool
 	Services  []ServiceScan
+	// Settings are the app's image update settings (feature 066); the defaults
+	// before it saved any. Set only while the scanner is installed.
+	Settings ImageUpdateSettings
 }
 
 // AppScan reads the scans of the images the app's live deployment (its newest
 // healthy one) runs. An app that doesn't exist is store.ErrNotFound; one with no
 // healthy deployment has no services.
 func (s *Service) AppScan(ctx context.Context, appID string) (AppScanView, error) {
-	if _, err := s.store.GetApp(ctx, appID); err != nil {
+	rec, err := s.store.GetApp(ctx, appID)
+	if err != nil {
 		return AppScanView{}, err
 	}
 	view := AppScanView{App: appID}
@@ -151,6 +164,9 @@ func (s *Service) AppScan(ctx context.Context, appID string) (AppScanView, error
 		return view, err
 	}
 	view.Installed = true
+	if view.Settings, err = s.imageUpdateSettings(ctx, appID); err != nil {
+		return AppScanView{}, err
+	}
 	dep, err := s.store.LatestHealthyDeployment(ctx, appID)
 	if errors.Is(err, store.ErrNotFound) {
 		return view, nil
@@ -158,7 +174,10 @@ func (s *Service) AppScan(ctx context.Context, appID string) (AppScanView, error
 	if err != nil {
 		return AppScanView{}, err
 	}
-	view.Services, err = s.serviceScans(ctx, appID, dep.Deployment.Digests, true)
+	if view.Services, err = s.serviceScans(ctx, appID, dep.Deployment.Digests, true); err != nil {
+		return AppScanView{}, err
+	}
+	err = s.attachUpdates(ctx, rec, dep, view.Services)
 	return view, err
 }
 
@@ -176,10 +195,49 @@ func (s *Service) DeploymentScan(ctx context.Context, appID, deploymentID string
 		return view, err
 	}
 	view.Installed = true
+	if view.Settings, err = s.imageUpdateSettings(ctx, appID); err != nil {
+		return AppScanView{}, err
+	}
 	live, err := s.store.LatestHealthyDeployment(ctx, appID)
 	isLive := err == nil && live.Deployment.ID == deploymentID
-	view.Services, err = s.serviceScans(ctx, appID, rec.Deployment.Digests, isLive)
-	return view, err
+	if view.Services, err = s.serviceScans(ctx, appID, rec.Deployment.Digests, isLive); err != nil {
+		return AppScanView{}, err
+	}
+	if isLive {
+		stored, err := s.store.GetApp(ctx, appID)
+		if err != nil {
+			return AppScanView{}, err
+		}
+		if err := s.attachUpdates(ctx, stored, live, view.Services); err != nil {
+			return AppScanView{}, err
+		}
+	}
+	return view, nil
+}
+
+// attachUpdates sets each entry's Update and Rebuild (feature 066) from the app's
+// stored candidates and its live deployment. A candidate whose Current isn't what
+// the service runs now is stale (a deploy moved it since the check): no Update.
+func (s *Service) attachUpdates(ctx context.Context, rec store.AppRecord, live store.DeploymentRecord, entries []ServiceScan) error {
+	cands, err := s.store.ListImageCandidates(ctx, rec.App.ID)
+	if err != nil {
+		return err
+	}
+	views, err := s.updateViews(ctx, cands)
+	if err != nil {
+		return err
+	}
+	for i := range entries {
+		e := &entries[i]
+		svc := slices.IndexFunc(rec.App.Services, func(sv app.Service) bool { return sv.Name == e.Service })
+		if svc >= 0 {
+			e.Rebuild, e.RebuildFrom, e.RebuildBranch = rebuildOf(rec.App.Services[svc], live)
+		}
+		if v := views[updateKey{rec.App.ID, e.Service}]; v != nil && v.Current == e.Image && e.Rebuild == "" {
+			e.Update = v
+		}
+	}
+	return nil
 }
 
 // serviceScans builds the entries for digests (service → image), with findings.

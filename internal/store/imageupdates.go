@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
@@ -265,4 +266,38 @@ func (s *Store) SetDeploymentImageUpdate(ctx context.Context, deploymentID strin
 		return fmt.Errorf("deployment %q: %w", deploymentID, ErrNotFound)
 	}
 	return nil
+}
+
+// SevereFindings returns, by image, every stored finding of the given images that
+// is critical or high, fixable or not: what judging an update needs of each of
+// the two images (feature 066). Images with none are absent, so a caller can't
+// tell "no findings" from "never scanned" here: it asks ListImageScans.
+func (s *Store) SevereFindings(ctx context.Context, images []string) (map[string][]StoredFinding, error) {
+	out := map[string][]StoredFinding{}
+	if len(images) == 0 {
+		return out, nil
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?, ", len(images)), ", ")
+	args := make([]any, len(images))
+	for i, img := range images {
+		args[i] = img
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+findingColumns+` FROM image_findings
+		WHERE severity IN ('critical', 'high') AND image IN (`+marks+`)
+		ORDER BY image, `+severityOrder+`, kev DESC, package, advisory, version`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("severe findings: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		image, f, err := scanFinding(rows)
+		if err != nil {
+			return nil, fmt.Errorf("severe findings: %w", err)
+		}
+		out[image] = append(out[image], f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("severe findings: %w", err)
+	}
+	return out, nil
 }

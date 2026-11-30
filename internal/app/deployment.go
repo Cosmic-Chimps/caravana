@@ -23,6 +23,9 @@ const (
 	// TriggerUpdate is what a deployment records when Caravana redeployed a static site itself after an update
 	// moved the image it serves sites with (feature 065). The history says "by Caravana".
 	TriggerUpdate Trigger = "update"
+	// TriggerAutoUpdate is what a deployment records when Caravana updated an app's images by itself
+	// because the owner turned automatic image updates on (feature 066). It has no principal.
+	TriggerAutoUpdate Trigger = "autoupdate"
 )
 
 // Deployment is one go-live event for an App. Image tags are resolved to
@@ -38,7 +41,7 @@ type Deployment struct {
 	// deployment that last changed it. A deploy that changes nothing makes no job
 	// version.
 	ID string `json:"id"`
-	// Trigger is TriggerManual, TriggerWebhook, TriggerConsole, TriggerRestore or TriggerUpdate.
+	// Trigger is TriggerManual, TriggerWebhook, TriggerConsole, TriggerRestore, TriggerUpdate or TriggerAutoUpdate.
 	Trigger Trigger `json:"trigger"`
 	// Digests maps each service name to its resolved image, in the form
 	// "repo@sha256:<64 hex>". Exactly one entry per service.

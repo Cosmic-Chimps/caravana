@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/vulns"
 )
 
 func TestImageUpdateSettings(t *testing.T) {
@@ -345,5 +346,38 @@ func TestUpgradeTo0053(t *testing.T) {
 	}
 	if err := s.UpsertImageCandidate(ctx, ImageCandidate{AppID: "shop", Service: "web", Kind: ImageKindTag, Current: "a@sha256:1", Ref: "a:1", Image: "a@sha256:2"}); err != nil {
 		t.Errorf("candidate after the upgrade: %v", err)
+	}
+}
+
+func TestSevereFindings(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t)
+	at := time.Date(2026, 12, 1, 4, 0, 0, 0, time.UTC)
+	if err := s.SaveScanResult(ctx, scanImageA, mkResult(
+		mkFinding("0001", "zlib", vulns.Critical, "1.2.12-r2"),
+		mkFinding("0002", "busybox", vulns.High),
+		mkFinding("0003", "openssl", vulns.Medium, "3.0.8"),
+		mkFinding("0004", "curl", vulns.Low)), true, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveScanResult(ctx, scanImageB, mkResult(mkFinding("0005", "bash", vulns.Medium)), true, at); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.SevereFindings(ctx, []string{scanImageA, scanImageB, "never@sha256:scanned"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pkgs []string
+	for _, f := range got[scanImageA] {
+		pkgs = append(pkgs, f.Package)
+	}
+	if !reflect.DeepEqual(pkgs, []string{"zlib", "busybox"}) {
+		t.Errorf("severe findings of A = %v, want zlib (critical, fixable) then busybox (high, not fixable)", pkgs)
+	}
+	if _, ok := got[scanImageB]; ok || len(got) != 1 {
+		t.Errorf("only images with a critical or high finding are present: %v", got)
+	}
+	if empty, err := s.SevereFindings(ctx, nil); err != nil || len(empty) != 0 {
+		t.Errorf("SevereFindings(nil) = %v, %v", empty, err)
 	}
 }

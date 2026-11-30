@@ -78,6 +78,8 @@ type scanState struct {
 	current *runningScan  // the scan the runner is executing
 	// removing is true while the add-on is being removed: no scan starts.
 	removing bool
+	// updateCheck is held while a check for newer images runs (feature 066): one at a time.
+	updateCheck sync.Mutex
 	// unpurged holds the jobs whose purge failed; the runner tries again.
 	unpurged  map[string]bool
 	lastDaily time.Time // when the runner last looked at the daily pass (wall time)
@@ -717,7 +719,8 @@ func (s *Service) DropFindingForTests(ctx context.Context, image, advisory strin
 }
 
 // dailyPass queues a rescan of every image an app that isn't stopped runs
-// (an image with a kept SBOM is rescanned from it when the run starts), prunes
+// (an image with a kept SBOM is rescanned from it when the run starts), looks for
+// newer images (066), prunes
 // what no app runs and writes the day.
 func (s *Service) dailyPass(ctx context.Context, now time.Time) error {
 	uses, err := s.liveUses(ctx)
@@ -735,6 +738,13 @@ func (s *Service) dailyPass(ctx context.Context, now time.Time) error {
 			return err
 		}
 	}
+	// Then the newer images the apps could run (feature 066), which queues their scans too. A failure
+	// here never fails the pass: the next one looks again.
+	checkCtx, cancel := context.WithTimeout(ctx, imageUpdateCheckLimit)
+	if err := s.checkImageUpdates(checkCtx, ""); err != nil && ctx.Err() == nil {
+		s.log.Warn("the daily check for newer images", "error", err)
+	}
+	cancel()
 	s.pruneScans(ctx)
 	return s.store.SetLastDaily(ctx, now)
 }
