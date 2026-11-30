@@ -43,6 +43,8 @@ type redeployView struct {
 	// ReadsNow says the version has secret references: a redeploy reads them
 	// from their providers now, not as they were (feature 037).
 	ReadsNow bool
+	// Site says the version serves a static site (feature 064): it redeploys that site's files, not images.
+	Site bool
 }
 
 // addVersionActions adds what a past deployment offers: where it came from,
@@ -70,7 +72,7 @@ func addVersionActions(e *historyEntry, rec store.DeploymentRecord, current app.
 	if rec.Status != store.StatusHealthy {
 		return
 	}
-	e.Redeploy = &redeployView{Action: base + "/redeploy", ReadsNow: service.HasSecretReferences(*rec.Definition)}
+	e.Redeploy = &redeployView{Action: base + "/redeploy", ReadsNow: service.HasSecretReferences(*rec.Definition), Site: rec.Definition.HasSite()}
 	for _, w := range service.RemovedSecrets(current, *rec.Definition) {
 		e.Redeploy.Removed = append(e.Redeploy.Removed, w.Message)
 	}
@@ -91,8 +93,15 @@ func (s *server) redeployVersion(w http.ResponseWriter, r *http.Request, session
 
 	var status int
 	var why sentence
+	var unreachable *service.SiteStoreError
 	if reason, ok := versionReason(err); ok {
 		status, why = http.StatusConflict, sentence{plain(reason)}
+	} else if errors.Is(err, service.ErrSiteArchiveMissing) {
+		// A static site's version whose archive the clean-up removed (feature 064): its sentence says so.
+		status, why = http.StatusConflict, sentence{plain(err.Error())}
+	} else if errors.As(err, &unreachable) {
+		// The bucket couldn't be asked whether the archive is there; the sentence names no address or key.
+		status, why = http.StatusBadGateway, sentence{plain(unreachable.Error())}
 	} else {
 		var ok bool
 		if status, why, ok = refuseDeploy(&deployForm{}, err); !ok {
