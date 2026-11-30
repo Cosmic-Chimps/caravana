@@ -373,11 +373,16 @@ func (c *Client) client() *http.Client {
 // request sends one request with this Authorization header value (none when
 // ""). Network errors (and an expired ctx) come back as ErrUnavailable.
 func (c *Client) request(ctx context.Context, method, target, authorization string) (*http.Response, error) {
+	return c.get(ctx, method, target, authorization, acceptManifests)
+}
+
+// get is request with the Accept header the caller wants.
+func (c *Client) get(ctx context.Context, method, target, authorization, accept string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, target, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
-	req.Header.Set("Accept", acceptManifests)
+	req.Header.Set("Accept", accept)
 	if authorization != "" {
 		req.Header.Set("Authorization", authorization)
 	}

@@ -188,7 +188,7 @@ A service has no D1 candidate when it is built (050) or its app's live deploymen
   actor is `caravana`), the app's revision as the condition (a 412 is skipped silently: the owner changed it meanwhile, next pass).
 - One app at a time, at most one update per app per hour (a memory map, enough: a restart tries again, which is fine since the
   candidate is still Better).
-- It notifies like any deploy: `deploy.succeeded` / `deploy.failed` with trigger `autoupdate` (the who-words "on its own").
+- It notifies like any deploy: `deploy.succeeded` / `deploy.failed` with trigger `autoupdate` (the who-words "by image updates", ruling R5).
 - A failed candidate isn't tried again until the check finds another `image` (D5's `failed_image`).
 
 ### D11 Needs-you keeps what can be acted on

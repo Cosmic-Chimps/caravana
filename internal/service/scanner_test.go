@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -938,6 +939,42 @@ func TestPruneKeepsTheDigestsAppsRunAndScansInFlight(t *testing.T) {
 	}
 	if scans, _ := e.store.ListImageScans(ctx); len(scans) != 0 {
 		t.Errorf("scans after deleting the app = %+v", scans)
+	}
+}
+
+// A candidate's scan outlives the prune that follows it (066): the image is on no
+// deployment yet, only in image_candidates.
+func TestPruneKeepsTheScansOfCandidates(t *testing.T) {
+	e, _ := newScanEnv(t)
+	ctx := context.Background()
+	rec := deployApp(t, e, whoami())
+	live := rec.Deployment.Digests["web"]
+	playScans(t, e.nomad, everyScanOK(resultText(zlibLine)))
+	installScanner(t, e)
+	waitRun(t, e, live, 1)
+
+	const candidate, other = "traefik/whoami@sha256:cand", "other@sha256:9"
+	for _, img := range []string{candidate, other} {
+		if err := e.store.SaveScanResult(ctx, img, scanResultOf(zlibLine), true, time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.store.UpsertImageCandidate(ctx, store.ImageCandidate{AppID: "whoami", Service: "web",
+		Kind: store.ImageKindTag, Current: live, Ref: "traefik/whoami:latest", Image: candidate}); err != nil {
+		t.Fatal(err)
+	}
+	keep, err := e.svc.scanKeep(ctx)
+	if err != nil || !slices.Contains(keep, candidate) || slices.Contains(keep, other) {
+		t.Fatalf("scanKeep = %v, %v; want the candidate and not the unused image", keep, err)
+	}
+	e.svc.pruneScans(ctx)
+	scans, _ := e.store.ListImageScans(ctx)
+	var got []string
+	for _, s := range scans {
+		got = append(got, s.Image)
+	}
+	if !slices.Contains(got, candidate) || slices.Contains(got, other) {
+		t.Errorf("scans kept = %v, want the candidate's kept and the unused one pruned", got)
 	}
 }
 

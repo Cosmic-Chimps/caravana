@@ -790,7 +790,8 @@ func (s *Service) RequestScan(ctx context.Context, appID string) ([]store.ScanRu
 
 // scanKeep lists the images whose stored scans stay (D10): those of every app's
 // live deployment (a stopped app's too), of deployments still pending or running,
-// and of scans queued or running.
+// of every update candidate (066, so a candidate's scan outlives the day it was
+// found), and of scans queued or running.
 func (s *Service) scanKeep(ctx context.Context) ([]string, error) {
 	uses, err := s.liveUses(ctx)
 	if err != nil {
@@ -806,6 +807,15 @@ func (s *Service) scanKeep(ctx context.Context) ([]string, error) {
 			if !slices.Contains(keep, image) {
 				keep = append(keep, image)
 			}
+		}
+	}
+	candidates, err := s.store.ListImageCandidates(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range candidates {
+		if c.Image != "" && !slices.Contains(keep, c.Image) {
+			keep = append(keep, c.Image)
 		}
 	}
 	open, err := s.store.OpenScanRuns(ctx)

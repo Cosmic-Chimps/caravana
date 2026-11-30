@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -47,6 +49,11 @@ type Server struct {
 	requests     int
 	loginHeader  string   // the Authorization value a login must send; "" means no login is needed
 	tokenScopes  []string // the scope of every token request, in order
+
+	tags         map[string][]string // repository → tags, in the order they are listed
+	tagsPageSize int                 // 0: as many as the request's n asks for
+	tagsLinkBase string              // "": next links are relative; else their scheme and host
+	tagsRequests int
 }
 
 // New starts a fake registry that closes when the test ends.
@@ -56,6 +63,7 @@ func New(t testing.TB) *Server {
 		fails:     map[key]int{},
 		holds:     map[key]chan struct{}{},
 		tokens:    map[string]bool{},
+		tags:      map[string][]string{},
 	}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	// Cleanups run last-registered first: release held requests, then close.
@@ -154,6 +162,39 @@ func (s *Server) add(repo, tag string, m manifest) {
 	s.manifests[key{repo, m.digest}] = m
 }
 
+// AddTags lists tags for repo on its tags/list endpoint, after the ones already
+// listed. They are separate from the manifests: a tag is listed without being
+// resolvable and the other way round.
+func (s *Server) AddTags(repo string, tags ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tags[repo] = append(s.tags[repo], tags...)
+}
+
+// SetTagsPageSize makes tags/list answer at most size tags per page, whatever
+// n the request asks for, with a Link header to the next page (0 turns it off).
+func (s *Server) SetTagsPageSize(size int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tagsPageSize = size
+}
+
+// SetTagsLinkBase makes the Link headers of tags/list name base ("http://other:5000",
+// no path) instead of a path on this server, as a hostile or misconfigured
+// registry would. "" goes back to relative links.
+func (s *Server) SetTagsLinkBase(base string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tagsLinkBase = base
+}
+
+// TagsRequests counts requests to tags/list so far, challenged ones included.
+func (s *Server) TagsRequests() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tagsRequests
+}
+
 // Delete stops serving repo:ref, a tag or a digest, as if it were deleted
 // from the registry.
 func (s *Server) Delete(repo, ref string) {
@@ -229,6 +270,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rest, ok := strings.CutPrefix(r.URL.Path, "/v2/")
+	if repo, found := strings.CutSuffix(rest, "/tags/list"); ok && found && r.Method == http.MethodGet {
+		s.serveTags(w, r, repo)
+		return
+	}
 	i := strings.LastIndex(rest, "/manifests/")
 	if !ok || i < 0 || (r.Method != http.MethodHead && r.Method != http.MethodGet) {
 		http.NotFound(w, r)
@@ -273,6 +318,54 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(m.body)
 	}
+}
+
+// serveTags answers GET /v2/<repo>/tags/list the way registries do: a page of
+// tags after the "last" the request names, and a Link to the next page. A
+// failure scripted with Fail(repo, "tags/list", status) answers that status.
+func (s *Server) serveTags(w http.ResponseWriter, r *http.Request, repo string) {
+	s.mu.Lock()
+	s.tagsRequests++
+	failStatus := s.fails[key{repo, "tags/list"}]
+	all, listed := s.tags[repo]
+	all = append([]string(nil), all...)
+	pageSize, linkBase := s.tagsPageSize, s.tagsLinkBase
+	s.mu.Unlock()
+
+	if s.challenge(w, r, repo) {
+		return
+	}
+	if failStatus != 0 {
+		writeRegistryError(w, failStatus, "FAILED", "scripted failure")
+		return
+	}
+	if !listed {
+		writeRegistryError(w, http.StatusNotFound, "NAME_UNKNOWN", "repository name not known to registry")
+		return
+	}
+	q := r.URL.Query()
+	n, _ := strconv.Atoi(q.Get("n"))
+	if pageSize > 0 && (n <= 0 || pageSize < n) {
+		n = pageSize
+	}
+	if last := q.Get("last"); last != "" {
+		for i, tag := range all {
+			if tag == last {
+				all = all[i+1:]
+				break
+			}
+		}
+	}
+	more := n > 0 && len(all) > n
+	if more {
+		all = all[:n]
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if more {
+		next := url.Values{"last": {all[len(all)-1]}, "n": {strconv.Itoa(n)}}
+		w.Header().Set("Link", fmt.Sprintf(`<%s/v2/%s/tags/list?%s>; rel="next"`, linkBase, repo, next.Encode()))
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"name": repo, "tags": all})
 }
 
 // challenge answers a request that isn't logged in with the registry's 401

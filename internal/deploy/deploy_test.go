@@ -198,3 +198,41 @@ func TestCheckDigests(t *testing.T) {
 		}
 	})
 }
+
+func TestListTags(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("lists the repository's tags", func(t *testing.T) {
+		d, reg, _ := newTestDeployer(t)
+		reg.AddTags("library/postgres", "17", "17.2", "17.3")
+		got, err := d.ListTags(ctx, "postgres:17")
+		if err != nil || len(got) != 3 || got[2] != "17.3" {
+			t.Errorf("ListTags() = %v, %v", got, err)
+		}
+	})
+
+	t.Run("a missing repository matches ErrImageNotFound", func(t *testing.T) {
+		d, _, _ := newTestDeployer(t)
+		_, err := d.ListTags(ctx, "acme/none:1")
+		var ie *ImageError
+		if !errors.Is(err, ErrImageNotFound) || !errors.As(err, &ie) || ie.Image != "acme/none:1" {
+			t.Errorf("ListTags() = %v, want an *ImageError matching ErrImageNotFound", err)
+		}
+	})
+
+	t.Run("a failing registry matches ErrRegistryUnavailable", func(t *testing.T) {
+		d, reg, _ := newTestDeployer(t)
+		reg.AddTags("acme/shop", "1")
+		reg.Fail("acme/shop", "tags/list", 503)
+		if _, err := d.ListTags(ctx, "ghcr.io/acme/shop:1"); !errors.Is(err, ErrRegistryUnavailable) {
+			t.Errorf("ListTags() = %v, want ErrRegistryUnavailable", err)
+		}
+	})
+
+	t.Run("an unreadable image is an error", func(t *testing.T) {
+		d, _, _ := newTestDeployer(t)
+		if _, err := d.ListTags(ctx, "Bad/Image"); err == nil {
+			t.Error("ListTags() = nil, want an error")
+		}
+	})
+}

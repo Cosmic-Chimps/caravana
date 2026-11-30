@@ -287,6 +287,25 @@ func (d *Deployer) ResolveWith(ctx context.Context, a app.App, prepinned map[str
 	return digests, warnings, nil
 }
 
+// ListTags lists the tags of image's repository (the tag or digest in image is
+// ignored), reading them with the stored credentials like a deploy does, within
+// the image timeout. A registry that can't be read is an *ImageError (it matches
+// ErrImageNotFound, ErrRegistryAuth or ErrRegistryUnavailable) with no field:
+// the caller names the service. Feature 066 uses it to find a newer version.
+func (d *Deployer) ListTags(ctx context.Context, image string) ([]string, error) {
+	ref, err := registry.Parse(image)
+	if err != nil {
+		return nil, fmt.Errorf("list tags of %q: %w", image, err)
+	}
+	imageCtx, cancel := context.WithTimeout(ctx, d.Timing.withDefaults().ImageTimeout)
+	defer cancel()
+	tags, err := d.registry.Tags(imageCtx, ref)
+	if err != nil {
+		return nil, &ImageError{Image: image, Err: err, kind: imageKind(err)}
+	}
+	return tags, nil
+}
+
 // CheckDigests checks that every service's pinned image in digests (service
 // name → "repo@sha256:…", as Resolve returns them) is still in its
 // registry, in service order. The first image that is gone or can't be

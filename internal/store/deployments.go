@@ -77,6 +77,10 @@ type DeploymentRecord struct {
 	// accepted the job and for deployments recorded before task sg56. An empty,
 	// non-nil map is not stored: a deployment always has at least one service.
 	Markers map[string]string
+	// ImageUpdate is the update this deployment made, when it was an update of
+	// images (feature 066): which services moved to which image. nil for every
+	// other deployment.
+	ImageUpdate *app.ImageUpdate
 }
 
 // Replaced says which services' copies the deployment replaced: those whose
@@ -503,7 +507,7 @@ func (s *Store) queryDeployments(ctx context.Context, query string, args ...any)
 	return out, rows.Err()
 }
 
-const deploymentColumns = "id, app_id, trigger, digests, status, job_version, warnings, error, definition, compose, source_deployment, created_at, updated_at, source_app, source_environment, project, environment, app_name, origin, token_name, actor, registered_at, refresh, build, markers"
+const deploymentColumns = "id, app_id, trigger, digests, status, job_version, warnings, error, definition, compose, source_deployment, created_at, updated_at, source_app, source_environment, project, environment, app_name, origin, token_name, actor, registered_at, refresh, build, markers, image_update"
 
 // deploymentSource is what every read of deployments selects from: the table
 // plus
@@ -558,12 +562,12 @@ func scanDeployment(row interface{ Scan(...any) error }) (DeploymentRecord, erro
 		jobVersion                         sql.NullInt64
 		definition, kept, source, origin   sql.NullString
 		tokenName, registered, build       sql.NullString
-		actor, markers                     sql.NullString
+		actor, markers, imageUpdate        sql.NullString
 		refresh                            int
 	)
 	if err := row.Scan(&rec.Deployment.ID, &rec.AppID, &trigger, &digests, &status, &jobVersion,
 		&warnings, &rec.Error, &definition, &kept, &source, &created, &updated, &rec.SourceApp, &rec.SourceEnvironment,
-		&rec.Place.Project, &rec.Place.Environment, &rec.Place.Name, &origin, &tokenName, &actor, &registered, &refresh, &build, &markers); err != nil {
+		&rec.Place.Project, &rec.Place.Environment, &rec.Place.Name, &origin, &tokenName, &actor, &registered, &refresh, &build, &markers, &imageUpdate); err != nil {
 		return DeploymentRecord{}, err
 	}
 	rec.Deployment.Trigger = app.Trigger(trigger)
@@ -610,6 +614,12 @@ func scanDeployment(row interface{ Scan(...any) error }) (DeploymentRecord, erro
 	if markers.Valid {
 		if err := json.Unmarshal([]byte(markers.String), &rec.Markers); err != nil {
 			return DeploymentRecord{}, fmt.Errorf("decode markers: %w", err)
+		}
+	}
+	if imageUpdate.Valid {
+		rec.ImageUpdate = new(app.ImageUpdate)
+		if err := json.Unmarshal([]byte(imageUpdate.String), rec.ImageUpdate); err != nil {
+			return DeploymentRecord{}, fmt.Errorf("decode image update: %w", err)
 		}
 	}
 	if build.Valid {
