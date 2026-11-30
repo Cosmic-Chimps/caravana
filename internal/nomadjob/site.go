@@ -18,10 +18,11 @@ import (
 //
 // Like Translate, everything here is pure.
 
-// DefaultStaticImage is Caddy 2.11.9 on Alpine (the tag 2.11-alpine when it was pinned), pinned by digest alone
-// (an index, so it runs on amd64 and arm64): the image that serves a static site. A tag beside the digest would
-// only make every deploy warn that the tag is ignored.
-const DefaultStaticImage = "caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
+// DefaultStaticImage is Caravana's own Caddy (feature 065, deploy/static: Caddy 2.11.9 with its Go dependencies at
+// their newest patch, no operating system packages), built and attested by static-image.yml on main on 2026-11-30,
+// pinned by digest alone (an index, so it runs on amd64 and arm64): the image that serves a static site. A tag
+// beside the digest would only make every deploy warn that the tag is ignored.
+const DefaultStaticImage = "ghcr.io/cosmic-chimps/caravana-static@sha256:96e78761c5611f51afc6271ce5198cd72026275609436af1b2dc2acce9efc6ed"
 
 // SiteImage is the image that serves a static site under these settings: StaticImage, or the built-in one.
 func (s Settings) SiteImage() string { return s.staticImage() }

@@ -11,12 +11,10 @@ import (
 	"testing"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/s3/s3test"
 	"github.com/cosmic-chimps/caravana/internal/service"
 )
-
-// caddyDigest is the digest of the built-in static site image, which the fake registry must know.
-const caddyDigest = "sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
 
 // siteKey is the destination's secret key: it must be in no answer.
 const siteKey = "s3cret-sentinel-064-api-key"
@@ -25,7 +23,7 @@ const siteKey = "s3cret-sentinel-064-api-key"
 func siteEnv(t *testing.T) (*testEnv, *s3test.Server) {
 	t.Helper()
 	e := newTestEnv(t, "")
-	e.Registry.AddIndex("library/caddy", "latest", caddyDigest)
+	e.Registry.AddPinned(nomadjob.DefaultStaticImage) // the built-in static site image
 	srv := s3test.New()
 	srv.SecretAccessKey = siteKey
 	t.Cleanup(srv.Close)

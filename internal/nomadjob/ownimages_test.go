@@ -63,6 +63,7 @@ func TestOwnImageOf(t *testing.T) {
 		{"the current pin", DefaultStaticImage, OwnRoleStatic},
 		{"the same digest under another name", "docker.io/library/caddy@" + ImageDigest(DefaultStaticImage), OwnRoleStatic},
 		{"a tag beside the digest", "caddy:2-alpine@" + ImageDigest(DefaultStaticImage), OwnRoleStatic},
+		{"Caddy's official image, the pin before Caravana's own", "caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0", OwnRoleStatic},
 		{"a helper", DefaultBackupImage, OwnRoleBackup},
 		{"the owner's own caddy", "caddy@" + digest, ""},
 		{"a floating tag", "caddy:2-alpine", ""},
@@ -92,11 +93,11 @@ func TestMatchOwnImagePast(t *testing.T) {
 
 func TestShortImage(t *testing.T) {
 	tests := map[string]string{
-		DefaultStaticImage: "caddy@003a97808e78",
-		"ghcr.io/cosmic-chimps/caravana-static@sha256:1a2b3c4d5e6f7a8b9c0d": "caravana-static@1a2b3c4d5e6f",
-		"caddy:2-alpine@sha256:003a97808e781aa9":                            "caddy@003a97808e78",
-		"caddy:2-alpine":                                                    "caddy:2-alpine",
-		"":                                                                  "",
+		"caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0": "caddy@003a97808e78",
+		"ghcr.io/cosmic-chimps/caravana-static@sha256:1a2b3c4d5e6f7a8b9c0d":             "caravana-static@1a2b3c4d5e6f",
+		"caddy:2-alpine@sha256:003a97808e781aa9":                                        "caddy@003a97808e78",
+		"caddy:2-alpine":                                                                "caddy:2-alpine",
+		"":                                                                              "",
 	}
 	for in, want := range tests {
 		if got := ShortImage(in); got != want {

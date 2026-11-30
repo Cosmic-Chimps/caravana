@@ -95,7 +95,7 @@ func TestSiteOnAnEarlierImageTakesTheCurrentOneOnUpload(t *testing.T) {
 	if !ok {
 		t.Fatalf("warnings = %+v, want one on services[0].image", rec.Warnings)
 	}
-	want := "Caravana moved the site to its updated image for static sites: `caddy@003a97808e78`, was `caddy@aaaaaaaaaaaa`."
+	want := "Caravana moved the site to its updated image for static sites: `" + nomadjob.ShortImage(nomadjob.DefaultStaticImage) + "`, was `caddy@aaaaaaaaaaaa`."
 	if w.Message != want {
 		t.Errorf("warning = %q, want %q", w.Message, want)
 	}
@@ -341,7 +341,7 @@ func TestSiteMovesToTheInstallationsOwnImage(t *testing.T) {
 	}
 	rec := l.upload(t, ctx, siteID, page("two"), SiteOptions{})
 	w, ok := imageWarning(rec)
-	want := "Caravana moved the site to the image this installation sets for static sites: `caddy@003a97808e78`, was `caddy@aaaaaaaaaaaa`."
+	want := "Caravana moved the site to the image this installation sets for static sites: `" + nomadjob.ShortImage(nomadjob.DefaultStaticImage) + "`, was `caddy@aaaaaaaaaaaa`."
 	if !ok || w.Message != want {
 		t.Errorf("warnings = %+v, want %q", rec.Warnings, want)
 	}

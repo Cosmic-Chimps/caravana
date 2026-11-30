@@ -40,7 +40,13 @@ const (
 // list each time.
 func OwnImages() []OwnImage {
 	return []OwnImage{
-		{Role: OwnRoleStatic, Name: "Caddy for static sites", Image: DefaultStaticImage, Follows: "caddy:2-alpine"},
+		{Role: OwnRoleStatic, Name: "Caddy for static sites", Image: DefaultStaticImage,
+			Follows: "ghcr.io/cosmic-chimps/caravana-static:latest",
+			Past: []string{
+				// Caddy's official 2.11.9 on Alpine (the tag 2.11-alpine), the pin up to the release that moved to
+				// Caravana's own build.
+				"caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
+			}},
 		{Role: OwnRoleBackup, Name: "rclone for backups and sites", Image: DefaultBackupImage, Follows: "rclone/rclone:latest",
 			Past: []string{
 				// rclone 1.71.2 on Alpine 3.22.2, the pin up to release 0.24.0.

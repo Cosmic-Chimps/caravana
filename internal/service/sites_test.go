@@ -17,9 +17,6 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
-// caddyDigest is the digest of the built-in static site image, which the fake registry must know.
-const caddyDigest = "sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
-
 const (
 	siteID     = "shop--staging--home"
 	siteProdID = "shop--production--home"
@@ -35,7 +32,7 @@ func newSiteLab(t *testing.T) *siteLab {
 	t.Helper()
 	l := &siteLab{newSelfEnv(t, true)}
 	ctx := context.Background()
-	l.registry.AddIndex("library/caddy", "latest", caddyDigest)
+	l.registry.AddPinned(nomadjob.DefaultStaticImage) // the built-in static site image
 	if _, err := l.svc.CreateProject(ctx, "shop", ""); err != nil {
 		t.Fatal(err)
 	}

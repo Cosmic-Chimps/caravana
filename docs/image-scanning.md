@@ -189,9 +189,9 @@ except to keep Caravana current. A site whose service you pointed at an image of
 
 **How Caravana watches its own pins.** Every Monday Caravana's repository scans each image above, helper images included, and
 keeps one open issue that lists any fixable high or critical finding and whether the upstream image has already
-moved to a fixed one. It also builds a Caddy image of its own for static sites, `ghcr.io/cosmic-chimps/caravana-static`,
-with only the Caddy program and a MIME types file in it, so no operating system package can have a vulnerability. Sites do not use it yet:
-the image Caravana pins today is still Caddy's official one, and a later release is meant to move the pin.
+moved to a fixed one. It also builds the Caddy image that serves static sites, `ghcr.io/cosmic-chimps/caravana-static`,
+with only the Caddy program and a MIME types file in it, so no operating system package can have a vulnerability. Each build
+is scanned before it is published, and a release that adopts a newer build moves the pin.
 
 ## Refuse to deploy a fixable critical
 

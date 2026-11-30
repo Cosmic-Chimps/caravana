@@ -106,6 +106,23 @@ func (s *Server) AddIndex(repo, tag, digest string) {
 	s.add(repo, tag, manifest{mediaType: MediaTypeIndex, digest: digest, body: []byte(`{"schemaVersion":2}`)})
 }
 
+// AddPinned serves an index for a reference pinned by digest, "caddy@sha256:…" or "ghcr.io/acme/shop@sha256:…", as
+// the tag "latest" of its repository: a Docker Hub official image is "library/<name>", and the host (which the
+// server answers for through Endpoints) is left out.
+func (s *Server) AddPinned(ref string) {
+	name, digest, ok := strings.Cut(ref, "@")
+	if !ok {
+		panic("registrytest: AddPinned needs a reference pinned by digest: " + ref)
+	}
+	if first, rest, ok := strings.Cut(name, "/"); ok && (strings.ContainsAny(first, ".:") || first == "localhost") {
+		name = rest
+	}
+	if !strings.Contains(name, "/") {
+		name = "library/" + name
+	}
+	s.AddIndex(name, "latest", digest)
+}
+
 // AddManifest serves a single-architecture manifest for repo:tag.
 func (s *Server) AddManifest(repo, tag, digest string) {
 	s.add(repo, tag, manifest{mediaType: MediaTypeManifest, digest: digest, body: []byte(`{"schemaVersion":2}`)})

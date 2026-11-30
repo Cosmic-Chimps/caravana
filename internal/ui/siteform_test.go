@@ -19,6 +19,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/deploy/deploytest"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/s3/s3test"
 	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
@@ -28,8 +29,8 @@ import (
 // The service's own tests cover the upload, the archive and the bucket; these cover what the pages say in
 // each state, who may post, and that no key reaches a page.
 
-// caddyDigest is the digest of the built-in static site image, which the fake registry must know.
-const caddyDigest = "sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
+// staticDigest is the digest of the built-in static site image, which no page of a site draws.
+var staticDigest = nomadjob.ImageDigest(nomadjob.DefaultStaticImage)
 
 const siteSecretKey = "s3cret-sentinel-064-ui-destination"
 
@@ -45,7 +46,7 @@ func newSiteEnv(t *testing.T) *siteEnv {
 	e := &siteEnv{consoleEnv: newConsoleEnvWith(t, func(s *service.Service, n *deploytest.Nomad) {
 		s.SetSelfBackupPassGap(24 * 3600e9) // no backup of Caravana's own while the test runs
 	})}
-	e.Reg.AddIndex("library/caddy", "latest", caddyDigest)
+	e.Reg.AddPinned(nomadjob.DefaultStaticImage) // the built-in static site image
 	e.main = s3test.New()
 	e.main.SecretAccessKey = siteSecretKey
 	t.Cleanup(e.main.Close)
@@ -666,7 +667,7 @@ func TestSiteAppPages(t *testing.T) {
 				t.Errorf("the tab lacks %q", want)
 			}
 		}
-		for _, not := range []string{`name="image.`, `aria-label="Images as deployed"`, "caddy@sha256", "Keep the image"} {
+		for _, not := range []string{`name="image.`, `aria-label="Images as deployed"`, staticDigest, "Keep the image"} {
 			if strings.Contains(body, not) {
 				t.Errorf("the tab has %q", not)
 			}
@@ -771,8 +772,8 @@ func TestSiteAppConfigure(t *testing.T) {
 		if !strings.Contains(body, `href="/apps/home/deployments#deploy"`) {
 			t.Errorf("the button doesn't lead to the upload form:\n%s", body)
 		}
-		if strings.Contains(body, "caddy@sha256") || strings.Contains(page, "No domain yet") {
-			t.Errorf("Overview shows Caddy's image, or says there is no domain:\n%s", page)
+		if strings.Contains(body, staticDigest) || strings.Contains(page, "No domain yet") {
+			t.Errorf("Overview shows the site's image, or says there is no domain:\n%s", page)
 		}
 	})
 
@@ -790,7 +791,7 @@ func TestSiteAppConfigure(t *testing.T) {
 		if !strings.Contains(body, `<a href="/apps/home/deployments#deploy" class="cv-btn cv-btn-secondary cv-btn-sm">Upload a new version</a>`) {
 			t.Errorf("Source lacks the Upload a new version link")
 		}
-		for _, not := range []string{`name="svc.`, "Deploy from Compose", "caddy@sha256", `name="image`} {
+		for _, not := range []string{`name="svc.`, "Deploy from Compose", staticDigest, `name="image`} {
 			if strings.Contains(body, not) {
 				t.Errorf("Source has %q", not)
 			}
@@ -816,7 +817,7 @@ func TestSiteAppConfigure(t *testing.T) {
 		if !strings.Contains(text(body), "Served by Caddy") {
 			t.Errorf("Services doesn't say Served by Caddy:\n%s", text(body))
 		}
-		for _, not := range []string{"caddy@sha256", `id="image`, `name="svc.web.image"`, "library/caddy"} {
+		for _, not := range []string{staticDigest, `id="image`, `name="svc.web.image"`, "library/caddy"} {
 			if strings.Contains(body, not) {
 				t.Errorf("Services shows %q", not)
 			}

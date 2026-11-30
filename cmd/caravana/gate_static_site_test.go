@@ -663,4 +663,139 @@ func (g *gate) staticSiteStep(t *testing.T) {
 		listed, err := g.bucketExec("ls", folder)
 		return err != nil || listed == "" // an empty or missing folder
 	})
+
+	g.siteFollowsCaravanasImage(t, page)
+}
+
+// siteFollowsCaravanasImage is the static-site step's last part (feature 065, plan D5; task rvvg): a site made under
+// an earlier release's static image is moved to the current one by Caravana itself, a minute after it starts. An
+// earlier release is played by CARAVANA_STATIC_IMAGE set to the previous pin, and the update by a restart without
+// it. It runs after the step's own site is gone, so the pass made while the setting points back has nothing else
+// to move.
+func (g *gate) siteFollowsCaravanasImage(t *testing.T, page func(string) []byte) {
+	if g.target.SetEnv == nil || g.target.RestartCaravana == nil {
+		t.Log("no way to restart Caravana with another setting here: the move to Caravana's current image is not checked")
+		return
+	}
+	var past string
+	for _, o := range nomadjob.OwnImages() {
+		if o.Role == nomadjob.OwnRoleStatic && len(o.Past) > 0 {
+			past = o.Past[0]
+		}
+	}
+	if past == "" || nomadjob.ImageDigest(past) == nomadjob.ImageDigest(nomadjob.DefaultStaticImage) {
+		t.Fatalf("Caravana's static image has no earlier pin to start from (past %q)", past)
+	}
+	const id = "gate064old"
+	host := g.extraHost(id)
+	nomad := g.target.Nomad
+	remove := func() {
+		if resp, err := g.apiRequest(http.MethodDelete, "/v1/apps/"+id, "", ""); err == nil {
+			resp.Body.Close()
+		}
+	}
+	remove()
+	waitFor(t, id+"'s Nomad job to be gone", time.Minute, func() bool {
+		_, _, err := nomad.Jobs().Info(id, nil)
+		return err != nil && strings.Contains(err.Error(), "404")
+	})
+	t.Cleanup(remove)
+	defer func() { // the lab's Caravana never stays on the earlier image
+		g.target.SetEnv("CARAVANA_STATIC_IMAGE", "")
+	}()
+
+	webImage := func() string {
+		job, _, err := nomad.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatalf("read the job %s: %v", id, err)
+		}
+		for _, tg := range job.TaskGroups {
+			for _, task := range tg.Tasks {
+				if task.Name == "web" {
+					image, _ := task.Config["image"].(string)
+					return image
+				}
+			}
+		}
+		t.Fatalf("the job %s has no web task", id)
+		return ""
+	}
+
+	// The earlier release: the site is made on the previous pin.
+	g.target.SetEnv("CARAVANA_STATIC_IMAGE", past)
+	g.target.RestartCaravana(t)
+	text := "site065-old-" + g.run
+	status, raw := g.putSite(t, id, "text/html", page(text), "", "If-None-Match", "*")
+	d := siteDeployment(t, raw)
+	if status != http.StatusAccepted || d.ID == "" {
+		t.Fatalf("PUT site on the earlier image = %d %s, want 202", status, raw)
+	}
+	if final := g.waitFinalOf(t, id, d.ID, 5*time.Minute); final.Status != "healthy" {
+		t.Fatalf("the site on the earlier image ended %s: %s", final.Status, final.Error)
+	}
+	// A domain, so the files can be read before and after the move.
+	var r struct {
+		App      map[string]any `json:"app"`
+		Revision string         `json:"revision"`
+	}
+	g.getJSON(t, "/v1/apps/"+id, &r)
+	r.App["services"].([]any)[0].(map[string]any)["domains"] = []any{map[string]any{"host": host, "port": "http"}}
+	body, _ := json.Marshal(r.App)
+	status, raw = g.send(t, http.MethodPost, "/v1/apps/"+id+"/deployments", string(body), "If-Match", `"`+r.Revision+`"`)
+	withDomain := siteDeployment(t, raw)
+	if status != http.StatusAccepted && status != http.StatusOK {
+		t.Fatalf("deploy the site with a domain = %d %s", status, raw)
+	}
+	if final := g.waitFinalOf(t, id, withDomain.ID, 5*time.Minute); final.Status != "healthy" {
+		t.Fatalf("the site's deploy with a domain ended %s: %s", final.Status, final.Error)
+	}
+	if got := webImage(); nomadjob.ImageDigest(got) != nomadjob.ImageDigest(past) {
+		t.Fatalf("the site runs %s, want the earlier pin %s", got, past)
+	}
+	g.waitSite(t, host, "/", "", "", http.StatusOK, text, 90*time.Second)
+
+	// The update: Caravana starts on its current image, and a minute later redeploys the site by itself.
+	g.target.SetEnv("CARAVANA_STATIC_IMAGE", "")
+	g.target.RestartCaravana(t)
+	started := time.Now()
+	type listed struct {
+		ID       string `json:"id"`
+		Status   string `json:"status"`
+		Trigger  string `json:"trigger"`
+		Warnings []struct {
+			Field, Message string
+		} `json:"warnings"`
+	}
+	var moved listed
+	waitFor(t, "Caravana to redeploy the site on its current image", 4*time.Minute, func() bool {
+		var deps struct {
+			Deployments []listed `json:"deployments"`
+		}
+		g.getJSON(t, "/v1/apps/"+id+"/deployments", &deps)
+		for _, dep := range deps.Deployments {
+			if dep.Trigger == "update" {
+				moved = dep
+				return true
+			}
+		}
+		return false
+	})
+	t.Logf("Caravana redeployed the site %s after its start (deployment %s)", time.Since(started).Round(time.Second), moved.ID)
+	if final := g.waitFinalOf(t, id, moved.ID, 5*time.Minute); final.Status != "healthy" {
+		t.Fatalf("Caravana's redeploy of the site ended %s: %s", final.Status, final.Error)
+	}
+	if got := webImage(); nomadjob.ImageDigest(got) != nomadjob.ImageDigest(nomadjob.DefaultStaticImage) {
+		t.Fatalf("after Caravana's redeploy the site runs %s, want %s", got, nomadjob.DefaultStaticImage)
+	}
+	var said bool
+	for _, w := range moved.Warnings {
+		said = said || strings.Contains(w.Message, "Caravana moved the site to its updated image")
+	}
+	if !said {
+		t.Errorf("Caravana's redeploy warns %+v, want it to say the site moved to Caravana's updated image", moved.Warnings)
+	}
+	// The site is the same: its files, served by the new image.
+	g.waitSite(t, host, "/", "", "", http.StatusOK, text, 90*time.Second)
+
+	g.sendWant(t, http.StatusNoContent, http.MethodDelete, "/v1/apps/"+id, "")
 }
