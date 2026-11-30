@@ -1083,7 +1083,7 @@
       <summary class="cv-btn cv-btn-secondary cv-btn-sm">Redeploy this version</summary>
       <form method="post" action="{{.Action}}" class="cv-confirm-body">
         {{with .Error}}<div role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
-        <p>This deploys this version again: the images below, pinned as they were, and its settings. The app's definition becomes this one.</p>
+        <p>This deploys this version again: {{if .Site}}its site's files, as they were uploaded,{{else}}the images below, pinned as they were,{{end}} and its settings. The app's definition becomes this one.</p>
         {{with .Removed}}
         <p>Secrets keep their current values. These ones aren't in this version, so their values are deleted:</p>
         <ul class="cv-deploy-warnings">{{range .}}<li><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span>{{.}}</span></li>{{end}}</ul>

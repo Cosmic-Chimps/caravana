@@ -44,8 +44,9 @@ Say it early, so you can decide:
 - **It runs on a VM or a physical server, not in a container.** The installer supports Ubuntu 24.04
   and 26.04 LTS and Debian 12 and 13, on amd64 and arm64, and refuses anything else before it
   changes the machine.
-- **It runs container images.** There is no GPU scheduling and no way to run a plain binary
-  without an image.
+- **It runs container images.** The one exception is a [static site](deploy/static-sites.md): you
+  upload files and Caravana serves them with Caddy. There is no GPU scheduling and no way to run a
+  plain binary without an image.
 - **Apps on one server are not isolated from each other on the network.** Any app's container can
   reach another app's port directly. See [Install](install.md) for what that means for forwarded
   headers.
@@ -80,7 +81,8 @@ plain Nomad job for the app and for each version in its history, and uninstallin
 Then pick what you need:
 
 - **Deploy:** [from an image](deploy/image.md), [from a Compose file](deploy/compose.md),
-  [from a template](deploy/templates.md), [from Git](../building-from-git.md),
+  [from a template](deploy/templates.md), [a static site](deploy/static-sites.md),
+  [from Git](../building-from-git.md),
   [from CI](deploy/ci.md), [from a .NET Aspire AppHost](deploy/aspire.md), and
   [how a deploy works and how to roll back](deploy/rollback.md).
 - **Configure an app:** [variables and secrets](configure/variables.md),

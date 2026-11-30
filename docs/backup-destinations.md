@@ -20,6 +20,9 @@ empty to keep it), Test, Make default and Remove, and the page has an Add destin
   The default can't be removed: make another the default first.
 - A destination something uses can't be removed. The refusal names the users (up to five, then "and N more"): the
   services whose backups go there or are copied there, and the projects whose default it is.
+- A destination also holds the files of every [static site](guide/deploy/static-sites.md), under
+  `<prefix>/_sites/<app>/`. A destination a site is kept in can't be removed either: the refusal names the app, as
+  `shop--production--docs/web (static site)`.
 - Names can't change. Backups already made keep the name of the destination they went to, so a record of a backup in
   a removed destination says so.
 - **Test** runs a small one-off job on the servers (`_backup-check-<id>`): it lists the destination's folder, writes a

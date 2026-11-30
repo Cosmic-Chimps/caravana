@@ -160,7 +160,7 @@ The revision is a short name for the exact stored app. `getApp` sends it as the 
 and `If-Match` takes it back in quotes: send `"0123456789abcdef"`, not `0123456789abcdef`. If the app was
 saved with a change since you read it, the answer is `412` with code `app_changed`, nothing is saved or
 deployed, and the message names the current revision: read the app again and decide. A deploy without a
-body ignores `If-Match`, since it changes no definition. `deployCompose` takes `If-Match` too.
+body ignores `If-Match`, since it changes no definition. `deployCompose` takes `If-Match` too, and so does the upload of a [static site](../deploy/static-sites.md#from-the-command-line-and-ci), `PUT /v1/apps/{id}/site`, which takes the file as the body.
 
 ## Follow a deployment
 

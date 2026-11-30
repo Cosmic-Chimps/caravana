@@ -71,8 +71,8 @@ Below it, **Deploying now** shows rollouts in progress. Then come the apps, grou
 environment, with a filter box and a state and kind filter. On the right are **This host**, a small panel
 with memory, disk and room for more apps (owners and admins only), and **Activity**, the latest deploys.
 
-**New app** opens the form with its five tabs: an image, a Compose file, a GitHub repository, a Git
-repository to build, or a template. [Your first app](first-app.md) walks through the first.
+**New app** opens the form with its six tabs: an image, a Compose file, a GitHub repository, a Git
+repository to build, a [static site](deploy/static-sites.md), or a template. [Your first app](first-app.md) walks through the first.
 
 ## An app's pages
 

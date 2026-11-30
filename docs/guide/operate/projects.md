@@ -145,7 +145,7 @@ On **Project settings**:
 - **Delete project…** asks you to type the project's name, and works only when the project has no apps ("no
   app is deleted for you"). Default cannot be deleted.
 
-Deleting an app is on its **Configure** tab: **Overview** has **Delete app…** at the bottom. It removes its copies, its history and its volumes.
+Deleting an app is on its **Configure** tab: **Overview** has **Delete app…** at the bottom. It removes its copies, its history and its volumes, and for a static site its files in the backup destination.
 
 ## Settings of a project
 

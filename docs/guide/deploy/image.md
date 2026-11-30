@@ -88,4 +88,5 @@ and deploy again.
 
 - [From a Compose file](compose.md) for apps with several services.
 - [From CI](ci.md) to deploy on every push.
+- [A static site](static-sites.md) when there is nothing to run, only files to serve.
 - [Private registries](registries.md) for images that need a login.

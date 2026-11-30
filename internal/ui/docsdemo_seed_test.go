@@ -40,6 +40,8 @@ type demoDeploy struct {
 	Token    string
 	Actor    string
 	Warnings []app.Warning
+	// Site is the site the deployment served, for a static site app: each upload has its own.
+	Site *app.Site
 }
 
 // history stores a (as the app now is) and its deployments, oldest first.
@@ -65,6 +67,9 @@ func (d *docsDemo) historyOf(t *testing.T, a app.App, file *compose.Request, ds 
 			svc := &def.Services[i]
 			if x.Tag != "" && i == 0 {
 				svc.Image = imageRepo(svc.Image) + ":" + x.Tag
+			}
+			if x.Site != nil && i == 0 {
+				svc.Site = x.Site
 			}
 			digest := demoDigest(a.ID + svc.Name + x.ID)
 			digests[svc.Name] = imageRepo(svc.Image) + "@" + digest
@@ -245,6 +250,7 @@ func seedDocsApps(t *testing.T, d *docsDemo) {
 
 	d.seedSearchApp(t)
 	d.seedKeptFileApp(t)
+	d.seedStaticSiteApp(t)
 }
 
 // searchConfig is the config file of the search app: content, not a secret.

@@ -44,6 +44,7 @@ const API = 'shop--production--api';
 const DB = 'shop--production--db';
 const BLOG = 'shop--staging--blog';
 const SEARCH = 'shop--production--search';
+const DOCS = 'shop--production--docs';
 const SHOP = 'project=shop&environment=production';
 
 // ---------------------------------------------------------------------------
@@ -72,6 +73,9 @@ const SCREENS = {
   'new-app-templates': { path: '/apps/new?from=template', ready: 'main', h: 1200 },
   'new-app-github': { path: '/apps/new?from=github', ready: 'form', h: 1030 },
   'new-app-git': { path: '/apps/new?from=git', ready: 'form', h: 1100 },
+  'new-app-static': { path: '/apps/new?from=site', ready: 'form', h: 960 },
+  'app-static-deployments': { path: `/apps/${DOCS}/deployments`, ready: 'main', h: 1380 },
+  'app-static-source': { path: `/apps/${DOCS}/configure/source`, ready: 'main', h: 640 },
   'app-running': { path: `/apps/${WEB}`, ready: 'main', h: 960 },
   'app-configure-address': { path: `/apps/${DB}/configure`, ready: 'main', clip: ['section[aria-labelledby="services-title"]'] },
   'app-deployments': { path: `/apps/${WEB}/deployments`, ready: 'main', h: 1180 },

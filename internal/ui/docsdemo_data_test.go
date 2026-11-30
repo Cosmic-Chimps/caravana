@@ -438,6 +438,7 @@ func (d *docsDemo) seedDocsDomains(t *testing.T) {
 		{"shop.example.com", shopID("production", "web"), "web"},
 		{"api.shop.example.com", shopID("production", "api"), "api"},
 		{"staging.shop.example.com", shopID("staging", "web"), "web"},
+		{"docs.shop.example.com", shopID("production", "docs"), "web"},
 		{"pr-31.shop.example.com", shopID("pr-31", "web"), "web"},
 	} {
 		rec := store.DomainCheckRecord{Host: h.host, AppID: h.app, Service: h.service, State: string(edge.StateUnknown),

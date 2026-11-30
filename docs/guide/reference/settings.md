@@ -80,7 +80,7 @@ which checks the new name, moves the route and updates the file for you
 
 | Variable | Flag | Default | What it does |
 | --- | --- | --- | --- |
-| `CARAVANA_PUBLIC_URL` | `-public-url` | empty | The console's own address, such as `https://caravana.example.com`, with a host and no query. Caravana uses it for the links in notifications, the links it makes for invitations, the workflow it shows for **From a GitHub repository**, and, when it is an `https://` address, as the issuer of workload identity tokens. Empty means messages have no links. |
+| `CARAVANA_PUBLIC_URL` | `-public-url` | empty | The console's own address, such as `https://caravana.example.com`, with a host and no query. Caravana uses it for the links in notifications, the links it makes for invitations, the workflow it shows for **GitHub repository**, and, when it is an `https://` address, as the issuer of workload identity tokens. Empty means messages have no links. |
 | `CARAVANA_TRAEFIK_ENTRYPOINT` | `-traefik-entrypoint` | `websecure` | The name of Traefik's HTTPS entrypoint that app routers use. Letters, digits, `-` and `_`. |
 | `CARAVANA_CERT_RESOLVER` | `-cert-resolver` | empty | The name of the Traefik certificate resolver that app routers use. Empty means Traefik's default certificate. |
 | `CARAVANA_ACME` | `-acme` | empty | The certificate authority the installation uses: `production`, `staging`, `none` or empty for not said. Caravana words its certificate advice by it and shows it read-only in **Settings › Certificates**. It does not change Traefik. |
@@ -115,7 +115,7 @@ built-in one.
 | `CARAVANA_SCANNER_IMAGE` | `-scanner-image` | The vulnerability scanner of the optional image scanner. |
 | `CARAVANA_BUILDER_IMAGE` | `-builder-image` | The rootless BuildKit that builds an image from a Git repository. |
 | `CARAVANA_GIT_IMAGE` | `-git-image` | The image that clones a Git repository for a build. Built in: `alpine/git`. |
-| `CARAVANA_STATIC_IMAGE` | `-static-image` | The image that serves an uploaded static site, pinned by digest. Built in: Caddy. |
+| `CARAVANA_STATIC_IMAGE` | `-static-image` | The image that serves an uploaded static site, pinned by digest. Built in: Caddy. A site that exists keeps the image it was made with. |
 
 ## Notifications
 

@@ -215,7 +215,7 @@ func TestNewAppStaticSiteTab(t *testing.T) {
 				current += m[3]
 			}
 		}
-		want := []string{"Image", "Compose file", "From a GitHub repository", "Build from Git", "Static site", "From a template"}
+		want := []string{"Image", "Compose file", "GitHub repository", "Build from Git", "Static site", "Template"}
 		if strings.Join(labels, "|") != strings.Join(want, "|") {
 			t.Errorf("tabs = %v, want %v", labels, want)
 		}
@@ -953,5 +953,47 @@ func TestPeekMultipartReadsOnlyTheStart(t *testing.T) {
 	rest, err := io.ReadAll(r.Body)
 	if err != nil || !bytes.Equal(rest, whole) {
 		t.Errorf("the body isn't whole after the peek (%d of %d bytes, %v)", len(rest), len(whole), err)
+	}
+}
+
+// Redeploy this version of a site whose archive the clean-up removed is refused in the entry's confirmation, in
+// the service's words, never the server-error page; and the confirmation names the site's files, not images.
+func TestSiteRedeployOfARemovedVersion(t *testing.T) {
+	e := newSiteEnv(t)
+	e.addDestination(t, "main", e.main)
+	ctx := context.Background()
+	if resp, body := e.newSite(t, "home", "home.example.com", sitePage("one")); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /apps/new/site = %d:\n%s", resp.StatusCode, text(body))
+	}
+	first := e.waitSite(t, "home")
+	e.runSite(t, "home")
+	firstSite := *e.storedSite(t, "home")
+	if _, err := e.Svc.DeploySite(ctx, "home", bytes.NewReader(sitePage("two")), "", service.SiteOptions{}, service.Condition{}, app.TriggerManual); err != nil {
+		t.Fatal(err)
+	}
+	e.waitSite(t, "home")
+
+	_, page := e.get(t, "/apps/home/deployments")
+	if !strings.Contains(page, "its site&#39;s files, as they were uploaded,") && !strings.Contains(page, "its site's files, as they were uploaded,") {
+		t.Errorf("the redeploy confirmation of a site version doesn't name its files:\n%s", text(page))
+	}
+	if strings.Contains(page, "the images below, pinned as they were") {
+		t.Errorf("the redeploy confirmation of a site version speaks of images:\n%s", text(page))
+	}
+
+	for _, k := range e.main.Keys() {
+		if strings.Contains(k, firstSite.Archive) {
+			e.main.Remove(k)
+		}
+	}
+	resp, body := e.postForm(t, "/apps/home/deployments/"+first.Deployment.ID+"/redeploy", url.Values{})
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("POST redeploy = %d, want 409:\n%s", resp.StatusCode, text(body))
+	}
+	if !strings.Contains(text(body), "This version's site was removed from main: only the newest") {
+		t.Errorf("the refusal doesn't say the site was removed:\n%s", text(body))
+	}
+	if strings.Contains(body, siteSecretKey) {
+		t.Error("the page holds the destination's key")
 	}
 }
