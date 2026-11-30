@@ -89,8 +89,8 @@ A history entry names the site instead of an image: `site a1b2c3d4 · 176 KB · 
 archive's SHA-256. The same files always make the same archive, so uploading them again changes nothing and makes no new version.
 
 **Redeploy this version** goes back to an earlier upload, as in [How a deploy works](rollback.md). It only works while that
-version's files are still kept (see below); otherwise the answer is *This version's site was removed from main: only the newest
-3 versions are kept.*
+version's files are still kept (see below); otherwise the deploy is refused, and the API answers `409`
+`site_archive_missing` with *This version's site was removed from main: only the newest 3 versions are kept.*
 
 **Configure › Source** shows the site read-only: **Site**, **Size**, **Kept in** and **Unknown paths**, with an **Upload a new
 version** link to the Deployments tab.
@@ -110,7 +110,8 @@ still serves the site, provided the bucket answers. If the object is gone or dam
 
 The helper holds the destination's key in a variable only it can read, on whichever server the copy runs. Caddy cannot read it,
 and it is in no job, export or page. Because every copy holds a key that can read and write the bucket, give a destination you
-use for sites a key limited to that one bucket. The servers that run a site must be able to reach the bucket, and they pull the
+use for sites a key limited to that one bucket. When you save the destination with another key, Caravana gives it to every
+site at once, without a deploy: a copy that is running already has its files, and uses the key the next time it starts. The servers that run a site must be able to reach the bucket, and they pull the
 Caddy image the first time (`CARAVANA_STATIC_IMAGE` changes it, see [Settings](../reference/settings.md)).
 
 Which destination: the one you choose under **Kept in**, else the one the site already uses, else the project's, else the
