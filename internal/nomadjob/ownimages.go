@@ -41,9 +41,17 @@ const (
 func OwnImages() []OwnImage {
 	return []OwnImage{
 		{Role: OwnRoleStatic, Name: "Caddy for static sites", Image: DefaultStaticImage, Follows: "caddy:2-alpine"},
-		{Role: OwnRoleBackup, Name: "rclone for backups and sites", Image: DefaultBackupImage, Follows: "rclone/rclone:latest"},
+		{Role: OwnRoleBackup, Name: "rclone for backups and sites", Image: DefaultBackupImage, Follows: "rclone/rclone:latest",
+			Past: []string{
+				// rclone 1.71.2 on Alpine 3.22.2, the pin up to release 0.24.0.
+				"rclone/rclone@sha256:3103526c506266a9ecdf064efe99bf3677d92ef6407af124d8c56b4f49cbaa51",
+			}},
 		{Role: OwnRoleNames, Name: "BusyBox for service names", Image: DefaultNamesImage, Follows: "busybox:latest"},
-		{Role: OwnRoleSQLite, Name: "SQLite for SQLite file backups", Image: DefaultSQLiteImage, Follows: "alpine/sqlite:latest"},
+		{Role: OwnRoleSQLite, Name: "SQLite for SQLite file backups", Image: DefaultSQLiteImage, Follows: "alpine/sqlite:latest",
+			Past: []string{
+				// SQLite 3.53.4 on Alpine 3.24.3, the pin up to release 0.24.0.
+				"alpine/sqlite@sha256:8df11342ae10bd360896a1f721d6e9e0a606520b58289e8a0398854d513b6555",
+			}},
 		{Role: OwnRoleScanner, Name: "Grype for image scanning", Image: DefaultScannerImage, Follows: "anchore/grype:latest"},
 		{Role: OwnRoleBuilder, Name: "BuildKit for builds from Git", Image: DefaultBuilderImage, Follows: "moby/buildkit:rootless"},
 		{Role: OwnRoleGit, Name: "Git for builds from Git", Image: DefaultGitImage, Follows: "alpine/git:latest"},

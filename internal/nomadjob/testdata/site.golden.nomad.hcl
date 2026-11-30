@@ -22,7 +22,7 @@ job "landing" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "d1"
-      "caravana.spec" = "6062ad352d37c37e"
+      "caravana.spec" = "08f71a18593bb90a"
     }
     update {
       canary = 1
@@ -115,7 +115,7 @@ EOT
       config {
         args = ["[ -n \"$DATA\" ] || DATA=/alloc/data\n[ -n \"$SITE_ENV_FILE\" ] || SITE_ENV_FILE=/secrets/site.env\n\nfail() {\n  echo \"caravana-site: $1\" >&2\n  exit 1\n}\n\nsha=$SITE_ARCHIVE\ncase \"$sha\" in\n  ''|*[!0-9a-f]*) fail \"the site's checksum is not a SHA-256\" ;;\nesac\n[ \"$(printf '%s' \"$sha\" | wc -c | tr -d ' ')\" = 64 ] || fail \"the site's checksum is not a SHA-256\"\n\n# The destination's settings. A damaged file ends a subshell first, so the script stops with a line of its own.\n( . \"$SITE_ENV_FILE\" ) > /dev/null 2>&1 || fail \"the site's storage settings are missing or unreadable\"\nset -a\n. \"$SITE_ENV_FILE\"\nset +a\n[ -n \"$SITE_PATH\" ] || fail \"the site has no storage path\"\n\narchive=\"$DATA/caravana-site.tar.gz\"\nrm -f \"$archive\"\ntimeout 300 rclone copyto \"site:$SITE_PATH/$sha.tar.gz\" \"$archive\" > /dev/null 2>&1 || {\n  status=$?\n  rm -f \"$archive\"\n  fail \"the download of the site failed (exit status $status)\"\n}\n\ngot=$(sha256sum \"$archive\" 2> /dev/null)\nset -- $got\n[ \"$1\" = \"$sha\" ] || {\n  rm -f \"$archive\"\n  fail \"the downloaded site does not match its checksum\"\n}\n\nrm -rf \"$DATA/site.new\" \"$DATA/site\"\nmkdir -p \"$DATA/site.new\" || fail \"the folder for the site can't be made\"\ntar -xzf \"$archive\" -C \"$DATA/site.new\" > /dev/null 2>&1 || {\n  rm -rf \"$DATA/site.new\" \"$archive\"\n  fail \"unpacking the site failed\"\n}\nmv \"$DATA/site.new\" \"$DATA/site\" || fail \"the unpacked site can't be put in place\"\nrm -f \"$archive\"\necho \"caravana-site: serving the site $sha\"\n"]
         entrypoint = ["/bin/sh", "-c"]
-        image = "rclone/rclone@sha256:3103526c506266a9ecdf064efe99bf3677d92ef6407af124d8c56b4f49cbaa51"
+        image = "rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466"
       }
       env = {
         "SITE_ARCHIVE" = "abababababababababababababababababababababababababababababababab"

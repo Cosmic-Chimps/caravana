@@ -96,7 +96,7 @@
                 "/bin/sh",
                 "-c"
               ],
-              "image": "rclone/rclone@sha256:3103526c506266a9ecdf064efe99bf3677d92ef6407af124d8c56b4f49cbaa51"
+              "image": "rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466"
             },
             "Constraints": null,
             "Affinities": null,
@@ -205,7 +205,7 @@
                 "/bin/sh",
                 "-c"
               ],
-              "image": "alpine/sqlite@sha256:8df11342ae10bd360896a1f721d6e9e0a606520b58289e8a0398854d513b6555"
+              "image": "alpine/sqlite@sha256:45f075642d636d81f92d03068b4ca74d1b64e912f95189043f1d94e22c46bfd8"
             },
             "Constraints": null,
             "Affinities": null,
@@ -268,7 +268,7 @@
                 "/bin/sh",
                 "-c"
               ],
-              "image": "rclone/rclone@sha256:3103526c506266a9ecdf064efe99bf3677d92ef6407af124d8c56b4f49cbaa51"
+              "image": "rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466"
             },
             "Constraints": null,
             "Affinities": null,
@@ -460,7 +460,7 @@
         ],
         "Meta": {
           "caravana.deployment": "d1",
-          "caravana.spec": "994267845259928a"
+          "caravana.spec": "b7824a9a8b3d9770"
         },
         "Services": [
           {
