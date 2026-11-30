@@ -97,15 +97,27 @@ func TestRedeploy(t *testing.T) {
 
 	t.Run("redeploy the stored app", func(t *testing.T) {
 		e := newEnv(t)
-		if _, err := e.svc.Deploy(ctx, whoami(), app.TriggerManual); err != nil {
+		first, err := e.svc.Deploy(ctx, whoami(), app.TriggerManual)
+		if err != nil {
 			t.Fatalf("Deploy() = %v", err)
 		}
+		// The first rollout ends first: a redeploy during it races it, and whether Nomad then makes a version
+		// depends on how far it got (task sg56). After it, the stored app is the live one.
+		waitFinal(t, e.store, first.Deployment.ID)
 		rec, err := e.svc.Redeploy(ctx, "whoami", app.TriggerWebhook)
 		if err != nil {
 			t.Fatalf("Redeploy() = %v", err)
 		}
-		if rec.Deployment.Trigger != app.TriggerWebhook || *rec.JobVersion != 1 {
-			t.Errorf("redeploy = trigger %s v%d, want webhook at version 1", rec.Deployment.Trigger, *rec.JobVersion)
+		// Constitution III (1.3.0): a redeploy of the stored app changes nothing, so Nomad makes no version and
+		// the record follows the live one, replacing no service.
+		if rec.Deployment.Trigger != app.TriggerWebhook || rec.JobVersion == nil || *rec.JobVersion != 0 {
+			t.Errorf("redeploy = trigger %s v%v, want webhook at the live version 0", rec.Deployment.Trigger, rec.JobVersion)
+		}
+		if got := e.nomad.Versions("whoami"); got != 1 {
+			t.Errorf("job versions = %d, want 1: a redeploy of the same app makes none", got)
+		}
+		if replaced, known := rec.Replaced(); !known || len(replaced) != 0 {
+			t.Errorf("replaced = %v (known %v), want none", replaced, known)
 		}
 	})
 
