@@ -87,19 +87,23 @@ domain is not "pointing elsewhere" once a trusted certificate exists for it: tha
 issuer reached your server. The row is then **live · HTTPS** and its DNS fact adds "Cloudflare's proxy" (or "a
 proxy or CDN in front of this host"). Before the first certificate, the **Add** panel says the DNS "points at
 Cloudflare's proxy", that this works when Cloudflare forwards to this server, and that the certificate is
-checked after the deploy. A mix of this server's address and an address that is neither this server's nor a
+checked after the deploy; once added, the row says what to do (below). A mix of this server's address and an address that is neither this server's nor a
 proxy's is not treated as a proxy: it stays **DNS points elsewhere**.
 
 ### Behind Cloudflare's proxy, with no certificate yet
 
-A domain behind Cloudflare's proxy that has no certificate of its own is **no certificate behind Cloudflare**, a
-warning. Open its row for the two ways to give it one; neither turns the proxy off:
+Before that first certificate, a domain behind Cloudflare's proxy is **no certificate behind Cloudflare**, a
+warning. Open its row for the two ways to give it one; neither turns the proxy off. Cloudflare's settings named
+here are Cloudflare's (*as of writing, not checked live*).
 
 - **Let the issuer reach this server.** Set Cloudflare's SSL/TLS mode to Full, and check that nothing redirects
   `http://<domain>/.well-known/acme-challenge/` to https (Always Use HTTPS, or a redirect rule): Let's Encrypt
-  checks that address, and Traefik answers it on port 80 only. Renewals take the same path.
+  (or your own issuer) checks that address, and Traefik answers it on port 80 only. Renewals take the same path.
+  If both are already so, the first order may have failed before DNS pointed here, and it isn't tried again on
+  its own: remove the domain and add it back.
 - **Upload a Cloudflare origin certificate** that covers the domain in **Settings › Certificates**, then set the
-  SSL/TLS mode to Full (strict). It lasts for years and needs no issuer, as long as the proxy stays on.
+  SSL/TLS mode to Full (strict). It lasts for years and needs no issuer, as long as the proxy stays on. The row
+  is then **live · HTTPS**, and its certificate says "uploaded:".
 
 [Certificates](../../certificates.md#behind-cloudflares-proxy) has the details.
 

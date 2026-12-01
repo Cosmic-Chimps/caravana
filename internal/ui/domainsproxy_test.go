@@ -147,6 +147,7 @@ func TestDomainsBehindCloudflareWithNoCertificate(t *testing.T) {
 		"http://fresh.example.com/.well-known/acme-challenge/",
 		"a Cloudflare origin certificate that covers fresh.example.com",
 		"Full (strict)",
+		"the first order may have failed before DNS pointed here, and it isn't tried again on its own: remove the domain and add it back.",
 		"A · 188.114.96.3, AAAA · 2a06:98c1:3120::3 · Cloudflare's proxy",
 		"Upload a certificate",
 	} {
