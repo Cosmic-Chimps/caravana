@@ -40,17 +40,17 @@
       <span class="cv-pvmark"><span class="cv-mark cv-mark-lg cv-mark-{{.Pill.Kind}}" aria-hidden="true"></span></span>
       <div class="cv-pvwhat">
         <span class="cv-pvname">{{if .Branch}}<span class="cv-pvnum">{{.Number}}</span><span class="cv-pvbranch" title="{{.Branch}}">{{.Branch}}</span>{{else}}<span class="cv-pvbranch" title="{{.Number}}">{{.Number}}</span>{{end}}</span>
-        <span class="cv-pvmeta"><span class="cv-pvmetatext" title="{{.MetaTitle}}">{{template "sentence" .Meta}}{{with .When}} · {{template "time" .}}{{end}}</span>{{with .Run}}<span class="cv-pvrun"> · <a href="{{.}}" rel="noopener noreferrer" target="_blank">run</a></span>{{end}}</span>
+        <span class="cv-pvmeta"><span class="cv-pvmetatext" title="{{.MetaTitle}}">{{template "sentence" .Meta}}{{with .When}} · {{template "time" .}}{{end}}</span>{{with .Run}}<span class="cv-pvrun"> · {{template "ext" (ext . "run")}}</span>{{end}}</span>
       </div>
       <span class="cv-pvstate"><span class="cv-pill cv-pill-{{.Pill.Kind}} cv-pill-quiet cv-pill-sm"><span class="cv-mark cv-mark-{{.Pill.Kind}}" aria-hidden="true"></span>{{.Pill.Word}}</span></span>
       <div class="cv-pvapps">{{range .Apps}}<a href="{{.Href}}" class="cv-pvchip">{{.Name}}</a>{{else}}<span class="cv-pvnone">no apps yet</span>{{end}}</div>
       <div class="cv-pvaddr">
-        {{if .Address}}<span class="cv-pvaddr1">{{if .OpenHref}}<a href="{{.OpenHref}}" class="cv-pvhost cv-pvhost-live" title="{{.Address}}" target="_blank" rel="noopener">{{.Address}}</a>{{else}}<span class="cv-pvhost" title="{{.Address}}">{{.Address}}</span>{{end}}{{with .More}}<span class="cv-pvmore"> +{{.}}</span>{{end}}</span>
+        {{if .Address}}<span class="cv-pvaddr1">{{if .OpenHref}}{{template "ext" (ext .OpenHref .Address "cv-pvhost cv-pvhost-live" .Address)}}{{else}}<span class="cv-pvhost" title="{{.Address}}">{{.Address}}</span>{{end}}{{with .More}}<span class="cv-pvmore"> +{{.}}</span>{{end}}</span>
         {{else if .Apps}}<span class="cv-pvaddr1"><span class="cv-pvnone">no address</span></span>{{end}}
         <span class="cv-pvmem">{{.Memory}}{{if and .Address .Password}} · password{{end}}</span>
       </div>
       <div class="cv-pvacts">
-        {{with .OpenHref}}<a href="{{.}}" class="cv-btn cv-btn-ghost cv-btn-sm" target="_blank" rel="noopener">{{icon "external-link" 14}}Open<span class="sr-only"> {{$row.Environment}}</span></a>{{else}}<span class="cv-pvslot" aria-hidden="true"></span>{{end}}
+        {{with .OpenHref}}<a href="{{.}}" class="cv-btn cv-btn-ghost cv-btn-sm" target="_blank" rel="noopener noreferrer">{{icon "external-link" 14}}Open<span class="sr-only"> {{$row.Environment}} (opens in a new tab)</span></a>{{else}}<span class="cv-pvslot" aria-hidden="true"></span>{{end}}
         <a href="{{.LogsHref}}" class="cv-btn cv-btn-ghost cv-btn-sm">{{icon "scroll-text" 14}}Logs<span class="sr-only"> of {{.Environment}}</span></a>
         <a href="{{.CloseHref}}" class="cv-btn cv-btn-ghost cv-btn-sm">Close…<span class="sr-only"> {{.Environment}}</span></a>
       </div>

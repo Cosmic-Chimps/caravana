@@ -296,8 +296,8 @@ func TestAppsListsEveryApp(t *testing.T) {
 		// the newest deploy of blog failed: its outcome shows beside the time
 		`v8 reverted`,
 		// the addresses are https links, with the host as text
-		`<a href="https://whoami.example.com" class="cv-data">whoami.example.com</a>`,
-		`<a href="https://blog.example.com" class="cv-data">blog.example.com</a>`,
+		extHTML("https://whoami.example.com", "whoami.example.com", "cv-data"),
+		extHTML("https://blog.example.com", "blog.example.com", "cv-data"),
 		// the apps' own refresh, and the activity rail's
 		`hx-get="/parts/apps" hx-trigger="sse:apps, sse:sync"`, `hx-get="/parts/activity" hx-trigger="sse:activity, sse:sync"`,
 		`<a href="/apps/new" class="cv-btn cv-btn-primary cv-btn-sm cv-top-new">`, // the top bar's New app, with apps listed
@@ -500,7 +500,7 @@ func TestAppPage(t *testing.T) {
 	}
 	for _, want := range []string{
 		// the status, the address, the summary sentence
-		`cv-pill cv-pill-healthy`, `<a href="https://whoami.example.com" class="cv-domain">whoami.example.com</a>`,
+		`cv-pill cv-pill-healthy`, extHTML("https://whoami.example.com", "whoami.example.com", "cv-domain"),
 		`2 copies running <span class="cv-inline-mono text-fg-1">v7</span>. Last deployed 3 minutes ago, from the console.`,
 		// the breadcrumbs (project / environment, not the app: the h1 carries its name), the back link,
 		// and the stream and the region of this app

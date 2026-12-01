@@ -387,7 +387,7 @@ func TestHistoryShowsOrigin(t *testing.T) {
 	for _, want := range []string{
 		// One meta line: who (the rail's words), the run's link, then when.
 		`pushed to <span class="cv-inline-mono text-fg-1">main</span> by ana · <span class="cv-inline-mono text-fg-1">abc1234</span>` +
-			` · <a href="https://github.com/acme/shop/actions/runs/212" rel="noopener noreferrer" target="_blank">run</a> · <time`,
+			` · ` + extHTML("https://github.com/acme/shop/actions/runs/212", "run") + ` · <time`,
 	} {
 		if !strings.Contains(ci, want) {
 			t.Errorf("the CI deployment lacks %q:\n%s", want, ci)

@@ -55,7 +55,7 @@ func TestDomainsBehindAProxyAreLive(t *testing.T) {
 	}
 	for _, host := range []string{"cf.example.com", "cdn.example.com"} {
 		row := dmRowOf(body, host)
-		if !strings.Contains(row, `class="cv-iconlink" aria-label="Open https://`+host+`"`) {
+		if !strings.Contains(row, `class="cv-iconlink" aria-label="Open https://`+host+` (opens in a new tab)"`) {
 			t.Errorf("%s has no Open link", host)
 		}
 		if strings.Contains(row, "cv-mark-failed") {
@@ -165,7 +165,7 @@ func TestDomainsBehindCloudflareWithNoCertificate(t *testing.T) {
 	if strings.Contains(row, "cv-mark-failed") || !strings.Contains(row, "cv-mark-warning") {
 		t.Errorf("the row isn't drawn as a warning:\n%s", row)
 	}
-	if !strings.Contains(row, `aria-label="Open https://fresh.example.com"`) {
+	if !strings.Contains(row, `aria-label="Open https://fresh.example.com (opens in a new tab)"`) {
 		t.Errorf("the row has no Open link")
 	}
 

@@ -21,7 +21,7 @@
   {{end}}
   <p class="text-base text-fg-1" role="status">{{template "sentence" .Summary}}</p>
   {{with .Reason}}<p class="text-sm text-fg-2">{{.}}</p>{{end}}
-  {{if .Link}}<p class="text-sm"><a href="{{.Link}}" class="cv-inline-mono">{{.Link}}</a></p>{{end}}
+  {{if .Link}}<p class="text-sm">{{template "ext" (ext .Link .Link "cv-inline-mono")}}</p>{{end}}
   {{if or .CanSwitch .CanCancel}}
   <div class="cv-actions">
     {{if .CanSwitch}}<form method="post" action="/ops/console-address/changes/{{.ID}}/switch"><button type="submit" class="cv-btn cv-btn-primary">Switch to {{.Domain}}</button></form>{{end}}
@@ -42,7 +42,7 @@
     <div class="cv-mnsec"><h2 class="cv-label" id="console-now-title">Now</h2></div>
     <div class="cv-panel cv-def">
       <dl class="cv-def-rows">
-        <div class="cv-def-row"><dt class="cv-label">Address</dt><dd>{{if .Now.URL}}<a href="{{.Now.URL}}" class="cv-inline-mono">{{.Now.URL}}</a>{{else}}<span class="text-fg-2">This console has no public https address.</span>{{end}}</dd></div>
+        <div class="cv-def-row"><dt class="cv-label">Address</dt><dd>{{if .Now.URL}}{{template "ext" (ext .Now.URL .Now.URL "cv-inline-mono")}}{{else}}<span class="text-fg-2">This console has no public https address.</span>{{end}}</dd></div>
         {{with .Now.Issuer}}<div class="cv-def-row"><dt class="cv-label">Issuer</dt><dd><span class="cv-inline-mono">{{.}}</span></dd></div>{{end}}
         {{range .Now.Old}}<div class="cv-def-row"><dt class="cv-label">Old address</dt><dd><span class="cv-inline-mono">{{.Domain}}</span> <span class="text-fg-2">still redirecting until {{template "clock" .Until}}</span></dd></div>
         {{end}}

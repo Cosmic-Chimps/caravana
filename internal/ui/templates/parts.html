@@ -16,6 +16,13 @@
 {{define "findings-tag"}}{{with .}}<a href="{{.Href}}" class="cv-find cv-find-{{.Level}}" title="Open findings"><span class="cv-mark cv-mark-{{.Mark}}" aria-hidden="true"></span>{{.Count}} {{.Level}}<span class="sr-only"> {{.Words}}</span></a>{{end}}{{end}}
 {{define "findings-tag-plain"}}{{with .}}<span class="cv-find cv-find-{{.Level}}"><span class="cv-mark cv-mark-{{.Mark}}" aria-hidden="true"></span>{{.Count}} {{.Level}}<span class="sr-only"> {{.Words}}</span></span>{{end}}{{end}}
 
+{{/* ext: a link that leaves the console (an app's address, a CI run, an advisory, a release), drawn
+     one way everywhere: a new tab with no opener and no referrer, the external-link icon after the
+     text, kept with the text's end so it never starts a line alone, and words for screen readers.
+     Takes an extLink: {{template "ext" (ext .URL .Host "cv-domain")}}. A test fails on a link out
+     of the console drawn any other way. */}}
+{{define "ext"}}<a href="{{.Href}}" class="cv-ext{{with .Class}} {{.}}{{end}}"{{with .Title}} title="{{.}}"{{end}} target="_blank" rel="noopener noreferrer">{{with .Lead}}<span class="cv-ext-lead">{{.}}</span>{{end}}<span class="cv-ext-end">{{.Tail}}{{icon "external-link" 12}}</span><span class="sr-only"> (opens in a new tab)</span></a>{{end}}
+
 {{/* sentence: prose with its names and versions set in mono. Takes a sentence (a list of parts, see view.go). */}}
 {{define "sentence"}}{{range .}}{{if .Clock}}{{template "clock" .Clock}}{{else if .Mono}}<span class="cv-inline-mono {{if .Muted}}text-fg-3{{else}}text-fg-1{{end}}{{if .Nowrap}} cv-nowrap{{end}}">{{.Text}}</span>{{else if .Muted}}<span class="text-fg-3{{if .Nowrap}} cv-nowrap{{end}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
 

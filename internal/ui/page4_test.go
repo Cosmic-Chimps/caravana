@@ -144,7 +144,7 @@ func TestWhoWordsAreTheSameEverywhere(t *testing.T) {
 		{"API with a token", seedDeploy{Trigger: app.TriggerManual, TokenName: "ci-github"}, "just now, through the API by ci-github.",
 			"through the API by ci-github · ", "through the API by ci-github · "},
 		{"CI", seedDeploy{Trigger: app.TriggerManual, Origin: origin}, "just now, pushed to main by ana.",
-			"pushed to main by ana · 4e0a77a · ", "pushed to main by ana · 4e0a77a · run · "},
+			"pushed to main by ana · 4e0a77a · ", "pushed to main by ana · 4e0a77a · run (opens in a new tab) · "},
 		{"promotion", seedDeploy{Trigger: app.TriggerManual, Source: "s1"}, "just now, promoted from production.",
 			"promoted from production · ", "promoted from production · "},
 	}
@@ -172,7 +172,7 @@ func TestWhoWordsAreTheSameEverywhere(t *testing.T) {
 				t.Errorf("the entry's meta line = %q, want it to start with %q", meta, tt.entry)
 			}
 			// The run is the one https link, opened safely; the old separate origin line is gone.
-			hasRun := strings.Contains(entry, `<a href="https://github.com/a/b/actions/runs/7" rel="noopener noreferrer" target="_blank">run</a>`)
+			hasRun := strings.Contains(entry, extHTML("https://github.com/a/b/actions/runs/7", "run"))
 			if hasRun != (tt.seed.Origin != nil) {
 				t.Errorf("run link present = %v, want %v:\n%s", hasRun, tt.seed.Origin != nil, entry)
 			}

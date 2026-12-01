@@ -271,7 +271,7 @@ func TestCaravanaRowAction(t *testing.T) {
 		t.Errorf("the caravana row has no Update action:\n%s", row)
 	}
 	// After the notes and the release link.
-	if i, j := strings.Index(row, "Release notes on GitHub"), strings.Index(row, update); i < 0 || j < i {
+	if i, j := strings.Index(row, `class="cv-ext cv-upreleaselink"`), strings.Index(row, update); i < 0 || j < i {
 		t.Error("the action isn't after the release notes' link")
 	}
 	// While a run is open the action is left out.

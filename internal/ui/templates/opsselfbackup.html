@@ -54,7 +54,7 @@
 {{define "content"}}
 <header class="cv-pagehead">
   <h1 class="cv-headline">Caravana backup</h1>
-  <p class="cv-lede">Every day Caravana backs up its own database and settings to your backup destination, encrypted with a recovery key that only you hold. <a href="{{.GuideHref}}" rel="noopener">How to restore it on a new server</a>.</p>
+  <p class="cv-lede">Every day Caravana backs up its own database and settings to your backup destination, encrypted with a recovery key that only you hold. {{template "ext" (ext .GuideHref "How to restore it on a new server")}}.</p>
 </header>
 {{with .Refusal}}<div role="alert" class="cv-notice"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
 <div class="cv-upbody">

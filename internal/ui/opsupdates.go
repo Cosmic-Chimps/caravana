@@ -208,7 +208,7 @@ type upNote struct {
 	Text   sentence
 }
 
-// upLink is a link out of the page; it opens in the same tab, like the console's other links.
+// upLink is the release on GitHub, a link that leaves the console (the "ext" partial).
 type upLink struct {
 	Label string
 	Href  string

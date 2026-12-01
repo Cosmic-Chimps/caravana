@@ -24,7 +24,7 @@
   <div class="cv-apphead-top">
     <h1 class="cv-apptitle">{{or .Heading .ID}}</h1>
     {{template "status-pill" .Status}}
-    {{range .Domains}}<a href="{{.URL}}" class="cv-domain">{{.Host}}</a>{{end}}
+    {{range .Domains}}{{template "ext" (ext .URL .Host "cv-domain")}}{{end}}
     {{if or .Buttons .DeployHref}}
     <div class="cv-apphead-actions" role="group" aria-label="App actions">
       {{with .Buttons}}{{if .Stopped}}<form method="post" action="{{.Start}}"><button type="submit" class="cv-btn cv-btn-primary cv-btn-sm" id="app-start">Start</button></form>
@@ -1048,7 +1048,7 @@
   <div class="cv-deploy-head">
     <span class="cv-deploy-version">{{with .Version}}<span class="cv-data text-fg-1">{{.}}</span>{{else}}<span class="cv-data-muted">no version</span>{{end}}</span>
     {{template "status-pill" .Status}}
-    <span class="cv-deploy-meta cv-data-muted">{{template "sentence" .Who}}{{with .Run}} · <a href="{{.}}" rel="noopener noreferrer" target="_blank">run</a>{{end}} · {{template "time" .Started}}{{with .Timing}} · {{.}}{{end}}</span>
+    <span class="cv-deploy-meta cv-data-muted">{{template "sentence" .Who}}{{with .Run}} · {{template "ext" (ext . "run")}}{{end}} · {{template "time" .Started}}{{with .Timing}} · {{.}}{{end}}</span>
   </div>
   {{if .FullStrip}}
   <div class="cv-stageswrap">

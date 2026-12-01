@@ -154,7 +154,7 @@ func TestDomainsListStates(t *testing.T) {
 	if row := dmRowOf(body, "elsewhere.example.com"); strings.Contains(row, "cv-iconlink") {
 		t.Error("a DNS-elsewhere row has an external link")
 	}
-	if row := dmRowOf(body, "live.example.com"); !strings.Contains(row, `class="cv-iconlink" aria-label="Open https://live.example.com"`) {
+	if row := dmRowOf(body, "live.example.com"); !strings.Contains(row, `class="cv-iconlink" aria-label="Open https://live.example.com (opens in a new tab)"`) {
 		t.Error("a live row has no external link")
 	}
 	// The warn hue for an expiring certificate; the expiry as a clock time in the live detail.

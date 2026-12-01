@@ -271,7 +271,7 @@ func TestOpsUpdatesPage(t *testing.T) {
 	for _, want := range []string{
 		`cv-mark cv-mark-lg cv-mark-failed`, `cv-mark cv-mark-lg cv-mark-warning`, `cv-mark cv-mark-lg cv-mark-idle`,
 		`name="what" value="packages"`, `>Check package names</button>`,
-		`<a href="https://github.com/Cosmic-Chimps/caravana/releases/tag/v0.16.0" class="cv-upreleaselink"`,
+		`<a href="https://github.com/Cosmic-Chimps/caravana/releases/tag/v0.16.0" class="cv-ext cv-upreleaselink"`,
 	} {
 		if !strings.Contains(avail, want) {
 			t.Errorf("Available lacks %q", want)

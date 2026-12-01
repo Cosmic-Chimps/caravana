@@ -482,7 +482,7 @@ func TestSecurityTab(t *testing.T) {
 			}
 		}
 		for _, want := range []string{`<form method="post" action="/apps/whoami/security/scan"`, `class="cv-btn cv-btn-secondary cv-btn-sm">Scan now</button>`,
-			`<a href="https://nvd.nist.gov/vuln/detail/CVE-2024-0001" rel="noopener noreferrer" target="_blank">CVE-2024-0001</a>`,
+			extHTML("https://nvd.nist.gov/vuln/detail/CVE-2024-0001", "CVE-2024-0001"),
 			`<details class="cv-secall">`} {
 			if !strings.Contains(panel, want) {
 				t.Errorf("the panel lacks %q", want)

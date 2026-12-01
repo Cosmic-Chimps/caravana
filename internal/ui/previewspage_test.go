@@ -156,11 +156,11 @@ func TestPreviewsPageListsEveryProjectProblemsFirst(t *testing.T) {
 				t.Errorf("the row lacks %q:\n%s", want, got)
 			}
 		}
-		for _, want := range []string{`href="https://pr-3.shop.example.com/" class="cv-btn cv-btn-ghost cv-btn-sm" target="_blank" rel="noopener"`,
+		for _, want := range []string{`href="https://pr-3.shop.example.com/" class="cv-btn cv-btn-ghost cv-btn-sm" target="_blank" rel="noopener noreferrer"`,
 			`href="/logs?environment=pr-3&amp;project=shop"`, `href="/projects/shop/previews/pr-3/close?from=previews"`,
 			`<a href="/apps/shop--pr-3--web" class="cv-pvchip">web</a>`,
 			// The address is the link to the same place as Open.
-			`<a href="https://pr-3.shop.example.com/" class="cv-pvhost cv-pvhost-live" title="pr-3.shop.example.com" target="_blank" rel="noopener">pr-3.shop.example.com</a>`, `cv-pill-healthy cv-pill-quiet cv-pill-sm`,
+			extHTML("https://pr-3.shop.example.com/", "pr-3.shop.example.com", "cv-pvhost cv-pvhost-live", "pr-3.shop.example.com"), `cv-pill-healthy cv-pill-quiet cv-pill-sm`,
 			`class="cv-clock"`} {
 			if !strings.Contains(row, want) {
 				t.Errorf("the row lacks %s:\n%s", want, row)
@@ -231,7 +231,7 @@ func TestPreviewsPageListsEveryProjectProblemsFirst(t *testing.T) {
 		if !strings.Contains(name, `<span class="cv-pvbranch" title="#12">#12</span>`) || strings.Contains(name, "cv-pvnum") || strings.Contains(name, "pr-12") {
 			t.Errorf("without a branch the number stands alone as the name:\n%s", row)
 		}
-		if !strings.Contains(row, `<a href="https://github.com/acme/blog/actions/runs/1" rel="noopener noreferrer" target="_blank">run</a>`) {
+		if !strings.Contains(row, extHTML("https://github.com/acme/blog/actions/runs/1", "run")) {
 			t.Errorf("no run link:\n%s", row)
 		}
 		// The password belongs to shop only.
@@ -477,7 +477,7 @@ func TestPreviewsQuietCellsAndTheEmptyStateOutsideTheList(t *testing.T) {
 	if !strings.Contains(got, "no address") || strings.Contains(got, "password") || !strings.Contains(got, "reserved") {
 		t.Errorf("a preview with apps and no domain should say \"no address\" and no password:\n%s", got)
 	}
-	if strings.Contains(row, `target="_blank" rel="noopener">`) && strings.Contains(row, "Open pr-5") {
+	if strings.Contains(row, `target="_blank"`) && strings.Contains(row, "Open pr-5") {
 		t.Errorf("a preview with no address offers Open")
 	}
 

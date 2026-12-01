@@ -12,7 +12,7 @@
 {{/* sec-finding-row: one finding of the All findings table. Takes a secFinding. */}}
 {{define "sec-finding-row"}}
 <tr>
-  <td class="cv-inline-mono">{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer" target="_blank">{{.Advisory}}</a>{{else}}{{.Advisory}}{{end}}{{if .KEV}} <span class="cv-sevchip cv-sevchip-critical">known exploited</span>{{end}}</td>
+  <td class="cv-inline-mono">{{if .URL}}{{template "ext" (ext .URL .Advisory)}}{{else}}{{.Advisory}}{{end}}{{if .KEV}} <span class="cv-sevchip cv-sevchip-critical">known exploited</span>{{end}}</td>
   <td><span class="cv-sevchip cv-sevchip-{{.Tone}}">{{.Severity}}</span></td>
   <td class="cv-inline-mono">{{.Package}}</td>
   <td class="cv-inline-mono">{{.Version}}</td>
@@ -111,7 +111,7 @@
   {{if .Button}}<form method="post" action="/apps/{{$.ID}}/image-updates"><input type="hidden" name="service" value="{{$name}}"><input type="hidden" name="revision" value="{{$.Revision}}"><button type="submit" class="cv-btn cv-btn-primary cv-btn-sm">Update</button></form>{{end}}
   {{end}}
   {{with .Rebuild}}
-  <p class="text-sm text-fg-1">{{template "sentence" .Text}}{{with .How}}<a href="{{.}}" rel="noopener noreferrer" target="_blank">how</a>.{{end}}</p>
+  <p class="text-sm text-fg-1">{{template "sentence" .Text}}{{with .How}}{{template "ext" (ext . "how")}}.{{end}}</p>
   {{if .Button}}<form method="post" action="/apps/{{$.ID}}/deploy"><button type="submit" class="cv-btn cv-btn-secondary cv-btn-sm">Build again</button></form>{{end}}
   {{end}}
   {{if .CaravanaNote}}<p class="cv-secmeta text-fg-2">Caravana's own image ({{.Caravana}}): you can't change it here. Its fixes come with Caravana updates, and the site moves to the fixed image by itself.</p>{{end}}
@@ -126,7 +126,7 @@
   <ul class="cv-secfix">
     {{range .Fixable}}
     <li>
-      <span class="cv-inline-mono">{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer" target="_blank">{{.Advisory}}</a>{{else}}{{.Advisory}}{{end}}</span>
+      <span class="cv-inline-mono">{{if .URL}}{{template "ext" (ext .URL .Advisory)}}{{else}}{{.Advisory}}{{end}}</span>
       <span class="cv-sevchip cv-sevchip-{{.Tone}}">{{.Severity}}</span>{{if .KEV}} <span class="cv-sevchip cv-sevchip-critical">known exploited</span>{{end}}
       <span class="cv-inline-mono text-fg-2">{{.Package}} {{.Version}} → {{.FixedIn}}</span>
       {{if not $caravana}}<span class="cv-secmeta">{{.Remediation}}</span>{{end}}

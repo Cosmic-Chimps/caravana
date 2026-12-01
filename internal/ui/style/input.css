@@ -77,6 +77,12 @@
   .cv-iconbtn:hover { background: var(--color-ink-3); color: var(--color-fg-1); }
   .cv-icon { display: block; flex: none; }
 
+  /* A link that leaves the console (the "ext" partial, DESIGN.md "Links that leave the console"):
+     the external-link icon 12px after the text, 3px apart, in fg-3 like an underline, on the
+     baseline. The icon and the text's last word (or last characters) never part across a line. */
+  .cv-ext-end { white-space: nowrap; }
+  .cv-ext-end > .cv-icon { display: inline-block; margin-left: 3px; vertical-align: -1px; color: var(--color-fg-3); }
+
   /* The top bar: sticky, 52px; breadcrumbs left, the live indicator and "New app" right. */
   .cv-top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 20px; height: 52px; padding: 0 26px; background: var(--color-ink-0); border-bottom: 1px solid var(--color-line-1); }
   .cv-top-brand, .cv-menu { display: none; }
@@ -2849,6 +2855,10 @@
   .cv-pvhost { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-fg-2); text-decoration: none; }
   .cv-pvhost-live { color: var(--color-fg-1); }
   a.cv-pvhost:hover { color: var(--color-fg-1); text-decoration: underline; }
+  /* A long address is clipped inside, never at its end or the icon. */
+  a.cv-pvhost.cv-ext { display: flex; text-overflow: clip; }
+  a.cv-pvhost .cv-ext-lead { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  a.cv-pvhost .cv-ext-end { flex: none; }
   .cv-pvmore { flex: none; color: var(--color-fg-3); white-space: pre; }
   .cv-pvmem { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-fg-3); }
   /* Three fixed slots, Open, Logs and Close…: a row without Open leaves its slot empty, so every column
