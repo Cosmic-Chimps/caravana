@@ -64,7 +64,7 @@ through the scan job's own Nomad Variable, which is deleted with the job; no pag
   version, the version that fixes it, "known exploited" when the advisory is on CISA's KEV list), then every finding in
   a table, **All 3 findings** and so on. A clean image says "no known vulnerabilities"; an image the scanner hasn't
   read yet says "Not scanned yet", and one being read says "Scanning now" or "Queued to scan". **Scan now**, for owners
-  and admins, is at the end, with **Check now** for people who can deploy. Under a service's image, a newer image that fixes
+  and admins, is at the end, with **Check now** for people who can deploy (not on a static site). Under a service's image, a newer image that fixes
   its findings is offered with **Update**, and below the services the **Image updates** section holds the app's automatic
   updates: see [Keeping images current](#keeping-images-current). Without the scanner the tab is not there, and its address
   answers "Not found". The tab carries the same mark and count as the tag below (■ for critical, ◆ for high), which count only
@@ -204,7 +204,7 @@ An app's Security tab for a static site, whose Caddy is Caravana's own image:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/app-security-own-image-dark.png">
-  <img alt="The Security tab of the docs static site: the Caddy image, the note that it is Caravana's own image and that its fixes come with Caravana updates, two medium findings with a fix, and the All 2 findings, Scan now and Check now buttons." src="images/app-security-own-image-light.png" width="760">
+  <img alt="The Security tab of the docs static site: the Caddy image, the note that it is Caravana's own image and that its fixes come with Caravana updates, two medium findings with a fix, and the All 2 findings and Scan now buttons." src="images/app-security-own-image-light.png" width="760">
 </picture>
 
 **What you do about it: update Caravana** (see [Keeping Caravana and the host up to date](guide/host/upgrade.md)). A release
