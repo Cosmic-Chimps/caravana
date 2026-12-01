@@ -107,6 +107,11 @@ where you edit the file. Secrets are kept outside the file: the page's form is *
 secret row has **Remove**. The console rewrites the secret names in the kept overlay for you, and no secret value is
 ever stored in the kept file or in a deployment record. **Configure › Source** lists the secrets beside the file.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/app-variables-compose-dark.png">
+  <img alt="The Variables & secrets page of the blog app, which keeps its Compose file: a note that plain variables are written in the file and secrets are kept outside it, three secret rows with Remove, one plain row with a change in the file link, and the Add or change a secret form below." src="../../images/app-variables-compose-light.png" width="760">
+</picture>
+
 A secret's name can't also be in the file's environment: to make it a plain variable, remove the secret first. A
 file that names a secret in its `environment:` is refused at the file, naming the variable and its service, and
 nothing is deployed.

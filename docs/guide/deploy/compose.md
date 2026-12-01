@@ -67,6 +67,11 @@ Put passwords and keys in secrets, not in `environment:`. The file is kept as yo
 environment values are shown in the app's Variables. A secret's name can't also be in the file's environment: to make
 it a plain variable, remove the secret first.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/app-configure-source-compose-dark.png">
+  <img alt="Configure › Source for the blog app, which keeps its Compose file: the file in an editor, a note listing the secrets kept outside the file with their services (DATABASE_PASSWORD and SESSION_KEY for web, POSTGRES_PASSWORD for db), and the Preview and Deploy buttons." src="../../images/app-configure-source-compose-light.png" width="760">
+</picture>
+
 The overlay has more keys that only the API sets: `domains` options (`path`, `wwwRedirect`, `teamOnly`), `publish` (open a
 port on the server's address, see [Published ports](../../published-ports.md)), `identities`
 ([Workload identity](../../workload-identity.md)), `files` ([Limits, sysctls and files](../../opensearch-apps.md)), `placement` ([Placement](../../placement-and-drain.md)), `scale`

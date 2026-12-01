@@ -105,6 +105,9 @@ const SCREENS = {
   'app-configure-services-limits': { path: `/apps/${SEARCH}/configure/services`, ready: 'main', h: 1500, clip: ['#service-search'] },
   'app-configure-integrations': { path: `/apps/${WEB}/configure/integrations`, ready: 'main', h: 900 },
   'app-variables': { path: `/apps/${API}/variables`, ready: 'main', h: 1000 },
+  // A kept-file app: plain rows link to the file, the form adds or changes a secret, and Source lists the secrets.
+  'app-variables-compose': { path: `/apps/${BLOG}/variables`, ready: 'main', h: 1000 },
+  'app-configure-source-compose': { path: `/apps/${BLOG}/configure/source`, ready: 'main', h: 1010 },
   'app-domains': { path: `/apps/${WEB}/domains`, ready: 'main', h: 1000 },
   'app-backups': { path: `/apps/${DB}/backups`, ready: 'main', h: 1120 },
   'app-backups-policy': {

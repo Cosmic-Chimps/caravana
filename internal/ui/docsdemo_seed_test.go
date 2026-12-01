@@ -346,7 +346,8 @@ volumes:
 func (d *docsDemo) seedKeptFileApp(t *testing.T) {
 	t.Helper()
 	req := compose.Request{Compose: blogCompose, Services: map[string]compose.Overlay{
-		"web": {Health: &compose.Health{Path: "/healthz"}},
+		"web": {Health: &compose.Health{Path: "/healthz"}, Secrets: []app.Secret{{Name: "DATABASE_PASSWORD"}, {Name: "SESSION_KEY"}}},
+		"db":  {Secrets: []app.Secret{{Name: "POSTGRES_PASSWORD"}}},
 	}}
 	id := shopID("staging", "blog")
 	a, _, err := compose.Translate(id, req)
