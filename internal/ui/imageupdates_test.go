@@ -610,3 +610,15 @@ func (e *consoleEnv) useImage(t *testing.T, image string) {
 		t.Fatal(err)
 	}
 }
+
+// A static site serves its files from Caravana's own image, which Caravana moves itself: the Security tab has no Image
+// updates section and no Check now for it (caravana_docs' point 4).
+func TestAStaticSiteHasNoImageUpdates(t *testing.T) {
+	site := app.App{ID: "docs", Services: []app.Service{{Name: "web", Site: &app.Site{Archive: strings.Repeat("a", 64)}}}}
+	if canUpdateImages(site) {
+		t.Error("canUpdateImages(a static site) = true, want false")
+	}
+	if !canUpdateImages(whoamiApp()) {
+		t.Error("canUpdateImages(whoami) = false, want true")
+	}
+}

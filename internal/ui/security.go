@@ -842,7 +842,9 @@ func (s *server) securityPageWith(w http.ResponseWriter, r *http.Request, status
 			s.serverError(w, r, "read app", err)
 			return
 		}
-		tab.Settings = secUpdateSettingsOf(id, set, rec.App, !s.capsFor(ctx, id).Maintain)
+		if canUpdateImages(rec.App) {
+			tab.Settings = secUpdateSettingsOf(id, set, rec.App, !s.capsFor(ctx, id).Maintain)
+		}
 	}
 	if tab.Settings != nil {
 		tab.Settings.ReadOnly = !s.capsFor(ctx, id).Maintain
