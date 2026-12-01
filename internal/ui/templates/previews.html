@@ -40,7 +40,7 @@
       <span class="cv-pvmark"><span class="cv-mark cv-mark-lg cv-mark-{{.Pill.Kind}}" aria-hidden="true"></span></span>
       <div class="cv-pvwhat">
         <span class="cv-pvname">{{if .Branch}}<span class="cv-pvnum">{{.Number}}</span><span class="cv-pvbranch" title="{{.Branch}}">{{.Branch}}</span>{{else}}<span class="cv-pvbranch" title="{{.Number}}">{{.Number}}</span>{{end}}</span>
-        <span class="cv-pvmeta"><span class="cv-pvmetatext" title="{{.MetaTitle}}">{{template "sentence" .Meta}}{{with .When}} · {{template "time" .}}{{end}}</span>{{with .Run}}<span class="cv-pvrun"> · {{template "ext" (ext . "run")}}</span>{{end}}</span>
+        <span class="cv-pvmeta"><span class="cv-pvmetatext" title="{{.MetaTitle}}">{{template "sentence" .Meta}}</span>{{with .Commit}}<span class="cv-pvkeep"> · <span class="cv-inline-mono text-fg-1">{{.}}</span></span>{{end}}{{with .When}}<span class="cv-pvkeep"> · {{template "time" .}}</span>{{end}}{{with .Run}}<span class="cv-pvkeep"> · {{template "ext" (ext . "run")}}</span>{{end}}</span>
       </div>
       <span class="cv-pvstate"><span class="cv-pill cv-pill-{{.Pill.Kind}} cv-pill-quiet cv-pill-sm"><span class="cv-mark cv-mark-{{.Pill.Kind}}" aria-hidden="true"></span>{{.Pill.Word}}</span></span>
       <div class="cv-pvapps">{{range .Apps}}<a href="{{.Href}}" class="cv-pvchip">{{.Name}}</a>{{else}}<span class="cv-pvnone">no apps yet</span>{{end}}</div>
