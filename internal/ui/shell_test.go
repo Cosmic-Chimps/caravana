@@ -433,7 +433,7 @@ func TestAppHeaderActions(t *testing.T) {
 			`<form method="post" action="/apps/whoami/restart"><button type="submit" class="cv-btn cv-btn-secondary cv-btn-sm" id="app-restart">`,
 			`<a href="/apps/whoami/stop" class="cv-btn cv-btn-secondary cv-btn-sm" id="app-stop">Stop…</a>`,
 			`<a href="/apps/whoami/deployments#deploy" class="cv-btn cv-btn-primary cv-btn-sm" id="app-deploy">`,
-			`class="cv-domain"`,
+			`class="cv-ext cv-domain"`,
 		} {
 			if !strings.Contains(h, want) {
 				t.Errorf("the header lacks %q:\n%s", want, h)
@@ -740,7 +740,7 @@ func TestTabMarkHasHiddenText(t *testing.T) {
 	}
 	// A healthy app has no mark and no hidden text.
 	_, body := e.get(t, "/apps/whoami")
-	if strings.Contains(body, "sr-only") {
+	if strings.Contains(body, ": </span>Running") {
 		t.Error("a healthy app's tab has hidden text")
 	}
 }

@@ -59,8 +59,10 @@ type previewView struct {
 	// the number then stands alone as the row's name.
 	Number string
 	Branch string
-	// Meta is "Shop Floor · pushed by ana · 4e0a77"; When and Run follow it.
+	// Meta is "Shop Floor · pushed by ana", the words that give way when the row is narrow;
+	// Commit ("4e0a77a", "" when none), When and Run follow it and are never cut.
 	Meta      sentence
+	Commit    string
 	MetaTitle string
 	When      *when // nil when nothing was deployed yet
 	Run       string
@@ -263,7 +265,7 @@ func previewBranch(o *app.Origin) string {
 
 // previewWho is deployWho for this page: the ref is never in the words, since the
 // branch is the row's own name (and a pull request's own ref is no branch at all, ruling
-// 1), so they read "pushed by ana · 4e0a77". rec is a copy; the stored origin is not
+// 1), and the commit is drawn apart (previewCommit), so they read "pushed by ana". rec is a copy; the stored origin is not
 // changed.
 func previewWho(rec store.DeploymentRecord) sentence {
 	if o := rec.Deployment.Origin; o != nil && o.Ref != "" {
@@ -271,7 +273,16 @@ func previewWho(rec store.DeploymentRecord) sentence {
 		withoutRef.Ref = ""
 		rec.Deployment.Origin = &withoutRef
 	}
-	return deployWho(rec, true)
+	return deployWho(rec, false)
+}
+
+// previewCommit is the short commit the who-words leave out (previewWho): the row draws it on
+// its own, never cut. A promotion names no commit, as deployWho doesn't.
+func previewCommit(rec store.DeploymentRecord) string {
+	if o := rec.Deployment.Origin; o != nil && rec.SourceApp == "" {
+		return o.ShortCommit()
+	}
+	return ""
 }
 
 // previewViewOf is one open preview as the list draws it.
@@ -322,7 +333,12 @@ func previewViewOf(now time.Time, project service.Project, settings service.Prev
 		who := previewWho(*newest)
 		v.newest, v.When = newest.CreatedAt, &w
 		v.Meta = join(plainS(display+" · "), who)
-		v.MetaTitle = display + " · " + who.String() + " · " + w.Exact
+		v.Commit = previewCommit(*newest)
+		v.MetaTitle = display + " · " + who.String()
+		if v.Commit != "" {
+			v.MetaTitle += " · " + v.Commit
+		}
+		v.MetaTitle += " · " + w.Exact
 		if o := newest.Deployment.Origin; o != nil {
 			v.Run = o.Run
 			if b := previewBranch(o); b != "" {

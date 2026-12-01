@@ -53,7 +53,7 @@
     <div class="cv-tplhead-text">
       <h1 class="cv-headline">{{.Title}} <span class="cv-inline-mono text-fg-3">{{.Version}}</span></h1>
       <p class="cv-lede">{{.Description}}</p>
-      <p class="cv-note"><a href="{{.Upstream}}" rel="noopener noreferrer">Upstream</a>{{range .Tags}} <span class="cv-chip">{{.}}</span>{{end}}</p>
+      <p class="cv-note">{{template "ext" (ext .Upstream "Upstream")}}{{range .Tags}} <span class="cv-chip">{{.}}</span>{{end}}</p>
     </div>
   </div></header>
 

@@ -216,10 +216,10 @@ func TestSecurityTabRebuildLines(t *testing.T) {
 			Origin: &app.Origin{Commit: "abc1234", Repository: "acme/web", Ref: "main"}})
 		e.copies("web", "web", 3, 1, 0)
 		_, page := e.get(t, "/apps/web/security")
-		if !strings.Contains(text(page), "Built by your CI (acme/web). Rebuild it there with a fresh base image: how.") {
+		if !strings.Contains(text(page), "Built by your CI (acme/web). Rebuild it there with a fresh base image: how (opens in a new tab).") {
 			t.Errorf("the page lacks the CI sentence:\n%s", text(page))
 		}
-		if !strings.Contains(page, `<a href="`+imageUpdatesGuide+`" rel="noopener noreferrer" target="_blank">how</a>`) {
+		if !strings.Contains(page, extHTML(imageUpdatesGuide, "how")) {
 			t.Errorf("the link to the guide's recipe is missing:\n%s", page)
 		}
 		if strings.Contains(page, "Build again") || strings.Contains(page, ">Update</button>") {

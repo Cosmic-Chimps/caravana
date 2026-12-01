@@ -55,15 +55,15 @@ func TestOpsUpdatesReleaseNotesAreBullets(t *testing.T) {
 		`<span class="cv-upnotelead">The installer validates and quotes its options.</span> <span class="cv-inline-mono text-fg-1 cv-nowrap">--email</span>`,
 		// A bullet without a lead is its first sentence, never cut.
 		`<span>An upgrade that rolls back restores Caravana&#39;s binary and data only.</span>`,
-		// The link is underlined by the stylesheet and opens in the same tab.
-		`<a href="https://github.com/Cosmic-Chimps/caravana/releases/tag/v0.16.0" class="cv-upreleaselink">Release notes on GitHub</a>`,
+		// The link is underlined by the stylesheet and, leaving the console, opens in a new tab.
+		extHTML("https://github.com/Cosmic-Chimps/caravana/releases/tag/v0.16.0", "Release notes on GitHub", "cv-upreleaselink"),
 	} {
 		if !strings.Contains(row, want) {
 			t.Errorf("the row lacks %q:\n%s", want, row)
 		}
 	}
-	if strings.Contains(row, "**") || strings.Contains(row, "`") || strings.Contains(row, "_blank") {
-		t.Errorf("raw Markdown or a new tab is on the page:\n%s", text(row))
+	if strings.Contains(row, "**") || strings.Contains(row, "`") {
+		t.Errorf("raw Markdown is on the page:\n%s", text(row))
 	}
 	// Only the first sentence of a bullet's rest: the MCP bullet's later sentences are left out. The
 	// seventh bullet and the one of another section are past the six.

@@ -1741,6 +1741,21 @@ Prefer (mono text, hints in fg-3) and Never on (one checkbox per managed server,
 stays listed and checked, with "(not a server any more)", so saving never drops it). An app that keeps its Compose file
 shows the sentences and "Set through the API, in the Compose settings.", with no form.
 
+### Links that leave the console
+**The Leaving-Is-Marked Rule** (task 4t2d). A link whose target is outside the console (an app's
+address, a CI run, an advisory, a release on GitHub, the guide, a template's upstream) opens in a
+new tab and says so: the external-link icon at 12px, 3px after the text, in fg-3 like an underline,
+on the text's baseline, and " (opens in a new tab)" for screen readers. The icon never starts a line
+alone: it sits in one unwrapping span with the text's last word, or with a host's last few
+characters, so a long mono host still wraps before it. Where a column clips (the Apps home's
+addresses, `cv-ext-clip`) the cut falls inside the host and meets its end with no gap:
+`pr-13.bl….com↗`. A row offers one way out to a place: Previews' address is plain text beside its
+Open button. Every such link is drawn by the `ext` partial,
+`{{template "ext" (ext .URL .Host "cv-domain")}}`, with `rel="noopener noreferrer"`, and a test fails
+on one drawn any other way. A link that is only an
+icon (the Domains row's open icon) or a button that already wears the icon (Previews' Open) keeps
+its shape and says "opens in a new tab" in its label. Links inside the console open in place.
+
 ### Live updates
 Regions that change (the apps table, copies, history, activity) refresh in place from the page's
 event stream; what is being typed, such as the deploy form, sits outside every live region. Motion is
@@ -1778,6 +1793,7 @@ pulsing, no skeleton shimmer. A spinner only where a real wait is happening.
 - **Do** set every piece of text in fg-3 or brighter. fg-4 draws marks only (the No-Dim-Text Rule).
 - **Do** take every color from the theme tokens, each with its dark and its light value. If a color is
   missing, add a token instead of writing a raw oklch value in a component (the Token-Only Color Rule).
+- **Do** draw every link out of the console with the `ext` partial: a new tab and the external-link icon (the Leaving-Is-Marked Rule).
 - **Do** check a new surface in both themes, by the system's choice and forced from Settings › This browser.
 
 ### Don't:

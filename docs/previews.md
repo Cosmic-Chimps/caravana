@@ -135,5 +135,11 @@ number, the branch when the deploy said one, who pushed it, its apps and address
 closes if nothing is deployed to it. Its "setup per project" tab holds the limit, the days and the password. The
 project's settings page lists each preview environment with "preview · expires <time>" too. **Close…** (on either) asks
 first, then deletes every app in the preview (copies, jobs, volumes, secrets) and the environment.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/previews-dark.png">
+  <img alt="The Previews page with one open preview, number 31 of the Shop project: who pushed it, the commit and a link to its CI run, its app web, its address pr-31.shop.example.com, 256 MB reserved, the Open, Logs and Close buttons, and the line saying when it closes if nothing is deployed to it." src="images/previews-light.png" width="760">
+</picture>
+
 Through the API, `GET /v1/projects/{project}/previews` lists them with their apps, status, addresses, reserved memory
 and newest deploy, and `DELETE /v1/projects/{project}/previews/{environment}` closes one (full tokens only).

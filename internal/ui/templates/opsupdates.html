@@ -42,7 +42,7 @@
   <p class="cv-upchange">{{range .Change}}{{if .Token}}<span class="cv-uptok">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}</p>
   <div class="cv-upnotes">
     {{if .Notes}}<ul class="cv-upnotelist">{{range .Notes}}{{$note := .}}<li{{if .Bullet}} class="cv-upnote-b"{{end}}>{{if .Bullet}}<span class="cv-upbullet" aria-hidden="true">•</span>{{end}}<span>{{with $note.Lead}}<span class="cv-upnotelead">{{template "sentence" .}}</span>{{if $note.Colon}}:{{end}}{{if $note.Text}} {{end}}{{end}}{{template "sentence" $note.Text}}</span></li>{{end}}</ul>{{end}}
-    {{with .Link}}<a href="{{.Href}}" class="cv-upreleaselink">{{.Label}}</a>{{end}}
+    {{with .Link}}{{template "ext" (ext .Href .Label "cv-upreleaselink")}}{{end}}
     {{with .Update}}<div class="cv-upaction">{{if .Missing}}<p class="cv-uphint">To update from here, run the installer of <span class="cv-inline-mono text-fg-1 cv-nowrap">{{.Version}}</span> once on the server (<a href="#apply" class="cv-upreleaselink">How to apply</a>). It adds the updater.</p>{{else}}<a href="{{.Href}}" class="cv-btn cv-btn-primary cv-btn-sm">Update to {{.Version}}…</a>{{end}}</div>{{end}}
     {{with .Hint}}<p class="cv-uphint">{{template "sentence" .}}</p>{{end}}
     {{with .Names}}{{template "up-names" .}}{{end}}

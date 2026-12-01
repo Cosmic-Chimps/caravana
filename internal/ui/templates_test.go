@@ -249,7 +249,7 @@ func TestTemplatePage(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		`href="/apps/new?from=template"`, `href="https://github.com/fedify-dev/hollo" rel="noopener noreferrer"`,
+		`href="/apps/new?from=template"`, `href="https://github.com/fedify-dev/hollo" class="cv-ext" target="_blank" rel="noopener noreferrer"`,
 		`action="/apps/new/template/hollo"`, `name="name" value="hollo"`,
 		`id="in_domain" type="text" name="in_domain"`, `inputmode="url"`, `placeholder="e.g. social.example.com"`, `autocomplete="off"`,
 		`>Create</button>`, `name="action" value="preview"`,
@@ -258,8 +258,8 @@ func TestTemplatePage(t *testing.T) {
 			t.Errorf("the page lacks %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "hx-") || strings.Contains(body, "target=") {
-		t.Error("the page needs no script, and the upstream link opens in place")
+	if strings.Contains(body, "hx-") {
+		t.Error("the page needs no script")
 	}
 
 	t.Run("no backup destination: the notice and the checkbox", func(t *testing.T) {
