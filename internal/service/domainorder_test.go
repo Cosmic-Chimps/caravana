@@ -64,7 +64,7 @@ func TestAutoOrderDue(t *testing.T) {
 
 func TestDomainOrderStates(t *testing.T) {
 	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	e := &store.ACMEError{Type: "connection", Status: 400, Address: "65.20.104.184", At: at}
+	e := &store.ACMEError{Type: "connection", Status: 400, Address: "203.0.113.7", At: at}
 	if o := (DomainOrder{}); o.Refused() || o.Ordering() {
 		t.Error("an empty order is neither refused nor ordering")
 	}
@@ -78,7 +78,7 @@ func TestDomainOrderStates(t *testing.T) {
 		t.Errorf("an order and no error: refused %v ordering %v", o.Refused(), o.Ordering())
 	}
 	o := DomainOrder{LastError: e}
-	if got, want := o.Refusal("Let's Encrypt"), "Let's Encrypt refused: it couldn't connect to 65.20.104.184, the address DNS gave it."; got != want {
+	if got, want := o.Refusal("Let's Encrypt"), "Let's Encrypt refused: it couldn't connect to 203.0.113.7, the address DNS gave it."; got != want {
 		t.Errorf("Refusal = %q, want %q", got, want)
 	}
 	limited := DomainOrder{LastError: &store.ACMEError{Type: "rateLimited", At: at}}
@@ -307,22 +307,82 @@ func TestCertRefusedAttentionAndTryAgain(t *testing.T) {
 		}
 	}
 
-	// Pressed again within the minute with nothing refused since: the same order.
+	// Pressed again with nothing refused since: the same order.
 	if _, err := e.svc.OrderCertificate(ctx, "shop.example.com"); err != nil {
 		t.Fatal(err)
 	}
 	if again := e.nomad.Variable(deploy.TraefikVariablePath)[deploy.OrderItem]; again != first {
-		t.Error("a second order within a minute of the first")
+		t.Error("a second order with nothing refused since")
 	}
 
-	// A refusal arrives after the order; Try again orders at once, within the minute.
+	// A refusal arrives after the order: Try again within five minutes of it is refused, since each
+	// order makes Traefik retry every certificate it lacks.
 	e.svc.clock.(*fakeClock).Advance(5 * time.Second)
 	writeFailure(e, e.svc.clock.Now().Add(-time.Second), "shop.example.com", "unauthorized")
+	_, err = e.svc.OrderCertificate(ctx, "shop.example.com")
+	var soon *CertificateOrderTooSoonError
+	if !errors.As(err, &soon) || !errors.Is(err, ErrCertificateOrderTooSoon) || !strings.Contains(err.Error(), "try again after ") {
+		t.Fatalf("Try again right after an order = %v, want too soon", err)
+	}
+	if now := e.nomad.Variable(deploy.TraefikVariablePath)[deploy.OrderItem]; now != first {
+		t.Error("ordered again within the gap")
+	}
+	// After the gap it orders.
+	e.svc.clock.(*fakeClock).Advance(nudgeGap)
 	if _, err := e.svc.OrderCertificate(ctx, "shop.example.com"); err != nil {
 		t.Fatal(err)
 	}
 	if now := e.nomad.Variable(deploy.TraefikVariablePath)[deploy.OrderItem]; now == first {
-		t.Error("no new order after a refusal")
+		t.Error("no new order after the gap")
+	}
+}
+
+// An order makes Traefik retry every certificate it lacks, so Try again on one domain records an order
+// for every domain waiting for one, including one whose DNS points elsewhere (its own hourly spacing
+// and the automatic rule then count it), and a second Try again within the gap is refused for both.
+func TestOrderRecordsEveryWaitingDomain(t *testing.T) {
+	ctx := context.Background()
+	resolver := edgetest.FakeResolver{Hosts: map[string][]string{
+		"shop.example.com": {hostV4.String()},
+		"away.example.com": {"198.51.100.9"},
+	}}
+	e, _, _ := orderEnv(t, resolver)
+	seedDomainApp(t, e, domainApp("away", app.Domain{Host: "away.example.com"}), true)
+	if err := e.svc.checkDomainTargets(ctx, DomainFilter{}, true); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.clock.(*fakeClock).Advance(time.Minute)
+	if _, err := e.svc.OrderCertificate(ctx, "shop.example.com"); err != nil {
+		t.Fatalf("Try again on shop = %v", err)
+	}
+	now := e.svc.clock.Now().UTC()
+	for host, by := range map[string]string{"shop.example.com": "owner", "away.example.com": "owner"} {
+		row, err := e.store.GetDomainCheck(ctx, host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if row.OrderedAt == nil || !row.OrderedAt.Equal(now) || row.OrderedBy != by {
+			t.Errorf("%s: ordered %v by %q, want %v by %q", host, row.OrderedAt, row.OrderedBy, now, by)
+		}
+	}
+	// away's automatic order is held by the order it just had, whatever its DNS does next.
+	row, _ := e.store.GetDomainCheck(ctx, "away.example.com")
+	if autoOrderDue(orderInput{Now: now.Add(10 * time.Minute), Pending: true, Here: true, Transition: true, Order: orderOf(&row)}) {
+		t.Error("away is due for an automatic order ten minutes after the one it had")
+	}
+
+	// A refusal of shop, then Try again two minutes after the order: too soon, nothing written.
+	before := e.nomad.Variable(deploy.TraefikVariablePath)[deploy.OrderItem]
+	e.svc.clock.(*fakeClock).Advance(time.Minute)
+	writeFailure(e, e.svc.clock.Now().Add(-time.Second), "shop.example.com", "connection")
+	e.svc.clock.(*fakeClock).Advance(time.Minute)
+	_, err := e.svc.OrderCertificate(ctx, "shop.example.com")
+	var soon *CertificateOrderTooSoonError
+	if !errors.As(err, &soon) || !soon.Until.Equal(now.Add(nudgeGap)) {
+		t.Fatalf("second Try again = %v, want too soon until %v", err, now.Add(nudgeGap))
+	}
+	if after := e.nomad.Variable(deploy.TraefikVariablePath)[deploy.OrderItem]; after != before {
+		t.Error("a second order within the gap")
 	}
 }
 

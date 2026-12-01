@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/acmelog"
@@ -29,9 +30,13 @@ import (
 //     (autoOrderDue).
 
 const (
-	// orderRepeatWindow is how long after an order the owner's Try again answers with the
-	// order already made, as long as nothing refused it since.
-	orderRepeatWindow = time.Minute
+	// nudgeGap is the least time between two orders. Each one changes Traefik's configuration, which
+	// makes Traefik order every certificate it lacks, not only the one asked for, and every failed
+	// order counts against its own domain's limit at the issuer (5 an hour at Let's Encrypt) and the
+	// account's. Inside it the owner's Try again answers with the order already made when nothing
+	// refused it since, and is refused (CertificateOrderTooSoonError) when something did; an
+	// automatic order waits for the next pass.
+	nudgeGap = 5 * time.Minute
 	// autoOrderSpacing is the least time between automatic orders of one domain. It
 	// doesn't bind the owner.
 	autoOrderSpacing = time.Hour
@@ -145,7 +150,7 @@ func (o DomainOrder) Problem() (acmelog.Problem, bool) {
 }
 
 // Refusal is the last error as a sentence: "Let's Encrypt refused: it couldn't connect to
-// 65.20.104.184, the address DNS gave it." A rate limit says when to try again. "" when there is
+// 203.0.113.7, the address DNS gave it." A rate limit says when to try again. "" when there is
 // no error.
 func (o DomainOrder) Refusal(issuer string) string {
 	p, ok := o.Problem()
@@ -367,14 +372,19 @@ func (s *Service) settleOrders(ctx context.Context, es domainSettings, now time.
 	for i, p := range due {
 		hosts[i] = p.t.host
 	}
-	if err := s.orderNow(ctx, hosts, store.OrderedByCaravana); err != nil {
+	apps, err := s.orderNow(ctx, hosts, store.OrderedByCaravana)
+	switch {
+	case errors.Is(err, ErrCertificateOrderTooSoon):
+		// Another order was made a moment ago and Traefik is busy with it: a later pass decides again.
+		return changed
+	case err != nil:
 		s.log.Warn("order certificates again", "domains", hosts, "error", err)
 		return changed
 	}
 	// Clock-driven work leaves no audit entry; the log says what happened (057, D14).
 	s.log.Info("ordered certificates again: DNS points here now", "domains", hosts)
-	for _, p := range due {
-		changed[p.rec.AppID] = true
+	for appID := range apps {
+		changed[appID] = true
 	}
 	return changed
 }
@@ -397,18 +407,85 @@ func (s *Service) noteACMEReadOK() {
 	s.domainMu.Unlock()
 }
 
-// orderNow changes Traefik's configuration so it orders again, and records for the hosts that it was
-// asked and by whom.
-func (s *Service) orderNow(ctx context.Context, hosts []string, by string) error {
+// CertificateOrderTooSoonError: an order was made less than nudgeGap ago, for this domain or another
+// (every order asks for all of them). Since is when, Until when the next may be made, Now when it was
+// refused.
+type CertificateOrderTooSoonError struct {
+	Since, Until, Now time.Time
+}
+
+func (e *CertificateOrderTooSoonError) Error() string {
+	minutes := int(e.Now.Sub(e.Since) / time.Minute)
+	if minutes < 2 {
+		return fmt.Sprintf("Caravana ordered certificates a moment ago: try again after %s", e.Until.UTC().Format("15:04 UTC"))
+	}
+	return fmt.Sprintf("Caravana ordered certificates %d minutes ago: try again after %s", minutes, e.Until.UTC().Format("15:04 UTC"))
+}
+
+// ErrCertificateOrderTooSoon is the sentinel a *CertificateOrderTooSoonError matches with errors.Is.
+var ErrCertificateOrderTooSoon = errors.New("certificates were ordered a moment ago")
+
+func (e *CertificateOrderTooSoonError) Is(target error) bool {
+	return target == ErrCertificateOrderTooSoon
+}
+
+// lastOrder is when certificates were last ordered: the newest ordered_at of the stored checks, or
+// this process's own last order when that is newer (a domain that got its certificate since forgets
+// its order).
+func (s *Service) lastOrder(checks []store.DomainCheckRecord) time.Time {
+	s.domainMu.Lock()
+	last := s.lastNudge
+	s.domainMu.Unlock()
+	for _, c := range checks {
+		if c.OrderedAt != nil && c.OrderedAt.After(last) {
+			last = *c.OrderedAt
+		}
+	}
+	return last
+}
+
+// orderNow changes Traefik's configuration so it orders again, unless an order was made less than
+// nudgeGap ago (*CertificateOrderTooSoonError). Traefik then orders every certificate it lacks, so
+// every host that is waiting for one (cert pending, served) is recorded as ordered with asked, by
+// by, and each host's own hourly spacing and the automatic rule count what really happened. It
+// returns the app IDs of the hosts it recorded.
+//
+// A host the issuer is limiting doesn't stop the order: the issuer refuses its new order before any
+// validation (a rate limit is an answer to the order itself), so it adds no failure, and holding back
+// every other host for it would leave them waiting for its limit to end.
+func (s *Service) orderNow(ctx context.Context, asked []string, by string) (map[string]bool, error) {
 	s.teamMu.Lock()
 	defer s.teamMu.Unlock()
+	checks, err := s.store.ListDomainChecks(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("order certificates: %w", err)
+	}
+	now := s.clock.Now().UTC()
+	if last := s.lastOrder(checks); !last.IsZero() && now.Sub(last) < nudgeGap {
+		return nil, &CertificateOrderTooSoonError{Since: last, Until: last.Add(nudgeGap), Now: now}
+	}
+	hosts := slices.Clone(asked)
+	apps := map[string]bool{}
+	for _, c := range checks {
+		if slices.Contains(asked, c.Host) {
+			apps[c.AppID] = true
+			continue
+		}
+		if c.CertStatus == edge.CertPending && c.State != string(edge.StateNotServed) {
+			hosts = append(hosts, c.Host)
+			apps[c.AppID] = true
+		}
+	}
 	if err := s.deployer.OrderCertificates(ctx); err != nil {
-		return fmt.Errorf("order certificates: %w", err)
+		return nil, fmt.Errorf("order certificates: %w", err)
 	}
-	if err := s.store.SetDomainOrdered(ctx, hosts, s.clock.Now().UTC(), by); err != nil {
-		return fmt.Errorf("order certificates: %w", err)
+	s.domainMu.Lock()
+	s.lastNudge = now
+	s.domainMu.Unlock()
+	if err := s.store.SetDomainOrdered(ctx, hosts, now, by); err != nil {
+		return nil, fmt.Errorf("order certificates: %w", err)
 	}
-	return nil
+	return apps, nil
 }
 
 // OrdersCertificates says Traefik has a certificate resolver here, so a domain's certificate is ordered
@@ -486,19 +563,23 @@ func (s *Service) OrderCertificate(ctx context.Context, host string) (DomainView
 	if until := o.LimitedUntil(); until.After(now) {
 		return DomainView{}, &CertificateRateLimitedError{Issuer: issuer, Until: until}
 	}
-	if o.Ordering() && now.Sub(*o.OrderedAt) < orderRepeatWindow {
+	if o.Ordering() && now.Sub(*o.OrderedAt) < nudgeGap {
 		s.noChange(ctx) // the order made a moment ago is the one this asks for
 		return s.Domain(ctx, host)
 	}
 
-	if err := s.orderNow(ctx, []string{host}, store.OrderedByOwner); err != nil {
+	apps, err := s.orderNow(ctx, []string{host}, store.OrderedByOwner)
+	if err != nil {
 		return DomainView{}, err
 	}
 	dom := appResource(appID)
 	dom.Kind, dom.ID, dom.Name = audit.KindDomain, host, host
 	s.audit(ctx, audit.Entry{Action: audit.ActionRequested, Resource: dom,
 		Changes: []audit.Change{{Path: "certificate", Op: audit.OpAdded, To: "ordered again"}}})
-	s.domainsChanged(appID)
+	apps[appID] = true
+	for id := range apps {
+		s.domainsChanged(id)
+	}
 	s.publish(Change{What: ChangeAttention})
 	return s.Domain(ctx, host)
 }

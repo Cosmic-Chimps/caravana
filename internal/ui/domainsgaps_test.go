@@ -7,7 +7,7 @@ import (
 )
 
 // The critique's smaller control gaps (feature 023): Cancel returns to the page, a pending
-// certificate offers "Open it once", a Team-only domain says how visitors sign in, and the once panel
+// certificate offers Try again, a Team-only domain says how visitors sign in, and the once panel
 // speaks in lowercase.
 
 func TestDomainAddCancelLeavesThePanel(t *testing.T) {
@@ -20,17 +20,15 @@ func TestDomainAddCancelLeavesThePanel(t *testing.T) {
 	}
 }
 
-func TestDomainPendingOffersOpenItOnce(t *testing.T) {
+// The first visit doesn't order a certificate (Traefik orders when the route appears), so no row offers one.
+func TestDomainPendingOffersNoOpenItOnce(t *testing.T) {
 	e := statesEnv(t)
-	row := dmRowOf(e.pageOf(t, "/domains"), "pending.example.com")
-	if !strings.Contains(row, `<a href="https://pending.example.com/" class="cv-btn cv-btn-secondary cv-btn-sm" target="_blank" rel="noopener">Open it once</a>`) {
-		t.Errorf("the pending row has no Open it once:\n%s", row)
+	body := e.pageOf(t, "/domains")
+	if strings.Contains(body, "Open it once") {
+		t.Error("a row offers Open it once")
 	}
-	// Only the pending state offers it.
-	for _, h := range []string{"live", "self", "none", "unknown"} {
-		if strings.Contains(dmRowOf(e.pageOf(t, "/domains"), h+".example.com"), "Open it once") {
-			t.Errorf("%s offers Open it once", h)
-		}
+	if row := dmRowOf(body, "pending.example.com"); !strings.Contains(row, "Try again") {
+		t.Errorf("the pending row has no Try again:\n%s", row)
 	}
 }
 

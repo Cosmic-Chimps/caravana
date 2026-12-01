@@ -37,7 +37,7 @@ var domainStates = map[edge.State]domainState{
 	edge.StateDNSElsewhere: {Mark: "failed", Words: "DNS points elsewhere", Cert: "—", Expiry: "—"},
 	edge.StateCertExpiring: {Mark: "warning", Words: "certificate expiring"},
 	edge.StateCertPending: {Mark: "rolling", Words: "getting certificate", Cert: "waiting for Let's Encrypt", Expiry: "waiting for Let's Encrypt",
-		Sentence: "Waiting for Let's Encrypt. DNS points here; the certificate usually arrives within a minute of the first visit."},
+		Sentence: "Waiting for Let's Encrypt. DNS points here; the certificate usually arrives within a minute."},
 	edge.StateDNSNone: {Mark: "warning", Words: "no DNS record", Cert: "—", Expiry: "—"},
 	edge.StateSelfSigned: {Mark: "idle", Words: "Traefik's own certificate", Cert: edge.TraefikOwn, Expiry: "—",
 		Sentence: "Traefik serves this domain with its own certificate: browsers will warn. Certificates are issued when caravana is installed with Let's Encrypt."},

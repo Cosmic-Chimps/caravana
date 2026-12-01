@@ -693,7 +693,7 @@ func cloudflareDetail(d domainDetail, now time.Time, issuerName string, v servic
 	d.Sentence = intro
 	d.Wide = true
 	// What the issuer said, when it said no, or the way to ask it again; both end at Try again.
-	alreadySet := domainFact{Key: "already set", Value: plainS(withIssuer("if both already are, Let's Encrypt's first try may have failed before DNS pointed here, and Traefik doesn't try again on its own: press Try again.", issuerName))}
+	alreadySet := domainFact{Key: "already set", Value: plainS(withIssuer("if both are already set, Let's Encrypt's first try may have failed before DNS pointed here, and it isn't tried again on its own: press Try again.", issuerName))}
 	switch {
 	case v.Order.Refused():
 		alreadySet = domainFact{Key: "refused", Value: join(refusalSentence(now, issuerName, v.Order), plainS(" Once both are set, press Try again."))}

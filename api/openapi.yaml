@@ -6466,17 +6466,20 @@ paths:
         certificate for good; this changes the configuration on purpose. `certificate.lastError`
         of `getDomain` says why the last order failed. The host is checked fresh first and the
         domain is answered as it is then, with `certificate.orderedAt` and `orderedBy` `owner`;
-        Traefik orders a few seconds later and the certificate shows once it succeeds. An order made
-        less than a minute ago that nothing has refused since is not made twice: the answer is the
-        domain as it is. After a refusal this orders again at once. Caravana also orders by itself
+        Traefik orders a few seconds later and the certificate shows once it succeeds. Traefik then
+        orders every certificate it lacks, so every domain waiting for one is recorded as ordered too.
+        An order made less than five minutes ago that nothing has refused since is not made twice: the
+        answer is the domain as it is. Caravana also orders by itself
         (`orderedBy` `caravana`) once the domain's DNS starts pointing here, at most once an hour.
         Needs deploy on the domain's app. Refused with 409 when an order would change nothing:
         `no_certificate_issuer` (Traefik has no certificate resolver here), `domain_not_served`
         (the app is stopped or has no healthy deployment), `certificate_present` (Traefik already
         presents a certificate for the domain that isn't its own), `domain_dns_not_here` (the
         domain's DNS doesn't point at this host or at a proxy in front of it; the order would fail
-        again) or `certificate_rate_limited` (the issuer limits failed orders for the domain: `message`
-        says when to try again).
+        again), `certificate_rate_limited` (the issuer limits failed orders for the domain: `message`
+        says when to try again) or `certificate_order_too_soon` (certificates were ordered less than
+        five minutes ago, for this domain or another: every order makes Traefik retry all of them, and
+        each failure counts against its own domain's limit; `message` says when to try again).
       tags: [domains]
       responses:
         "202":
@@ -12818,7 +12821,7 @@ components:
         message:
           type: string
           description: |
-            The refusal in Caravana's words, with the issuer's name: `Let's Encrypt refused: it couldn't connect to 65.20.104.184, the address DNS gave it.`
+            The refusal in Caravana's words, with the issuer's name: `Let's Encrypt refused: it couldn't connect to 203.0.113.7, the address DNS gave it.`
         address:
           type: [string, "null"]
           description: The address a connection problem names (the one the issuer tried); null for none.
@@ -17839,8 +17842,9 @@ components:
             $ref: "#/components/schemas/Error"
     CertificateOrderRefused:
       description: |
-        `no_certificate_issuer`, `domain_not_served`, `certificate_present`, `domain_dns_not_here`
-        or `certificate_rate_limited`; `message` says why. Nothing was changed.
+        `no_certificate_issuer`, `domain_not_served`, `certificate_present`, `domain_dns_not_here`,
+        `certificate_rate_limited` or `certificate_order_too_soon`; `message` says why. Nothing was
+        changed.
       content:
         application/json:
           schema:

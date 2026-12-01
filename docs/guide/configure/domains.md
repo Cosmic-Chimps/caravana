@@ -45,8 +45,9 @@ would stop answering"). A host must be a lowercase host name with no final dot.
 
 ## Certificates
 
-HTTPS certificates are automatic. By default they come from Let's Encrypt through Traefik: the first request
-for a new host triggers the order, and the certificate usually arrives within a minute of that first visit.
+HTTPS certificates are automatic. By default they come from Let's Encrypt through Traefik: Traefik orders the
+certificate when the domain's route appears (when the app is deployed with it) and again whenever its configuration
+changes, and the certificate usually arrives within a minute.
 It is renewed 30 days before it ends. This needs the domain's DNS to point at the server and port 80 to reach
 it. A different ACME issuer, or a certificate you upload yourself, is set under **Settings › Certificates**;
 see [Certificates](../../certificates.md). On an installation made with `--acme none` the issuer cannot be set
@@ -61,7 +62,7 @@ minutes, and every minute while a Domains page is open; **Check again** checks a
 | Pill | What it means | What to do |
 | --- | --- | --- |
 | **live · HTTPS** | DNS points here and a certificate is issued. | Nothing. |
-| **getting certificate** | DNS points here and Caravana is waiting for the issuer. It usually arrives within a minute of the first visit. | Wait, or press **Open it once** to make that first visit. If it lasts, check that port 80 reaches the server. |
+| **getting certificate** | DNS points here and Caravana is waiting for the issuer, who usually answers within a minute. When it has answered no, the row turns into **certificate refused**. | Wait. If it lasts, check that port 80 reaches the server. |
 | **no DNS record** | The name has no record yet. | Add the record the row shows, then **Check again**. |
 | **DNS points elsewhere** | The record points at an address that is not this server, so no certificate can be got and visitors do not reach the app. The row shows what DNS says **now** and what it **should be**. | Change the record to the address shown. |
 | **certificate refused** | DNS points here, but the certificate issuer refused the order, and the row says why ("Let's Encrypt refused: couldn't connect, 14:20 UTC"). Traefik doesn't order again on its own, so the domain stays on Traefik's own certificate. | Fix what the row says, then press **Try again**. See below. |
@@ -96,11 +97,13 @@ proxy's is not treated as a proxy: it stays **DNS points elsewhere**.
 Caravana reads why an order failed from Traefik's log. A domain whose DNS points here and whose order was refused
 shows **certificate refused**, with a banner above the table and an item in the needs-you list, which your notification
 channels send too. The sentence says the reason in plain words, for example "Let's Encrypt refused: it couldn't connect to
-65.20.104.184, the address DNS gave it" (often an old server, when the order was made before DNS was changed). Check
+203.0.113.7, the address DNS gave it" (often an old server, when the order was made before DNS was changed). Check
 that DNS points here and that nothing in front of the host redirects `/.well-known/acme-challenge/`, then press
 **Try again** (for a person who may deploy the app). Traefik orders again a few seconds later without restarting, and the
-row says "ordering again since" until the certificate arrives. Try again makes Traefik retry every certificate it lacks, and
-the issuer allows 5 failed checks per domain an hour: while it limits a domain, the row says when to try again.
+row says "ordering again since" until the certificate arrives. Try again makes Traefik retry every certificate it lacks,
+and each of the failed orders it causes counts against its own domain's limit (the issuer allows 5 failed checks per
+domain an hour), so with several refused domains fix all of them before pressing. Orders are at least five minutes
+apart. While the issuer limits a domain, the row says when to try again.
 
 You don't have to press it when DNS was the cause: Caravana orders again by itself once DNS starts pointing here, at most
 once an hour for a domain. The **Add** panel says this too: a domain whose DNS isn't here yet is "ordered once DNS points
@@ -115,7 +118,7 @@ here are Cloudflare's (*as of writing, not checked live*).
 - **Let the issuer reach this server.** Set Cloudflare's SSL/TLS mode to Full, and check that nothing redirects
   `http://<domain>/.well-known/acme-challenge/` to https (Always Use HTTPS, or a redirect rule): Let's Encrypt
   (or your own issuer) checks that address, and Traefik answers it on port 80 only. Renewals take the same path.
-  If both already are, the first try may have failed before DNS pointed here, and Traefik doesn't try again on
+  If both are already set, the first try may have failed before DNS pointed here, and Traefik doesn't try again on
   its own: press **Try again** on the row.
 - **Upload a Cloudflare origin certificate** that covers the domain in **Settings › Certificates**, then set the
   SSL/TLS mode to Full (strict). It lasts for years and needs no issuer, as long as the proxy stays on. The row

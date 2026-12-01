@@ -205,6 +205,11 @@ func (g *gate) certificateOrderAgainStep(t *testing.T) {
 	if settings.IssuerUnavailable == "traefik_outdated" {
 		t.Fatal("the lab's Traefik job is older than feature 034: run deploy/dev/lab.sh up")
 	}
+	// Pebble forgets its accounts when it restarts, and with no key ID this issuer's store file in
+	// Traefik (acme-<hash of the server>.json) is the same every run: an earlier run's account would be
+	// refused with accountDoesNotExist. The lab's Traefik keeps its stores in /local; only issuers'
+	// files are removed, and the new issuer below restarts Traefik's task, which reads none.
+	g.removeIssuerStores(t)
 	issuer, _ := json.Marshal(map[string]any{"server": orderPebbleDir, "email": "ops@gate42f9.test",
 		"caCertificate": string(pebbleCA.PEM())})
 	send(http.MethodPut, "/v1/settings/certificates/issuer", string(issuer), http.StatusOK)
@@ -240,8 +245,22 @@ func (g *gate) certificateOrderAgainStep(t *testing.T) {
 		t.Fatalf("point %s here: %v", host, err)
 	}
 	traefikBefore := g.traefikStarts(t)
+	// An automatic order made while DNS was still wrong (a refusal older than DNS pointing here) holds
+	// Try again back for five minutes: every order retries every waiting certificate.
 	var ordered orderDomain
-	_ = json.Unmarshal(send(http.MethodPost, "/v1/domains/"+host+"/certificate/order", "", http.StatusAccepted), &ordered)
+	waitFor(t, "Try again to be taken (orders are five minutes apart)", 6*time.Minute, func() bool {
+		status, raw := g.send(t, http.MethodPost, "/v1/domains/"+host+"/certificate/order", "")
+		bodies = append(bodies, string(raw))
+		switch {
+		case status == http.StatusAccepted:
+			_ = json.Unmarshal(raw, &ordered)
+			return true
+		case status == http.StatusConflict && strings.Contains(string(raw), `"certificate_order_too_soon"`):
+			return false
+		}
+		t.Fatalf("Try again = %d: %s", status, raw)
+		return false
+	})
 	if ordered.Certificate.OrderedAt == nil || ordered.Certificate.OrderedBy == nil || *ordered.Certificate.OrderedBy != "owner" {
 		t.Errorf("the order's answer = %+v, want orderedAt and orderedBy owner", ordered.Certificate)
 	}
@@ -309,4 +328,28 @@ func (g *gate) traefikStarts(t *testing.T) uint64 {
 	}
 	t.Fatal("Traefik has no running allocation")
 	return 0
+}
+
+// removeIssuerStores deletes the store files of the issuers set in Settings (acme-<hash>.json) in the
+// lab's Traefik, never the installer's acme.json.
+func (g *gate) removeIssuerStores(t *testing.T) {
+	t.Helper()
+	allocs, _, err := g.target.Nomad.Jobs().Allocations("traefik", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range allocs {
+		if a.ClientStatus != "running" {
+			continue
+		}
+		alloc, _, err := g.target.Nomad.Allocations().Info(a.ID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := g.execAlloc(alloc, "traefik", []string{"sh", "-c", "rm -f /local/acme-*.json"}); err != nil {
+			t.Fatalf("remove the issuers' store files in Traefik: %v", err)
+		}
+		return
+	}
+	t.Fatal("Traefik has no running allocation")
 }

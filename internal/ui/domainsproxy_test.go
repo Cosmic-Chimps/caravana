@@ -148,7 +148,7 @@ func TestDomainsBehindCloudflareWithNoCertificate(t *testing.T) {
 		"http://fresh.example.com/.well-known/acme-challenge/",
 		"a Cloudflare origin certificate that covers fresh.example.com",
 		"Full (strict)",
-		"if both already are, Let's Encrypt's first try may have failed before DNS pointed here, and Traefik doesn't try again on its own: press Try again.",
+		"if both are already set, Let's Encrypt's first try may have failed before DNS pointed here, and it isn't tried again on its own: press Try again.",
 		"A · 188.114.96.3, AAAA · 2a06:98c1:3120::3 · Cloudflare's proxy",
 		"Upload a certificate",
 	} {

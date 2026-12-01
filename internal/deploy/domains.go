@@ -44,7 +44,10 @@ const teamBcryptCost = 10
 // certificate for good. The team.yml template renders every "-auth" item as a
 // basicAuth middleware, which no router uses, so writing a new value here
 // changes the configuration and nothing else: no restart, no job change (lab,
-// Traefik 3.7.13: an order about 30 s later, nothing else logged).
+// Traefik 3.7.13: an order about 30 s later, nothing else logged). The item is
+// a nudge and holds no secret: its value is the bcrypt hash of random bytes
+// nobody keeps, never checked since no router uses the middleware. Its name has
+// a "_", which no app ID has, so it can't be a Team-only router's "-auth".
 const OrderItem = "caravana_order-auth"
 
 // SyncTeamPasswords makes the variable nomad/jobs/traefik hold exactly

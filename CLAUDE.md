@@ -2816,16 +2816,22 @@ own certificate says why, and orders again without a restart. Migration 0054, AP
   stream) when a probed host is pending, and orders again by itself (`autoOrderDue`, at most once an hour per host) when
   DNS starts pointing here or a refusal predates DNS pointing here. `Service.OrderCertificate` is Try again (deploy level;
   refusals `certificate_present`, `domain_dns_not_here`, `certificate_rate_limited`, `domain_not_served`,
-  `no_certificate_issuer`); `OrdersCertificates` says whether a resolver is set (the console promises nothing without one).
+  `no_certificate_issuer`, `certificate_order_too_soon`); `OrdersCertificates` says whether a resolver is set (the console
+  promises nothing without one). Since every order retries every missing certificate, `orderNow` records the order on every
+  waiting host (each host's hourly spacing then counts the real attempts) and keeps orders `nudgeGap` (5 minutes) apart; an
+  owner's press inside it answers the order already made, or is refused once a refusal came since.
 - Needs-you `domain_cert_refused` (a cert_pending domain whose last order was refused while DNS points here). API:
   `orderCertificate` (`POST /v1/domains/{host}/certificate/order`, 202), `certificate.lastError`, `orderedAt`, `orderedBy`.
-  Console: the pill "certificate refused", the cell, banner and detail with Try again (`POST /domains/{host}/order`), the
-  Cloudflare row's "already set" fact, DNS-problem notes and the Add panel's "ordered once DNS points here".
+  Console: the pill "certificate refused", the cell ("refused 13:28 UTC", muted), banner and detail with Try again
+  (`POST /domains/{host}/order`), the Cloudflare row's "already set" fact, DNS-problem notes and the Add panel's "ordered once
+  DNS points here". Traefik orders when a route appears, not on the first request, so the pending row's "Open it once" is gone.
 - Lab: gate step `certificate-order-again` (`gate_order_again_test.go`: Pebble validating for real with a
   pebble-challtestsrv DNS, whose `add-a` appends so `clear-a` comes first; the host first at 192.0.2.1 is refused with
   `connection`, Try again after the fix gets Pebble's certificate with no Traefik restart, then `certificate_present`; no
-  challenge token in any answer, log or data file) passed on 2026-12-01 (54 s), and `TestConsoleLab`'s domain and
-  certificate steps passed.
+  challenge token in any answer, log or data file) passed on 2026-12-01 (54 s; after the review fixes 334 s, since an
+  automatic order made Try again wait out the five-minute gap), and `TestConsoleLab`'s domain and certificate steps passed.
+  Pebble forgets its accounts when it restarts and this issuer's store file has the same name every run, so the step first
+  deletes the issuers' store files (`acme-*.json`) in the lab's Traefik, or Pebble answers `accountDoesNotExist`.
 
 The documentation site (branch `docs-site`, 2026-11-26): the user guide is the Markdown under `docs/` (new
 pages in `docs/guide/`, the per-feature docs in `docs/*.md`), published to GitHub Pages

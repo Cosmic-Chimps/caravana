@@ -20,7 +20,7 @@ There are two kinds of role.
 | Level | What it lets a person do in that place |
 | --- | --- |
 | **view** | Read: apps, deployments, copies, logs, requests, metrics, backups, schedules and their run output, domains, exports, the build log, the image scan. A secret's name, never its value. |
-| **deploy** | Deploy a new image (or the stored app again), redeploy a version, restart and start an app, run a schedule now, back up now, refresh secrets, update an image to the newer one offered, check for newer images, promote *into* it. |
+| **deploy** | Deploy a new image (or the stored app again), redeploy a version, restart and start an app, run a schedule now, back up now, refresh secrets, update an image to the newer one offered, check for newer images, order a domain's certificate again, promote *into* it. |
 | **maintain** | Change how an app is set up: variables and secrets, domains, scaling, placement, backups and restores, the image update settings, schedules, Git access, the webhook and deploy tokens, Compose deploys. Stop and delete an app. Run a command, open a terminal and browse or download a copy's files. Make an app (or copy one in), and change the project's settings and its environments. |
 
 A few rules that follow:

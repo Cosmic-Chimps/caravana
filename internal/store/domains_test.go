@@ -309,7 +309,7 @@ func TestDomainACMEColumns(t *testing.T) {
 	}
 
 	retry := time.Date(2026, 12, 1, 15, 12, 41, 0, time.UTC)
-	e := &ACMEError{Type: "rateLimited", Status: 429, Address: "65.20.104.184", RetryAfter: &retry, At: time.Date(2026, 12, 1, 14, 0, 0, 5, time.UTC)}
+	e := &ACMEError{Type: "rateLimited", Status: 429, Address: "203.0.113.7", RetryAfter: &retry, At: time.Date(2026, 12, 1, 14, 0, 0, 5, time.UTC)}
 	if err := s.SetDomainACMEError(ctx, in.Host, e); err != nil {
 		t.Fatal(err)
 	}

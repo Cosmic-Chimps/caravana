@@ -29,7 +29,7 @@ type Problem struct {
 	Type string
 	// Status is the HTTP status the CA answered; 0 when the text had none.
 	Status int
-	// Address is the address the problem detail starts with ("65.20.104.184:
+	// Address is the address the problem detail starts with ("203.0.113.7:
 	// Timeout during connect"): the one the CA tried; invalid when there is none.
 	Address netip.Addr
 	// RetryAfter is when a rate limit ends, as the CA said; zero when it didn't.

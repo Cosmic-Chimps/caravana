@@ -33,19 +33,18 @@ func limitedUntil(now time.Time, o service.DomainOrder) (time.Time, bool) {
 
 // orderCellOf is the Certificate column of a domain waiting for its certificate, when the order has
 // something to say: the issuer's refusal, the limit, or the new order. ok is false for a domain with
-// no order facts, whose cell is the state's. The clock has no local time beside it: the cell is
-// narrow, and its title has the exact time.
+// no order facts, whose cell is the state's. The cell is short and plain, like "waiting for Let's
+// Encrypt": the row's pill carries the status and the detail the reason. The clock has no local time
+// beside it (the cell is narrow) and its title has the exact time.
 func orderCellOf(now time.Time, issuerName string, o service.DomainOrder) (domainCertCell, bool) {
 	switch {
 	case o.Refused():
 		if until, limited := limitedUntil(now, o); limited {
 			c := clockTitleOf(now, until)
-			return domainCertCell{Text: "rate limited until ", Clock: &c, Warn: true}, true
+			return domainCertCell{Text: "rate limited until ", Clock: &c}, true
 		}
-		p, _ := o.Problem()
-		reason := acmelog.Reason(p)
 		c := clockTitleOf(now, o.LastError.At)
-		return domainCertCell{Text: orderIssuer(issuerName) + " refused: " + reason + ", ", Clock: &c, Warn: true}, true
+		return domainCertCell{Text: "refused ", Clock: &c}, true
 	case o.Ordering():
 		c := clockTitleOf(now, *o.OrderedAt)
 		return domainCertCell{Text: "ordering again since ", Clock: &c}, true
@@ -54,7 +53,7 @@ func orderCellOf(now time.Time, issuerName string, o service.DomainOrder) (domai
 }
 
 // refusalSentence is the issuer's last refusal as a sentence: "Let's Encrypt refused: it couldn't
-// connect to 65.20.104.184, the address DNS gave it." While its limit holds it says when to try again.
+// connect to 203.0.113.7, the address DNS gave it." While its limit holds it says when to try again.
 func refusalSentence(now time.Time, issuerName string, o service.DomainOrder) sentence {
 	p, ok := o.Problem()
 	if !ok {
@@ -98,14 +97,14 @@ func refusalNext(p acmelog.Problem) sentence {
 
 // orderingSentence says a new order was asked for, when and by what.
 func orderingSentence(now time.Time, o service.DomainOrder) sentence {
-	s := sentence{plain("Asked Traefik to order it again at "), clockPart(clockOf(now, *o.OrderedAt))}
+	s := sentence{plain("Ordering it again since "), clockPart(clockOf(now, *o.OrderedAt))}
 	switch o.OrderedBy {
 	case store.OrderedByOwner:
-		s = append(s, plain(" (with Try again)"))
+		s = append(s, plain(", after Try again"))
 	case store.OrderedByCaravana:
-		s = append(s, plain(" (on its own, when DNS began to point here)"))
+		s = append(s, plain(", since DNS began to point here"))
 	}
-	return append(s, plain(". The row changes when it arrives."))
+	return append(s, plain(". The row changes when the certificate arrives."))
 }
 
 // dnsOrderNote is the line a DNS problem's detail ends with: nothing to press once DNS is right.
@@ -144,8 +143,6 @@ func certPendingDetail(d domainDetail, now time.Time, issuerName string, v servi
 		d.Sentence, d.Quiet = orderingSentence(now, v.Order), true
 	default:
 		d.Sentence, d.Quiet = plainS(withIssuer(stateInfo(v.State).Sentence, issuerName)), true
-		// Traefik asks Let's Encrypt for a certificate on the first request it gets for the host.
-		d.Link = &actionLink{Label: "Open it once", Href: "https://" + v.Host + "/", External: true}
 	}
 	return d
 }
@@ -178,6 +175,7 @@ func (s *server) orderDomain(w http.ResponseWriter, r *http.Request, session str
 
 	_, err = s.svc.OrderCertificate(ctx, host)
 	var limited *service.CertificateRateLimitedError
+	var soon *service.CertificateOrderTooSoonError
 	switch {
 	case err == nil:
 		http.Redirect(w, r, p.back(), http.StatusSeeOther)
@@ -190,11 +188,14 @@ func (s *server) orderDomain(w http.ResponseWriter, r *http.Request, session str
 	case errors.Is(err, service.ErrDomainNotServed):
 		s.drawDomainPost(w, r, p, http.StatusConflict, sentence{mono(host), plain(" isn't served: deploy or start its app first.")}, domainsQuery{})
 	case errors.Is(err, service.ErrCertificatePresent):
-		s.drawDomainPost(w, r, p, http.StatusConflict, sentence{mono(host), plain(" already has a certificate that Traefik presents, so there is nothing to order. Check it again to see it.")}, domainsQuery{})
+		s.drawDomainPost(w, r, p, http.StatusConflict, sentence{mono(host), plain(" already has a certificate, so there is nothing to order. Check it again to see it.")}, domainsQuery{})
 	case errors.Is(err, service.ErrDNSNotHere):
 		s.drawDomainPost(w, r, p, http.StatusConflict, sentence{mono(host), plain("'s DNS doesn't point here yet, so an order would fail again. Caravana orders the certificate on its own once it does.")}, domainsQuery{})
 	case errors.As(err, &limited):
 		s.drawDomainPost(w, r, p, http.StatusConflict, sentence{plain(orderIssuer(limited.Issuer) + " allows 5 failed checks per domain an hour. Try again after "), clockPart(clockOf(s.now(), limited.Until)), plain(".")}, domainsQuery{})
+	case errors.As(err, &soon):
+		// Every order makes Traefik retry each certificate it lacks, and each failure counts at the issuer.
+		s.drawDomainPost(w, r, p, http.StatusConflict, sentence{plain("Certificates were ordered a moment ago, and each order retries every domain still waiting. Try again after "), clockPart(clockOf(s.now(), soon.Until)), plain(".")}, domainsQuery{})
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't order a certificate", "domain", host, "error", err)
 		s.drawDomainPost(w, r, p, http.StatusBadGateway, plainS("Nomad couldn't be reached, so nothing was ordered. Try again in a moment."), domainsQuery{})

@@ -46,7 +46,7 @@ func orderRows(t *testing.T) *consoleEnv {
 		}
 	}
 	for _, h := range hosts[:4] {
-		refuse(h, store.ACMEError{Type: "connection", Status: 400, Address: "65.20.104.184", At: now.Add(-10 * time.Minute)})
+		refuse(h, store.ACMEError{Type: "connection", Status: 400, Address: "203.0.113.7", At: now.Add(-10 * time.Minute)})
 	}
 	until := now.Add(40 * time.Minute)
 	refuse("limited.example.com", store.ACMEError{Type: "rateLimited", Status: 429, At: now.Add(-10 * time.Minute), RetryAfter: &until})
@@ -66,7 +66,7 @@ func TestDomainsSayWhyTheCertificateIsRefused(t *testing.T) {
 	// The count line, the banners (three) and "and N more".
 	for _, want := range []string{"8 domains · 5 need you · 3 getting a certificate",
 		"has no certificate: Let's Encrypt refused it at",
-		"It couldn't connect to 65.20.104.184, the address DNS gave it. Check that DNS points here and that nothing in front of the host redirects /.well-known/acme-challenge/, then Try again.",
+		"It couldn't connect to 203.0.113.7, the address DNS gave it. Check that DNS points here and that nothing in front of the host redirects /.well-known/acme-challenge/, then Try again.",
 		"and 2 more"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("/domains lacks %q:\n%s", want, page)
@@ -105,7 +105,7 @@ func TestDomainsSayWhyTheCertificateIsRefused(t *testing.T) {
 
 	// The row: the cell, the pill, and under a banner the detail says it once.
 	r1 := dmRowOf(body, host)
-	for _, want := range []string{"certificate refused", "Let's Encrypt refused: couldn't connect, ", "refused ", "Try again", "Check again"} {
+	for _, want := range []string{"certificate refused", "refused ", "Try again", "Check again"} {
 		if !strings.Contains(text(r1), want) {
 			t.Errorf("%s's row lacks %q:\n%s", host, want, text(r1))
 		}
@@ -113,7 +113,7 @@ func TestDomainsSayWhyTheCertificateIsRefused(t *testing.T) {
 	if strings.Contains(text(r1), "the address DNS gave it") {
 		t.Errorf("%s's detail repeats its banner:\n%s", host, text(r1))
 	}
-	if !strings.Contains(r1, `cv-dmcert cv-dmcert-warn`) || !strings.Contains(r1, `<span class="cv-mark cv-mark-failed"`) {
+	if strings.Contains(r1, `cv-dmcert-warn`) || !strings.Contains(r1, `cv-dmcert" data-label="Certificate"`) || !strings.Contains(r1, `<span class="cv-mark cv-mark-failed"`) {
 		t.Errorf("%s's cell and pill aren't drawn as a problem:\n%s", host, r1)
 	}
 	if strings.Count(r1, `action="/domains/`+host+`/order"`) != 1 {
@@ -121,7 +121,7 @@ func TestDomainsSayWhyTheCertificateIsRefused(t *testing.T) {
 	}
 	// Beyond the banners the detail has the sentence, the reason and what to check.
 	r4 := text(dmRowOf(body, beyond[0]+".example.com"))
-	for _, want := range []string{"Let's Encrypt refused: it couldn't connect to 65.20.104.184, the address DNS gave it. Check that DNS points here and that nothing in front of the host redirects /.well-known/acme-challenge/, then Try again.", "refused ", "Try again"} {
+	for _, want := range []string{"Let's Encrypt refused: it couldn't connect to 203.0.113.7, the address DNS gave it. Check that DNS points here and that nothing in front of the host redirects /.well-known/acme-challenge/, then Try again.", "refused ", "Try again"} {
 		if !strings.Contains(r4, want) {
 			t.Errorf("%s's row lacks %q:\n%s", beyond[0], want, r4)
 		}
@@ -145,13 +145,13 @@ func TestDomainsSayWhyTheCertificateIsRefused(t *testing.T) {
 	// A new order says since when and by what, and offers no second button.
 	owner, auto := text(dmRowOf(body, "owner.example.com")), text(dmRowOf(body, "auto.example.com"))
 	for host, row := range map[string]string{"owner": owner, "auto": auto} {
-		for _, want := range []string{"ordering again since ", "Asked Traefik to order it again at ", ". The row changes when it arrives."} {
+		for _, want := range []string{"ordering again since ", "Ordering it again since ", ". The row changes when the certificate arrives."} {
 			if !strings.Contains(row, want) {
 				t.Errorf("%s's row lacks %q:\n%s", host, want, row)
 			}
 		}
 	}
-	if !strings.Contains(owner, "(with Try again)") || !strings.Contains(auto, "(on its own, when DNS began to point here)") {
+	if !strings.Contains(owner, ", after Try again.") || !strings.Contains(auto, ", since DNS began to point here.") {
 		t.Errorf("who ordered:\nowner: %s\nauto: %s", owner, auto)
 	}
 	for _, h := range []string{"owner", "auto"} {
@@ -165,7 +165,7 @@ func TestDomainsSayWhyTheCertificateIsRefused(t *testing.T) {
 
 	// Waiting with nothing known: today's sentence and link, and Try again too.
 	plain := dmRowOf(body, "plain.example.com")
-	for _, want := range []string{"getting certificate", "waiting for Let's Encrypt", "Waiting for Let's Encrypt. DNS points here; the certificate usually arrives within a minute of the first visit.", "Open it once", "Try again"} {
+	for _, want := range []string{"getting certificate", "waiting for Let's Encrypt", "Waiting for Let's Encrypt. DNS points here; the certificate usually arrives within a minute.", "Try again"} {
 		if !strings.Contains(text(plain), want) {
 			t.Errorf("plain's row lacks %q:\n%s", want, text(plain))
 		}
@@ -210,12 +210,12 @@ func TestRefusalWordsByReason(t *testing.T) {
 		t.Errorf("limited sentence = %q", got)
 	}
 	cell, ok := orderCellOf(now, "ZeroSSL", order("connection"))
-	if !ok || !strings.HasPrefix(cell.Text, "ZeroSSL refused: couldn't connect, ") || !cell.Warn || cell.Clock == nil || cell.Clock.Text != "13:00 UTC" {
+	if !ok || cell.Text != "refused " || cell.Warn || cell.Clock == nil || cell.Clock.Text != "13:00 UTC" {
 		t.Errorf("cell = %+v", cell)
 	}
 	// A limit that ended is an ordinary refusal that can be tried again.
 	over := service.DomainOrder{LastError: &store.ACMEError{Type: "rateLimited", At: now.Add(-3 * time.Hour)}}
-	if cell, _ := orderCellOf(now, "", over); !strings.HasPrefix(cell.Text, "Let's Encrypt refused: rate limited, ") {
+	if cell, _ := orderCellOf(now, "", over); cell.Text != "refused " {
 		t.Errorf("cell of an ended limit = %q", cell.Text)
 	}
 	if form := orderFormFor(now, service.DomainView{Host: "a.example.com", Order: over}, domainCheckForm{}); form == nil {
@@ -241,7 +241,7 @@ func TestTryAgainPost(t *testing.T) {
 		e.seedCheck(t, checkSeed{host: h, app: "shop", dns: edge.DNSOK, seen: here, expected: here, cert: edge.CertPending, issuer: edge.TraefikOwn})
 	}
 	e.seedCheck(t, checkSeed{host: "away.example.com", app: "shop", dns: edge.DNSElsewhere, seen: []string{"198.51.100.9"}, expected: here, cert: edge.CertPending, issuer: edge.TraefikOwn})
-	refuse := store.ACMEError{Type: "connection", Status: 400, Address: "65.20.104.184", At: e.Clock.Now().UTC().Add(-time.Hour)}
+	refuse := store.ACMEError{Type: "connection", Status: 400, Address: "203.0.113.7", At: e.Clock.Now().UTC().Add(-time.Hour)}
 	if err := e.Store.SetDomainACMEError(ctx, "wait.example.com", &refuse); err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func TestTryAgainPost(t *testing.T) {
 		t.Fatalf("Try again = %d to %q", resp.StatusCode, location(t, resp))
 	}
 	row := text(dmRowOf(e.pageOf(t, "/domains?open=wait.example.com"), "wait.example.com"))
-	if !strings.Contains(row, "ordering again since") || !strings.Contains(row, "Asked Traefik to order it again at") || !strings.Contains(row, "(with Try again)") || strings.Contains(row, "Try again ") {
+	if !strings.Contains(row, "ordering again since") || !strings.Contains(row, "Ordering it again since") || !strings.Contains(row, ", after Try again.") || strings.Contains(row, "Try again ") {
 		t.Errorf("after Try again:\n%s", row)
 	}
 	// Pressed again at once: the same order, drawn as before.
@@ -377,14 +377,14 @@ func TestNothingOfTheIssuersTextIsDrawn(t *testing.T) {
 	e.Nomad.SetCopies("traefik", api.AllocationListStub{ID: alloc, TaskGroup: "traefik", JobVersion: 3, ClientStatus: "running",
 		CreateTime: now.Add(-time.Hour).UnixNano(), TaskStates: map[string]*api.TaskState{"traefik": {StartedAt: now.Add(-time.Hour)}}})
 	e.Nomad.AddLogFile(alloc, "stderr", 0, []string{fmt.Sprintf(
-		`%s ERR Unable to obtain ACME certificate for domains error="unable to generate a certificate for the domains [wait.example.com]: resolver: one or more domains had a problem: [wait.example.com: invalid authorization: acme: error: 400 :: urn:ietf:params:acme:error:connection :: 65.20.104.184: Timeout during connect (likely firewall problem) %s]" domains=["wait.example.com"] providerName=letsencrypt.acme routerName=shop@nomad`,
+		`%s ERR Unable to obtain ACME certificate for domains error="unable to generate a certificate for the domains [wait.example.com]: resolver: one or more domains had a problem: [wait.example.com: invalid authorization: acme: error: 400 :: urn:ietf:params:acme:error:connection :: 203.0.113.7: Timeout during connect (likely firewall problem) %s]" domains=["wait.example.com"] providerName=letsencrypt.acme routerName=shop@nomad`,
 		now.Add(-5*time.Minute).Format(time.RFC3339), orderSentinel)}, now)
 
 	if _, err := e.Svc.CheckDomain(context.Background(), "wait.example.com", ""); err != nil {
 		t.Fatal(err)
 	}
 	page := e.pageOf(t, "/domains")
-	if !strings.Contains(text(page), "Let's Encrypt refused: couldn't connect") {
+	if !strings.Contains(text(page), "Let's Encrypt refused it at") {
 		t.Fatalf("the refusal wasn't read from Traefik's log:\n%s", text(page))
 	}
 	searched := []string{"/domains", "/parts/domains", "/apps/shop/domains", "/parts/domains?app=shop&page=app", "/apps"}
@@ -398,7 +398,45 @@ func TestNothingOfTheIssuersTextIsDrawn(t *testing.T) {
 		t.Error("the log holds the issuer's text")
 	}
 	home := text(e.pageOf(t, "/apps"))
-	if !strings.Contains(home, "wait.example.com has no certificate: Let's Encrypt refused: it couldn't connect to 65.20.104.184, the address DNS gave it.") {
+	if !strings.Contains(home, "wait.example.com has no certificate: Let's Encrypt refused: it couldn't connect to 203.0.113.7, the address DNS gave it.") {
 		t.Errorf("the needs-you list:\n%s", home)
+	}
+}
+
+// The needs-you list on the Apps home names a refused certificate: the check state the watcher writes
+// (cert_pending, DNS pointing here) with the issuer's refusal read from Traefik's log.
+func TestNeedsYouNamesARefusedCertificate(t *testing.T) {
+	e := newConsoleEnv(t)
+	e.Svc.SetACME("production", "ops@example.com")
+	e.seed(t, domainsApp("shop", "r1.example.com"), seedDeploy{ID: "d1", Trigger: app.TriggerManual, Status: store.StatusHealthy, Version: 1})
+	here := []string{"203.0.113.1"}
+	e.seedCheck(t, checkSeed{host: "r1.example.com", app: "shop", dns: edge.DNSOK, seen: here, expected: here, cert: edge.CertPending, issuer: edge.TraefikOwn})
+	ctx := context.Background()
+	rec, err := e.Store.GetDomainCheck(ctx, "r1.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.State = string(edge.StateCertPending)
+	if err := e.Store.UpsertDomainCheck(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	refused := store.ACMEError{Type: "connection", Status: 400, Address: "203.0.113.7", At: e.Clock.Now().UTC().Add(-10 * time.Minute)}
+	if err := e.Store.SetDomainACMEError(ctx, "r1.example.com", &refused); err != nil {
+		t.Fatal(err)
+	}
+
+	body := e.pageOf(t, "/apps")
+	row := regexp.MustCompile(`(?s)shop: .*?Open domain`).FindString(text(body))
+	t.Logf("the needs-you row: %s", row)
+	for _, want := range []string{"shop: r1.example.com has no certificate: Let's Encrypt refused: it couldn't connect to 203.0.113.7, the address DNS gave it.", "Open domain"} {
+		if !strings.Contains(text(body), want) {
+			t.Errorf("the Apps home lacks %q:\n%s", want, text(body))
+		}
+	}
+	if !strings.Contains(body, `href="/domains?open=r1.example.com#domain-r1.example.com"`) {
+		t.Errorf("Open domain doesn't lead to the row:\n%s", body)
+	}
+	if !strings.Contains(text(body), "has a domain with no certificate") && !strings.Contains(text(body), "needs you") {
+		t.Errorf("no group words on the home:\n%s", text(body))
 	}
 }

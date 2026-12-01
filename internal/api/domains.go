@@ -33,6 +33,7 @@ const (
 	codeCertificatePresent    = "certificate_present"
 	codeDomainDNSNotHere      = "domain_dns_not_here"
 	codeCertificateRateLimits = "certificate_rate_limited"
+	codeCertificateOrderSoon  = "certificate_order_too_soon"
 )
 
 // domainError maps the domain errors to their codes; mapError calls it.
@@ -55,6 +56,8 @@ func domainError(err error) *Error {
 		return &Error{Status: http.StatusConflict, Code: codeDomainDNSNotHere, Message: err.Error()}
 	case errors.Is(err, service.ErrCertificateRateLimited):
 		return &Error{Status: http.StatusConflict, Code: codeCertificateRateLimits, Message: err.Error()}
+	case errors.Is(err, service.ErrCertificateOrderTooSoon):
+		return &Error{Status: http.StatusConflict, Code: codeCertificateOrderSoon, Message: err.Error()}
 	}
 	return nil
 }

@@ -25,9 +25,9 @@ const (
 
 	// Two domains in one order, Let's Encrypt's details: the first starts with
 	// an address, the second has brackets of its own.
-	lineTwo = `2026-12-01T13:00:00Z ERR Unable to obtain ACME certificate for domains error="unable to generate a certificate for the domains [a.example.com b.example.com]: resolver: one or more domains had a problem: [a.example.com: invalid authorization: acme: error: 400 :: urn:ietf:params:acme:error:connection :: 65.20.104.184: Timeout during connect (likely firewall problem)] [b.example.com: invalid authorization: acme: error: 403 :: urn:ietf:params:acme:error:unauthorized :: 203.0.113.7: Invalid response from http://b.example.com/.well-known/acme-challenge/` + sentinel + ` [203.0.113.7]: 404]" domains=["a.example.com","b.example.com"] providerName=letsencrypt.acme`
+	lineTwo = `2026-12-01T13:00:00Z ERR Unable to obtain ACME certificate for domains error="unable to generate a certificate for the domains [a.example.com b.example.com]: resolver: one or more domains had a problem: [a.example.com: invalid authorization: acme: error: 400 :: urn:ietf:params:acme:error:connection :: 203.0.113.7: Timeout during connect (likely firewall problem)] [b.example.com: invalid authorization: acme: error: 403 :: urn:ietf:params:acme:error:unauthorized :: 203.0.113.7: Invalid response from http://b.example.com/.well-known/acme-challenge/` + sentinel + ` [203.0.113.7]: 404]" domains=["a.example.com","b.example.com"] providerName=letsencrypt.acme`
 
-	lineConnection = `2026-11-30T14:00:01Z ERR Unable to obtain ACME certificate for domains error="error: one or more domains had a problem:\n[demo-hotel.lacalabaza.xyz] acme: error: 400 :: urn:ietf:params:acme:error:connection :: 65.20.104.184: Timeout during connect (likely firewall problem)\n" ACME CA=https://acme-v02.api.letsencrypt.org/directory domains=["demo-hotel.lacalabaza.xyz"] providerName=letsencrypt.acme routerName=demo@nomad`
+	lineConnection = `2026-11-30T14:00:01Z ERR Unable to obtain ACME certificate for domains error="error: one or more domains had a problem:\n[shop.example.com] acme: error: 400 :: urn:ietf:params:acme:error:connection :: 203.0.113.7: Timeout during connect (likely firewall problem)\n" ACME CA=https://acme-v02.api.letsencrypt.org/directory domains=["shop.example.com"] providerName=letsencrypt.acme routerName=demo@nomad`
 
 	lineRate = `2026-11-30T14:05:00Z ERR Unable to obtain ACME certificate for domain error="unable to generate a certificate for the domains [a.example.com]: acme: error: 429 :: POST :: https://acme-v02.api.letsencrypt.org/acme/new-order :: urn:ietf:params:acme:error:rateLimited :: too many failed authorizations (5) for \"a.example.com\" in the last 1h0m0s, retry after 2026-11-30 15:12:41 UTC: see https://letsencrypt.org/docs/failed-validation-limit/" domains=["a.example.com"]`
 
@@ -50,17 +50,17 @@ func TestParse(t *testing.T) {
 			[]string{"order.x42f9.localhost"}, Problem{Type: "connection", Status: 400},
 			map[string]Problem{"order.x42f9.localhost": {Type: "connection", Status: 400}}},
 		{"lego v5, two domains, brackets inside an error", lineTwo, time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC),
-			[]string{"a.example.com", "b.example.com"}, Problem{Type: "connection", Status: 400, Address: ip("65.20.104.184")},
+			[]string{"a.example.com", "b.example.com"}, Problem{Type: "connection", Status: 400, Address: ip("203.0.113.7")},
 			map[string]Problem{
-				"a.example.com": {Type: "connection", Status: 400, Address: ip("65.20.104.184")},
+				"a.example.com": {Type: "connection", Status: 400, Address: ip("203.0.113.7")},
 				"b.example.com": {Type: "unauthorized", Status: 403, Address: ip("203.0.113.7")},
 			}},
 		{"older lego, one [host] per line, an address", lineConnection, time.Date(2026, 11, 30, 14, 0, 1, 0, time.UTC),
-			[]string{"demo-hotel.lacalabaza.xyz"}, Problem{Type: "connection", Status: 400, Address: ip("65.20.104.184")},
-			map[string]Problem{"demo-hotel.lacalabaza.xyz": {Type: "connection", Status: 400, Address: ip("65.20.104.184")}}},
+			[]string{"shop.example.com"}, Problem{Type: "connection", Status: 400, Address: ip("203.0.113.7")},
+			map[string]Problem{"shop.example.com": {Type: "connection", Status: 400, Address: ip("203.0.113.7")}}},
 		{"connection to an address, per host", lineConnection, time.Date(2026, 11, 30, 14, 0, 1, 0, time.UTC),
-			[]string{"demo-hotel.lacalabaza.xyz"}, Problem{Type: "connection", Status: 400, Address: ip("65.20.104.184")},
-			map[string]Problem{"demo-hotel.lacalabaza.xyz": {Type: "connection", Status: 400, Address: ip("65.20.104.184")}}},
+			[]string{"shop.example.com"}, Problem{Type: "connection", Status: 400, Address: ip("203.0.113.7")},
+			map[string]Problem{"shop.example.com": {Type: "connection", Status: 400, Address: ip("203.0.113.7")}}},
 		{"rate limit, singular message", lineRate, time.Date(2026, 11, 30, 14, 5, 0, 0, time.UTC),
 			[]string{"a.example.com"}, Problem{Type: "rateLimited", Status: 429, RetryAfter: time.Date(2026, 11, 30, 15, 12, 41, 0, time.UTC)}, map[string]Problem{}},
 		{"JSON, two domains with their own problems", lineJSON, time.Date(2026, 11, 30, 16, 0, 0, 0, time.UTC),
@@ -151,14 +151,14 @@ func TestParseKeepsNoDetail(t *testing.T) {
 }
 
 func TestWording(t *testing.T) {
-	ip := netip.MustParseAddr("65.20.104.184")
+	ip := netip.MustParseAddr("203.0.113.7")
 	tests := []struct {
 		p       Problem
 		reason  string
 		explain string
 	}{
 		{Problem{}, "couldn't get a certificate", "it didn't issue a certificate, and the log doesn't say why"},
-		{Problem{Type: "connection", Address: ip}, "couldn't connect", "it couldn't connect to 65.20.104.184, the address DNS gave it"},
+		{Problem{Type: "connection", Address: ip}, "couldn't connect", "it couldn't connect to 203.0.113.7, the address DNS gave it"},
 		{Problem{Type: "connection"}, "couldn't connect", "it couldn't connect to the address DNS gave it"},
 		{Problem{Type: "dns"}, "DNS problem", "it couldn't look up the domain's DNS record"},
 		{Problem{Type: "unauthorized"}, "wrong answer to its check", "another server, or a redirect of /.well-known/acme-challenge/, answered its check instead of Traefik"},
