@@ -432,16 +432,20 @@ func TestPreviewWordsLeaveOutTheRef(t *testing.T) {
 	for _, tc := range []struct {
 		ref, who, branch string
 	}{
-		{"refs/pull/12/merge", "pushed by ana · 4e0a77c", ""},
-		{"refs/pull/7/head", "pushed by ana · 4e0a77c", ""},
-		{"refs/heads/fix-login", "pushed by ana · 4e0a77c", "fix-login"},
-		{"refs/tags/v1", "pushed by ana · 4e0a77c", "v1"},
-		{"refs/pull/x/merge", "pushed by ana · 4e0a77c", "refs/pull/x/merge"},
-		{"", "pushed by ana · 4e0a77c", ""},
+		{"refs/pull/12/merge", "pushed by ana", ""},
+		{"refs/pull/7/head", "pushed by ana", ""},
+		{"refs/heads/fix-login", "pushed by ana", "fix-login"},
+		{"refs/tags/v1", "pushed by ana", "v1"},
+		{"refs/pull/x/merge", "pushed by ana", "refs/pull/x/merge"},
+		{"", "pushed by ana", ""},
 	} {
 		r := rec(tc.ref)
 		if got := previewWho(r).String(); got != tc.who {
 			t.Errorf("previewWho(%q) = %q, want %q", tc.ref, got, tc.who)
+		}
+		// The commit is drawn apart, never cut (task 4t2d).
+		if got := previewCommit(r); got != "4e0a77c" {
+			t.Errorf("previewCommit(%q) = %q, want 4e0a77c", tc.ref, got)
 		}
 		if got := previewBranch(r.Deployment.Origin); got != tc.branch {
 			t.Errorf("previewBranch(%q) = %q, want %q", tc.ref, got, tc.branch)
