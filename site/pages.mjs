@@ -67,6 +67,7 @@ export const pages = [
   ['host/people', 'docs/people.md'],
   ['host/sign-in', 'docs/guide/host/sign-in.md'],
   ['host/audit-log', 'docs/audit-log.md'],
+  ['host/self-backup', 'docs/self-backup.md'],
   ['host/troubleshooting', 'docs/guide/host/troubleshooting.md'],
 
   // Reference

@@ -29,7 +29,7 @@ Decisions are in `plan.md` (D1–D16). Commit at the end of each phase, on the b
 - [ ] C2 `service/selfrestore.go` (D10), `StartApp` fallback (D11), data step (D12), `getSelfRestore` / `restoreSelfRestoreData`, the
   restore panel on the page.
 - [ ] C3 `install.sh --restore` (D9), shellcheck; `install-test.sh` `check_restore_host` (written, run if time allows).
-- [ ] C4 Docs: `docs/self-backup.md` (what is backed up, the key, the restore step by step, what the owner keeps), the guide's
+- [x] C4 Docs: `docs/self-backup.md` (what is backed up, the key, the restore step by step, what the owner keeps), the guide's
   page and `site/pages.mjs`/`sidebar.mjs`; `changelog.d/self-backup.md`; CLAUDE.md's feature paragraph.
 - [ ] C5 Gate step `self-backup` (lab): an app with a secret, a key, Back up now, then stop Caravana, purge the app's job and secret
   variable, move the data dir aside, `admin restore --latest`, start Caravana, the restore ends, the app healthy with its secret
