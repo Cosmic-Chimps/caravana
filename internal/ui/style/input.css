@@ -82,6 +82,16 @@
      baseline. The icon and the text's last word (or last characters) never part across a line. */
   .cv-ext-end { white-space: nowrap; }
   .cv-ext-end > .cv-icon { display: inline-block; margin-left: 3px; vertical-align: -1px; color: var(--color-fg-3); }
+  /* A mono host in a column that clips (cv-ext-clip, the Apps home's addresses): the clip falls
+     inside the host, never on its end or the icon ("pr-3.shop.e….com↗"). The icon and its gap take
+     exactly 2ch and the link's width is rounded down to whole characters, so the lead's ellipsis
+     meets the end with no leftover space (mono glyphs are 1ch, the ellipsis too). The step is a
+     hair over 1ch because browsers round a glyph's advance up to their layout unit (7.8047px for
+     a 7.8px ch at 13px): with 1ch exactly the last character misses by that hair. */
+  a.cv-ext-clip { display: inline-flex; max-width: 100%; max-width: round(down, 100%, calc(1ch + 1px / 32)); overflow: hidden; text-overflow: clip; }
+  a.cv-ext-clip > .cv-ext-lead { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  a.cv-ext-clip > .cv-ext-end { flex: none; }
+  a.cv-ext-clip > .cv-ext-end > .cv-icon { margin-left: calc(2ch - 12px); }
 
   /* The top bar: sticky, 52px; breadcrumbs left, the live indicator and "New app" right. */
   .cv-top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 20px; height: 52px; padding: 0 26px; background: var(--color-ink-0); border-bottom: 1px solid var(--color-line-1); }
@@ -2854,11 +2864,6 @@
   .cv-pvaddr1 { display: flex; align-items: baseline; min-width: 0; }
   .cv-pvhost { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-fg-2); text-decoration: none; }
   .cv-pvhost-live { color: var(--color-fg-1); }
-  a.cv-pvhost:hover { color: var(--color-fg-1); text-decoration: underline; }
-  /* A long address is clipped inside, never at its end or the icon. */
-  a.cv-pvhost.cv-ext { display: flex; text-overflow: clip; }
-  a.cv-pvhost .cv-ext-lead { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  a.cv-pvhost .cv-ext-end { flex: none; }
   .cv-pvmore { flex: none; color: var(--color-fg-3); white-space: pre; }
   .cv-pvmem { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-fg-3); }
   /* Three fixed slots, Open, Logs and Close…: a row without Open leaves its slot empty, so every column

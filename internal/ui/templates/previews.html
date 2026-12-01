@@ -45,7 +45,7 @@
       <span class="cv-pvstate"><span class="cv-pill cv-pill-{{.Pill.Kind}} cv-pill-quiet cv-pill-sm"><span class="cv-mark cv-mark-{{.Pill.Kind}}" aria-hidden="true"></span>{{.Pill.Word}}</span></span>
       <div class="cv-pvapps">{{range .Apps}}<a href="{{.Href}}" class="cv-pvchip">{{.Name}}</a>{{else}}<span class="cv-pvnone">no apps yet</span>{{end}}</div>
       <div class="cv-pvaddr">
-        {{if .Address}}<span class="cv-pvaddr1">{{if .OpenHref}}{{template "ext" (ext .OpenHref .Address "cv-pvhost cv-pvhost-live" .Address)}}{{else}}<span class="cv-pvhost" title="{{.Address}}">{{.Address}}</span>{{end}}{{with .More}}<span class="cv-pvmore"> +{{.}}</span>{{end}}</span>
+        {{if .Address}}<span class="cv-pvaddr1"><span class="cv-pvhost{{if .OpenHref}} cv-pvhost-live{{end}}" title="{{.Address}}">{{.Address}}</span>{{with .More}}<span class="cv-pvmore"> +{{.}}</span>{{end}}</span>
         {{else if .Apps}}<span class="cv-pvaddr1"><span class="cv-pvnone">no address</span></span>{{end}}
         <span class="cv-pvmem">{{.Memory}}{{if and .Address .Password}} · password{{end}}</span>
       </div>

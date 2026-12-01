@@ -1733,9 +1733,12 @@ address, a CI run, an advisory, a release on GitHub, the guide, a template's ups
 new tab and says so: the external-link icon at 12px, 3px after the text, in fg-3 like an underline,
 on the text's baseline, and " (opens in a new tab)" for screen readers. The icon never starts a line
 alone: it sits in one unwrapping span with the text's last word, or with a host's last few
-characters, so a long mono host still wraps (or, on Previews, clips inside) before it. Every such
-link is drawn by the `ext` partial, `{{template "ext" (ext .URL .Host "cv-domain")}}`, with
-`rel="noopener noreferrer"`, and a test fails on one drawn any other way. A link that is only an
+characters, so a long mono host still wraps before it. Where a column clips (the Apps home's
+addresses, `cv-ext-clip`) the cut falls inside the host and meets its end with no gap:
+`pr-13.bl….com↗`. A row offers one way out to a place: Previews' address is plain text beside its
+Open button. Every such link is drawn by the `ext` partial,
+`{{template "ext" (ext .URL .Host "cv-domain")}}`, with `rel="noopener noreferrer"`, and a test fails
+on one drawn any other way. A link that is only an
 icon (the Domains row's open icon) or a button that already wears the icon (Previews' Open) keeps
 its shape and says "opens in a new tab" in its label. Links inside the console open in place.
 
