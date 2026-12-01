@@ -682,9 +682,21 @@ the stream's state, and each state has its own shape and words, so none depends 
 - **Live:** the 6px healthy disc and the word "live". The disc pings once when the stream opens.
 - **Reconnecting:** the tilted warning square and "Reconnecting…". The browser retries by itself.
 - **Signed out:** the idle ring and "Signed out. Sign in again.", the second sentence a link back to
-  the page the admin was on.
+  the page the admin was on. A page rarely stays to show it: see *When the sign-in ends*.
 It sits in Data mono at 12px in Label Text; under 480px only the mark shows, with the words kept for
 screen readers. It is a polite `role="status"`.
+
+### When the sign-in ends
+A page whose sign-in ends (the stream's `ended`, or a part or an htmx form answered 401 with
+`HX-Redirect`) doesn't stay with its data on it. With nothing typed on it, it goes to the sign-in page
+at once, which comes back to it; the move replaces the page in the history, so Back doesn't return to
+the data. With something typed in a form that sends (a GET filter is not a draft), it stays, so the
+draft isn't lost: the warning panel of a stale form (`cv-panel cv-stale`) opens `<main>` with "Your
+sign-in ended." and what to do, "Sign in in a new tab" (primary, its sign-in lands on `/signed-in`,
+which says to close that tab and go back) and "Leave this page and sign in" (secondary). The panel is
+in every shell page's HTML, hidden, and gets its `role="alert"` and the new tab only when shown; everything
+else in `<main>` is hidden and inert but the forms with something typed in them. The draft lives only
+in the page, never in storage.
 
 ### Empty state
 A list with nothing in it (`cv-empty`) says what is missing in a 15px sentence, one line in Label

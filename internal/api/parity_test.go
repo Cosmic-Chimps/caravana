@@ -50,6 +50,7 @@ var consoleParity = map[string]parity{
 	"GET /login":       {why: "the sign-in form; clients use API tokens"},
 	"GET /invite":      {why: "the page of an invite link: it names who the link is for and asks for a password; the link's token is its credential, and the API reads nothing of it"},
 	"GET /favicon.ico": {why: "the browser tab's icon, asked for at the root"},
+	"GET /signed-in":   {why: "says a sign-in made in a new tab worked, so the page left behind with something typed on it can go on; clients use API tokens"},
 	"GET /apps/new":    {ops: []string{"listProjects", "listTemplates"}}, // a blank form, with the places the app can go in; the template tab lists the catalog (feature 035)
 	"GET /account":     {why: "a redirect to /settings"},
 	"GET /static/":     {why: "the console's own stylesheet, scripts and fonts"},

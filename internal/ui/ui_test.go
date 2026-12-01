@@ -434,6 +434,25 @@ func TestSessionExpiry(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther || location(t, resp) != "/login?expired=1" {
 		t.Errorf("a POST with an idle session = %d to %q, want 303 to /login?expired=1", resp.StatusCode, location(t, resp))
 	}
+
+	// The same post sent by htmx gets the part's answer: htmx would follow a 303 itself and swap the
+	// sign-in page into the form's region. console.js takes the 401 with HX-Redirect as the sign-in's
+	// end (task 8d67); the address comes back to the page the form is on.
+	resp, body = e.do(t, request{method: http.MethodPost, path: "/settings/password", cookies: []*http.Cookie{c},
+		form:    url.Values{"current": {"x"}, "new": {"y"}},
+		headers: map[string]string{"HX-Request": "true", "HX-Current-URL": e.URL + "/settings?tab=account"}})
+	if want := "/login?next=%2Fsettings%3Ftab%3Daccount&expired=1"; resp.StatusCode != http.StatusUnauthorized ||
+		body != "" || resp.Header.Get("HX-Redirect") != want || resp.Header.Get("Location") != "" {
+		t.Errorf("an htmx POST with an idle session = %d %q, HX-Redirect %q, Location %q; want 401, empty, %q",
+			resp.StatusCode, body, resp.Header.Get("HX-Redirect"), resp.Header.Get("Location"), want)
+	}
+
+	// A sign-in made in a new tab for that page lands here.
+	c = e.signIn(t, nil)
+	resp, body = e.do(t, request{path: "/signed-in", cookies: []*http.Cookie{c}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "signed in again") {
+		t.Errorf("GET /signed-in = %d, want 200 saying the sign-in worked:\n%s", resp.StatusCode, body)
+	}
 }
 
 func TestSignOut(t *testing.T) {

@@ -130,6 +130,9 @@
         if (message.type === "exit") {
           finished = true;
           setStatus(exitText(message));
+          if (message.reason === "error") {
+            signedOutIfSo();
+          }
         }
         return;
       }
@@ -145,17 +148,25 @@
         return;
       }
       setStatus("Couldn't connect: the copy may have stopped, the app may be stopped, or five terminals are already open");
-      // A browser hides why a handshake failed. The same address as a plain GET
-      // opens nothing (no upgrade) but answers 401 when the session is the
-      // reason, which the words above would not say.
-      fetch(socketPath, { credentials: "same-origin", cache: "no-store" }).then(function (res) {
-        if (res.status === 401 && current === null && finished) {
-          setStatus("Couldn't connect: your session isn't valid here. Sign in again, then open the terminal.");
-        }
-      }).catch(function () {});
+      // The session may be the reason, which the words above would not say.
+      signedOutIfSo();
     };
     // An error is always followed by a close, which says it.
     socket.onerror = function () {};
+  }
+
+  // A shell closed with reason "error" or a socket that never opened may be the
+  // sign-in ending. A browser hides why, but the same address as a plain GET
+  // opens nothing (no upgrade) and answers 401 when the session is the reason.
+  // Then the console's script takes over (console.js, "When the sign-in ends"):
+  // the page goes to the sign-in page, which brings it back here.
+  function signedOutIfSo() {
+    fetch(socketPath, { credentials: "same-origin", cache: "no-store" }).then(function (res) {
+      if (res.status === 401) {
+        setStatus("Your sign-in ended.");
+        document.dispatchEvent(new CustomEvent("caravana:signed-out"));
+      }
+    }).catch(function () {});
   }
 
   // Keystrokes and pastes go to the shell as they are.

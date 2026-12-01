@@ -153,12 +153,12 @@ func TestRequirePart(t *testing.T) {
 
 	t.Run("without a session: 401, an empty body, and the page to come back to", func(t *testing.T) {
 		for name, tc := range map[string]struct{ current, want string }{
-			"a page":               {"https://caravana.example.com/apps/whoami/deployments", "/login?next=%2Fapps%2Fwhoami%2Fdeployments"},
-			"its query is dropped": {"http://127.0.0.1:7070/apps/blog?x=1", "/login?next=%2Fapps%2Fblog"},
-			"no header":            {"", "/login"},
-			"not a URL":            {"%%", "/login"},
-			"the API":              {"http://example.com/v1/apps", "/login"},
-			"the sign-in page":     {"http://example.com/login", "/login"},
+			"a page":            {"https://caravana.example.com/apps/whoami/deployments", "/login?next=%2Fapps%2Fwhoami%2Fdeployments"},
+			"its query is kept": {"http://127.0.0.1:7070/logs?project=shop&q=a+b", "/login?next=%2Flogs%3Fproject%3Dshop%26q%3Da%2Bb"},
+			"no header":         {"", "/login"},
+			"not a URL":         {"%%", "/login"},
+			"the API":           {"http://example.com/v1/apps", "/login"},
+			"the sign-in page":  {"http://example.com/login", "/login"},
 		} {
 			rec := call(nil, tc.current)
 			if rec.Code != http.StatusUnauthorized || rec.Body.Len() != 0 || rec.Header().Get("HX-Redirect") != tc.want {
@@ -167,6 +167,9 @@ func TestRequirePart(t *testing.T) {
 		}
 	})
 
+	// console.js knows this answer (task 8d67): a 401 with HX-Redirect means the sign-in ended, and
+	// it leaves the page for HX-Redirect or, with something typed on it, keeps it. Nothing else answers
+	// a 401 with that header.
 	t.Run("an ended session says so on the sign-in page", func(t *testing.T) {
 		e.Clock.Advance(13 * time.Hour) // idle for more than 12 hours
 		rec := call(c, "http://example.com/apps")

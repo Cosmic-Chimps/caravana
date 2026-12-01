@@ -146,6 +146,7 @@ func (s *server) routeTable() []route {
 	return []route{
 		{"GET", "/{$}", s.home},
 		{"GET", "/login", s.showLogin},
+		{"GET", "/signed-in", s.requireSession(s.signedInAgain)},
 		{"POST", "/login", s.protected(s.signIn)},
 		{"POST", "/logout", s.protected(s.signOut)},
 		{"POST", "/login/passkey/options", s.protected(s.loginPasskeyOptions)},
@@ -773,6 +774,8 @@ type sessionHandler func(w http.ResponseWriter, r *http.Request, session string)
 
 // requireSession runs next for a signed-in person whose role allows the route (access.go), and
 // otherwise sends the browser to /login, remembering where it was going (FR-011), or answers 403.
+// A request htmx made (a form it posts, a link it follows) gets the part's answer instead: a redirect
+// would be followed by htmx itself and the sign-in page swapped into the form's region.
 func (s *server) requireSession(next sessionHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		value, who, state, err := s.current(r)
@@ -781,20 +784,17 @@ func (s *server) requireSession(next sessionHandler) http.HandlerFunc {
 			return
 		}
 		if state != validSession {
+			if r.Header.Get("HX-Request") == "true" {
+				signedOutPart(w, r, state)
+				return
+			}
 			// Only a page is worth coming back to: after a form post, the
 			// browser would GET the form's URL, which isn't a page.
-			var params []string
+			here := ""
 			if r.Method == http.MethodGet || r.Method == http.MethodHead {
-				params = append(params, "next="+url.QueryEscape(r.URL.RequestURI()))
+				here = r.URL.RequestURI()
 			}
-			if state == endedSession {
-				params = append(params, "expired=1")
-			}
-			to := "/login"
-			if len(params) > 0 {
-				to += "?" + strings.Join(params, "&")
-			}
-			http.Redirect(w, r, to, http.StatusSeeOther)
+			http.Redirect(w, r, signInAgain(here, state), http.StatusSeeOther)
 			return
 		}
 		r = r.WithContext(service.WithPrincipal(r.Context(), who))
@@ -810,10 +810,36 @@ func (s *server) requireSession(next sessionHandler) http.HandlerFunc {
 	}
 }
 
+// signInAgain is the address of the sign-in page that comes back to here (a path and its query, or
+// "" for nowhere) and says the session ended when it did.
+func signInAgain(here string, state sessionState) string {
+	var params []string
+	if here = safeNext(here); here != "" {
+		params = append(params, "next="+url.QueryEscape(here))
+	}
+	if state == endedSession {
+		params = append(params, "expired=1")
+	}
+	if len(params) == 0 {
+		return "/login"
+	}
+	return "/login?" + strings.Join(params, "&")
+}
+
+// signedOutPart is the answer to an htmx request without a valid session: 401 with an empty body and
+// an HX-Redirect header to the sign-in page, which comes back to the page the request came from
+// (HX-Current-URL). console.js knows this answer: it treats it as the end of the sign-in, like the
+// live stream's "ended", and keeps a page with something typed on it instead of leaving it. Without
+// the script's say, htmx itself follows HX-Redirect.
+func signedOutPart(w http.ResponseWriter, r *http.Request, state sessionState) {
+	w.Header().Set("HX-Redirect", signInAgain(currentPath(r), state))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusUnauthorized)
+}
+
 // requirePart is requireSession for the fragments htmx fetches into a page.
 // Redirecting would swap the sign-in page into a region, so a part answers
-// 401 with an empty body and an HX-Redirect header, which makes htmx send the
-// whole browser to /login, remembering the page it was on (HX-Current-URL).
+// signedOutPart's 401.
 func (s *server) requirePart(next sessionHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		value, who, state, err := s.current(r)
@@ -823,20 +849,7 @@ func (s *server) requirePart(next sessionHandler) http.HandlerFunc {
 			return
 		}
 		if state != validSession {
-			var params []string
-			if here := currentPath(r); here != "" {
-				params = append(params, "next="+url.QueryEscape(here))
-			}
-			if state == endedSession {
-				params = append(params, "expired=1")
-			}
-			to := "/login"
-			if len(params) > 0 {
-				to += "?" + strings.Join(params, "&")
-			}
-			w.Header().Set("HX-Redirect", to)
-			w.Header().Set("Cache-Control", "no-store")
-			w.WriteHeader(http.StatusUnauthorized)
+			signedOutPart(w, r, state)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
@@ -853,14 +866,22 @@ func (s *server) requirePart(next sessionHandler) http.HandlerFunc {
 	}
 }
 
-// currentPath is the path of the page an htmx request came from (the
-// HX-Current-URL header), if it is one the admin may be sent back to.
+// currentPath is the page an htmx request came from (the HX-Current-URL
+// header), path and query, if it is one the person may be sent back to.
 func currentPath(r *http.Request) string {
 	u, err := url.Parse(r.Header.Get("HX-Current-URL"))
 	if err != nil || u.Path == "" {
 		return ""
 	}
-	return safeNext(u.Path)
+	return safeNext(u.RequestURI())
+}
+
+// signedInAgain answers GET /signed-in, where the sign-in a page opened in a new tab lands when
+// that page's own sign-in ended with something typed on it (console.js): the person goes back to
+// the first tab, whose form now posts with the new session.
+func (s *server) signedInAgain(w http.ResponseWriter, r *http.Request, _ string) {
+	s.message(w, r, http.StatusOK, "Signed in", "You're signed in again.",
+		"You can close this tab and go back to the page you were on: what you typed there is still there.")
 }
 
 // home answers GET /: a signed-in admin lands on the apps, anyone else signs

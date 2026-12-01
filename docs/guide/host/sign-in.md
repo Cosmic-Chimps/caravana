@@ -25,6 +25,7 @@ Open the console's address, enter **Email** and **Password**, and choose **Sign 
 
 - A session ends after **12 hours without use**, and no session lasts longer than **7 days**.
 - Changing your password in **Settings › Account** signs your other browsers out.
+- When a session ends while a console page is open, the page goes to the sign-in page, which brings you back to it afterwards. A page with something typed in a form stays instead: the rest of the page is hidden, and **Sign in in a new tab** lets you sign in without leaving it, so you can send the form once you're signed in.
 - Wrong passwords are limited per address: **5 failures in 15 minutes** lock further sign-ins from that address for 15 minutes ("Too many failed sign-ins from this address. Try again in N minutes."). An IPv6 address counts as its whole `/64`. The count is by the address Caravana sees. Behind a proxy it believes `X-Forwarded-For` only from the proxies in `CARAVANA_TRUSTED_PROXIES`; the installer sets `127.0.0.1,::1`.
 - A request that changes something, made with a session cookie from another site's page, is refused (`cross_origin`). This protects the console from other sites; there is nothing for you to do.
 

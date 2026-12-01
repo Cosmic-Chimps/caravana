@@ -363,6 +363,7 @@ var consoleAccess = map[string]accessRule{
 	"GET /settings":                          signedIn(),
 	"GET /settings/tokens":                   signedIn(),
 	"GET /settings/appearance":               signedIn(),
+	"GET /signed-in":                         signedIn(),
 	"GET /settings/sign-in":                  signedIn(),
 	"POST /settings/sign-in":                 signedIn(),
 	"POST /settings/sign-in/verify/options":  signedIn(),

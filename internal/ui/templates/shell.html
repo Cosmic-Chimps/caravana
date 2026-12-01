@@ -110,6 +110,20 @@
       {{if .Shell.NewApp}}<a href="/apps/new" class="cv-btn cv-btn-primary cv-btn-sm cv-top-new">{{icon "plus" 14}}New app</a>{{end}}
     </header>
     <main id="main" class="cv-page{{block "page-class" .}}{{end}}">
+      {{/* Shown by console.js when the sign-in ends while something typed on the page would be lost by
+           leaving it: everything else in main is hidden (and inert) but the form being filled in. A
+           page with nothing typed goes to the sign-in page instead, and without script there is no
+           live stream to end. The script also gives it its role="alert", opens the first link in a new
+           tab and points the second at this page, when it shows it: a page never holds an alert, or a
+           link to a new tab, it isn't showing. */}}
+      <div class="cv-panel cv-stale" data-signed-out hidden>
+        <p class="cv-stale-title"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span>Your sign-in ended.</span></p>
+        <p>Sign in again to go on; what you typed here stays until you leave this page. Once you're signed in, send the form below again.</p>
+        <div class="cv-actions">
+          <a href="/login?next=%2Fsigned-in&amp;expired=1" class="cv-btn cv-btn-primary" data-signed-out-new-tab>Sign in in a new tab</a>
+          <a href="/login?expired=1" class="cv-btn cv-btn-secondary" data-signed-out-leave>Leave this page and sign in</a>
+        </div>
+      </div>
       {{template "content" .}}
     </main>
   </div>

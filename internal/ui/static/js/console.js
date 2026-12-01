@@ -5,6 +5,7 @@
 // HTML can't:
 //
 //   - tell the live indicator what the page's event stream is doing,
+//   - leave a page whose sign-in ended, or keep what was typed on it,
 //   - let htmx show a form the server refused (422, 502),
 //   - copy a value to the clipboard,
 //   - keep a live region's open rows open when it is drawn again,
@@ -70,7 +71,152 @@
 
   document.addEventListener("htmx:sseClose", function (event) {
     if (event.detail && event.detail.type === "message") {
-      setLive("signed-out", "Signed out. ", "Sign in again.");
+      signedOut();
+    }
+  });
+
+  // ---- When the sign-in ends ------------------------------------------------
+  //
+  // The sign-in can end while a page is open: signed out in another tab, the
+  // person removed, the 12-hour idle or 7-day limit. Three things say so: the
+  // stream's `ended` (above), a part or an htmx form answered 401 with an
+  // HX-Redirect to the sign-in page (in case the stream was down when it
+  // ended), and the terminal page's script, which sends the event
+  // "caravana:signed-out" when its shell was closed for that reason.
+  //
+  // A page with nothing typed on it goes to the sign-in page, which comes back
+  // here afterwards. location.replace leaves no history entry, so Back doesn't
+  // return to the data the page drew. A page with something typed stays, so
+  // the draft isn't lost: the panel [data-signed-out] says what happened, and
+  // everything else in <main> is hidden and made inert, but the forms with
+  // something typed in them. The draft lives only in the page: nothing of it
+  // is written anywhere.
+  let ended = false;
+
+  function here() {
+    return location.pathname + location.search;
+  }
+
+  function signInAddress(next) {
+    return "/login?next=" + encodeURIComponent(next) + "&expired=1";
+  }
+
+  // changed says whether a field holds something other than what the page
+  // drew. The default* properties are what the HTML said.
+  function changed(field) {
+    if (field.disabled || !field.name || field.matches("[data-confirm-name]")) {
+      return false;
+    }
+    switch (field.type) {
+      case "hidden":
+      case "submit":
+      case "button":
+      case "reset":
+      case "image":
+        return false;
+      case "checkbox":
+      case "radio":
+        return field.checked !== field.defaultChecked;
+      case "file":
+        return Boolean(field.files && field.files.length > 0);
+    }
+    if (field.tagName === "SELECT") {
+      const options = Array.from(field.options);
+      if (field.multiple) {
+        return options.some(function (o) {
+          return o.selected !== o.defaultSelected;
+        });
+      }
+      // A select whose HTML marks no option shows its first one.
+      let drawn = options.findIndex(function (o) {
+        return o.defaultSelected;
+      });
+      if (drawn < 0 && options.length > 0) {
+        drawn = 0;
+      }
+      return field.selectedIndex !== drawn;
+    }
+    return "defaultValue" in field && field.value !== field.defaultValue;
+  }
+
+  // drafts are the forms of <main> that send something (a GET form is a
+  // filter, not a draft) and have a field changed since the page drew them.
+  function drafts(main) {
+    return Array.from(main.querySelectorAll("form")).filter(function (form) {
+      const sends = form.method === "post" || ["hx-post", "hx-put", "hx-patch", "hx-delete"].some(function (a) {
+        return form.hasAttribute(a);
+      });
+      return sends && Array.from(form.elements).some(changed);
+    });
+  }
+
+  // hideAllBut hides and makes inert every element of root but the kept
+  // ones and the elements that hold them, walking down only where something
+  // is kept.
+  function hideAllBut(root, kept) {
+    const holds = new Set();
+    kept.forEach(function (element) {
+      for (let node = element.parentElement; node && node !== root; node = node.parentElement) {
+        holds.add(node);
+      }
+    });
+    (function walk(parent) {
+      Array.from(parent.children).forEach(function (child) {
+        if (kept.indexOf(child) >= 0) {
+          return;
+        }
+        if (holds.has(child)) {
+          walk(child);
+          return;
+        }
+        child.inert = true;
+        child.hidden = true;
+      });
+    })(root);
+  }
+
+  function signedOut() {
+    if (ended) {
+      return;
+    }
+    ended = true;
+    setLive("signed-out", "Signed out. ", "Sign in again.");
+    const main = document.getElementById("main");
+    const panel = main && main.querySelector("[data-signed-out]");
+    const typed = main ? drafts(main) : [];
+    if (!panel || typed.length === 0) {
+      location.replace(signInAddress(here()));
+      return;
+    }
+    // A field may belong to a form without sitting inside it (form="id");
+    // it stays in view with its label.
+    const kept = typed.concat([panel]);
+    typed.forEach(function (form) {
+      Array.from(form.elements).forEach(function (field) {
+        if (!form.contains(field)) {
+          kept.push(field.closest("label") || field);
+        }
+      });
+    });
+    hideAllBut(main, kept);
+    panel.querySelector("[data-signed-out-leave]").href = signInAddress(here());
+    const newTab = panel.querySelector("[data-signed-out-new-tab]");
+    newTab.target = "_blank";
+    newTab.rel = "noopener";
+    panel.setAttribute("role", "alert");
+    panel.hidden = false;
+    panel.scrollIntoView({ block: "start" });
+  }
+
+  document.addEventListener("caravana:signed-out", signedOut);
+
+  // htmx follows HX-Redirect by itself, which would lose a draft. The 401 the
+  // server sends with it means the sign-in ended: take it over here.
+  document.addEventListener("htmx:beforeOnLoad", function (event) {
+    const xhr = event.detail.xhr;
+    if (xhr && xhr.status === 401 && xhr.getResponseHeader("HX-Redirect")) {
+      event.preventDefault();
+      signedOut();
     }
   });
 

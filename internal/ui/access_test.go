@@ -204,7 +204,7 @@ func requestsFor(key string) []walkRequest {
 		path == "/parts/attention", key == "GET /projects", key == "GET /projects/{project}", strings.HasPrefix(path, "/parts/projects/"),
 		path == "/previews", path == "/parts/previews", key == "GET /schedules", path == "/parts/schedules", key == "GET /domains",
 		path == "/parts/domains", path == "/parts/domains/add-service", path == "/apps/new", key == "GET /apps/new/template/{name}",
-		path == "/templates/{name}/logo.svg", strings.HasPrefix(path, "/schedules/{id}"):
+		path == "/templates/{name}/logo.svg", strings.HasPrefix(path, "/schedules/{id}"), key == "GET /signed-in":
 		return only(false)
 	}
 

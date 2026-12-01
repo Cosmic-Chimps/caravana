@@ -6,8 +6,9 @@ package main
 // to read what the console shows. They run in TestLab before the gate steps
 // and alone in TestConsoleLab; both are opt-in (CARAVANA_LAB=1).
 //
-// A browser also runs JavaScript, which these steps don't. That part is
-// checked by hand with specs/007-htmx-ui-v1/quickstart.md.
+// A browser also runs JavaScript, which these steps don't, but for
+// console-signed-out-page, which drives a headless Chrome (lab_chrome_test.go).
+// The rest of that part is checked by hand with specs/007-htmx-ui-v1/quickstart.md.
 
 import (
 	"bufio"
@@ -61,6 +62,8 @@ type console struct {
 	events chan string     // names of the events on the live stream
 	prev   string          // the deployment before the one a step is waiting for
 	ctx    context.Context // lives as long as runConsole's test, not one step: the stream outlives the step that opens it
+	// email and password sign in again, for a step that needs sessions of its own to end.
+	email, password string
 }
 
 // runConsole runs the steps in order and stops at the first failure.
@@ -72,7 +75,9 @@ func runConsole(t *testing.T, target gateTarget, email, password string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel) // t is runConsole's, so this runs after the last step
 	c := &console{
-		ctx: ctx,
+		ctx:      ctx,
+		email:    email,
+		password: password,
 		// run names this lab run in the secrets the steps make up (the volumes
 		// step's bucket key, for one), as the gate's own does.
 		g: &gate{target: target, run: strconv.FormatInt(time.Now().UnixNano(), 36)},
@@ -88,6 +93,7 @@ func runConsole(t *testing.T, target gateTarget, email, password string) {
 		run  func(t *testing.T)
 	}{
 		{"console-sign-in", func(t *testing.T) { c.signIn(t, email, password) }},
+		{"console-signed-out-page", c.signedOutPage},
 		{"console-clean", c.g.clean},
 		{"console-create", c.create},
 		{"console-healthy", c.healthy},
