@@ -560,3 +560,113 @@ func freeBytes(dir string) (int64, bool) {
 	}
 	return int64(st.Bavail) * int64(st.Bsize), true
 }
+
+// DirState is what a data folder holds, read without changing anything: `caravana admin restore` looks
+// before it writes.
+type DirState struct {
+	// Database says caravana.db exists there.
+	Database bool
+	// Apps and People are how many it holds (0 when it has none, or no tables yet).
+	Apps, People int
+	// InUse says another process holds the folder's lock: a running Caravana.
+	InUse bool
+}
+
+// InspectDir reports what dataDir holds. It opens the database read-only and applies no migration, and it
+// only tries the folder's lock: nothing in the folder changes. A folder that doesn't exist is empty.
+func InspectDir(ctx context.Context, dataDir string) (DirState, error) {
+	var st DirState
+	if lock, err := os.OpenFile(filepath.Join(dataDir, lockFile), os.O_RDWR, 0); err == nil {
+		defer lock.Close()
+		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			if errors.Is(err, syscall.EWOULDBLOCK) {
+				st.InUse = true
+			} else {
+				return st, fmt.Errorf("check the lock of %q: %w", dataDir, err)
+			}
+		} else {
+			_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+		}
+	}
+	path := filepath.Join(dataDir, dbFile)
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return st, nil
+	}
+	if err != nil {
+		return st, fmt.Errorf("check %q: %w", path, err)
+	}
+	st.Database = true
+	if info.Size() == 0 {
+		return st, nil
+	}
+	db, err := sql.Open("sqlite", "file:"+dsnPath(path)+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return st, fmt.Errorf("check %q: %w", path, err)
+	}
+	defer db.Close()
+	for _, c := range []struct {
+		table string
+		into  *int
+	}{{"apps", &st.Apps}, {"people", &st.People}} {
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM `+c.table).Scan(c.into); err != nil {
+			if strings.Contains(err.Error(), "no such table") {
+				continue
+			}
+			return st, fmt.Errorf("check %q: %w", path, err)
+		}
+	}
+	return st, nil
+}
+
+// RestorePrepared is what PrepareRestore changed in the database it was given.
+type RestorePrepared struct {
+	// Apps and People are how many the database holds.
+	Apps, People int
+	// FailedDeployments are the deployments that were pending or running when the backup was copied.
+	FailedDeployments int
+}
+
+// PrepareRestore makes a database copied out of a backup ready to be Caravana's own, in one transaction (plan
+// D8): every deployment still pending or running is failed with reason (Caravana started it, the server it
+// ran on is gone, and resume must not follow it), every backup run of Caravana's own left running is deleted
+// (the copy was made while its own run was running, and Start would settle it as a failed backup), and the
+// restore is recorded as pending.
+func (s *Store) PrepareRestore(ctx context.Context, r SelfRestore, reason string) (RestorePrepared, error) {
+	var out RestorePrepared
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return out, fmt.Errorf("prepare the restore: %w", err)
+	}
+	defer tx.Rollback()
+	now := formatTime(s.now())
+	res, err := tx.ExecContext(ctx, `UPDATE deployments SET status = 'failed', error = ?, updated_at = ? WHERE status IN ('pending', 'running')`, reason, now)
+	if err != nil {
+		return out, fmt.Errorf("prepare the restore: fail the unfinished deployments: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return out, err
+	}
+	out.FailedDeployments = int(n)
+	if _, err := tx.ExecContext(ctx, `DELETE FROM self_backups WHERE status = 'running'`); err != nil {
+		return out, fmt.Errorf("prepare the restore: drop the backup left running: %w", err)
+	}
+	if r.Status == "" {
+		r.Status = SelfRestorePending
+	}
+	if r.RestoredAt.IsZero() {
+		r.RestoredAt = s.now()
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO self_restores (`+selfRestoreColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, r.Status, r.Object, formatTime(r.BackupCreatedAt), r.BackupVersion, formatTime(r.RestoredAt), nullIfZero(r.EndedAt)); err != nil {
+		return out, fmt.Errorf("prepare the restore: record it: %w", err)
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM apps), (SELECT count(*) FROM people)`).Scan(&out.Apps, &out.People); err != nil {
+		return out, fmt.Errorf("prepare the restore: count: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return out, fmt.Errorf("prepare the restore: %w", err)
+	}
+	return out, nil
+}

@@ -25,7 +25,7 @@ Decisions are in `plan.md` (D1–D16). Commit at the end of each phase, on the b
 
 ## Phase C: restore
 
-- [ ] C1 `caravana admin restore` (D8) with `--list`, `--latest`, `--object`, `--replace`; tests with `s3test` and `deploytest`.
+- [x] C1 `caravana admin restore` (D8) with `--list`, `--latest`, `--object`, `--replace`; tests with `s3test` and `deploytest`.
 - [ ] C2 `service/selfrestore.go` (D10), `StartApp` fallback (D11), data step (D12), `getSelfRestore` / `restoreSelfRestoreData`, the
   restore panel on the page.
 - [ ] C3 `install.sh --restore` (D9), shellcheck; `install-test.sh` `check_restore_host` (written, run if time allows).

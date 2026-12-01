@@ -53,13 +53,8 @@ func (d *Deployer) ExportVariables(ctx context.Context, keep func(path string) b
 // nothing, when a path isn't one a backup keeps (a backup that names Traefik's or the cluster's variables
 // is not one of ours) or has no items (Nomad refuses such a variable). It returns how many it wrote.
 func (d *Deployer) ImportVariables(ctx context.Context, vars []selfbackup.Variable) (int, error) {
-	for _, v := range vars {
-		if !selfbackup.Keep(v.Path) {
-			return 0, fmt.Errorf("import variables: %q is not a variable a backup of Caravana keeps", v.Path)
-		}
-		if len(v.Items) == 0 {
-			return 0, fmt.Errorf("import variables: %q has no items", v.Path)
-		}
+	if err := selfbackup.CheckVariables(vars); err != nil {
+		return 0, fmt.Errorf("import variables: %w", err)
 	}
 	n := 0
 	for _, v := range vars {

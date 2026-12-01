@@ -224,3 +224,23 @@ add the zone), automatic data restores, a second destination for Caravana's own 
 - **Parity.** `GET /ops/self-backup/key` has no API twin (it only asks for confirmation), so its parity entry is a reason; the post's twin is
   `createRecoveryKey`. No route needed `consoleOnly`.
 
+
+### Phase C
+
+- **C1: where the restore lives.** `service.RestoreFromBackup` (`service/selfrestorecmd.go`, a free function like `AdoptFirstServer`: it runs
+  with no `Service`) does D8; `cmd/caravana/restore.go` only reads flags and secrets and prints. It runs in the order D8 gives, with the two
+  rules of the Phase A/B review made code: **nothing is written to Nomad and nothing moved into the data folder until `selfbackup.Read` has
+  returned nil** (the database goes to `restore-*` inside the data folder, the variables stay in memory, the temporary folder is removed
+  whatever happens), and `store.PrepareRestore` deletes the `running` `self_backups` row the copy was made during, fails `pending` and `running`
+  deployments (`interrupted: Caravana was restored from a backup`) and inserts the `pending` `self_restores` row, in one transaction.
+- **"In use" is two checks.** The command probes `CARAVANA_LISTEN` (D8), and `store.InspectDir` also tries the data folder's `caravana.lock`
+  (a running Caravana holds it, whatever its listen address is). `InspectDir` opens the database read-only and runs no migration, so looking
+  changes nothing. A store with no apps and no people is overwritten without `--replace`; with data it is kept beside the new one as
+  `caravana.db.replaced-<unix>` (with its `-wal` and `-shm`), an addition to D8, which only said "unless `--replace`".
+- **`--object`** must read as a backup's key under the given `--prefix` (`selfbackup.ParseObjectKey`), checked before any request; `--list`
+  marks an object whose first bytes aren't a header as unreadable instead of failing. `--replace` with `--list` is a usage error.
+- **Order of the last two steps.** Variables go to Nomad first, then the database moves into place (D8's order). A failure while writing
+  variables says how many were written and that running the restore again replaces them; the data folder is untouched at that point.
+- **`selfbackup.CheckVariables`** is the one rule (a path `Keep` keeps, items present) that `deploy.ImportVariables` and the restore both
+  apply, so a bad backup is refused before the database is even opened.
+- **Exit codes**: 0 done, 1 failed, 2 usage, 3 a state the restore refuses (in use, data folder not empty, no backups, store too new).
