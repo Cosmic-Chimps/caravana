@@ -100,7 +100,7 @@ here are Cloudflare's (*as of writing, not checked live*).
   `http://<domain>/.well-known/acme-challenge/` to https (Always Use HTTPS, or a redirect rule): Let's Encrypt
   (or your own issuer) checks that address, and Traefik answers it on port 80 only. Renewals take the same path.
   If both are already so, the first order may have failed before DNS pointed here, and it isn't tried again on
-  its own: remove the domain and add it back.
+  its own: remove the domain and add it back (each is a deploy).
 - **Upload a Cloudflare origin certificate** that covers the domain in **Settings › Certificates**, then set the
   SSL/TLS mode to Full (strict). It lasts for years and needs no issuer, as long as the proxy stays on. The row
   is then **live · HTTPS**, and its certificate says "uploaded:".
