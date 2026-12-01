@@ -25,6 +25,14 @@
 #   --insecure             don't check the console's certificate (it uses Traefik's own: --acme none)
 #   --address IP           the address other servers reach this one at; default: the public IP on
 #                          the first server, the address the console sees on a joined one
+#   --restore latest|OBJECT  restore Caravana's own backup on this new first server instead of making a
+#                          new admin: its database and variables (see docs/self-backup.md). latest is the
+#                          newest backup, OBJECT a key `caravana admin restore --list` prints
+#   --restore-endpoint URL, --restore-bucket NAME, --restore-access-key-id ID, --restore-region NAME,
+#   --restore-prefix PATH  where that backup is: the old server's default backup destination
+#                          (endpoint, bucket and access key ID are required)
+#                          The destination's secret key and the recovery key are asked on the terminal, or
+#                          read from CARAVANA_RESTORE_SECRET_KEY and CARAVANA_RECOVERY_KEY: never an option.
 #   --from DIR             use this release's files from DIR instead of downloading them
 #   --leave                take a joined server out of the cluster (remove it in the console too)
 #   --uninstall [--purge]  remove Caravana from the first server, keep Nomad, Traefik and every app
@@ -123,9 +131,10 @@ newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail 
 
 email="" domain="" acme="" acme_email="" from="" uninstall=0 purge=0
 first_flag=0 join_token="" url="" address="" insecure="" leave=0
+restore="" restore_endpoint="" restore_region="" restore_bucket="" restore_prefix="" restore_key_id=""
 while [ $# -gt 0 ]; do
   case "$1" in
-  --email | --domain | --acme | --acme-email | --from | --join | --url | --address)
+  --email | --domain | --acme | --acme-email | --from | --join | --url | --address | --restore | --restore-endpoint | --restore-region | --restore-bucket | --restore-prefix | --restore-access-key-id)
     [ $# -ge 2 ] || refuse "$1 needs a value"
     case "$1" in
     --email) email="$2" ;;
@@ -136,6 +145,12 @@ while [ $# -gt 0 ]; do
     --join) join_token="$2" ;;
     --url) url="$2" ;;
     --address) address="$2" ;;
+    --restore) restore="$2" ;;
+    --restore-endpoint) restore_endpoint="$2" ;;
+    --restore-region) restore_region="$2" ;;
+    --restore-bucket) restore_bucket="$2" ;;
+    --restore-prefix) restore_prefix="$2" ;;
+    --restore-access-key-id) restore_key_id="$2" ;;
     esac
     shift 2
     ;;
@@ -145,11 +160,14 @@ while [ $# -gt 0 ]; do
   --uninstall) uninstall=1 && shift ;;
   --purge) purge=1 && shift ;;
   -h | --help)
-    sed -n '2,32p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//' || true
+    sed -n '2,41p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//' || true
     exit 0
     ;;
   # A join token must never come back in a message: a stray one is named by its shape.
   cvjn_*) refuse "unexpected argument (it looks like a join token: give it as --join TOKEN)" ;;
+  # The secrets of a restore are never options: one given as an argument would be in the shell's history and
+  # the process list.
+  cvrk_*) refuse "unexpected argument (it looks like a recovery key: it is never an option; set CARAVANA_RECOVERY_KEY or type it when asked)" ;;
   *) refuse "unknown option $1 (see --help)" ;;
   esac
 done
@@ -178,6 +196,12 @@ if [ "$leave" = 0 ] && [ "$uninstall" = 0 ] && [ -n "$recorded_role" ] && [ "$ro
 fi
 if [ "$uninstall" = 1 ] && [ "$recorded_role" = join ]; then
   refuse "this server joined a cluster: --uninstall removes Caravana from the first server. Use --leave to take this one out"
+fi
+# A restore is the first server's, and is only for a server that has nothing yet.
+if [ -n "$restore$restore_endpoint$restore_region$restore_bucket$restore_prefix$restore_key_id" ]; then
+  [ -n "$restore" ] || refuse "--restore-endpoint, --restore-region, --restore-bucket, --restore-prefix and --restore-access-key-id go with --restore"
+  [ "$role" = first ] && [ "$leave" = 0 ] && [ "$uninstall" = 0 ] ||
+    refuse "--restore is for the first server of a new installation: it can't go with --join, --leave or --uninstall"
 fi
 # Each role has its own options: a wrong one is a mistake, not something to ignore.
 if [ "$role" = join ]; then
@@ -392,6 +416,8 @@ preflight_first() {
       refuse "--domain is not a host name (labels of letters, digits and dashes, no dash at either end, at least one dot, at most 253 characters)"
   fi
 
+  [ -z "$restore" ] || preflight_restore
+
   local port holder
   for port in 80 443; do
     holder="$(ss -ltnpH "sport = :$port" 2>/dev/null | head -1)"
@@ -418,6 +444,46 @@ preflight_first() {
     [ "$resolved" = "$public_ip" ] ||
       refuse "$domain resolves to ${resolved:-nothing}, not this machine ($public_ip); Let's Encrypt can't issue its certificate until it does"
   fi
+}
+
+# preflight_restore: --restore is for a server that doesn't run Caravana yet, with the destination's address
+# in plain words and both secrets in hand. The secrets are asked now, before anything changes, so a typo costs
+# a second and not a whole install; they are kept in shell variables that are never exported, and reach the
+# restore command through its own environment only.
+restore_secret="" recovery_key=""
+preflight_restore() {
+  [ -z "$(installed_version)" ] ||
+    refuse "Caravana already runs on this server: --restore is for a new one. To restore onto this one, stop Caravana and run: sudo caravana admin restore --latest --replace ... (see docs/self-backup.md)"
+  [ -n "$restore_endpoint" ] || refuse "--restore needs --restore-endpoint (the backup destination's S3 address, https://s3.example.com)"
+  [ -n "$restore_bucket" ] || refuse "--restore needs --restore-bucket"
+  [ -n "$restore_key_id" ] || refuse "--restore needs --restore-access-key-id"
+  [[ "$restore_endpoint" =~ ^https?://[A-Za-z0-9._:/@-]+$ ]] || refuse "--restore-endpoint is not an address: https://NAME[:PORT], with letters, digits and . _ : / @ - only"
+  [[ "$restore_bucket" =~ ^[A-Za-z0-9._-]{3,63}$ ]] || refuse "--restore-bucket is not a bucket name (3 to 63 letters, digits, . _ -)"
+  [[ "$restore_region" =~ ^[A-Za-z0-9._-]*$ ]] || refuse "--restore-region is not a region name"
+  [[ "$restore_prefix" =~ ^[A-Za-z0-9._/-]*$ ]] || refuse "--restore-prefix has a character a prefix doesn't (letters, digits and . _ / - only)"
+  [[ "$restore_key_id" =~ ^[A-Za-z0-9._/+=@-]{1,128}$ ]] || refuse "--restore-access-key-id has a character an access key ID doesn't"
+  [[ "$restore" == latest || "$restore" =~ ^[A-Za-z0-9._/-]+$ ]] || refuse "--restore is latest or the key of a backup (what 'caravana admin restore --list' prints)"
+  restore_secret="$(ask_secret CARAVANA_RESTORE_SECRET_KEY "Backup destination's secret access key: ")"
+  recovery_key="$(ask_secret CARAVANA_RECOVERY_KEY "Recovery key (cvrk_...): ")"
+  # Out of this process's environment from here on, so nothing the installer runs inherits them.
+  unset CARAVANA_RESTORE_SECRET_KEY CARAVANA_RECOVERY_KEY
+  local compact
+  compact="$(printf '%s' "$recovery_key" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+  [[ "$compact" =~ ^cvrk_[a-z2-7]{58}$ ]] ||
+    refuse "that isn't a recovery key: it is cvrk_ and 58 more letters and digits (spaces and capitals don't matter). Nothing was changed"
+}
+
+# ask_secret NAME PROMPT: the value of the environment variable NAME, or asked on the terminal without echo.
+# It prints the value only to its caller (a command substitution); nothing is written anywhere.
+ask_secret() {
+  local value="${!1:-}"
+  if [ -z "$value" ]; then
+    { : </dev/tty; } 2>/dev/null || refuse "$1 isn't set and there is no terminal to ask on: set it in the command's environment (sudo env $1=... bash -s -- ...)"
+    read -r -s -p "$2" value </dev/tty >&2
+    echo >&2
+  fi
+  [ -n "$value" ] || refuse "$1 is empty"
+  printf '%s' "$value"
 }
 
 preflight_join() {
@@ -1014,6 +1080,28 @@ start_version() {
   }
 }
 
+# restore_backup: Caravana's own backup, restored before Caravana starts (feature 063): its database goes into
+# the data folder and its variables into Nomad, with Caravana's own token. The command reads the whole file
+# before it writes anything, so a wrong key or a damaged backup leaves the new server as it is (a clean install
+# without Caravana's data: run the installer again with the right values). The secrets reach it through its
+# environment only, for this one command.
+restore_backup() {
+  [ -n "$restore" ] || return 0
+  step "restore Caravana's backup ($restore)"
+  local bin="$OPT/$CARAVANA_VERSION/caravana" args=(admin restore --endpoint "$restore_endpoint" --bucket "$restore_bucket"
+    --access-key-id "$restore_key_id" --data-dir "$DATA")
+  [ -z "$restore_region" ] || args+=(--region "$restore_region")
+  [ -z "$restore_prefix" ] || args+=(--prefix "$restore_prefix")
+  if [ "$restore" = latest ]; then args+=(--latest); else args+=(--object "$restore"); fi
+  CARAVANA_RESTORE_SECRET_KEY="$restore_secret" CARAVANA_RECOVERY_KEY="$recovery_key" \
+    NOMAD_ADDR="$(env_value "$ENV_FILE" NOMAD_ADDR)" NOMAD_TOKEN="$(env_value "$ENV_FILE" NOMAD_TOKEN)" \
+    CARAVANA_LISTEN="$(env_value "$ENV_FILE" CARAVANA_LISTEN)" \
+    "$bin" "${args[@]}" ||
+    fail "the restore didn't finish (the message above says why). Nothing of Caravana's own was changed: run the installer again with --restore once it is fixed"
+  restore_secret="" recovery_key=""
+  changed+=(restored)
+}
+
 # ensure_admin: create the admin in a terminal; otherwise say how. Prints nothing when one exists.
 admin_note=""
 ensure_admin() {
@@ -1092,8 +1180,10 @@ install_caravana() {
   store_cluster_secrets
   configure_caravana
   install_updater
+  restore_backup
   start_version
-  ensure_admin
+  # A restored installation has its people already: nobody is asked to make an admin.
+  [ -n "$restore" ] || ensure_admin
   register_first_server
   systemctl enable --now caravana-node.timer >/dev/null 2>&1
   step "Traefik: https://$domain to Caravana"
@@ -1109,7 +1199,11 @@ install_caravana() {
   echo "Caravana $CARAVANA_VERSION is installed."
   echo "  Console:  https://$domain/"
   [ "$acme" = none ] && echo "            (Traefik's own certificate: browsers will warn)"
-  if [ -n "$admin_note" ]; then
+  if [ -n "$restore" ]; then
+    echo "  Restored: Caravana is redeploying your apps, one at a time (Operator > Caravana backup shows how it goes)."
+    echo "  Next:     sign in at https://$domain/login with your existing account, then restore each service's data"
+    echo "            and check DNS and your other servers: https://cosmic-chimps.github.io/caravana/host/self-backup/"
+  elif [ -n "$admin_note" ]; then
     echo "  Next:     $admin_note, then sign in at https://$domain/login"
   else
     echo "  Next:     sign in at https://$domain/login as $email"

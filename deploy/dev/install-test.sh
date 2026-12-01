@@ -35,6 +35,11 @@
 # console2.caravana.test. ONLY=console-address runs just that check on a fresh VM (install, admin, whoami,
 # the check: about ten minutes); KEEP=1 keeps the VM.
 #
+# Feature 063's restore is its own run (it uninstalls with --purge): ONLY=restore, on a fresh VM, about ten
+# minutes. Caravana backs itself up to an S3 server on the VM (rclone's), the installation is uninstalled with
+# its data purged and whoami's job and variables deleted, and the installer's --restore brings it back from the
+# bucket with the recovery key.
+#
 # Let's Encrypt and the public ports need a real VM: deploy/vm/host.sh prove covers those.
 set -euo pipefail
 
@@ -1302,6 +1307,146 @@ deploy_whoami() {
   done
 }
 
+# ---- feature 063: Caravana's own backup, and its restore on a new installation ----------------
+
+RESTORE_S3_IMAGE="rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466" # nomadjob.DefaultBackupImage
+RESTORE_ACCESS_KEY=RESTOREKEY
+RESTORE_SECRET_KEY=restore-secret-key-sentinel
+RESTORE_GREETING=hello-from-the-restore-sentinel
+
+# restore_wait_status PATH EXPR WANT: wait until the API's answer at PATH has EXPR equal to WANT (three minutes).
+restore_wait_status() {
+  local path="$1" expr="$2" want="$3" end=$((SECONDS + 180)) got=""
+  until [ "$got" = "$want" ]; do
+    got="$(api -fsS "https://$DOMAIN$path" 2>/dev/null | jsonq "$expr" 2>/dev/null || true)"
+    [ "$SECONDS" -lt "$end" ] || die "$path: $expr is '$got', not '$want', after 3 minutes"
+    sleep 3
+  done
+}
+
+# check_restore_host VERSION: whoami (with a secret) is deployed, Caravana backs itself up to a bucket on the VM
+# with a new recovery key, the installation is uninstalled with its data purged and whoami's job, its secret and
+# the destination's variable are deleted from Nomad, and the installer's --restore brings it back: the
+# refusals first (a bad key, a host that already runs Caravana), then the restore with the secrets only in the
+# command's environment. The same API token works afterwards (the database came back), whoami is deployed
+# again by the restore with its secret rendered, and the destination's key is in Nomad again.
+check_restore_host() {
+  local v="$1" key out end log status att code
+  say "a bucket for Caravana's backup: rclone's S3 server on the VM"
+  vm sudo mkdir -p /var/lib/restore-s3/backups
+  vm sudo docker rm -f restore-s3 >/dev/null 2>&1 || true
+  vm sudo docker run -d --name restore-s3 --network host -v /var/lib/restore-s3:/data "$RESTORE_S3_IMAGE" \
+    serve s3 /data --addr 127.0.0.1:9000 --auth-key "$RESTORE_ACCESS_KEY,$RESTORE_SECRET_KEY" >/dev/null
+  end=$((SECONDS + 60))
+  until vm curl -s -o /dev/null http://127.0.0.1:9000/; do
+    [ "$SECONDS" -lt "$end" ] || die "the S3 server on the VM never answered"
+    sleep 1
+  done
+
+  say "whoami with a secret, a destination, a recovery key and the backup it makes"
+  api -o /dev/null -X POST -H 'Content-Type: application/json' "https://$DOMAIN/v1/apps/whoami/deployments" -d '{
+    "source": {"kind": "image"},
+    "services": [{"name": "web", "image": "traefik/whoami:latest",
+      "ports": [{"name": "http", "containerPort": 80}],
+      "domains": [{"host": "'"$APP"'", "port": "http"}],
+      "secrets": [{"name": "GREETING", "value": "'"$RESTORE_GREETING"'"}],
+      "health": {"path": "/", "interval": "5s", "timeout": "2s"}}]}'
+  end=$((SECONDS + 180))
+  until app_answers; do
+    [ "$SECONDS" -lt "$end" ] || die "whoami didn't answer within 3 minutes"
+    sleep 3
+  done
+  api -fsS -o /dev/null -X PUT -H 'Content-Type: application/json' "https://$DOMAIN/v1/backups/destinations/main" -d '{
+    "endpoint": "http://127.0.0.1:9000", "region": "us-east-1", "bucket": "backups", "prefix": "caravana",
+    "accessKeyId": "'"$RESTORE_ACCESS_KEY"'", "secretAccessKey": "'"$RESTORE_SECRET_KEY"'", "default": true}' ||
+    die "saving the backup destination"
+  key="$(api -fsS -X POST "https://$DOMAIN/v1/self-backups/recovery-key" | jsonq 'd["recoveryKey"]')"
+  [[ "$key" =~ ^cvrk_[a-z2-7]{58}$ ]] || die "no recovery key came back"
+  # The key made a backup at once; wait for it to be in the bucket.
+  restore_wait_status /v1/self-backups 'd["last"]["status"] if d["last"] else ""' succeeded
+  [ -n "$(vm sudo find /var/lib/restore-s3/backups -name '*.cvbackup')" ] || die "no .cvbackup in the bucket"
+  # Nothing the backup holds is readable in it.
+  [ -z "$(vm sudo grep -rl -e "$RESTORE_GREETING" /var/lib/restore-s3/backups || true)" ] || die "the backup holds a secret in the clear"
+
+  say "the refusals: a host that already runs Caravana, a mistyped recovery key, a recovery key as an option"
+  V1="$v"
+  refuses "--restore on a host that runs Caravana" "already runs on this server" --email "$EMAIL" --domain "$DOMAIN" --acme none --address "$ADDR" \
+    --restore latest --restore-endpoint http://127.0.0.1:9000 --restore-bucket backups --restore-access-key-id "$RESTORE_ACCESS_KEY"
+  refuses "a recovery key as an option" "never an option" --email "$EMAIL" --restore latest "$key"
+  refuses "--restore-bucket without --restore" "go with --restore" --email "$EMAIL" --restore-bucket backups
+  refuses "--restore with --join" "can't go with --join" --restore latest --join cvjn_x --url https://x.example.com
+
+  say "Caravana's data is lost: uninstall with --purge, and delete whoami and the destination's key from Nomad"
+  vm sudo bash "$WORK/$v/install.sh" --from "$WORK/$v" --uninstall --purge >/dev/null
+  vm sudo caravana-nomad job stop -purge whoami >/dev/null
+  vm sudo caravana-nomad var purge nomad/jobs/whoami/web >/dev/null
+  vm sudo caravana-nomad var purge caravana/backup-destinations/main >/dev/null
+  vm sudo test ! -e /var/lib/caravana/caravana.db || die "--purge left the database"
+  ! app_answers || die "whoami still answers after its job was stopped"
+
+  say "a mistyped recovery key is refused before anything changes"
+  set +e
+  out="$(vm sudo env CARAVANA_RESTORE_SECRET_KEY="$RESTORE_SECRET_KEY" CARAVANA_RECOVERY_KEY=cvrk_abc bash "$WORK/$v/install.sh" --from "$WORK/$v" \
+    --email "$EMAIL" --domain "$DOMAIN" --acme none --address "$ADDR" --restore latest --restore-endpoint http://127.0.0.1:9000 \
+    --restore-bucket backups --restore-prefix caravana --restore-access-key-id "$RESTORE_ACCESS_KEY" 2>&1)"
+  code=$?
+  set -e
+  if [ "$code" != 2 ] || ! grep -q "isn't a recovery key" <<<"$out"; then die "a mistyped key: exit $code:\n$out"; fi
+  vm sudo test ! -e /var/lib/caravana/caravana.db || die "the refused restore left a database"
+
+  say "--restore latest: the secrets only in the command's environment"
+  out="$(vm sudo env CARAVANA_RESTORE_SECRET_KEY="$RESTORE_SECRET_KEY" CARAVANA_RECOVERY_KEY="$key" bash "$WORK/$v/install.sh" --from "$WORK/$v" \
+    --email "$EMAIL" --domain "$DOMAIN" --acme none --address "$ADDR" --restore latest --restore-endpoint http://127.0.0.1:9000 \
+    --restore-bucket backups --restore-prefix caravana --restore-access-key-id "$RESTORE_ACCESS_KEY" 2>&1)" || { echo "$out"; die "the restoring install"; }
+  grep -q "Restored caravana/_caravana/" <<<"$out" || die "the install didn't say what it restored:\n$out"
+  for secret in "$key" "${key#cvrk_}" "$RESTORE_SECRET_KEY" "$RESTORE_GREETING"; do
+    ! grep -qF -- "$secret" <<<"$out" || die "the installer printed a secret"
+  done
+  log="$(vm sudo journalctl -u caravana --no-pager)"
+  for secret in "$RESTORE_SECRET_KEY" "$RESTORE_GREETING" "${key#cvrk_}"; do
+    ! grep -qF -- "$secret" <<<"$log" || die "Caravana's log holds a secret"
+  done
+
+  say "the restored database: the same API token works, the owner is there, and the restore ran"
+  api -fsS -o /dev/null "https://$DOMAIN/v1/tokens" || die "the API token from before doesn't work: the database didn't come back"
+  status="$(vm sudo caravana admin status </dev/null)"
+  grep -qF -- "$EMAIL" <<<"$status" || die "the owner isn't in the restored database"
+  restore_wait_status /v1/self-restores/latest 'd["status"]' "done"
+  restore_wait_status /v1/self-restores/latest '[i["status"] for i in d["items"] if i["app"]=="whoami"][0]' "done"
+  end=$((SECONDS + 180))
+  until app_answers; do
+    [ "$SECONDS" -lt "$end" ] || die "whoami wasn't deployed again by the restore"
+    sleep 3
+  done
+  [ "$(vm sudo sh -c 'docker exec "$(docker ps -q --filter name=web- | head -1)" printenv GREETING' 2>/dev/null)" = "$RESTORE_GREETING" ] ||
+    die "whoami's secret wasn't rendered after the restore"
+  [ "$(vm sudo caravana-nomad var get -item secretAccessKey caravana/backup-destinations/main 2>/dev/null)" = "$RESTORE_SECRET_KEY" ] ||
+    die "the destination's secret key wasn't written back to Nomad"
+  att="$(api -fsS "https://$DOMAIN/v1/attention")"
+  ! grep -q self_backup_failed <<<"$att" || die "a false 'backup failed' item after the restore"
+  vm sudo caravana-nomad status >/dev/null || die "Nomad isn't answering"
+}
+
+# main_restore: ONLY=restore. A fresh VM, one install, the admin and check_restore_host. KEEP=1 keeps the VM.
+main_restore() {
+  command -v limactl >/dev/null || die "Lima isn't installed"
+  trap cleanup EXIT
+  rm -rf "$WORK" && mkdir -p "$WORK"
+  local v1 out
+  v1="0.0.0-dev.$(date +%s)"
+  V1="$v1"
+  say "building release $v1"
+  release "$v1"
+  start_vm
+  say "install $v1"
+  out="$(install "$v1" --email "$EMAIL" --domain "$DOMAIN" --acme none --address "$ADDR")" || { echo "$out"; die "install"; }
+  printf '%s\n' "$PASSWORD" | vm sudo caravana admin init --email "$EMAIL" >/dev/null
+  TOKEN="$(vm sudo caravana admin create-token --name install-test </dev/null)"
+  say "Caravana's own backup, and its restore on a new installation (feature 063)"
+  check_restore_host "$v1"
+  echo "INSTALL TEST PASSED (restore, $IMAGE)"
+}
+
 # main_console_address: ONLY=console-address. A fresh VM, one install, the admin, whoami and
 # check_console_address_host: about ten minutes instead of the whole run. KEEP=1 keeps the VM.
 main_console_address() {
@@ -1596,5 +1741,6 @@ case "${ONLY:-}" in
   "") main "$@" ;;
   console-address) main_console_address "$@" ;;
   certificates) main_certificates "$@" ;;
-  *) echo "ONLY=$ONLY isn't a check: console-address or certificates" >&2; exit 2 ;;
+  restore) main_restore "$@" ;;
+  *) echo "ONLY=$ONLY isn't a check: console-address, certificates or restore" >&2; exit 2 ;;
 esac
