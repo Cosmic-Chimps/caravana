@@ -132,7 +132,12 @@ type AttentionItem struct {
 	// AlsoHere is, for domain_dns_elsewhere, true when DNS also answers this
 	// host's own address, so AddressSeen is a record to remove, not to change.
 	// It is not in the API's item: Detail says it.
-	AlsoHere  bool
+	AlsoHere bool
+	// Proxy is, for domain_dns_elsewhere, edge.ProxyCloudflare when every address DNS gave that isn't
+	// this host's is Cloudflare's (task 3xmk): the domain is behind Cloudflare's proxy and has no
+	// certificate of its own yet. The item is then a warning, not a failure: visitors reach it
+	// through Cloudflare. It is not in the API's item: Detail and Level say it.
+	Proxy     string
 	ExpiresAt *time.Time
 	// Mount is the filesystem of disk_nearly_full (feature 025; the item has no
 	// app). Holds is what is on it ("nomad", "docker"), UsedPercent how full
@@ -910,7 +915,14 @@ func domainItems(now time.Time, apps map[string]store.AppRecord, checks []store.
 		if kind == AttentionDomainDNSElsewhere {
 			it.AddressSeen = firstElsewhere(c.DNSSeen, c.DNSExpected)
 			it.AlsoHere = it.AddressSeen != "" && slices.ContainsFunc(c.DNSSeen, func(a string) bool { return slices.Contains(c.DNSExpected, a) })
-			if it.AlsoHere {
+			it.Level = metrics.DiskFailed
+			// edge's rule, as the Domains page reads it (DNS.Proxy): every foreign address is Cloudflare's.
+			if edge.ProxyOf(parseAddrs(c.DNSSeen), parseAddrs(c.DNSExpected)) == edge.ProxyCloudflare {
+				it.Proxy, it.Level = edge.ProxyCloudflare, metrics.DiskWarning
+			}
+			if it.Proxy == edge.ProxyCloudflare {
+				it.Detail = CloudflareNoCertSentence(c.Host)
+			} else if it.AlsoHere {
 				it.Detail = fmt.Sprintf("%s points here and at %s: remove the record to %s.", c.Host, it.AddressSeen, it.AddressSeen)
 			} else if it.AddressSeen != "" {
 				it.Detail = fmt.Sprintf("%s points at %s, which isn't this host.", c.Host, it.AddressSeen)
@@ -926,6 +938,13 @@ func domainItems(now time.Time, apps map[string]store.AppRecord, checks []store.
 		items = append(items, it)
 	}
 	return items
+}
+
+// CloudflareNoCertSentence is a domain_dns_elsewhere item's sentence for a domain behind
+// Cloudflare's proxy with no certificate of its own yet (task 3xmk): the one wording the item's
+// Detail and the notification share. ProblemParts says the same with the host in mono.
+func CloudflareNoCertSentence(host string) string {
+	return host + " is behind Cloudflare's proxy and has no certificate of its own yet, so Cloudflare can't verify the connection to this host."
 }
 
 // hasHost says whether a has host as a domain, or as the pair of a domain

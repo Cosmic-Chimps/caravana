@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/nomad/api"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/edge"
 	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
@@ -72,6 +73,8 @@ func TestAttentionRows(t *testing.T) {
 			"warning", "blog: sync has been skipped 3 times: each run takes longer than the time between runs.", "Open schedule", "/schedules?open=def456#schedule-def456"},
 		{"a domain pointing elsewhere", service.AttentionItem{Kind: service.AttentionDomainDNSElsewhere, AppID: "blog", Service: "web", Domain: "bi.example.com", AddressSeen: "185.199.108.153"},
 			"failed", "blog: bi.example.com points at 185.199.108.153, which isn't this host.", "Open domain", "/domains?open=bi.example.com#domain-bi.example.com"},
+		{"a domain behind Cloudflare's proxy with no certificate", service.AttentionItem{Kind: service.AttentionDomainDNSElsewhere, AppID: "blog", Service: "web", Domain: "bi.example.com", AddressSeen: "188.114.96.3", Proxy: edge.ProxyCloudflare},
+			"warning", "blog: bi.example.com is behind Cloudflare's proxy and has no certificate of its own yet, so Cloudflare can't verify the connection to this host.", "Open domain", "/domains?open=bi.example.com#domain-bi.example.com"},
 		{"a domain pointing elsewhere with no address", service.AttentionItem{Kind: service.AttentionDomainDNSElsewhere, AppID: "blog", Service: "web", Domain: "bi.example.com"},
 			"failed", "blog: bi.example.com points at another host.", "Open domain", "/domains?open=bi.example.com#domain-bi.example.com"},
 		{"a certificate expiring in days", service.AttentionItem{Kind: service.AttentionDomainCertExpiring, AppID: "blog", Service: "web", Domain: "bi.example.com", ExpiresAt: new(now.Add(6*24*time.Hour + time.Hour)), Detail: "The certificate for bi.example.com expires in 6 days and hasn't been renewed."},
@@ -305,5 +308,9 @@ func TestHeadlineWordsDomains(t *testing.T) {
 		if got := headlineWords(service.AttentionItem{Kind: kind}); got != want {
 			t.Errorf("headlineWords(%s) = %q, want %q", kind, got, want)
 		}
+	}
+	cf := service.AttentionItem{Kind: service.AttentionDomainDNSElsewhere, Proxy: edge.ProxyCloudflare}
+	if got, want := headlineWords(cf), "has a domain behind Cloudflare's proxy with no certificate"; got != want {
+		t.Errorf("headlineWords(behind Cloudflare) = %q, want %q", got, want)
 	}
 }

@@ -62,7 +62,7 @@ func TestDomainsBehindAProxyAreLive(t *testing.T) {
 			t.Errorf("%s is drawn in the failed colour", host)
 		}
 	}
-	if row := dmRowOf(body, "fresh.example.com"); !strings.Contains(text(row), "DNS points elsewhere") {
+	if row := dmRowOf(body, "fresh.example.com"); !strings.Contains(text(row), "no certificate behind Cloudflare") {
 		t.Errorf("fresh's row:\n%s", text(row))
 	}
 	// Only fresh (no certificate) and soon (expiring) need the owner, and soon's banner is the
@@ -123,5 +123,47 @@ func TestDomainsPointingHereAndElsewhere(t *testing.T) {
 	}
 	if strings.Contains(text(body), "cfsplit.example.com points") {
 		t.Errorf("a banner names cfsplit:\n%s", text(body))
+	}
+}
+
+// A domain behind Cloudflare's proxy with no certificate of its own yet (task 3xmk) is a warning
+// that says how to get one: let Let's Encrypt reach the host, or upload a Cloudflare origin
+// certificate. Nothing says to change the record, and the site's Open link stays.
+func TestDomainsBehindCloudflareWithNoCertificate(t *testing.T) {
+	e := newConsoleEnv(t)
+	e.seed(t, domainsApp("shop", "fresh.example.com"),
+		seedDeploy{ID: "d1", Trigger: app.TriggerManual, Status: store.StatusHealthy, Version: 1})
+	e.seedCheck(t, checkSeed{app: "shop", host: "fresh.example.com", dns: edge.DNSElsewhere,
+		seen: []string{"188.114.96.3", "2a06:98c1:3120::3"}, expected: []string{"203.0.113.1"}, cert: edge.CertSelf, issuer: edge.TraefikOwn})
+
+	body := e.pageOf(t, "/domains")
+	page := text(body)
+	for _, want := range []string{
+		"no certificate behind Cloudflare",
+		"fresh.example.com is behind Cloudflare's proxy and has no certificate of its own yet.",
+		"Let Let's Encrypt reach it, or upload a Cloudflare origin certificate.",
+		"Two ways to give it a certificate:",
+		"set Cloudflare's SSL/TLS mode to Full",
+		"http://fresh.example.com/.well-known/acme-challenge/",
+		"a Cloudflare origin certificate that covers fresh.example.com",
+		"Full (strict)",
+		"A · 188.114.96.3, AAAA · 2a06:98c1:3120::3 · Cloudflare's proxy",
+		"Upload a certificate",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q:\n%s", want, page)
+		}
+	}
+	for _, never := range []string{"DNS points elsewhere", "Change the record", "isn't this host", "should be", "won't reach"} {
+		if strings.Contains(page, never) {
+			t.Errorf("the page says %q", never)
+		}
+	}
+	row := dmRowOf(body, "fresh.example.com")
+	if strings.Contains(row, "cv-mark-failed") || !strings.Contains(row, "cv-mark-warning") {
+		t.Errorf("the row isn't drawn as a warning:\n%s", row)
+	}
+	if !strings.Contains(row, `aria-label="Open https://fresh.example.com"`) {
+		t.Errorf("the row has no Open link")
 	}
 }

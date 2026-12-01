@@ -279,8 +279,19 @@ func domainPill(v service.DomainView) statusView {
 		pill.Word = "redirects to " + v.RedirectOf
 	case v.State == edge.StateUnknown && v.CheckedAt == nil:
 		pill.Word = "not checked yet"
+	case behindCloudflare(v):
+		pill.Kind, pill.Word = "warning", "no certificate behind Cloudflare"
 	}
 	return pill
+}
+
+// behindCloudflare says a domain points elsewhere only because it is behind Cloudflare's proxy,
+// and has no certificate of its own yet (task 3xmk): every address DNS gave that isn't this host's
+// is Cloudflare's. A valid certificate would make it live (edge.StateOf), so this is the time before
+// the first one, or after one ran out. Visitors reach the app through Cloudflare in its Full mode, so
+// it is a warning that says how to get a certificate, never "change the record".
+func behindCloudflare(v service.DomainView) bool {
+	return v.State == edge.StateDNSElsewhere && v.DNS.Proxy == edge.ProxyCloudflare
 }
 
 // dayCount is a duration as whole days, "6 d"; under a day is "0 d".
@@ -538,6 +549,8 @@ func domainStateDetail(now time.Time, issuerName string, v service.DomainView, b
 	appName := domainAppText(v)
 	checked := checkedWhen(now, v.CheckedAt)
 	switch {
+	case behindCloudflare(v):
+		return cloudflareDetail(d, issuerName, v, check, checked, banner)
 	case v.State == edge.StateDNSElsewhere && banner:
 		seen := seenElsewhere(v.DNS)
 		if alsoHere(v.DNS) {
@@ -643,6 +656,36 @@ func domainStateDetail(now time.Time, issuerName string, v service.DomainView, b
 	return d
 }
 
+// cloudflareDetail is the detail of a domain behind Cloudflare's proxy with no certificate of its
+// own (behindCloudflare): what that means, and the two ways to give it one. The issuer's way says
+// what to check, not what is wrong: Caravana can't see Cloudflare's settings. Under a banner the
+// banner says the first part, so the detail starts at the two ways.
+func cloudflareDetail(d domainDetail, issuerName string, v service.DomainView, check domainCheckForm, checked when, banner bool) domainDetail {
+	intro := sentence{plain("Two ways to give it a certificate:")}
+	if !banner {
+		intro = sentence{mono(v.Host), plain(" is behind Cloudflare's proxy and has no certificate of its own yet. Visitors reach "),
+			mono(domainAppText(v)), plain(" through Cloudflare while its SSL/TLS mode is Full, but Cloudflare can't verify the connection to this host. Two ways to give it a certificate:")}
+	}
+	d.Sentence = intro
+	d.Wide = true
+	d.Facts = []domainFact{
+		{Key: "get one", Value: sentence{
+			plain(withIssuer("let Let's Encrypt reach this host: set Cloudflare's SSL/TLS mode to Full, and check that nothing redirects ", issuerName)),
+			mono("http://" + v.Host + "/.well-known/acme-challenge/"),
+			plain(" to https (Always Use HTTPS, a redirect rule). Renewals take the same path."),
+		}},
+		{Key: "or upload", Value: sentence{
+			plain("a Cloudflare origin certificate that covers "), mono(v.Host),
+			plain(" in Settings › Certificates, then set the SSL/TLS mode to Full (strict). It lasts for years, and the proxy stays on."),
+		}},
+		{Key: "now", Value: plainS(strings.Join(seenElsewhere(v.DNS), ", ") + " · Cloudflare's proxy")},
+		{Key: "last check", Checked: &checked, After: " · " + checksEvery},
+	}
+	d.Check = &check
+	d.Link = &actionLink{Label: "Upload a certificate", Href: "/settings/certificates"}
+	return d
+}
+
 // expiringSentence is "The certificate expires in 6 days and hasn't been
 // renewed." (or "expired … ago"). An uploaded certificate is never renewed, so it says only when.
 func expiringSentence(now time.Time, c edge.Certificate, uploaded bool) string {
@@ -671,8 +714,14 @@ func expiringExplain(issuerName string, uploaded bool) string {
 // bannerOf is the banner of a problem row; ok is false for a row that has none.
 func bannerOf(now time.Time, issuerName string, v service.DomainView, check domainCheckForm) (domainBanner, bool) {
 	b := domainBanner{Host: v.Host, Mark: stateInfo(v.State).Mark, Check: check}
-	switch v.State {
-	case edge.StateDNSElsewhere:
+	switch {
+	case behindCloudflare(v):
+		b.Mark = "warning"
+		b.Line = sentence{mono(v.Host), plain(" is behind Cloudflare's proxy and has no certificate of its own yet.")}
+		ways := withIssuer(" through Cloudflare while its SSL/TLS mode is Full, but Cloudflare can't verify the connection to this host. Let Let's Encrypt reach it, or upload a Cloudflare origin certificate.", issuerName)
+		b.Explain = sentence{plain("Visitors reach "), mono(domainAppText(v)), plain(ways)}
+		b.Link = &actionLink{Label: "Upload a certificate", Href: "/settings/certificates"}
+	case v.State == edge.StateDNSElsewhere:
 		if alsoHere(v.DNS) {
 			addrs := addressesOf(seenElsewhere(v.DNS))
 			word := recordWord(v.DNS)
@@ -682,7 +731,7 @@ func bannerOf(now time.Time, issuerName string, v service.DomainView, check doma
 		}
 		b.Line = sentence{mono(v.Host), plain(" points at "), mono(addressesOf(seenElsewhere(v.DNS))), plain(", which isn't this host.")}
 		b.Explain = sentence{plain("Until it changes, caravana can't get a certificate and visitors won't reach "), mono(domainAppText(v)), plain(". Change the record where you manage DNS.")}
-	case edge.StateCertExpiring:
+	case v.State == edge.StateCertExpiring:
 		left := v.Certificate.NotAfter.Sub(now)
 		tail := " and hasn't been renewed."
 		if v.Uploaded != nil {
@@ -850,7 +899,7 @@ func domainViewsOf(now time.Time, issuerName string, list []service.DomainView, 
 		row := domainRowView{Host: v.Host, Anchor: domainAnchor(v.Host), URL: "https://" + v.Host + v.Path,
 			State: v.Host + ", " + pill.Word, TeamOnly: v.TeamOnly, Path: v.Path, Pill: pill,
 			Project: info.project, App: domainAppText(v), AppID: v.App, Environment: v.Environment, RedirectTo: v.RedirectOf,
-			Cert: certCellOf(now, issuerName, v), ShowOpen: v.State != edge.StateDNSElsewhere}
+			Cert: certCellOf(now, issuerName, v), ShowOpen: v.State != edge.StateDNSElsewhere || behindCloudflare(v)}
 		if row.Environment == "" {
 			row.Environment = app.DefaultEnvironment
 		}

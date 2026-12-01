@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/edge"
 	"github.com/cosmic-chimps/caravana/internal/notify"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
@@ -179,6 +180,9 @@ func ProblemParts(it AttentionItem, display func(string) string) []TextPart {
 	case AttentionSelfBackupNoKey, AttentionSelfBackupFailed, AttentionSelfBackupOld:
 		return selfBackupParts(it)
 	case AttentionDomainDNSElsewhere:
+		if it.Proxy == edge.ProxyCloudflare {
+			return parts(who, ": ", mono(it.Domain), " is behind Cloudflare's proxy and has no certificate of its own yet, so Cloudflare can't verify the connection to this host.")
+		}
 		if it.AddressSeen == "" {
 			return parts(who, ": ", mono(it.Domain), " points at another host.")
 		}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/edge"
+	"github.com/cosmic-chimps/caravana/internal/metrics"
 	"github.com/cosmic-chimps/caravana/internal/notify"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
@@ -49,11 +50,11 @@ func TestDomainItems(t *testing.T) {
 		{"elsewhere, expiring and a redirected pair", []store.AppRecord{shop},
 			[]store.DomainCheckRecord{elsewhere, expiring, pair, checkRow("ok.example.com", string(edge.StateLive), 5)},
 			[]AttentionItem{
-				{Kind: AttentionDomainDNSElsewhere, AppID: "shop", Service: "web", Domain: "www.example.com", AddressSeen: "198.51.100.7",
+				{Kind: AttentionDomainDNSElsewhere, AppID: "shop", Service: "web", Domain: "www.example.com", AddressSeen: "198.51.100.7", Level: metrics.DiskFailed,
 					When: at(32), Detail: "www.example.com points at 198.51.100.7, which isn't this host."},
 				{Kind: AttentionDomainCertExpiring, AppID: "shop", Service: "web", Domain: "bi.example.com", ExpiresAt: expiring.CertNotAfter,
 					When: at(31), Detail: "The certificate for bi.example.com expires in 6 days and hasn't been renewed."},
-				{Kind: AttentionDomainDNSElsewhere, AppID: "shop", Service: "web", Domain: "shop.example.com", AddressSeen: "198.51.100.9", AlsoHere: true,
+				{Kind: AttentionDomainDNSElsewhere, AppID: "shop", Service: "web", Domain: "shop.example.com", AddressSeen: "198.51.100.9", AlsoHere: true, Level: metrics.DiskFailed,
 					When: at(30), Detail: "shop.example.com points here and at 198.51.100.9: remove the record to 198.51.100.9."},
 			}},
 		{"the other states are no item", []store.AppRecord{shop},

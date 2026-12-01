@@ -2,11 +2,13 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/edge"
 	"github.com/cosmic-chimps/caravana/internal/edge/edgetest"
+	"github.com/cosmic-chimps/caravana/internal/metrics"
 )
 
 // A domain behind Cloudflare's proxy: DNS answers Cloudflare's addresses, Traefik presents a trusted
@@ -56,14 +58,27 @@ func TestDomainBehindCloudflareIsNotAnItem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var elsewhere []string
+	var elsewhere []AttentionItem
 	for _, it := range got.Items {
 		if it.Kind == AttentionDomainDNSElsewhere || it.Kind == AttentionDomainCertExpiring {
-			elsewhere = append(elsewhere, it.Domain)
+			elsewhere = append(elsewhere, it)
 		}
 	}
-	if len(elsewhere) != 1 || elsewhere[0] != "fresh.example.com" {
-		t.Errorf("domain items for %v, want only fresh.example.com (no certificate yet)", elsewhere)
+	if len(elsewhere) != 1 || elsewhere[0].Domain != "fresh.example.com" {
+		t.Fatalf("domain items %+v, want only fresh.example.com (no certificate yet)", elsewhere)
+	}
+	// Behind Cloudflare's proxy with no certificate (task 3xmk): a warning that says so, never
+	// "points at … which isn't this host".
+	it := elsewhere[0]
+	const detail = "fresh.example.com is behind Cloudflare's proxy and has no certificate of its own yet, so Cloudflare can't verify the connection to this host."
+	if it.Proxy != edge.ProxyCloudflare || it.Level != metrics.DiskWarning || it.Detail != detail {
+		t.Errorf("item = %+v, want proxy Cloudflare, level warning, detail %q", it, detail)
+	}
+	if got := monoMarked(ProblemParts(it, func(s string) string { return s })); got != "[fresh]: [fresh.example.com]"+strings.TrimPrefix(detail, "fresh.example.com") {
+		t.Errorf("ProblemParts = %q", got)
+	}
+	if ev := problemEvent(it, "", it.When); !strings.Contains(ev.Title, "no certificate behind Cloudflare's proxy") || ev.Text != detail {
+		t.Errorf("notification = %q / %q", ev.Title, ev.Text)
 	}
 }
 

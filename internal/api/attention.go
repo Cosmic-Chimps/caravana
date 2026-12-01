@@ -88,6 +88,9 @@ func toAttentionItemJSON(it service.AttentionItem) attentionItemJSON {
 	if it.Kind == service.AttentionServerMoveIncomplete {
 		out.Server, out.Level, out.Left = it.Server, string(it.Level), it.Left
 	}
+	if it.Kind == service.AttentionDomainDNSElsewhere {
+		out.Level = string(it.Level) // warning behind Cloudflare's proxy, else failed
+	}
 	if it.Kind == service.AttentionCopiesUnplaced {
 		out.Queued = it.Queued
 	}
