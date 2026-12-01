@@ -159,8 +159,8 @@ func TestPreviewsPageListsEveryProjectProblemsFirst(t *testing.T) {
 		for _, want := range []string{`href="https://pr-3.shop.example.com/" class="cv-btn cv-btn-ghost cv-btn-sm" target="_blank" rel="noopener noreferrer"`,
 			`href="/logs?environment=pr-3&amp;project=shop"`, `href="/projects/shop/previews/pr-3/close?from=previews"`,
 			`<a href="/apps/shop--pr-3--web" class="cv-pvchip">web</a>`,
-			// The address is the link to the same place as Open.
-			extHTML("https://pr-3.shop.example.com/", "pr-3.shop.example.com", "cv-pvhost cv-pvhost-live", "pr-3.shop.example.com"), `cv-pill-healthy cv-pill-quiet cv-pill-sm`,
+			// The address is text: Open is the row's one link to it.
+			`<span class="cv-pvhost cv-pvhost-live" title="pr-3.shop.example.com">pr-3.shop.example.com</span>`, `cv-pill-healthy cv-pill-quiet cv-pill-sm`,
 			`class="cv-clock"`} {
 			if !strings.Contains(row, want) {
 				t.Errorf("the row lacks %s:\n%s", want, row)

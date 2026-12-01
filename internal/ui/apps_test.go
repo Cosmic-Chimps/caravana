@@ -296,8 +296,8 @@ func TestAppsListsEveryApp(t *testing.T) {
 		// the newest deploy of blog failed: its outcome shows beside the time
 		`v8 reverted`,
 		// the addresses are https links, with the host as text
-		extHTML("https://whoami.example.com", "whoami.example.com", "cv-data"),
-		extHTML("https://blog.example.com", "blog.example.com", "cv-data"),
+		extHTML("https://whoami.example.com", "whoami.example.com", "cv-data cv-ext-clip"),
+		extHTML("https://blog.example.com", "blog.example.com", "cv-data cv-ext-clip"),
 		// the apps' own refresh, and the activity rail's
 		`hx-get="/parts/apps" hx-trigger="sse:apps, sse:sync"`, `hx-get="/parts/activity" hx-trigger="sse:activity, sse:sync"`,
 		`<a href="/apps/new" class="cv-btn cv-btn-primary cv-btn-sm cv-top-new">`, // the top bar's New app, with apps listed
