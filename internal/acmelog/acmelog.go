@@ -314,32 +314,6 @@ func problemOf(text string) Problem {
 	return p
 }
 
-// Reason is the problem in a few words, for a pill or a list: the one wording
-// of it, whatever the issuer.
-func Reason(p Problem) string {
-	switch p.Type {
-	case "":
-		return "couldn't get a certificate"
-	case "dns":
-		return "DNS problem"
-	case "connection":
-		return "couldn't connect"
-	case "unauthorized", "incorrectResponse":
-		return "wrong answer to its check"
-	case "tls":
-		return "TLS problem"
-	case "caa":
-		return "CAA record forbids it"
-	case "rateLimited":
-		return "rate limited"
-	case "rejectedIdentifier":
-		return "won't issue for this name"
-	case "serverInternal":
-		return "error on its side"
-	}
-	return "ACME error " + p.Type
-}
-
 // Explain is the problem as a clause after "<Issuer> refused: ". Callers add a
 // rate limit's retry time themselves, in their own clock words.
 func Explain(p Problem) string {
@@ -367,4 +341,34 @@ func Explain(p Problem) string {
 		return "it had an error on its side"
 	}
 	return "it answered with the ACME error " + p.Type
+}
+
+// Clause is the problem as a clause that follows the issuer's name ("Let's Encrypt couldn't connect
+// to 203.0.113.7, the address DNS gave it"): the needs-you item's and the notification's words, one
+// sentence after the domain. A rate limit's end is added by callers.
+func Clause(p Problem) string {
+	switch p.Type {
+	case "":
+		return "didn't issue a certificate, and the log doesn't say why"
+	case "dns":
+		return "couldn't look up the domain's DNS record"
+	case "connection":
+		if p.Address.IsValid() {
+			return "couldn't connect to " + p.Address.String() + ", the address DNS gave it"
+		}
+		return "couldn't connect to the address DNS gave it"
+	case "unauthorized", "incorrectResponse":
+		return "got its check answered by another server, or by a redirect of /.well-known/acme-challenge/"
+	case "tls":
+		return "couldn't finish its check: something redirects http to https in front of this host"
+	case "caa":
+		return "found a CAA record that doesn't allow it"
+	case "rateLimited":
+		return "is limiting this domain after too many failed checks"
+	case "rejectedIdentifier":
+		return "won't issue a certificate for this name"
+	case "serverInternal":
+		return "had an error on its side"
+	}
+	return "answered with the ACME error " + p.Type
 }

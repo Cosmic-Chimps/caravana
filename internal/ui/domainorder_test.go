@@ -398,7 +398,7 @@ func TestNothingOfTheIssuersTextIsDrawn(t *testing.T) {
 		t.Error("the log holds the issuer's text")
 	}
 	home := text(e.pageOf(t, "/apps"))
-	if !strings.Contains(home, "wait.example.com has no certificate: Let's Encrypt refused: it couldn't connect to 203.0.113.7, the address DNS gave it.") {
+	if !strings.Contains(home, "wait.example.com has no certificate: Let's Encrypt couldn't connect to 203.0.113.7, the address DNS gave it.") {
 		t.Errorf("the needs-you list:\n%s", home)
 	}
 }
@@ -428,7 +428,7 @@ func TestNeedsYouNamesARefusedCertificate(t *testing.T) {
 	body := e.pageOf(t, "/apps")
 	row := regexp.MustCompile(`(?s)shop: .*?Open domain`).FindString(text(body))
 	t.Logf("the needs-you row: %s", row)
-	for _, want := range []string{"shop: r1.example.com has no certificate: Let's Encrypt refused: it couldn't connect to 203.0.113.7, the address DNS gave it.", "Open domain"} {
+	for _, want := range []string{"shop: r1.example.com has no certificate: Let's Encrypt couldn't connect to 203.0.113.7, the address DNS gave it.", "Open domain"} {
 		if !strings.Contains(text(body), want) {
 			t.Errorf("the Apps home lacks %q:\n%s", want, text(body))
 		}

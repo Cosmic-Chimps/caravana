@@ -1,6 +1,6 @@
 ### Added
 - **A domain that stays on "waiting for Let's Encrypt" now says why, and has Try again.** Traefik orders a
-  certificate when a route appears and not again on its own, so an order that failed while DNS still pointed at an
+  certificate when a route appears and not again until its configuration changes, so an order that failed while DNS still pointed at an
   old server left the domain on Traefik's own certificate for good, with nothing said. Caravana now reads the failed
   orders from Traefik's log and keeps only the kind of problem, its status, the address the issuer reached and the
   time (never the issuer's text). The row says **certificate refused** ("refused 14:20 UTC"), its banner and detail say the reason and what to check, and **Try again** makes Traefik order again

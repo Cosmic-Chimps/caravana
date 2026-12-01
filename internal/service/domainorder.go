@@ -173,6 +173,17 @@ func refusalOf(issuer string, p acmelog.Problem) string {
 	return s + "."
 }
 
+// refusedLine is the needs-you item's and the notification's words for a refusal, after "<host> has no
+// certificate: ": the issuer's name joined to the reason's clause ("Let's Encrypt couldn't connect to
+// 203.0.113.7, the address DNS gave it."), a rate limit with its end. The banner and the detail keep the
+// two-part "<Issuer> refused: …" of Refusal.
+func refusedLine(issuer string, p acmelog.Problem) string {
+	if p.Type == "rateLimited" && !p.RetryAfter.IsZero() {
+		return issuerOr(issuer) + " is limiting this domain until " + p.RetryAfter.UTC().Format("15:04 UTC") + ", after too many failed checks."
+	}
+	return issuerOr(issuer) + " " + acmelog.Clause(p) + "."
+}
+
 // certificatePresent says Traefik presents a certificate for the host that isn't its own: a
 // trusted one, or one with an issuer that doesn't verify (a staging issuer, a self-signed one an
 // upload made). Traefik has it in its store and doesn't order for a name it has one for.

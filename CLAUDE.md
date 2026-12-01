@@ -2810,7 +2810,8 @@ own certificate says why, and orders again without a restart. Migration 0054, AP
 - `internal/acmelog` (pure) reads Traefik's stderr lines "Unable to obtain ACME certificate for domain(s)" (common and JSON
   formats, ANSI stripped; lego v5 writes `one or more domains had a problem: [host: err] [host2: err]` on one line) and
   keeps only the problem type, HTTP status, a leading IP of the detail, a rate limit's retry time, the time and the
-  domains: the detail holds the challenge token, which is never kept. `Reason`/`Explain` are the one wording.
+  domains: the detail holds the challenge token, which is never kept. `Explain` (after "<Issuer> refused: ", the banner, detail and API)
+  and `Clause` (joined to the issuer's name, the needs-you item and notification) are the one wording.
 - `domain_checks` gains the last error, `ordered_at`/`ordered_by` and `dns_here_since` (`edge.DNS.PointsHere`: ok, or every
   foreign address Cloudflare's; `Fronted` is not this). The watcher reads Traefik's stderr (`walkProxyOutput` takes the
   stream) when a probed host is pending, and orders again by itself (`autoOrderDue`, at most once an hour per host) when

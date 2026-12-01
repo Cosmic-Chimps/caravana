@@ -137,7 +137,7 @@ func TestParseKeepsNoDetail(t *testing.T) {
 		if !ok {
 			t.Fatal("Parse = false")
 		}
-		for _, shown := range []string{fmt.Sprintf("%+v", f), fmt.Sprintf("%#v", f), Reason(f.Whole), Explain(f.Whole)} {
+		for _, shown := range []string{fmt.Sprintf("%+v", f), fmt.Sprintf("%#v", f), Clause(f.Whole), Explain(f.Whole)} {
 			if strings.Contains(shown, sentinel) || strings.Contains(shown, "Invalid response") || strings.Contains(shown, "Client.Timeout") {
 				t.Errorf("the failure carries the detail: %s", shown)
 			}
@@ -154,25 +154,25 @@ func TestWording(t *testing.T) {
 	ip := netip.MustParseAddr("203.0.113.7")
 	tests := []struct {
 		p       Problem
-		reason  string
+		clause  string
 		explain string
 	}{
-		{Problem{}, "couldn't get a certificate", "it didn't issue a certificate, and the log doesn't say why"},
-		{Problem{Type: "connection", Address: ip}, "couldn't connect", "it couldn't connect to 203.0.113.7, the address DNS gave it"},
-		{Problem{Type: "connection"}, "couldn't connect", "it couldn't connect to the address DNS gave it"},
-		{Problem{Type: "dns"}, "DNS problem", "it couldn't look up the domain's DNS record"},
-		{Problem{Type: "unauthorized"}, "wrong answer to its check", "another server, or a redirect of /.well-known/acme-challenge/, answered its check instead of Traefik"},
-		{Problem{Type: "incorrectResponse"}, "wrong answer to its check", "another server, or a redirect of /.well-known/acme-challenge/, answered its check instead of Traefik"},
-		{Problem{Type: "tls"}, "TLS problem", "the connection for its check failed in TLS: something redirects http to https before Traefik"},
-		{Problem{Type: "caa"}, "CAA record forbids it", "the domain's CAA record doesn't allow this issuer"},
-		{Problem{Type: "rateLimited"}, "rate limited", "too many failed checks for this domain: it allows 5 an hour"},
-		{Problem{Type: "rejectedIdentifier"}, "won't issue for this name", "it won't issue a certificate for this name"},
-		{Problem{Type: "serverInternal"}, "error on its side", "it had an error on its side"},
-		{Problem{Type: "badNonce"}, "ACME error badNonce", "it answered with the ACME error badNonce"},
+		{Problem{}, "didn't issue a certificate, and the log doesn't say why", "it didn't issue a certificate, and the log doesn't say why"},
+		{Problem{Type: "connection", Address: ip}, "couldn't connect to 203.0.113.7, the address DNS gave it", "it couldn't connect to 203.0.113.7, the address DNS gave it"},
+		{Problem{Type: "connection"}, "couldn't connect to the address DNS gave it", "it couldn't connect to the address DNS gave it"},
+		{Problem{Type: "dns"}, "couldn't look up the domain's DNS record", "it couldn't look up the domain's DNS record"},
+		{Problem{Type: "unauthorized"}, "got its check answered by another server, or by a redirect of /.well-known/acme-challenge/", "another server, or a redirect of /.well-known/acme-challenge/, answered its check instead of Traefik"},
+		{Problem{Type: "incorrectResponse"}, "got its check answered by another server, or by a redirect of /.well-known/acme-challenge/", "another server, or a redirect of /.well-known/acme-challenge/, answered its check instead of Traefik"},
+		{Problem{Type: "tls"}, "couldn't finish its check: something redirects http to https in front of this host", "the connection for its check failed in TLS: something redirects http to https before Traefik"},
+		{Problem{Type: "caa"}, "found a CAA record that doesn't allow it", "the domain's CAA record doesn't allow this issuer"},
+		{Problem{Type: "rateLimited"}, "is limiting this domain after too many failed checks", "too many failed checks for this domain: it allows 5 an hour"},
+		{Problem{Type: "rejectedIdentifier"}, "won't issue a certificate for this name", "it won't issue a certificate for this name"},
+		{Problem{Type: "serverInternal"}, "had an error on its side", "it had an error on its side"},
+		{Problem{Type: "badNonce"}, "answered with the ACME error badNonce", "it answered with the ACME error badNonce"},
 	}
 	for _, tt := range tests {
-		if got := Reason(tt.p); got != tt.reason {
-			t.Errorf("Reason(%q) = %q, want %q", tt.p.Type, got, tt.reason)
+		if got := Clause(tt.p); got != tt.clause {
+			t.Errorf("Clause(%q) = %q, want %q", tt.p.Type, got, tt.clause)
 		}
 		if got := Explain(tt.p); got != tt.explain {
 			t.Errorf("Explain(%q) = %q, want %q", tt.p.Type, got, tt.explain)

@@ -979,7 +979,7 @@ func (s *Service) nameIssuer(ctx context.Context, items []AttentionItem) {
 			named = true
 		}
 		it.Issuer = issuer
-		it.Detail = it.Domain + " has no certificate: " + refusalOf(issuer, it.ACME)
+		it.Detail = it.Domain + " has no certificate: " + refusedLine(issuer, it.ACME)
 	}
 }
 

@@ -46,8 +46,9 @@ would stop answering"). A host must be a lowercase host name with no final dot.
 ## Certificates
 
 HTTPS certificates are automatic. By default they come from Let's Encrypt through Traefik: Traefik orders the
-certificate when the domain's route appears (when the app is deployed with it) and again whenever its configuration
-changes, and the certificate usually arrives within a minute.
+certificate when the domain's route appears (when the app is deployed with it), and the certificate usually arrives
+within a minute. A failed order isn't tried again until Traefik's configuration changes: see
+[When the certificate doesn't come](../../certificates.md#when-the-certificate-doesnt-come).
 It is renewed 30 days before it ends. This needs the domain's DNS to point at the server and port 80 to reach
 it. A different ACME issuer, or a certificate you upload yourself, is set under **Settings › Certificates**;
 see [Certificates](../../certificates.md). On an installation made with `--acme none` the issuer cannot be set
@@ -65,7 +66,7 @@ minutes, and every minute while a Domains page is open; **Check again** checks a
 | **getting certificate** | DNS points here and Caravana is waiting for the issuer, who usually answers within a minute. When it has answered no, the row turns into **certificate refused**. | Wait. If it lasts, check that port 80 reaches the server. |
 | **no DNS record** | The name has no record yet. | Add the record the row shows, then **Check again**. |
 | **DNS points elsewhere** | The record points at an address that is not this server, so no certificate can be got and visitors do not reach the app. The row shows what DNS says **now** and what it **should be**. | Change the record to the address shown. |
-| **certificate refused** | DNS points here, but the certificate issuer refused the order, and the row says why ("Let's Encrypt refused: couldn't connect, 14:20 UTC"). Traefik doesn't order again on its own, so the domain stays on Traefik's own certificate. | Fix what the row says, then press **Try again**. See below. |
+| **certificate refused** | DNS points here, but the certificate issuer refused the order. The row says when ("refused 14:20 UTC") and, opened, why ("Let's Encrypt refused: it couldn't connect to 203.0.113.7, the address DNS gave it"). Traefik doesn't order again by itself ([why](../../certificates.md#when-the-certificate-doesnt-come)), so the domain stays on Traefik's own certificate. | Fix what the row says, then press **Try again**. See below. |
 | **proxied, no certificate** | DNS answers only Cloudflare's addresses and the domain has no certificate of its own yet. Visitors reach the app through Cloudflare in its Full mode, but Cloudflare can't verify the connection to this server. | Let the issuer reach the server, or upload a Cloudflare origin certificate (see below). |
 | **DNS points elsewhere**, and "points here and at …" | DNS answers this server's address and another one: some visitors reach the other host. | Remove the old record shown (an old `A` beside the new one, or an `AAAA` to another server). |
 | **certificate expiring** | The certificate is near its end and has not been renewed. Let's Encrypt renews 30 days before the end, so a renewal has been failing. | Check that DNS points here and that port 80 reaches the server. For an uploaded certificate, upload a replacement. |

@@ -283,10 +283,10 @@ func TestCertRefusedAttentionAndTryAgain(t *testing.T) {
 		t.Fatalf("no domain_cert_refused item: %+v; row %+v (error %+v)", att.Items, row, row.ACMEError)
 	}
 	if item.Domain != "shop.example.com" || item.ACME.Type != "connection" ||
-		!strings.HasPrefix(item.Detail, "shop.example.com has no certificate: Let's Encrypt refused: ") {
+		!strings.HasPrefix(item.Detail, "shop.example.com has no certificate: Let's Encrypt couldn't connect to ") {
 		t.Errorf("item = %+v", item)
 	}
-	if got := plainText(ProblemParts(*item, func(s string) string { return s })); !strings.Contains(got, "has no certificate: Let's Encrypt refused") {
+	if got := plainText(ProblemParts(*item, func(s string) string { return s })); !strings.Contains(got, "has no certificate: Let's Encrypt couldn't connect") {
 		t.Errorf("sentence = %q", got)
 	}
 
