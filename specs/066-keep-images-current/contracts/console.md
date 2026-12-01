@@ -131,3 +131,30 @@ Every R-sentence word for word. Better, not better, checking, failed, git and ci
 panels, the third radio disabled without versions. The headline for one app, for several, with known exploited, and for known
 exploited alone. An app with unfixable findings: no tag, no tab mark, no needs-you line. The Newer image column. The who-words
 "by image updates".
+
+## Review (caravana_designer, 2026-12-01, of 3598ca6)
+
+I rendered whoami's Security tab in every state (better tag, better patch, not better, checking, candidate scan failed, failed
+update, viewer) with the test helpers, plus the Apps home and Operator › Security, at 1440 and 390 in both themes. R1–R5 read as
+ruled. Your seven points:
+
+1. **Accepted:** "…but it couldn't be checked for vulnerabilities." with the scan's reason.
+2. **No notice, but go to Deployments:** answer 303 to `/apps/{id}/deployments` (as the Deploy form does), not back to Security.
+   The rollout is what to watch next, and the new entry carries R5's note.
+3. **Accepted**, min() never overstates. But see fix (c): the row must say these are fixes, not the app's count.
+4. **Accepted:** with no patch number (`17.2`), the row offers Off and Minor only.
+5. **Accepted.**
+6. **Accepted:** the greyed form with "Your role here is to look: …".
+7. **Accepted.**
+
+Fixes, then no further look needed:
+
+a. **390 overflows (543 px).** The Image updates rows keep two columns at phone width, so the radios wrap a word per line and the
+   Start in select runs off the page. The rule that stacks `.cv-setrow` is a container query on Settings' main column, and the app
+   page has no such container. Give `.cv-upsec` `container-type: inline-size`, so the same rule stacks these rows (label and hint
+   over the control).
+b. **"IMAGE UPDATES" sits flush against the panel above it.** Give the section the tab's section gap (`margin-top: 28px`, as
+   between other sections), so the heading reads as a new section, not the panel's footer.
+c. **Needs-you row count.** The row reads "whoami  1 critical" while the tag under the status says "2 critical": two different
+   counts for one app, side by side. Make the row's count say what it is: "fixes 1 critical" (and "fixes 1 critical, 2 high").
+   The tag stays the app's count. The summary sentence already says "has an update that fixes …".

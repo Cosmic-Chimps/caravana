@@ -354,6 +354,9 @@ func securityGroupOf(items []service.AttentionItem, pl places, admin bool) *secu
 		line := securityApp{Label: appLabel(first[id], pl), Counts: f.raised().phrases(false),
 			Href: "/apps/" + url.PathEscape(id) + "/security", Action: "Open findings"}
 		if f.Update {
+			// The row says what the update fixes ("fixes 1 critical, 2 high"), which may be fewer than the app's
+			// tag counts (the designer's review c); a known exploited finding is said after it.
+			line.Counts = updateRowPhrases(f)
 			line.Action = "See the update"
 			upApps = append(upApps, id)
 			up = up.add(f.updateCounts())
@@ -407,4 +410,19 @@ func placeLabel(id string, place app.Place, pl places) sentence {
 		{Text: " › ", Muted: true},
 		mono(place.Name),
 	}
+}
+
+// updateRowPhrases are the counts of an app row whose update fixes something: "fixes 1 critical," "2 high",
+// then "1 known exploited" when the app has one.
+func updateRowPhrases(f findings) []string {
+	out := f.updateCounts().phrases(false)
+	if len(out) == 0 {
+		return f.raised().phrases(false)
+	}
+	out[0] = "fixes " + out[0]
+	if f.Exploited > 0 {
+		out[len(out)-1] += ","
+		out = append(out, fmt.Sprintf("%d known exploited", f.Exploited))
+	}
+	return out
 }

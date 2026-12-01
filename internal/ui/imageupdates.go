@@ -371,7 +371,7 @@ func (s *server) updateImages(w http.ResponseWriter, r *http.Request, session st
 	}
 	_, err := s.svc.UpdateImages(ctx, id, services, service.Condition{IfRevision: revision}, app.TriggerConsole)
 	if err == nil {
-		http.Redirect(w, r, "/apps/"+url.PathEscape(id)+"/security", http.StatusSeeOther)
+		http.Redirect(w, r, "/apps/"+url.PathEscape(id)+"/deployments", http.StatusSeeOther)
 		return
 	}
 	switch {
