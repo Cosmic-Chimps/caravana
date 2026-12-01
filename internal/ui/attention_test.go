@@ -74,7 +74,7 @@ func TestAttentionRows(t *testing.T) {
 		{"a domain pointing elsewhere", service.AttentionItem{Kind: service.AttentionDomainDNSElsewhere, AppID: "blog", Service: "web", Domain: "bi.example.com", AddressSeen: "185.199.108.153"},
 			"failed", "blog: bi.example.com points at 185.199.108.153, which isn't this host.", "Open domain", "/domains?open=bi.example.com#domain-bi.example.com"},
 		{"a domain behind Cloudflare's proxy with no certificate", service.AttentionItem{Kind: service.AttentionDomainDNSElsewhere, AppID: "blog", Service: "web", Domain: "bi.example.com", AddressSeen: "188.114.96.3", Proxy: edge.ProxyCloudflare},
-			"warning", "blog: bi.example.com is behind Cloudflare's proxy and has no certificate of its own yet, so Cloudflare can't verify the connection to this host.", "Open domain", "/domains?open=bi.example.com#domain-bi.example.com"},
+			"warning", "blog: bi.example.com is behind Cloudflare's proxy and has no certificate of its own yet.", "Open domain", "/domains?open=bi.example.com#domain-bi.example.com"},
 		{"a domain pointing elsewhere with no address", service.AttentionItem{Kind: service.AttentionDomainDNSElsewhere, AppID: "blog", Service: "web", Domain: "bi.example.com"},
 			"failed", "blog: bi.example.com points at another host.", "Open domain", "/domains?open=bi.example.com#domain-bi.example.com"},
 		{"a certificate expiring in days", service.AttentionItem{Kind: service.AttentionDomainCertExpiring, AppID: "blog", Service: "web", Domain: "bi.example.com", ExpiresAt: new(now.Add(6*24*time.Hour + time.Hour)), Detail: "The certificate for bi.example.com expires in 6 days and hasn't been renewed."},

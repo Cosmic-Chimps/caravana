@@ -942,9 +942,10 @@ func domainItems(now time.Time, apps map[string]store.AppRecord, checks []store.
 
 // CloudflareNoCertSentence is a domain_dns_elsewhere item's sentence for a domain behind
 // Cloudflare's proxy with no certificate of its own yet (task 3xmk): the one wording the item's
-// Detail and the notification share. ProblemParts says the same with the host in mono.
+// Detail and the notification share, a one-line summary (the Domains page's banner says why it
+// matters). ProblemParts says the same with the host in mono.
 func CloudflareNoCertSentence(host string) string {
-	return host + " is behind Cloudflare's proxy and has no certificate of its own yet, so Cloudflare can't verify the connection to this host."
+	return host + " is behind Cloudflare's proxy and has no certificate of its own yet."
 }
 
 // hasHost says whether a has host as a domain, or as the pair of a domain

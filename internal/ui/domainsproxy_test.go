@@ -62,7 +62,7 @@ func TestDomainsBehindAProxyAreLive(t *testing.T) {
 			t.Errorf("%s is drawn in the failed colour", host)
 		}
 	}
-	if row := dmRowOf(body, "fresh.example.com"); !strings.Contains(text(row), "no certificate behind Cloudflare") {
+	if row := dmRowOf(body, "fresh.example.com"); !strings.Contains(text(row), "proxied, no certificate") {
 		t.Errorf("fresh's row:\n%s", text(row))
 	}
 	// Only fresh (no certificate) and soon (expiring) need the owner, and soon's banner is the
@@ -139,11 +139,12 @@ func TestDomainsBehindCloudflareWithNoCertificate(t *testing.T) {
 	body := e.pageOf(t, "/domains")
 	page := text(body)
 	for _, want := range []string{
-		"no certificate behind Cloudflare",
+		"proxied, no certificate",
 		"fresh.example.com is behind Cloudflare's proxy and has no certificate of its own yet.",
 		"Let Let's Encrypt reach it, or upload a Cloudflare origin certificate.",
 		"Two ways to give it a certificate:",
-		"set Cloudflare's SSL/TLS mode to Full",
+		"let's encrypt set Cloudflare's SSL/TLS mode to Full",
+		"upload a Cloudflare origin certificate that covers fresh.example.com",
 		"http://fresh.example.com/.well-known/acme-challenge/",
 		"a Cloudflare origin certificate that covers fresh.example.com",
 		"Full (strict)",
@@ -166,5 +167,25 @@ func TestDomainsBehindCloudflareWithNoCertificate(t *testing.T) {
 	}
 	if !strings.Contains(row, `aria-label="Open https://fresh.example.com"`) {
 		t.Errorf("the row has no Open link")
+	}
+
+	// The needs-you list reads the state a check pass stored (the seed stores unknown): store it as the
+	// watcher would, then the Apps home draws the one-line row in the warning colour.
+	rec, err := e.Store.GetDomainCheck(context.Background(), "fresh.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.State = string(edge.StateDNSElsewhere)
+	if err := e.Store.UpsertDomainCheck(context.Background(), rec); err != nil {
+		t.Fatal(err)
+	}
+	homeBody := e.pageOf(t, "/apps")
+	home := text(homeBody)
+	if !strings.Contains(home, "shop: fresh.example.com is behind Cloudflare's proxy and has no certificate of its own yet.") ||
+		strings.Contains(home, "can't verify") || strings.Contains(home, "points at") {
+		t.Errorf("the needs-you list:\n%s", home)
+	}
+	if !strings.Contains(homeBody, "cv-mark-warning") {
+		t.Errorf("the needs-you row isn't drawn as a warning")
 	}
 }

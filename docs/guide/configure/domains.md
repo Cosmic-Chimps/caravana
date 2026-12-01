@@ -64,7 +64,7 @@ minutes, and every minute while a Domains page is open; **Check again** checks a
 | **getting certificate** | DNS points here and Caravana is waiting for the issuer. It usually arrives within a minute of the first visit. | Wait, or press **Open it once** to make that first visit. If it lasts, check that port 80 reaches the server. |
 | **no DNS record** | The name has no record yet. | Add the record the row shows, then **Check again**. |
 | **DNS points elsewhere** | The record points at an address that is not this server, so no certificate can be got and visitors do not reach the app. The row shows what DNS says **now** and what it **should be**. | Change the record to the address shown. |
-| **no certificate behind Cloudflare** | DNS answers only Cloudflare's addresses and the domain has no certificate of its own yet. Visitors reach the app through Cloudflare in its Full mode, but Cloudflare can't verify the connection to this server. | Let the issuer reach the server, or upload a Cloudflare origin certificate (see below). |
+| **proxied, no certificate** | DNS answers only Cloudflare's addresses and the domain has no certificate of its own yet. Visitors reach the app through Cloudflare in its Full mode, but Cloudflare can't verify the connection to this server. | Let the issuer reach the server, or upload a Cloudflare origin certificate (see below). |
 | **DNS points elsewhere**, and "points here and at …" | DNS answers this server's address and another one: some visitors reach the other host. | Remove the old record shown (an old `A` beside the new one, or an `AAAA` to another server). |
 | **certificate expiring** | The certificate is near its end and has not been renewed. Let's Encrypt renews 30 days before the end, so a renewal has been failing. | Check that DNS points here and that port 80 reaches the server. For an uploaded certificate, upload a replacement. |
 | **Traefik's own certificate** | Traefik serves the domain with its own certificate, so browsers will warn. This is what an installation without an ACME issuer does. | Set an issuer, or upload a certificate, in **Settings › Certificates**. |
@@ -92,7 +92,7 @@ proxy's is not treated as a proxy: it stays **DNS points elsewhere**.
 
 ### Behind Cloudflare's proxy, with no certificate yet
 
-Before that first certificate, a domain behind Cloudflare's proxy is **no certificate behind Cloudflare**, a
+Before that first certificate, a domain behind Cloudflare's proxy is **proxied, no certificate**, a
 warning. Open its row for the two ways to give it one; neither turns the proxy off. Cloudflare's settings named
 here are Cloudflare's (*as of writing, not checked live*).
 

@@ -96,7 +96,7 @@ covers every domain of the service (a bought wildcard usually also names the ape
 
 A domain whose DNS answers only Cloudflare's addresses is behind Cloudflare's proxy ("orange cloud"). Once it
 has a trusted certificate of its own it is **live · HTTPS** on Domains, with "Cloudflare's proxy" beside its DNS.
-Before that, its row says **no certificate behind Cloudflare**, a warning: visitors reach the app through
+Before that, its row says **proxied, no certificate**, a warning: visitors reach the app through
 Cloudflare while its SSL/TLS mode is Full (Cloudflare accepts Traefik's own certificate then), but Cloudflare
 can't verify the connection to your server. The needs-you list and your notification channels say the same.
 There are two ways to give it a certificate, and neither needs the proxy turned off. Cloudflare's menus and

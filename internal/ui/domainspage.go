@@ -280,7 +280,7 @@ func domainPill(v service.DomainView) statusView {
 	case v.State == edge.StateUnknown && v.CheckedAt == nil:
 		pill.Word = "not checked yet"
 	case behindCloudflare(v):
-		pill.Kind, pill.Word = "warning", "no certificate behind Cloudflare"
+		pill.Kind, pill.Word = "warning", "proxied, no certificate"
 	}
 	return pill
 }
@@ -669,12 +669,13 @@ func cloudflareDetail(d domainDetail, issuerName string, v service.DomainView, c
 	d.Sentence = intro
 	d.Wide = true
 	d.Facts = []domainFact{
-		{Key: "get one", Value: sentence{
-			plain(withIssuer("let Let's Encrypt reach this host: set Cloudflare's SSL/TLS mode to Full, and check that nothing redirects ", issuerName)),
+		// The key names the issuer; the value starts at what to do.
+		{Key: strings.ToLower(withIssuer("Let's Encrypt", issuerName)), Value: sentence{
+			plain("set Cloudflare's SSL/TLS mode to Full, and check that nothing redirects "),
 			mono("http://" + v.Host + "/.well-known/acme-challenge/"),
 			plain(" to https (Always Use HTTPS, a redirect rule). Renewals take the same path."),
 		}},
-		{Key: "or upload", Value: sentence{
+		{Key: "upload", Value: sentence{
 			plain("a Cloudflare origin certificate that covers "), mono(v.Host),
 			plain(" in Settings › Certificates, then set the SSL/TLS mode to Full (strict). It lasts for years, and the proxy stays on."),
 		}},

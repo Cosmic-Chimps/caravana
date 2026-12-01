@@ -70,7 +70,7 @@ func TestDomainBehindCloudflareIsNotAnItem(t *testing.T) {
 	// Behind Cloudflare's proxy with no certificate (task 3xmk): a warning that says so, never
 	// "points at … which isn't this host".
 	it := elsewhere[0]
-	const detail = "fresh.example.com is behind Cloudflare's proxy and has no certificate of its own yet, so Cloudflare can't verify the connection to this host."
+	const detail = "fresh.example.com is behind Cloudflare's proxy and has no certificate of its own yet."
 	if it.Proxy != edge.ProxyCloudflare || it.Level != metrics.DiskWarning || it.Detail != detail {
 		t.Errorf("item = %+v, want proxy Cloudflare, level warning, detail %q", it, detail)
 	}

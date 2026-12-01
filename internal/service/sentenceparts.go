@@ -181,7 +181,7 @@ func ProblemParts(it AttentionItem, display func(string) string) []TextPart {
 		return selfBackupParts(it)
 	case AttentionDomainDNSElsewhere:
 		if it.Proxy == edge.ProxyCloudflare {
-			return parts(who, ": ", mono(it.Domain), " is behind Cloudflare's proxy and has no certificate of its own yet, so Cloudflare can't verify the connection to this host.")
+			return parts(who, ": ", mono(it.Domain), " is behind Cloudflare's proxy and has no certificate of its own yet.")
 		}
 		if it.AddressSeen == "" {
 			return parts(who, ": ", mono(it.Domain), " points at another host.")
