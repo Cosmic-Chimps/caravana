@@ -880,8 +880,8 @@ func currentPath(r *http.Request) string {
 // that page's own sign-in ended with something typed on it (console.js): the person goes back to
 // the first tab, whose form now posts with the new session.
 func (s *server) signedInAgain(w http.ResponseWriter, r *http.Request, _ string) {
-	s.message(w, r, http.StatusOK, "Signed in", "You're signed in again.",
-		"You can close this tab and go back to the page you were on: what you typed there is still there.")
+	s.message(w, r, http.StatusOK, "Signed in", "Signed in",
+		"You're signed in again. Close this tab and send the form in the tab you came from.")
 }
 
 // home answers GET /: a signed-in admin lands on the apps, anyone else signs

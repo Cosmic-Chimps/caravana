@@ -77,7 +77,7 @@ func (c *console) signedOutPage(t *testing.T) {
 
 	t.Run("signed in again", func(t *testing.T) {
 		resp, body := c.get(t, "/signed-in")
-		if resp.StatusCode != http.StatusOK || !strings.Contains(body, "You&#39;re signed in again.") {
+		if resp.StatusCode != http.StatusOK || !strings.Contains(body, "You&#39;re signed in again. Close this tab") {
 			t.Errorf("GET /signed-in = %d, want 200 saying the sign-in worked:\n%s", resp.StatusCode, body)
 		}
 	})

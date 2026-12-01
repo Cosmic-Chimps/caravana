@@ -149,6 +149,27 @@ func (c *console) terminal(t *testing.T) {
 		t.Errorf("the app has %d terminal actions, want 1: a refused request opens no session", terminals)
 	}
 
+	// 3b. In Chrome (task 8d67): the page's shell is closed when its sign-in ends, and the page then
+	// goes to the sign-in page, which brings it back here. A machine without Chrome skips this part.
+	t.Run("sign-in ends", func(t *testing.T) {
+		b := startBrowser(t)
+		session := c.ownSession(t)
+		b.must(t, "Network.setCookie", map[string]any{"name": session.Name, "value": session.Value, "url": c.g.target.API, "httpOnly": true})
+		b.must(t, "Page.navigate", map[string]any{"url": c.g.target.API + page})
+		if !b.waitTrue(`(document.querySelector("[data-terminal-status]")?.textContent || "").startsWith("Connected")`, 30*time.Second) {
+			t.Fatalf("the terminal didn't connect within 30 s: %s", b.text(t, `document.querySelector("[data-terminal-status]")?.textContent || location.href`))
+		}
+		c.endSession(t, session)
+		// The credentials are checked again every 30 s.
+		if !b.waitTrue(`location.pathname === "/login"`, 50*time.Second) {
+			t.Fatalf("the terminal page is still at %s 50 s after its sign-in ended, want /login (status %q)",
+				b.text(t, "location.href"), b.text(t, `document.querySelector("[data-terminal-status]")?.textContent || ""`))
+		}
+		if got, want := b.text(t, "location.search"), "?next="+url.QueryEscape(page)+"&expired=1"; got != want {
+			t.Errorf("the sign-in page's query = %q, want %q (it comes back to the terminal)", got, want)
+		}
+	})
+
 	// 4. Delete.
 	c.g.sendWant(t, http.StatusNoContent, http.MethodDelete, "/v1/apps/"+id, "")
 	waitFor(t, id+"'s Nomad job to be gone", time.Minute, func() bool { return c.jobAbsent(id) })

@@ -692,8 +692,10 @@ A page whose sign-in ends (the stream's `ended`, or a part or an htmx form answe
 at once, which comes back to it; the move replaces the page in the history, so Back doesn't return to
 the data. With something typed in a form that sends (a GET filter is not a draft), it stays, so the
 draft isn't lost: the warning panel of a stale form (`cv-panel cv-stale`) opens `<main>` with "Your
-sign-in ended." and what to do, "Sign in in a new tab" (primary, its sign-in lands on `/signed-in`,
-which says to close that tab and go back) and "Leave this page and sign in" (secondary). The panel is
+sign-in ended." and "What you typed is still here. Sign in in a new tab, then come back and send the
+form again.", then "Sign in in a new tab" (primary, its sign-in lands on `/signed-in`,
+which says to close that tab and send the form in the first) and "Discard and sign in here" (secondary,
+it says the draft goes; its sign-in comes back to the page). The panel is
 in every shell page's HTML, hidden, and gets its `role="alert"` and the new tab only when shown; everything
 else in `<main>` is hidden and inert but the forms with something typed in them. The draft lives only
 in the page, never in storage.

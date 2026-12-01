@@ -95,7 +95,8 @@ It opens a page, "Terminal in Shop › production › web", for the service and 
   Running tab) works without it."
 - **Limits.** A session closes after 15 minutes without input, or after 60 minutes in all. At most five terminals
   are open at once on an installation; a sixth is refused. If your sign-in ends, or the API token that opened it
-  is revoked, the session closes within about 30 seconds.
+  is revoked, the session closes within about 30 seconds; when it was your sign-in, the page then goes to the
+  sign-in page, which brings you back to the terminal.
 - **Nothing is kept.** What you type and what is printed is never logged or stored. Caravana records only that a
   session happened, which shell, how long it lasted and how it ended.
 
