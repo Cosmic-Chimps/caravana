@@ -191,9 +191,9 @@ Send `If-Match` with the app's revision to replace a stored site (see [The HTTP 
 `application/octet-stream`; any other is `415 unsupported_media_type`. A refused site is `422 site_refused`, an upload
 over 50 MB `413 site_too_large`, no destination `409 no_backup_destination`, and an app that is not a site `409 not_a_site`.
 The `domain` is lowercased (`Docs.Example.com` is taken as `docs.example.com`). Every refusal about it is on the field
-`domain`: no value, two values or one that isn't a host name is `400 invalid_field`, a host another app has is `409
-domain_taken`, a host under a [connected DNS zone](../../dns-providers.md) whose record points elsewhere is `409
-dns_record_exists`, and adding a domain without maintain is `403 not_allowed`. Under a connected zone with no record,
+`domain`: no value, two values or one that isn't a host name is `400 invalid_field`, a host another app has is
+`409 domain_taken`, a host under a [connected DNS zone](../../dns-providers.md) whose record points elsewhere is
+`409 dns_record_exists`, and adding a domain without maintain is `403 not_allowed`. Under a connected zone with no record,
 Caravana makes the record, so the site is reachable with no step of yours. A deploy token can upload for its own app, and
 make it with a domain when the person who made the token has maintain there. A domain sent to a site that has it changes
 nothing; to change or remove domains, use **Configure › Domains**, or send the app to `deployApp` with `domains` set.
