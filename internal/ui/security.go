@@ -113,8 +113,12 @@ type secImageRow struct {
 	Image secImage
 	// Caravana is what the image is in the console's words when it is one of Caravana's own (feature 065):
 	// Operator › Security says so under the reference.
-	Caravana  string
-	UsedBy    []secUse
+	Caravana string
+	UsedBy   []secUse
+	// Newer are the apps that are offered a newer image for this one (feature 066), each once, with how many
+	// more than the three the cell draws.
+	Newer     []secUse
+	NewerMore int
 	Chips     []secChip
 	Scanned   *clockTime
 	Database  string
@@ -176,6 +180,10 @@ type secService struct {
 	FixableN  int
 	All       []secFinding
 	AllN      int
+	// Update is the line about the service's newer image, and Rebuild the line of a service the owner builds
+	// (feature 066); nil for none.
+	Update  *secUpdate
+	Rebuild *secRebuild
 }
 
 // secPanel is the panel of an app's Security tab.
@@ -187,6 +195,12 @@ type secPanel struct {
 	Services []secService
 	// Action is the Scan now post; "" when there is nothing to scan.
 	Action string
+	// CheckAction is the Check now post (feature 066) for a viewer who may deploy; Revision is the app's, which
+	// the Update and Build again forms carry.
+	CheckAction string
+	Revision    string
+	// CanDeploy says the viewer may deploy the app: the Update and Build again buttons are drawn for them.
+	CanDeploy bool
 }
 
 // secCost is what the scanner costs, in the words the offer says it.
@@ -245,10 +259,12 @@ type secLevel struct {
 // the live region so that a refresh never takes it away.
 type securityPage struct {
 	pageData
-	Saved   bool
-	Refusal sentence
-	Data    secData
-	Form    secForm
+	Saved bool
+	// Checking says a Check for newer images was asked for (feature 066): the notice says the result comes later.
+	Checking bool
+	Refusal  sentence
+	Data     secData
+	Form     secForm
 }
 
 // securityRemovePage is the confirmation page of Remove.
@@ -455,7 +471,7 @@ func (s *server) drawOpsSecurity(w http.ResponseWriter, r *http.Request, status 
 		page.Refresh = secRefreshSeconds
 	}
 	s.render(w, status, "opssecurity", securityPage{pageData: page, Saved: r.URL.Query().Get("saved") == "1",
-		Refusal: refusal, Data: d, Form: f})
+		Checking: r.URL.Query().Get("checking") == "1", Refusal: refusal, Data: d, Form: f})
 }
 
 // loadSecurity reads the add-on and, once it is installed, its images and runs.
@@ -491,6 +507,7 @@ func (s *server) loadSecurity(ctx context.Context) (secData, error) {
 		for _, u := range sum.UsedBy {
 			row.UsedBy = append(row.UsedBy, use.of(ctx, u))
 		}
+		row.Newer, row.NewerMore = newerApps(ctx, use, sum.Newer)
 		row.Status, row.Reason = secStatusOf(sum.Scan, sum.Open)
 		if sum.Open != nil {
 			d.Queued++
@@ -692,6 +709,10 @@ func (s *server) loadSecurityPanel(ctx context.Context, id string) (secPanel, er
 	if err != nil {
 		return secPanel{}, err
 	}
+	rec, err := s.svc.GetApp(ctx, id)
+	if err != nil {
+		return secPanel{}, err
+	}
 	panel := secPanel{ID: id, Installed: view.Installed}
 	if !view.Installed {
 		st, err := s.svc.Addon(ctx, store.AddonImageScanner)
@@ -738,25 +759,31 @@ func (s *server) loadSecurityPanel(ctx context.Context, id string) (secPanel, er
 		}
 		panel.Services = append(panel.Services, svc)
 	}
-	if len(panel.Services) > 0 && s.capsFor(ctx, id).Admin { // the scanner is the installation's (feature 053)
+	c := s.capsFor(ctx, id)
+	panel.CanDeploy = c.Deploy
+	if len(panel.Services) > 0 && c.Admin { // the scanner is the installation's (feature 053)
 		panel.Action = "/apps/" + id + "/security/scan"
 	}
+	s.attachUpdateLines(&panel, view, rec, c)
 	return panel, nil
 }
 
-// securityTab is the body of an app's Security tab: the panel, and why a Scan now was turned down, drawn
-// above the panel and outside its live region.
+// securityTab is the body of an app's Security tab: the panel, why a Scan now, a Check now or an Update was
+// turned down (drawn above the panel and outside its live region), and, below it, the Image updates section
+// (feature 066), which sits outside the live region so that a refresh never takes away what is being typed.
 type securityTab struct {
 	Panel       secPanel
 	ScanRefusal sentence
+	// Saved and Checking are the notices of a saved section and of a Check now that was asked for.
+	Saved, Checking bool
+	Settings        *secUpdateSettings
 }
 
 // showSecurity answers GET /apps/{id}/security. While the image scanner isn't installed the tab doesn't
 // exist, so the page is a 404 like any other that isn't there.
 func (s *server) showSecurity(w http.ResponseWriter, r *http.Request, session string) {
 	id := r.PathValue("id")
-	sum, err := s.svc.AppSummary(r.Context(), id)
-	switch {
+	switch _, err := s.svc.AppSummary(r.Context(), id); {
 	case errors.Is(err, store.ErrNotFound):
 		s.appNotFound(w, r, id)
 		return
@@ -770,15 +797,29 @@ func (s *server) showSecurity(w http.ResponseWriter, r *http.Request, session st
 	} else if !installed {
 		s.message(w, r, http.StatusNotFound, "Not found", "That page isn't here.", "The image scanner isn't installed, so apps have no Security tab.")
 	} else {
-		s.securityPage(w, r, http.StatusOK, sum, nil)
+		s.securityPageWith(w, r, http.StatusOK, id, nil, nil)
 	}
 }
 
 // securityPage draws the Security tab with the given status. scanRefusal is the sentence of a Scan now that
 // was turned down; nil for none.
 func (s *server) securityPage(w http.ResponseWriter, r *http.Request, status int, sum service.AppSummary, scanRefusal sentence) {
+	s.securityPageWith(w, r, status, sum.App.ID, scanRefusal, nil)
+}
+
+// securityPageWith draws the tab; refusal is the sentence of an action that was turned down and form, when set,
+// the Image updates section as it was posted.
+func (s *server) securityPageWith(w http.ResponseWriter, r *http.Request, status int, id string, refusal sentence, form *secUpdateSettings) {
 	ctx := r.Context()
-	id := sum.App.ID
+	sum, err := s.svc.AppSummary(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		s.appNotFound(w, r, id)
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, "read app", err)
+		return
+	}
 	panel, err := s.loadSecurityPanel(ctx, id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -788,14 +829,32 @@ func (s *server) securityPage(w http.ResponseWriter, r *http.Request, status int
 		s.serverError(w, r, "read the security panel", err)
 		return
 	}
+	tab := &securityTab{Panel: panel, ScanRefusal: refusal, Saved: r.URL.Query().Get("saved") == "1",
+		Checking: r.URL.Query().Get("checking") == "1", Settings: form}
+	if tab.Settings == nil && panel.Installed {
+		set, err := s.svc.ImageUpdateSettings(ctx, id)
+		if err != nil {
+			s.serverError(w, r, "read the image update settings", err)
+			return
+		}
+		rec, err := s.svc.GetApp(ctx, id)
+		if err != nil {
+			s.serverError(w, r, "read app", err)
+			return
+		}
+		tab.Settings = secUpdateSettingsOf(id, set, rec.App, !s.capsFor(ctx, id).Maintain)
+	}
+	if tab.Settings != nil {
+		tab.Settings.ReadOnly = !s.capsFor(ctx, id).Maintain
+		tab.Settings.Saved = tab.Saved
+	}
 	head, err := s.appShell(r, id, "Security")
 	if err != nil {
 		s.serverError(w, r, "read admin", err)
 		return
 	}
 	head.LiveURL = "/live/apps/" + id
-	s.render(w, status, "app", appPage{pageData: head, appHeader: s.header(ctx, sum, "security"),
-		SecurityTab: &securityTab{Panel: panel, ScanRefusal: scanRefusal}})
+	s.render(w, status, "app", appPage{pageData: head, appHeader: s.header(ctx, sum, "security"), SecurityTab: tab})
 }
 
 // partSecurity answers GET /parts/apps/{id}/security: the panel's region alone. An app that isn't there any

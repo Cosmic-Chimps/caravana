@@ -209,7 +209,7 @@ func TestSecurityGroupWithCaravanaImages(t *testing.T) {
 	pl := places{}
 	alone := securityGroupOf([]service.AttentionItem{caravanaItem()}, pl, true)
 	if alone == nil || alone.Whole != ruleWhole || alone.Mark != "warning" || len(alone.Apps) != 0 || len(alone.Images) != 1 ||
-		alone.OperatorHref != "/ops/security" || alone.Lead != nil || len(alone.Counts) != 0 {
+		alone.OperatorHref != "/ops/security" || len(alone.Heads) != 0 {
 		t.Fatalf("alone = %+v", alone)
 	}
 	if got := alone.Images[0]; got.Text.String() != ruleSentence() || got.Action != "Open Updates" || got.Href != "/ops/updates" {
@@ -217,20 +217,20 @@ func TestSecurityGroupWithCaravanaImages(t *testing.T) {
 	}
 
 	mixed := securityGroupOf([]service.AttentionItem{
-		vulnItem("blog", "", "", "", "zlib", true, false), caravanaItem(), vulnItem("api", "", "", "", "curl", false, false)}, pl, true)
+		upItem("blog", "", "", "", "zlib", true, false, 1), caravanaItem(), upItem("api", "", "", "", "curl", false, false, 1)}, pl, true)
 	if mixed == nil || mixed.Whole != "" || mixed.Mark != "failed" || len(mixed.Apps) != 2 || len(mixed.Images) != 1 {
 		t.Fatalf("mixed = %+v", mixed)
 	}
-	if head := mixed.Lead.String() + mixed.Rest(); head != "2 apps have fixable vulnerabilities: 1 critical package, 1 high package." {
+	if head := mixed.Summary(); head != "2 apps have updates that fix 1 critical and 1 high package." {
 		t.Errorf("the mixed summary counts the image: %q", head)
 	}
 	// Only high findings in apps plus the image: still a warning, the image never raises the mark.
-	high := securityGroupOf([]service.AttentionItem{vulnItem("api", "", "", "", "curl", false, false), caravanaItem()}, pl, false)
+	high := securityGroupOf([]service.AttentionItem{upItem("api", "", "", "", "curl", false, false, 1), caravanaItem()}, pl, false)
 	if high.Mark != "warning" || high.OperatorHref != "" {
 		t.Errorf("high + image = %+v", high)
 	}
 	// Without the image item there is no image line (a member's list has none).
-	if g := securityGroupOf([]service.AttentionItem{vulnItem("api", "", "", "", "curl", false, false)}, pl, false); len(g.Images) != 0 {
+	if g := securityGroupOf([]service.AttentionItem{upItem("api", "", "", "", "curl", false, false, 1)}, pl, false); len(g.Images) != 0 {
 		t.Errorf("a list without the item has image lines: %+v", g.Images)
 	}
 }

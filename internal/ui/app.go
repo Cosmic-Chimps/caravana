@@ -805,6 +805,8 @@ type historyEntry struct {
 	// Replaced says which services' copies the deployment replaced when that is worth a
 	// line (task sg56); nil otherwise.
 	Replaced sentence
+	// ImageUpdate says which images an update of images moved and what it fixed (feature 066, the designer's R5).
+	ImageUpdate sentence
 	// Note is, for a site Caravana redeployed itself after an update, which image the site moved to (feature
 	// 065). It is drawn as a note, not as a warning.
 	Note  sentence
@@ -1008,6 +1010,7 @@ func (s *server) historyEntry(ctx context.Context, now time.Time, rec store.Depl
 	}
 
 	e.Replaced = replacedSentence(rec)
+	e.ImageUpdate = imageUpdateSentence(rec)
 	e.Note, e.Warnings = siteImageNote(rec)
 	var progress *service.Progress
 	// A deployment that replaced nothing has no rollout of its own to report.

@@ -97,7 +97,7 @@ func TestSecurityGroupComesLastAndClosed(t *testing.T) {
 		t.Error("the group has no <summary>, so it wouldn't open without script")
 	}
 	body := region[group:]
-	if n := strings.Count(body, ">Open findings</a>"); n != 5 {
+	if n := strings.Count(body, ">See the update</a>"); n != 5 || strings.Contains(body, ">Open findings</a>") {
 		t.Errorf("%d lines in the group, want 5", n)
 	}
 	for _, id := range []string{"app-a", "app-b", "app-c", "app-d", "app-e"} {
@@ -106,7 +106,7 @@ func TestSecurityGroupComesLastAndClosed(t *testing.T) {
 		}
 	}
 	got := text(body)
-	for _, want := range []string{"5 apps have fixable vulnerabilities: 5 critical packages.", "1 critical"} {
+	for _, want := range []string{"5 apps have updates that fix 5 critical packages.", "1 critical"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the group lacks %q:\n%s", want, got)
 		}
@@ -119,13 +119,13 @@ func TestSecurityGroupComesLastAndClosed(t *testing.T) {
 		t.Errorf("the owner's group lacks the Operator › Security link:\n%s", got)
 	}
 	// Findings aren't trouble: only the failed deploy is, and the five count as healthy.
-	if got, want := h1Text(t, page), "1 app needs you: blog isn't running, and its last deploy failed. 5 apps healthy. Fixable critical vulnerabilities in 5 apps."; got != want {
+	if got, want := h1Text(t, page), "1 app needs you: blog isn't running, and its last deploy failed. 5 apps healthy. Updates fix critical vulnerabilities in 5 apps."; got != want {
 		t.Errorf("headline = %q, want %q", got, want)
 	}
 
 	t.Run("the part draws the same group", func(t *testing.T) {
 		_, part := e.get(t, "/parts/attention")
-		if !strings.Contains(part, `id="needs-security"`) || strings.Count(part, ">Open findings</a>") != 5 {
+		if !strings.Contains(part, `id="needs-security"`) || strings.Count(part, ">See the update</a>") != 5 {
 			t.Errorf("/parts/attention:\n%s", part)
 		}
 	})
@@ -143,10 +143,10 @@ func TestSecurityGroupAloneIsNotNothing(t *testing.T) {
 		t.Error("no group")
 	}
 	// One app: the app is named, in mono, and the headline's app is healthy.
-	if got := text(needsRegion(t, page)); !strings.Contains(got, "app-a has fixable vulnerabilities: 1 critical package.") {
+	if got := text(needsRegion(t, page)); !strings.Contains(got, "app-a has an update that fixes 1 critical package.") {
 		t.Errorf("the group's sentence:\n%s", got)
 	}
-	if got, want := h1Text(t, page), "1 app healthy. Fixable critical vulnerabilities in 1 app."; got != want {
+	if got, want := h1Text(t, page), "1 app healthy. Updates fix critical vulnerabilities in 1 app."; got != want {
 		t.Errorf("headline = %q, want %q", got, want)
 	}
 }
@@ -256,7 +256,7 @@ func TestFindingsOnTheProjectPage(t *testing.T) {
 	}
 	rail := page[strings.Index(page, `id="needs-security"`):]
 	rail = rail[:strings.Index(rail, "</details>")]
-	if got := text(rail); strings.Contains(got, "Shop ›") || strings.Contains(got, "app-home") || !strings.Contains(got, "web has fixable vulnerabilities: 1 critical package.") {
+	if got := text(rail); strings.Contains(got, "Shop ›") || strings.Contains(got, "app-home") || !strings.Contains(got, "web has an update that fixes 1 critical package.") {
 		t.Errorf("the rail's group reads %q", got)
 	}
 
@@ -304,7 +304,7 @@ func TestFindingsOnTheOperatorOverview(t *testing.T) {
 		t.Error(`the Operator Overview says "Nothing needs you." with a group`)
 	}
 	// Findings aren't trouble: the state filter's rows and the headline.
-	if got := h1Text(t, page); !strings.Contains(got, "2 apps healthy. Fixable critical vulnerabilities in 2 apps.") {
+	if got := h1Text(t, page); !strings.Contains(got, "2 apps healthy. Updates fix critical vulnerabilities in 2 apps.") {
 		t.Errorf("headline = %q", got)
 	}
 }
@@ -331,13 +331,13 @@ func TestMembersSeeTheirOwnAppsInTheGroup(t *testing.T) {
 	}
 	page := member("/apps")
 	region := needsRegion(t, page)
-	if n := strings.Count(region, ">Open findings</a>"); n != 2 {
+	if n := strings.Count(region, ">See the update</a>"); n != 2 {
 		t.Errorf("the member's group has %d lines, want 2 (shop's two):\n%s", n, text(region))
 	}
 	if strings.Contains(region, "other--production--web") || strings.Contains(text(region), "other") {
 		t.Errorf("the member's group names the other project's app:\n%s", text(region))
 	}
-	if got := text(region); !strings.Contains(got, "2 apps have fixable vulnerabilities: 2 critical packages.") {
+	if got := text(region); !strings.Contains(got, "2 apps have updates that fix 2 critical packages.") {
 		t.Errorf("the member's group counts what isn't theirs:\n%s", got)
 	}
 	if strings.Contains(region, "/ops/security") || strings.Contains(text(region), "Operator › Security") {
@@ -353,7 +353,7 @@ func TestMembersSeeTheirOwnAppsInTheGroup(t *testing.T) {
 	// An admin sees all three and the link.
 	_, adminPage := e.do(t, request{path: "/apps", cookies: []*http.Cookie{byName["admin"]}})
 	region = needsRegion(t, adminPage)
-	if n := strings.Count(region, ">Open findings</a>"); n != 3 || !strings.Contains(region, `href="/ops/security"`) {
+	if n := strings.Count(region, ">See the update</a>"); n != 3 || !strings.Contains(region, `href="/ops/security"`) {
 		t.Errorf("the admin's group has %d lines (want 3) or lacks the link:\n%s", n, text(region))
 	}
 }

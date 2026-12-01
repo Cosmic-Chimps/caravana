@@ -144,7 +144,8 @@ func appNeed(key string, env string) int {
 	}
 	switch key {
 	case "POST /apps/{id}/deploy", "POST /apps/{id}/site", "POST /apps/{id}/deployments/{deploymentId}/redeploy", "POST /apps/{id}/restart",
-		"POST /apps/{id}/start", "POST /apps/{id}/secrets/refresh", "POST /apps/{id}/backups":
+		"POST /apps/{id}/start", "POST /apps/{id}/secrets/refresh", "POST /apps/{id}/backups",
+		"POST /apps/{id}/image-updates", "POST /apps/{id}/image-updates/check":
 		return 2
 	case "POST /apps/{id}/configure", "POST /apps/{id}/define", "GET /apps/{id}/compose", "POST /apps/{id}/compose/preview",
 		"POST /apps/{id}/compose", "POST /apps/{id}/variables", "POST /apps/{id}/variables/env", "POST /apps/{id}/secrets/remove",
@@ -156,7 +157,7 @@ func appNeed(key string, env string) int {
 	case "GET /apps/{id}/stop", "POST /apps/{id}/stop", "POST /apps/{id}/copies/{copyId}/run", "GET /apps/{id}/copies/{copyId}/terminal",
 		"GET /apps/{id}/copies/{copyId}/files", "GET /apps/{id}/copies/{copyId}/files/download",
 		"POST /apps/{id}/backups/{backupId}/restore", "POST /apps/{id}/backups/{backupId}/pin", "POST /apps/{id}/backups/{backupId}/unpin",
-		"POST /apps/{id}/webhook", "POST /apps/{id}/webhook/revoke", "POST /apps/{id}/deploy-token",
+		"POST /apps/{id}/webhook", "POST /apps/{id}/webhook/revoke", "POST /apps/{id}/deploy-token", "POST /apps/{id}/image-updates/settings",
 		"POST /apps/{id}/services/{service}/git-access/deploy-key", "POST /apps/{id}/services/{service}/git-access/token",
 		"POST /apps/{id}/services/{service}/git-access/remove":
 		return 3

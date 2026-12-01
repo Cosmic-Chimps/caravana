@@ -21,6 +21,13 @@ func vulnItem(id, project, env, name, pkg string, critical, kev bool) service.At
 	return it
 }
 
+// upItem is vulnItem for a service that has an update which fixes `fixes` critical and the same number of high findings.
+func upItem(id, project, env, name, pkg string, critical, kev bool, fixes int) service.AttentionItem {
+	it := vulnItem(id, project, env, name, pkg, critical, kev)
+	it.UpdateRef, it.UpdateKind, it.UpdateFixesCritical, it.UpdateFixesHigh = "img:1", service.ImageUpdateTag, fixes, fixes
+	return it
+}
+
 // placed is a summary of an app in a place.
 func placed(sum service.AppSummary, project, env, name string) service.AppSummary {
 	sum.Place = app.Place{Project: project, Environment: env, Name: name}
@@ -29,22 +36,29 @@ func placed(sum service.AppSummary, project, env, name string) service.AppSummar
 
 func TestFindingsAreCountedByPackage(t *testing.T) {
 	items := []service.AttentionItem{
-		vulnItem("blog", "", "", "", "zlib", true, true),
-		vulnItem("blog", "", "", "", "curl", true, false),
+		vulnItem("blog", "", "", "", "zlib", true, true),  // known exploited, no update: raised
+		vulnItem("blog", "", "", "", "curl", true, false), // fixable, but nothing can be done: counted nowhere
 		vulnItem("blog", "", "", "", "libxml2", false, false),
-		vulnItem("api", "", "", "", "curl", false, false),
+		upItem("api", "", "", "", "curl", false, false, 1),
+		vulnItem("quiet", "", "", "", "zlib", true, false), // no update, not exploited: not an item of the page
 		{Kind: service.AttentionDeployFailed, AppID: "api"},
 		{Kind: service.AttentionNoBackupDestination},
 	}
 	got := findingsOf(items)
-	if len(got) != 2 || got["blog"] != (findings{Critical: 2, High: 1, KEV: 1}) || got["api"] != (findings{High: 1}) {
+	if len(got) != 2 || got["blog"] != (findings{Critical: 1, KEV: 1, Exploited: 1}) || got["api"] != (findings{High: 1, UpHigh: 1, Update: true}) {
 		t.Errorf("findingsOf = %+v", got)
 	}
 	if got["blog"].worst() != "critical" || got["api"].worst() != "high" || (findings{}).worst() != "" {
 		t.Error("worst level is wrong")
 	}
-	if listed := listedApps(items); len(listed) != 2 || !listed["api"] || listed["blog"] || !listed[""] {
+	if listed := listedApps(items); len(listed) != 2 || !listed["api"] || listed["blog"] || listed["quiet"] || !listed[""] {
 		t.Errorf("listedApps = %v: only an app with an item that is trouble is listed", listed)
+	}
+	// An update that fixes one critical finding never fixes three critical packages.
+	three := []service.AttentionItem{upItem("a", "", "", "", "zlib", true, false, 1), upItem("a", "", "", "", "curl", true, false, 1),
+		upItem("a", "", "", "", "ssl", true, false, 1)}
+	if f := findingsOf(three)["a"]; f.Critical != 3 || f.UpCritical != 1 {
+		t.Errorf("three critical packages, an update that fixes 1: %+v, want UpCritical 1", f)
 	}
 }
 
@@ -78,40 +92,44 @@ func TestFindingsTag(t *testing.T) {
 func TestSecurityGroup(t *testing.T) {
 	pl := places{Projects: []service.Project{{ID: "shop", DisplayName: "Shop"}}}
 	tests := []struct {
-		name      string
-		items     []service.AttentionItem
-		admin     bool
-		wantMark  string
-		wantHead  string // the lead and the rest, as written
-		wantLines []string
-		wantOps   bool
+		name        string
+		items       []service.AttentionItem
+		admin       bool
+		wantMark    string
+		wantHead    string   // the group's sentences, as written
+		wantLines   []string // each app: its label, its counts and its action
+		wantOps     bool
+		wantNoGroup bool
 	}{
-		{"no findings, no group", []service.AttentionItem{{Kind: service.AttentionDeployFailed, AppID: "blog"}}, true, "", "", nil, false},
-		{"one app is named", []service.AttentionItem{
-			vulnItem("uptime-kuma", "", "", "", "zlib", true, true), vulnItem("uptime-kuma", "", "", "", "curl", true, false),
-			vulnItem("uptime-kuma", "", "", "", "ssl", true, false)},
-			true, "failed", "uptime-kuma has fixable vulnerabilities: 3 critical packages, 1 known exploited.",
-			[]string{"uptime-kuma | 3 critical, 1 known exploited"}, true},
-		{"several apps are counted, the worst first, high packages named, no known exploited when none", []service.AttentionItem{
-			vulnItem("b", "", "", "", "zlib", false, false),
-			vulnItem("a", "", "", "", "zlib", true, false), vulnItem("a", "", "", "", "curl", false, false),
-			vulnItem("shop--staging--web", "shop", "staging", "web", "zlib", true, false)},
-			false, "failed", "3 apps have fixable vulnerabilities: 2 critical packages, 2 high packages.",
-			[]string{"a | 1 critical, 1 high", "Shop › staging › web | 1 critical", "b | 1 high"}, false},
-		{"known exploited first, then critical, then high, then the label as it reads", []service.AttentionItem{
-			vulnItem("zed", "", "", "", "zlib", true, false), vulnItem("zed", "", "", "", "curl", true, false),
-			vulnItem("kev", "", "", "", "zlib", true, true),
-			vulnItem("shop--staging--web", "shop", "staging", "web", "zlib", true, false),
-			vulnItem("alpha", "", "", "", "zlib", true, false), vulnItem("low", "", "", "", "zlib", false, false)},
-			false, "failed", "5 apps have fixable vulnerabilities: 5 critical packages, 1 high package, 1 known exploited.",
-			[]string{"kev | 1 critical, 1 known exploited", "zed | 2 critical", "alpha | 1 critical", "Shop › staging › web | 1 critical", "low | 1 high"}, false},
-		{"only high is a warning, a package is singular", []service.AttentionItem{vulnItem("a", "", "", "", "zlib", false, false)},
-			false, "warning", "a has fixable vulnerabilities: 1 high package.", []string{"a | 1 high"}, false},
+		{name: "no findings, no group", items: []service.AttentionItem{{Kind: service.AttentionDeployFailed, AppID: "blog"}}, wantNoGroup: true},
+		{name: "findings nothing can fix are no group", items: []service.AttentionItem{vulnItem("a", "", "", "", "zlib", true, false)}, wantNoGroup: true},
+		{name: "one app with an update is named", items: []service.AttentionItem{
+			upItem("uptime-kuma", "", "", "", "zlib", true, true, 6), upItem("uptime-kuma", "", "", "", "curl", true, false, 6),
+			upItem("uptime-kuma", "", "", "", "ssl", true, false, 6)}, admin: true,
+			wantMark: "failed", wantHead: "uptime-kuma has an update that fixes 3 critical packages.",
+			wantLines: []string{"uptime-kuma | 3 critical | See the update"}, wantOps: true},
+		{name: "one app, high only, is a warning and a package is singular", items: []service.AttentionItem{upItem("a", "", "", "", "zlib", false, false, 1)},
+			wantMark: "warning", wantHead: "a has an update that fixes 1 high package.", wantLines: []string{"a | 1 high | See the update"}},
+		{name: "several apps are counted, the worst first, both levels named", items: []service.AttentionItem{
+			upItem("b", "", "", "", "zlib", false, false, 1),
+			upItem("a", "", "", "", "zlib", true, false, 1), upItem("a", "", "", "", "curl", false, false, 1),
+			upItem("shop--staging--web", "shop", "staging", "web", "zlib", true, false, 1)},
+			wantMark: "failed", wantHead: "3 apps have updates that fix 2 critical and 2 high packages.",
+			wantLines: []string{"a | 1 critical, 1 high | See the update", "Shop › staging › web | 1 critical | See the update", "b | 1 high | See the update"}},
+		{name: "known exploited with no update is its own sentence, with the failed mark", items: []service.AttentionItem{vulnItem("blog", "", "", "", "zlib", false, true)},
+			wantMark: "failed", wantHead: "blog has a known exploited vulnerability and no update.", wantLines: []string{"blog | 1 known exploited | Open findings"}},
+		{name: "several known exploited", items: []service.AttentionItem{vulnItem("blog", "", "", "", "zlib", false, true), vulnItem("wiki", "", "", "", "curl", true, true)},
+			wantMark: "failed", wantHead: "2 apps have known exploited vulnerabilities and no update.",
+			wantLines: []string{"blog | 1 known exploited | Open findings", "wiki | 1 known exploited | Open findings"}},
+		{name: "updates, then known exploited, after them", items: []service.AttentionItem{
+			upItem("a", "", "", "", "zlib", false, false, 1), vulnItem("blog", "", "", "", "zlib", true, true)},
+			wantMark: "failed", wantHead: "a has an update that fixes 1 high package. blog has a known exploited vulnerability and no update.",
+			wantLines: []string{"blog | 1 known exploited | Open findings", "a | 1 high | See the update"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			g := securityGroupOf(tc.items, pl, tc.admin)
-			if tc.wantHead == "" {
+			if tc.wantNoGroup {
 				if g != nil {
 					t.Fatalf("group = %+v, want none", g)
 				}
@@ -120,12 +138,12 @@ func TestSecurityGroup(t *testing.T) {
 			if g == nil {
 				t.Fatal("no group")
 			}
-			if head := g.Lead.String() + g.Rest(); head != tc.wantHead || g.Mark != tc.wantMark {
+			if head := g.Summary(); head != tc.wantHead || g.Mark != tc.wantMark {
 				t.Errorf("head = %q (%s), want %q (%s)", head, g.Mark, tc.wantHead, tc.wantMark)
 			}
 			var lines []string
 			for _, l := range g.Apps {
-				lines = append(lines, l.Label.String()+" | "+strings.Join(l.Counts, " "))
+				lines = append(lines, l.Label.String()+" | "+strings.Join(l.Counts, " ")+" | "+l.Action)
 				if want := "/security"; !strings.HasSuffix(l.Href, want) {
 					t.Errorf("link = %q, want one ending %s", l.Href, want)
 				}
@@ -161,11 +179,12 @@ func TestHeadlineKeepsFindingsOutOfTrouble(t *testing.T) {
 	degraded := func(id string) service.AppSummary { return summary(id, service.StateDegraded, 1, 2, v7, nil) }
 	flag := func(ids ...string) (out []service.AttentionItem) {
 		for _, id := range ids {
-			out = append(out, vulnItem(id, "", "", "", "zlib", true, false))
+			out = append(out, upItem(id, "", "", "", "zlib", true, false, 1))
 		}
 		return out
 	}
-	high := func(id string) service.AttentionItem { return vulnItem(id, "", "", "", "zlib", false, false) }
+	high := func(id string) service.AttentionItem { return upItem(id, "", "", "", "zlib", false, false, 1) }
+	exploited := func(id string) service.AttentionItem { return vulnItem(id, "", "", "", "zlib", true, true) }
 
 	tests := []struct {
 		name  string
@@ -173,21 +192,27 @@ func TestHeadlineKeepsFindingsOutOfTrouble(t *testing.T) {
 		items []service.AttentionItem
 		want  string
 	}{
-		{"only findings: the apps are healthy, and a clause says how many have them",
+		{"only findings: the apps are healthy, and a clause says how many have updates",
 			[]service.AppSummary{ok("a"), ok("b"), ok("c"), ok("d"), ok("e"), ok("f"), ok("g"), ok("h"), ok("i"), ok("j"), ok("k")}, flag("a", "b", "c"),
-			"11 apps healthy. Fixable critical vulnerabilities in 3 apps."},
-		{"one", []service.AppSummary{ok("a"), ok("b")}, flag("a"), "2 apps healthy. Fixable critical vulnerabilities in 1 app."},
+			"11 apps healthy. Updates fix critical vulnerabilities in 3 apps."},
+		{"one", []service.AppSummary{ok("a"), ok("b")}, flag("a"), "2 apps healthy. Updates fix critical vulnerabilities in 1 app."},
 		{"the worst across the apps is high", []service.AppSummary{ok("a"), ok("b")}, []service.AttentionItem{high("a"), high("b")},
-			"2 apps healthy. Fixable high vulnerabilities in 2 apps."},
+			"2 apps healthy. Updates fix high vulnerabilities in 2 apps."},
 		{"mixed levels: each app by its own worst", []service.AppSummary{ok("a"), ok("b"), ok("c")},
 			[]service.AttentionItem{high("a"), flag("b")[0], high("b"), flag("c")[0]},
-			"3 apps healthy. Fixable vulnerabilities in 3 apps: critical in 2, high in 1."},
+			"3 apps healthy. Updates fix vulnerabilities in 3 apps: critical in 2, high in 1."},
+		{"a known exploited vulnerability with no update is the second sentence", []service.AppSummary{ok("a"), ok("b"), ok("c")},
+			append(flag("a", "b"), exploited("c")),
+			"3 apps healthy. Updates fix critical vulnerabilities in 2 apps. A known exploited vulnerability in 1 app."},
+		{"known exploited alone, for several apps", []service.AppSummary{ok("a"), ok("b")}, []service.AttentionItem{exploited("a"), exploited("b")},
+			"2 apps healthy. Known exploited vulnerabilities in 2 apps."},
 		{"after trouble, and the troubled app's findings count in the clause", []service.AppSummary{degraded("api"), ok("a")},
 			append(flag("api", "a"), service.AttentionItem{Kind: service.AttentionRestarting, AppID: "api"}),
-			"1 app needs you: api has 1 of 2 copies healthy. 1 app healthy. Fixable critical vulnerabilities in 2 apps."},
+			"1 app needs you: api has 1 of 2 copies healthy. 1 app healthy. Updates fix critical vulnerabilities in 2 apps."},
 		{"findings never hide an item that is trouble, in whichever order the list has them", []service.AppSummary{ok("a")},
 			[]service.AttentionItem{flag("a")[0], {Kind: service.AttentionBackupFailed, AppID: "a"}},
-			"1 app needs you: a has a failed backup. Fixable critical vulnerabilities in 1 app."},
+			"1 app needs you: a has a failed backup. Updates fix critical vulnerabilities in 1 app."},
+		{"findings nothing can fix are never said", []service.AppSummary{ok("a")}, []service.AttentionItem{vulnItem("a", "", "", "", "zlib", true, false)}, "1 app healthy."},
 		{"nothing is said without any", []service.AppSummary{ok("a")}, nil, "1 app healthy."},
 		{"a finding of an app not in the list is nobody's", []service.AppSummary{ok("a")}, flag("gone"), "1 app healthy."},
 	}
@@ -200,10 +225,13 @@ func TestHeadlineKeepsFindingsOutOfTrouble(t *testing.T) {
 	}
 
 	// The clause alone, for one app and for several.
-	if got := findingsClause([]service.AppSummary{ok("a"), ok("b")}, flag("a", "b")).String(); got != "Fixable critical vulnerabilities in 2 apps." {
+	if got := findingsClause([]service.AppSummary{ok("a"), ok("b")}, flag("a", "b")).String(); got != "Updates fix critical vulnerabilities in 2 apps." {
 		t.Errorf("clause = %q", got)
 	}
-	if got := findingsClause([]service.AppSummary{ok("a")}, flag("a")).String(); got != "Fixable critical vulnerabilities in 1 app." {
+	if got := findingsClause([]service.AppSummary{ok("a")}, flag("a")).String(); got != "Updates fix critical vulnerabilities in 1 app." {
+		t.Errorf("clause = %q", got)
+	}
+	if got := findingsClause([]service.AppSummary{ok("a")}, []service.AttentionItem{exploited("a")}).String(); got != "A known exploited vulnerability in 1 app." {
 		t.Errorf("clause = %q", got)
 	}
 }
@@ -271,13 +299,13 @@ func TestFindingsCounts(t *testing.T) {
 
 // Each count phrase is drawn whole, in the head and in an app's line, so "1 known exploited" never breaks.
 func TestSecurityGroupKeepsEachCountWhole(t *testing.T) {
-	g := securityGroupOf([]service.AttentionItem{vulnItem("a", "", "", "", "zlib", true, true)}, places{}, false)
+	g := securityGroupOf([]service.AttentionItem{upItem("a", "", "", "", "zlib", true, false, 1), vulnItem("b", "", "", "", "zlib", true, true)}, places{}, false)
 	var b strings.Builder
 	if err := newTestServer(t, newUIEnv(t, true, "")).pages["apps"].ExecuteTemplate(&b, "security-group", g); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`<span class="cv-nowrap">1 critical package,</span>`, `<span class="cv-nowrap">1 known exploited</span>.`,
-		`<span class="cv-nowrap">1 critical,</span> <span class="cv-nowrap">1 known exploited</span>`} {
+	for _, want := range []string{`<span class="cv-nowrap">1 critical package</span>.`,
+		`<span class="cv-nowrap">1 critical</span>`, `<span class="cv-nowrap">1 known exploited</span>`, ">See the update</a>", ">Open findings</a>"} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("the group lacks %s:\n%s", want, b.String())
 		}

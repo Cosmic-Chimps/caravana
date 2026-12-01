@@ -28,7 +28,60 @@
 <section id="security" aria-label="Security" class="flex flex-col gap-2">
   <p class="cv-foot">Known vulnerabilities in the images the live version runs, checked again every day against a new database.</p>
   {{with .ScanRefusal}}<div role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
+  {{if .Checking}}<div role="status" class="cv-notice"><span class="cv-mark cv-mark-rolling" aria-hidden="true"></span><span>Checking for newer images. The result shows here when the scans are done.</span></div>{{end}}
   <div class="cv-panel" hx-get="/parts/apps/{{.Panel.ID}}/security" hx-trigger="sse:scans, sse:sync" hx-swap="innerHTML" aria-live="polite">{{template "security-region" .Panel}}</div>
+  {{with .Settings}}{{template "image-updates" .}}{{end}}
+</section>
+{{end}}
+
+{{/* image-updates: the Image updates section of an app's Security tab (feature 066, the designer's R2), below the
+     panels. It is outside the panel's live region, so a refresh never replaces what is being typed. Those who may
+     maintain the app change it; the others read it in the same form, greyed. Takes a secUpdateSettings. */}}
+{{define "image-updates"}}
+<section id="image-updates" class="cv-upsec" aria-labelledby="iu-title">
+  <div class="cv-mnsec"><h2 class="cv-label" id="iu-title">Image updates</h2></div>
+  {{if .ReadOnly}}<p class="cv-note">Your role here is to look: changing how this app updates its images is for people who maintain it.</p>{{end}}
+  <form method="post" action="{{.Action}}" class="cv-panel cv-sform">
+    {{if .Saved}}<div role="status" class="cv-notice"><span class="cv-mark cv-mark-healthy" aria-hidden="true"></span><span>Saved.</span></div>{{end}}
+    <fieldset class="cv-fieldset"{{if .ReadOnly}} disabled{{end}}>
+    <div class="cv-setrow">
+      <div class="cv-setrow-text"><span class="cv-setrow-label" id="iu-auto-label">Update automatically</span>
+        <p class="cv-setrow-hint" id="iu-auto-hint">Only an image that fixes critical or high findings and adds no critical is deployed. A failed update isn't tried again.</p></div>
+      <div class="cv-setrow-ctl">
+        <div class="cv-radios" role="radiogroup" aria-labelledby="iu-auto-label" aria-describedby="iu-auto-hint{{if .Auto.Error}} iu-auto-error{{end}}">
+          <label class="cv-radio"><input type="radio" name="auto" value="off"{{if eq .Auto.Value "off"}} checked{{end}}><span>Off</span></label>
+          <label class="cv-radio"><input type="radio" name="auto" value="tag"{{if eq .Auto.Value "tag"}} checked{{end}}><span>When the tag points to a newer image</span></label>
+          <label class="cv-radio"><input type="radio" name="auto" value="patch"{{if eq .Auto.Value "patch"}} checked{{end}}{{if .PatchDisabled}} disabled aria-describedby="iu-patch-hint"{{end}}><span>Also to a newer patch version</span></label>
+          {{if .PatchDisabled}}<p class="cv-check-hint cv-secmeta" id="iu-patch-hint">Turn on patch versions for a service below first.</p>{{end}}
+        </div>
+        {{template "field-error" .Auto}}
+      </div>
+    </div>
+    <div class="cv-setrow">
+      <div class="cv-setrow-text"><label class="cv-setrow-label" for="iu-hour">Start in</label>
+        <p class="cv-setrow-hint" id="iu-hour-hint">Automatic updates start only in this hour.</p></div>
+      <div class="cv-setrow-ctl">
+        <select class="cv-field cv-select" id="iu-hour" name="hour" aria-describedby="iu-hour-hint{{if .Hour.Error}} iu-hour-error{{end}}"{{if .Hour.Error}} aria-invalid="true"{{end}}>{{range .Hours}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+        {{template "field-error" .Hour}}
+      </div>
+    </div>
+    {{range $i, $v := .Versions}}
+    <div class="cv-setrow">
+      <div class="cv-setrow-text"><span class="cv-setrow-label" id="iu-ver-{{$v.Service}}-label">Newer versions of <span class="cv-inline-mono">{{$v.Tag}}</span>{{if $v.Many}} in <span class="cv-inline-mono">{{$v.Service}}</span>{{end}}</span>
+        {{if eq $i 0}}<p class="cv-setrow-hint">Never a new major version.</p>{{end}}</div>
+      <div class="cv-setrow-ctl">
+        <div class="cv-radios" role="radiogroup" aria-labelledby="iu-ver-{{$v.Service}}-label"{{if $v.Field.Error}} aria-describedby="iu-ver-{{$v.Service}}-error"{{end}}>
+          <label class="cv-radio"><input type="radio" name="version.{{$v.Service}}" value="off"{{if eq $v.Value "off"}} checked{{end}}><span>Off</span></label>
+          {{if $v.ShowPatch}}<label class="cv-radio"><input type="radio" name="version.{{$v.Service}}" value="patch"{{if eq $v.Value "patch"}} checked{{end}}><span>Patch versions (<span class="cv-inline-mono">{{$v.Patch}}</span>)</span></label>{{end}}
+          <label class="cv-radio"><input type="radio" name="version.{{$v.Service}}" value="minor"{{if eq $v.Value "minor"}} checked{{end}}><span>Minor versions (<span class="cv-inline-mono">{{$v.Minor}}</span>)</span></label>
+        </div>
+        {{template "field-error" $v.Field}}
+      </div>
+    </div>
+    {{end}}
+    {{if not .ReadOnly}}<div class="cv-setrow"><div class="cv-setrow-text"></div><div class="cv-setrow-ctl"><button type="submit" class="cv-btn cv-btn-secondary cv-btn-sm">Save</button></div></div>{{end}}
+    </fieldset>
+  </form>
 </section>
 {{end}}
 
@@ -46,11 +99,21 @@
   <p class="text-sm text-fg-2">The scanner reads the images of the live version. This app has none until a deployment is healthy.</p></div>
 {{else}}
 {{range .Services}}
-{{$caravana := .Caravana}}
+{{$caravana := .Caravana}}{{$name := .Name}}
 <div class="cv-secpanel cv-secsvc">
   <div class="cv-sechead">
     <span class="cv-inline-mono text-fg-1">{{.Name}}</span> {{template "sec-image" .Image}}
   </div>
+  {{with .Update}}
+  {{if eq .Kind "better"}}<p class="text-base text-fg-1" title="{{.Title}}">{{template "sentence" .Text}}</p>
+  {{else if eq .Kind "failed"}}<p class="text-sm text-fg-1" title="{{.Title}}"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span> {{template "sentence" .Text}}</p>
+  {{else}}<p class="cv-secmeta text-fg-2" title="{{.Title}}">{{template "sentence" .Text}}</p>{{end}}
+  {{if .Button}}<form method="post" action="/apps/{{$.ID}}/image-updates"><input type="hidden" name="service" value="{{$name}}"><input type="hidden" name="revision" value="{{$.Revision}}"><button type="submit" class="cv-btn cv-btn-primary cv-btn-sm">Update</button></form>{{end}}
+  {{end}}
+  {{with .Rebuild}}
+  <p class="text-sm text-fg-1">{{template "sentence" .Text}}{{with .How}}<a href="{{.}}" rel="noopener noreferrer" target="_blank">how</a>.{{end}}</p>
+  {{if .Button}}<form method="post" action="/apps/{{$.ID}}/deploy"><button type="submit" class="cv-btn cv-btn-secondary cv-btn-sm">Build again</button></form>{{end}}
+  {{end}}
   {{if .CaravanaNote}}<p class="cv-secmeta text-fg-2">Caravana's own image ({{.Caravana}}): you can't change it here. Its fixes come with Caravana updates, and the site moves to the fixed image by itself.</p>{{end}}
   {{if .HasResult}}
   <div class="cv-secchips">{{if .Clean}}<span class="cv-sevchip cv-sevchip-plain">no known vulnerabilities</span>{{else}}{{template "sec-chips" .Chips}}{{end}}</div>
@@ -84,8 +147,11 @@
   {{end}}
 </div>
 {{end}}
-{{if .Action}}
-<form method="post" action="{{.Action}}" class="cv-secscan"><button type="submit" class="cv-btn cv-btn-secondary cv-btn-sm">Scan now</button></form>
+{{if or .Action .CheckAction}}
+<div class="cv-secscan cv-actions">
+  {{if .Action}}<form method="post" action="{{.Action}}"><button type="submit" class="cv-btn cv-btn-secondary cv-btn-sm">Scan now</button></form>{{end}}
+  {{if .CheckAction}}<form method="post" action="{{.CheckAction}}"><button type="submit" class="cv-btn cv-btn-secondary cv-btn-sm">Check now</button></form>{{end}}
+</div>
 {{end}}
 {{end}}
 {{end}}

@@ -418,19 +418,23 @@ var consoleParity = map[string]parity{
 	// (listScanRuns) and the settings (getScanSettings). The part is the same regions drawn again on the scans
 	// notice. The confirmation page reads the add-on; its post is removeAddon. Install is installAddon, the
 	// settings form putScanSettings and Scan all now requestScan with no app.
-	"GET /ops/security":           {ops: []string{"listAddons", "listImageScans", "listScanRuns", "getScanSettings"}},
-	"GET /parts/ops/security":     {ops: []string{"listAddons", "listImageScans", "listScanRuns"}},
-	"POST /ops/security/install":  {ops: []string{"installAddon"}},
-	"GET /ops/security/remove":    {ops: []string{"listAddons"}},
-	"POST /ops/security/remove":   {ops: []string{"removeAddon"}},
-	"POST /ops/security/settings": {ops: []string{"putScanSettings"}},
-	"POST /ops/security/scan":     {ops: []string{"requestScan"}},
+	"GET /ops/security":                      {ops: []string{"listAddons", "listImageScans", "listScanRuns", "getScanSettings"}},
+	"GET /parts/ops/security":                {ops: []string{"listAddons", "listImageScans", "listScanRuns"}},
+	"POST /ops/security/install":             {ops: []string{"installAddon"}},
+	"GET /ops/security/remove":               {ops: []string{"listAddons"}},
+	"POST /ops/security/remove":              {ops: []string{"removeAddon"}},
+	"POST /ops/security/settings":            {ops: []string{"putScanSettings"}},
+	"POST /ops/security/scan":                {ops: []string{"requestScan"}},
+	"POST /ops/security/image-updates/check": {ops: []string{"checkImageUpdates"}},
 	// An app's Security tab (feature 044) is getAppScan, drawn under the app's header (getApp); Scan now is requestScan
 	// for the app. The Deployments history's one-line counts read the scans of the listed deployments' images
 	// (getDeploymentScan) and link to the tab.
-	"GET /apps/{id}/security":       {ops: []string{"getApp", "getAppScan", "listAddons"}},
-	"GET /parts/apps/{id}/security": {ops: []string{"getAppScan", "listAddons"}},
-	"POST /apps/{id}/security/scan": {ops: []string{"requestScan"}},
+	"GET /apps/{id}/security":                {ops: []string{"getApp", "getAppScan", "listAddons", "getImageUpdates"}},
+	"GET /parts/apps/{id}/security":          {ops: []string{"getAppScan", "listAddons", "getImageUpdates"}},
+	"POST /apps/{id}/security/scan":          {ops: []string{"requestScan"}},
+	"POST /apps/{id}/image-updates":          {ops: []string{"updateImages"}},
+	"POST /apps/{id}/image-updates/check":    {ops: []string{"checkAppImageUpdates"}},
+	"POST /apps/{id}/image-updates/settings": {ops: []string{"putImageUpdateSettings"}},
 }
 
 // postsThatOnlyRead are operations that are POSTs because they take a body and

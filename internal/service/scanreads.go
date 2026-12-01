@@ -335,6 +335,9 @@ type ImageScanSummary struct {
 	// Caravana is what the image is, in the console's words, when it is one of Caravana's own (feature 065);
 	// "" for an owner's image.
 	Caravana string
+	// Newer are the services among UsedBy that have a newer image that fixes something (feature 066,
+	// plan D7): the update the owner is offered for this image. Servers is not set.
+	Newer []ScanUse
 }
 
 // ImageScans lists every image an app's live deployment runs, in order of first
@@ -352,6 +355,14 @@ func (s *Service) ImageScans(ctx context.Context) ([]ImageScanSummary, error) {
 	if err != nil {
 		return nil, err
 	}
+	apps, err := s.store.ListApps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	better, err := s.betterCandidates(ctx, apps)
+	if err != nil {
+		return nil, err
+	}
 	lookup := s.newServerLookup(ctx)
 	var out []ImageScanSummary
 	for _, image := range distinctImages(uses) {
@@ -360,6 +371,9 @@ func (s *Service) ImageScans(ctx context.Context) ([]ImageScanSummary, error) {
 		for _, u := range uses {
 			if u.Image == image {
 				sum.UsedBy = append(sum.UsedBy, ScanUse{App: u.App, Service: u.Service, Servers: lookup.of(u.App, u.Service)})
+				if _, ok := better[updateKey{u.App, u.Service}]; ok {
+					sum.Newer = append(sum.Newer, ScanUse{App: u.App, Service: u.Service})
+				}
 			}
 		}
 		if scan, err := s.store.GetImageScan(ctx, image); err == nil {

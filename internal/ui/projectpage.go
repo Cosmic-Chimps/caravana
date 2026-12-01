@@ -333,8 +333,8 @@ func (s *server) projectRailOf(r *http.Request, d projectData) (projectRail, map
 		for i := range g.Apps {
 			g.Apps[i].Label = withoutPlace(g.Apps[i].Label)
 		}
-		if len(g.Apps) == 1 {
-			g.Lead = withoutPlace(g.Lead)
+		for i := range g.Heads {
+			g.Heads[i].Lead = withoutPlace(g.Heads[i].Lead) // "3 apps" has no place to leave out
 		}
 	}
 	if region.Count() > 0 {

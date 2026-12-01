@@ -19,20 +19,41 @@ import (
 // The counts come from the needs-you items the page already reads (one item per app, service and
 // package, at or above the owner's notify level, none for a stopped app or without the scanner, and
 // only the apps the viewer may see), so every place counts the same packages and the API is unchanged.
+//
+// Only what can be acted on is raised (feature 066, the designer's R3): an update that fixes something, or
+// a known exploited finding. The service lists only those; findingsOf leaves out an item that is neither,
+// so a page never counts a finding nobody can do anything about.
 
 // findings counts one app's packages with a fixable finding: Critical and High by their worst advisory,
-// KEV the packages with a known exploited advisory.
-type findings struct{ Critical, High, KEV int }
+// KEV the packages with a known exploited advisory. These are the packages the app's actionable items name.
+// The rest says what they are for: UpCritical and UpHigh are the packages an update fixes, and Exploited the
+// packages known to be exploited in a service that has no update.
+type findings struct {
+	Critical, High, KEV           int
+	UpCritical, UpHigh, Exploited int
+	// Update says the app has a service with an update that fixes something.
+	Update bool
+}
 
-// findingsOf counts the image_vulnerable items by app.
+// actionable says an item is something the owner can act on: an update fixes it, or it is known exploited.
+func actionable(it service.AttentionItem) bool { return it.UpdateKind != "" || it.KEV }
+
+// findingsOf counts the actionable image_vulnerable items by app. The packages an update fixes are, per service,
+// at most as many as the findings its verdict says it fixes: an update that fixes one critical finding never
+// fixes two critical packages.
 func findingsOf(items []service.AttentionItem) map[string]findings {
+	type svcKey struct{ app, service string }
+	type updated struct{ critical, high, fixCritical, fixHigh int }
 	out := map[string]findings{}
+	ups := map[svcKey]*updated{}
+	var order []svcKey
 	for _, it := range items {
-		if it.Kind != service.AttentionImageVulnerable || it.AppID == "" {
+		if it.Kind != service.AttentionImageVulnerable || it.AppID == "" || !actionable(it) {
 			continue
 		}
 		f := out[it.AppID]
-		if it.Level == metrics.DiskFailed {
+		failed := it.Level == metrics.DiskFailed
+		if failed {
 			f.Critical++
 		} else {
 			f.High++
@@ -40,9 +61,45 @@ func findingsOf(items []service.AttentionItem) map[string]findings {
 		if it.KEV {
 			f.KEV++
 		}
+		switch {
+		case it.UpdateKind == "":
+			f.Exploited++ // actionable, so it is known exploited
+		default:
+			k := svcKey{it.AppID, it.Service}
+			u := ups[k]
+			if u == nil {
+				u = &updated{fixCritical: it.UpdateFixesCritical, fixHigh: it.UpdateFixesHigh}
+				ups[k], order = u, append(order, k)
+			}
+			if failed {
+				u.critical++
+			} else {
+				u.high++
+			}
+			f.Update = true
+		}
 		out[it.AppID] = f
 	}
+	for _, k := range order {
+		u, f := ups[k], out[k.app]
+		c, h := min(u.critical, u.fixCritical), min(u.high, u.fixHigh)
+		if c+h == 0 {
+			c, h = u.fixCritical, u.fixHigh // the update fixes findings of other levels than the items': say what the verdict says
+		}
+		f.UpCritical += c
+		f.UpHigh += h
+		out[k.app] = f
+	}
 	return out
+}
+
+// updateCounts are the packages the app's updates fix, as findings that count by level only.
+func (f findings) updateCounts() findings { return findings{Critical: f.UpCritical, High: f.UpHigh} }
+
+// raised are the counts an app's row in the Security group tells: what its updates fix and its exploited
+// findings that have no update.
+func (f findings) raised() findings {
+	return findings{Critical: f.UpCritical, High: f.UpHigh, KEV: f.Exploited}
 }
 
 // listedApps are the apps with an item on the needs-you list that is trouble: the findings aren't, so an
@@ -70,7 +127,9 @@ func (f findings) worst() string {
 
 // add is the sum of two apps' counts.
 func (f findings) add(g findings) findings {
-	return findings{f.Critical + g.Critical, f.High + g.High, f.KEV + g.KEV}
+	return findings{Critical: f.Critical + g.Critical, High: f.High + g.High, KEV: f.KEV + g.KEV,
+		UpCritical: f.UpCritical + g.UpCritical, UpHigh: f.UpHigh + g.UpHigh, Exploited: f.Exploited + g.Exploited,
+		Update: f.Update || g.Update}
 }
 
 // counts is "9 critical, 4 high, 1 known exploited": only the counts above zero. With packages it counts
@@ -157,15 +216,13 @@ func tagsOf(found map[string]findings) map[string]*findingsTag {
 	return out
 }
 
-// securityGroup is the one row of the needs-you list that holds every image finding: a closed <details>
-// whose summary says how many apps and packages, and whose body has a line per app.
+// securityGroup is the one row of the needs-you list that holds every image finding the owner can act on: a
+// closed <details> whose summary says how many apps and packages, and whose body has a line per app.
 type securityGroup struct {
-	Mark string   // failed when any finding is critical, else warning
-	Lead sentence // "3 apps", or the app's name: set bold
-	Verb string   // " have fixable vulnerabilities:"
-	// Counts are the phrases after Verb, each drawn whole: "14 critical packages," "2 known exploited".
-	Counts []string
-	Apps   []securityApp
+	Mark string // failed when an update fixes a critical package or a known exploited one has none
+	// Heads are the summary's sentences: the updates, then the known exploited findings with no update.
+	Heads []securityHead
+	Apps  []securityApp
 	// Images are the lines of Caravana's own images (kind caravana_image_vulnerable), after the app lines. The
 	// counts leave them out. Only admins have any: the item belongs to no app.
 	Images []securityImage
@@ -175,8 +232,37 @@ type securityGroup struct {
 	OperatorHref string
 }
 
-// Rest is the head's words after Lead, as one line of text.
-func (g securityGroup) Rest() string { return g.Verb + " " + strings.Join(g.Counts, " ") + "." }
+// securityHead is one sentence of the group's summary: Lead (the app's name, or "3 apps") set bold, Verb, the
+// Counts each drawn whole, and End.
+type securityHead struct {
+	Lead   sentence
+	Verb   string // " has an update that fixes"
+	Counts []string
+	End    string // "."
+}
+
+// String is the head as one line of text.
+func (h securityHead) String() string {
+	return h.Lead.String() + h.Verb + joinPrefixed(h.Counts) + h.End
+}
+
+// joinPrefixed is each phrase after a space.
+func joinPrefixed(phrases []string) string {
+	var b strings.Builder
+	for _, p := range phrases {
+		b.WriteString(" " + p)
+	}
+	return b.String()
+}
+
+// Summary is the group's head sentences as one line of text.
+func (g securityGroup) Summary() string {
+	var heads []string
+	for _, h := range g.Heads {
+		heads = append(heads, h.String())
+	}
+	return strings.Join(heads, " ")
+}
 
 // updatesHref is Operator › Updates, where a Caravana update that brings the fix is applied.
 const updatesHref = "/ops/updates"
@@ -198,10 +284,32 @@ type securityApp struct {
 	Label  sentence // the app's place label, as the needs-you sentences write it
 	Counts []string // "9 critical," "1 known exploited": phrases drawn whole
 	Href   string
+	// Action is "See the update" for an app with an update and "Open findings" for a known exploited
+	// finding with none.
+	Action string
+}
+
+// packagesPhrases is the counts of packages as the headline of the group tells them: "6 critical packages",
+// "14 critical and 2 high packages". The noun follows the last number.
+func packagesPhrases(critical, high int) []string {
+	switch {
+	case critical > 0 && high > 0:
+		return []string{fmt.Sprintf("%d critical", critical), "and " + plural(high, "high package")}
+	case critical > 0:
+		return []string{plural(critical, "critical package")}
+	case high > 0:
+		return []string{plural(high, "high package")}
+	}
+	return nil
 }
 
 // securityGroupOf makes the group out of the image_vulnerable items; nil when there are none. admin says
 // whether the viewer is the installation's admin (or Caravana itself, which has no principal).
+//
+// It is the designer's R3: only what can be acted on is raised. An app with an update is told by what the
+// update fixes ("uptime-kuma has an update that fixes 6 critical packages." or "3 apps have updates that fix
+// 14 critical and 2 high packages."), and, after it and with the failed mark, an app with a known exploited
+// finding and no update by its own sentence. An app with neither isn't in the group.
 func securityGroupOf(items []service.AttentionItem, pl places, admin bool) *securityGroup {
 	found := findingsOf(items)
 	var images []securityImage
@@ -210,7 +318,17 @@ func securityGroupOf(items []service.AttentionItem, pl places, admin bool) *secu
 			images = append(images, securityImage{Text: problemSentence(it, pl), Action: "Open Updates", Href: updatesHref})
 		}
 	}
-	if len(found) == 0 {
+	first := map[string]service.AttentionItem{} // each app's first item: where the app is
+	order := make([]string, 0, len(found))
+	for _, it := range items {
+		if _, ok := found[it.AppID]; ok && it.Kind == service.AttentionImageVulnerable && actionable(it) {
+			if _, seen := first[it.AppID]; !seen {
+				first[it.AppID] = it
+				order = append(order, it.AppID)
+			}
+		}
+	}
+	if len(order) == 0 {
 		if len(images) == 0 {
 			return nil
 		}
@@ -220,42 +338,51 @@ func securityGroupOf(items []service.AttentionItem, pl places, admin bool) *secu
 		}
 		return g
 	}
-	first := map[string]service.AttentionItem{} // each app's first item: where the app is
-	order := make([]string, 0, len(found))
-	for _, it := range items {
-		if _, ok := found[it.AppID]; ok && it.Kind == service.AttentionImageVulnerable {
-			if _, seen := first[it.AppID]; !seen {
-				first[it.AppID] = it
-				order = append(order, it.AppID)
-			}
-		}
-	}
 	// The most urgent first: known exploited, then critical, then high; then by the label as it reads
 	// ("Shop › staging › web" under S), so the order doesn't depend on the items'.
 	label := func(id string) string { return strings.ToLower(appLabel(first[id], pl).String()) }
 	slices.SortFunc(order, func(a, b string) int {
-		fa, fb := found[a], found[b]
+		fa, fb := found[a].raised(), found[b].raised()
 		return cmp.Or(cmp.Compare(fb.KEV, fa.KEV), cmp.Compare(fb.Critical, fa.Critical), cmp.Compare(fb.High, fa.High),
 			cmp.Compare(label(a), label(b)))
 	})
 	g := &securityGroup{Mark: "warning", Images: images}
-	var sum findings
+	var upApps, kevApps []string // the apps each head tells, in the order of the lines
+	var up findings
 	for _, id := range order {
-		sum = sum.add(found[id])
-		g.Apps = append(g.Apps, securityApp{Label: appLabel(first[id], pl), Counts: found[id].phrases(false),
-			Href: "/apps/" + url.PathEscape(id) + "/security"})
+		f := found[id]
+		line := securityApp{Label: appLabel(first[id], pl), Counts: f.raised().phrases(false),
+			Href: "/apps/" + url.PathEscape(id) + "/security", Action: "Open findings"}
+		if f.Update {
+			line.Action = "See the update"
+			upApps = append(upApps, id)
+			up = up.add(f.updateCounts())
+		}
+		if f.Exploited > 0 {
+			kevApps = append(kevApps, id)
+		}
+		g.Apps = append(g.Apps, line)
 	}
-	if sum.Critical > 0 {
-		g.Mark = "failed"
+	// head makes one sentence for the apps: the app's name when there is one, else how many.
+	head := func(ids []string, one, many string, counts []string) securityHead {
+		h := securityHead{Verb: many, Counts: counts, End: "."}
+		if len(ids) == 1 {
+			h.Lead, h.Verb = appLabel(first[ids[0]], pl), one
+		} else {
+			h.Lead = sentence{plain(appCount(len(ids)))}
+		}
+		return h
 	}
-	if len(order) == 1 {
-		g.Lead = appLabel(first[order[0]], pl)
-		g.Verb = " has fixable vulnerabilities:"
-	} else {
-		g.Lead = sentence{plain(fmt.Sprintf("%d apps", len(order)))}
-		g.Verb = " have fixable vulnerabilities:"
+	if len(upApps) > 0 {
+		g.Heads = append(g.Heads, head(upApps, " has an update that fixes", " have updates that fix", packagesPhrases(up.Critical, up.High)))
+		if up.Critical > 0 {
+			g.Mark = "failed"
+		}
 	}
-	g.Counts = sum.phrases(true)
+	if len(kevApps) > 0 {
+		g.Heads = append(g.Heads, head(kevApps, " has a known exploited vulnerability and no update", " have known exploited vulnerabilities and no update", nil))
+		g.Mark = "failed" // a known exploited finding that nothing fixes yet
+	}
 	if admin {
 		g.OperatorHref = "/ops/security"
 	}

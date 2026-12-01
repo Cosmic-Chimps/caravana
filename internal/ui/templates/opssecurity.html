@@ -57,6 +57,7 @@
     <span class="cv-inline-mono text-fg-1">{{.Addon.Version}}</span>{{with .Addon.Server}} · on server <span class="cv-inline-mono text-fg-1">{{.}}</span>{{end}}{{with .Addon.Database}} · database of {{.}}{{end}}{{with .Addon.Since}} · installed {{template "clock" .}}{{end}}</p>
   <div class="cv-actions">
     <form method="post" action="/ops/security/scan"><button type="submit" class="cv-btn cv-btn-secondary cv-btn-sm">Scan all now</button></form>
+    <form method="post" action="/ops/security/image-updates/check"><button type="submit" class="cv-btn cv-btn-secondary cv-btn-sm">Check for newer images</button></form>
     <a href="/ops/security/remove" class="cv-btn cv-btn-secondary cv-btn-sm">Remove…</a>
   </div>
 </div>
@@ -79,12 +80,13 @@
   <div class="cv-panel">
     {{if .Images}}
     <table class="cv-sectable">
-      <thead><tr><th scope="col">Image</th><th scope="col">Used by</th><th scope="col">Findings</th><th scope="col">Scanned</th><th scope="col">Status</th></tr></thead>
+      <thead><tr><th scope="col">Image</th><th scope="col">Used by</th><th scope="col">Newer image</th><th scope="col">Findings</th><th scope="col">Scanned</th><th scope="col">Status</th></tr></thead>
       <tbody>
       {{range .Images}}
       <tr>
         <td>{{template "sec-image" .Image}}{{with .Caravana}}<br><span class="cv-secmeta text-fg-2">Caravana's own: {{.}}</span>{{end}}</td>
         <td>{{range .UsedBy}}<span class="cv-secuse"><a href="{{.Href}}">{{template "sentence" .App}}</a>{{with .Service}}<span class="cv-inline-mono text-fg-2 cv-nowrap">/{{.}}</span>{{end}}</span>{{end}}</td>
+        <td>{{range .Newer}}<span class="cv-secuse"><a href="{{.Href}}">{{template "sentence" .App}}</a></span>{{else}}<span class="text-fg-2">—</span>{{end}}{{with .NewerMore}} <span class="text-fg-2 cv-nowrap">+{{.}}</span>{{end}}</td>
         <td>{{if .HasResult}}{{if .Clean}}<span class="cv-sevchip cv-sevchip-plain">no known vulnerabilities</span>{{else}}{{template "sec-chips" .Chips}}{{end}}{{else}}<span class="text-fg-2">—</span>{{end}}</td>
         <td>{{with .Scanned}}{{template "clock" .}}{{else}}<span class="text-fg-2">never</span>{{end}}{{if .Database}}<br><span class="cv-secmeta">database of {{.Database}}</span>{{end}}</td>
         <td>{{template "status-quiet" .Status}}{{with .Reason}}<br><span class="cv-secmeta">{{.}}</span>{{end}}</td>
@@ -136,6 +138,7 @@
   <p class="cv-lede">The image scanner: known vulnerabilities in the images your apps run. It is separate from Updates, which is about this server's own packages.</p>
 </header>
 {{with .Refusal}}<div role="alert" class="cv-notice"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
+{{if .Checking}}<div role="status" class="cv-notice"><span class="cv-mark cv-mark-rolling" aria-hidden="true"></span><span>Checking for newer images. The result shows here when the scans are done.</span></div>{{end}}
 <div class="cv-upbody">
   <div id="sec-top" class="cv-upbody" hx-get="/parts/ops/security?state={{.Data.State}}" hx-trigger="sse:scans, sse:attention, sse:sync" hx-swap="innerHTML">{{template "sec-top" .Data}}</div>
 

@@ -173,6 +173,10 @@ func triggerWords(t app.Trigger) string {
 		return "after a restore"
 	case app.TriggerUpdate:
 		return "by Caravana"
+	case app.TriggerAutoUpdate:
+		// An automatic update of an app's images (feature 066, the designer's R5): it names the setting that did
+		// it. "On its own" is autoscaling's, and on a deployment it would read as if the app changed for no reason.
+		return "by image updates"
 	}
 	return "by " + string(t)
 }
@@ -472,31 +476,47 @@ func headlineOf(sums []service.AppSummary, items []service.AttentionItem) senten
 	return append(out, clause...)
 }
 
-// findingsClause is the headline's last sentence. It names the findings, not a set of apps (an app with
-// an outage can have findings too, so "of the healthy ones" would be untrue), and judges each app by its
-// own worst level: "Fixable critical vulnerabilities in 6 apps." when all share one level, else
-// "Fixable vulnerabilities in 6 apps: critical in 5, high in 1." It is empty without any.
+// findingsClause is the headline's last sentences (feature 066, the designer's R3). They name what the owner
+// can act on, not a set of apps (an app with an outage can have findings too, so "of the healthy ones" would be
+// untrue), and judge each app by its own worst level: "Updates fix critical vulnerabilities in 6 apps." when all
+// share one level, else "Updates fix vulnerabilities in 6 apps: critical in 5, high in 1.", and, after it,
+// "A known exploited vulnerability in 1 app." for the findings that no update fixes. It is empty without any.
 func findingsClause(sums []service.AppSummary, items []service.AttentionItem) sentence {
 	found := findingsOf(items)
-	var critical, high int
+	var critical, high, exploited int
 	for _, sum := range sums {
-		switch found[sum.App.ID].worst() {
-		case "critical":
+		f := found[sum.App.ID]
+		switch {
+		case f.UpCritical > 0:
 			critical++
-		case "high":
+		case f.UpHigh > 0 || f.Update:
 			high++
 		}
+		if f.Exploited > 0 {
+			exploited++
+		}
 	}
+	var out []string
 	switch n := critical + high; {
 	case n == 0:
-		return nil
 	case high == 0:
-		return sentence{plain("Fixable critical vulnerabilities in " + appCount(n) + ".")}
+		out = append(out, "Updates fix critical vulnerabilities in "+appCount(n)+".")
 	case critical == 0:
-		return sentence{plain("Fixable high vulnerabilities in " + appCount(n) + ".")}
+		out = append(out, "Updates fix high vulnerabilities in "+appCount(n)+".")
 	default:
-		return sentence{plain(fmt.Sprintf("Fixable vulnerabilities in %s: critical in %d, high in %d.", appCount(n), critical, high))}
+		out = append(out, fmt.Sprintf("Updates fix vulnerabilities in %s: critical in %d, high in %d.", appCount(n), critical, high))
 	}
+	switch exploited {
+	case 0:
+	case 1:
+		out = append(out, "A known exploited vulnerability in 1 app.")
+	default:
+		out = append(out, "Known exploited vulnerabilities in "+appCount(exploited)+".")
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return sentence{plain(strings.Join(out, " "))}
 }
 
 // neverDeployed says whether the app was created and has no deployment at all:

@@ -190,6 +190,9 @@ func (s *server) attentionRowAgain(now time.Time, it service.AttentionItem, pl p
 			row.Mark = "failed"
 		}
 		row.Action, row.Href = "Open findings", appHref+"/security"
+		if it.UpdateKind != "" {
+			row.Action = "See the update"
+		}
 	case service.AttentionCaravanaImageVulnerable:
 		// One of Caravana's own images has fixable findings (feature 065): always a warning, and the fix is a
 		// Caravana update. The needs-you list draws it inside the Security group; any other walker gets the row.

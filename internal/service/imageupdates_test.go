@@ -460,6 +460,18 @@ func TestVerdictOnTheReader(t *testing.T) {
 			if better, _ := e.svc.betterCandidates(ctx, apps); (len(better) == 1) != tc.better {
 				t.Errorf("betterCandidates = %v, want better=%v", better, tc.better)
 			}
+			// Operator › Security's Newer image column: the apps a better image is offered to, never a candidate that isn't.
+			sums, err := e.svc.ImageScans(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var newer []ScanUse
+			for _, sum := range sums {
+				newer = append(newer, sum.Newer...)
+			}
+			if (len(newer) == 1) != tc.better || len(newer) == 1 && (newer[0].App != "web1" || newer[0].Service != "web") {
+				t.Errorf("ImageScans Newer = %+v, want one use of web1/web exactly when better (%v)", newer, tc.better)
+			}
 		})
 	}
 }

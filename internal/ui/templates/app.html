@@ -1067,6 +1067,7 @@
   </ol>
   {{end}}
   <p class="cv-deploy-sentence">{{template "sentence" .Sentence}}</p>
+  {{with .ImageUpdate}}<p class="cv-deploy-note">{{template "sentence" .}}</p>{{end}}
   {{with .Replaced}}<p class="cv-deploy-note">{{template "sentence" .}}</p>{{end}}
   {{with .Note}}<p class="cv-deploy-note">{{template "sentence" .}}</p>{{end}}
   {{with .Build}}<p class="cv-data-muted">Build · {{if .Commit}}<span class="cv-inline-mono">{{.Commit}}</span> {{end}}{{with .Subject}}{{.}} · {{end}}<span class="cv-inline-mono">{{.Branch}}</span> · <a href="{{.LogHref}}">Build log</a></p>{{end}}
