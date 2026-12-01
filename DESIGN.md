@@ -590,6 +590,11 @@ Precise and unadorned: controls feel like labeled switches on a panel, not soft 
   too, so the row is one height.
 - **The .env editor:** a textarea on the darkest ground (Unlit Panel), Control Edge border, mono 13px
   on 24px lines, 300px tall at least (`cv-field-env`).
+- **The Compose file editor:** the same mono textarea (`cv-field-file`), marked `data-indent="2"`: with
+  `static/js/indent.js`, Tab indents with two spaces (each selected line with a selection), Shift+Tab
+  takes them back, Enter keeps the line's indentation, and Esc then Tab leaves the field (no keyboard
+  trap). The hint under it, "Tab indents with two spaces; press Esc, then Tab, to move on.", is drawn
+  hidden and shown by the script, so without script the field and Tab are as the browser has them.
 - **Checkbox:** `cv-check`, the accent on the box, the sentence in Readout White beside it.
 
 ### Notice
