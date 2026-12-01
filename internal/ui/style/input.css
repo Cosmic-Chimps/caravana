@@ -317,6 +317,21 @@
   .cv-logpick { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   /* The console's one select: 32px like the field, with the field's 13px mono. */
   .cv-select { width: auto; min-width: 11rem; max-width: 100%; height: 32px; border-radius: 2px; font: 400 13px/1 var(--font-mono); cursor: pointer; }
+  /* Its chevron is the console's own, not the browser's arrow (which sits on the edge in Chrome and
+     Safari): an 8×4 down chevron with 1.5px arms, drawn by two gradients so it takes a token (the CSP
+     allows no data: image, and an image file can't follow the theme). Its right end is 12px in, the
+     field's inset, and a long value stops 8px before it. Each arm is a band on the diagonal of a 4px
+     square: "to bottom left" puts the 50% line from the top-left corner to the bottom-right. */
+  .cv-select {
+    --cv-chev: var(--color-fg-3);
+    appearance: none; -webkit-appearance: none; padding-right: 28px;
+    background-image:
+      linear-gradient(to bottom left, transparent calc(50% - 0.75px), var(--cv-chev) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px)),
+      linear-gradient(to bottom right, transparent calc(50% - 0.75px), var(--cv-chev) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px));
+    background-size: 4px 4px; background-position: right 16px center, right 12px center; background-repeat: no-repeat;
+  }
+  .cv-select:hover, .cv-select:focus { --cv-chev: var(--color-fg-2); }
+  .cv-select:disabled { --cv-chev: var(--color-fg-3); cursor: not-allowed; }
   /* The toolbar's buttons are as tall as its selects, so the row is one height. */
   .cv-logbar .cv-btn { height: 32px; }
 

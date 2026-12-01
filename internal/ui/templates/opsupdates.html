@@ -220,7 +220,7 @@
           {{/* The two controls belong to the form above (one Save for both); a disabled control posts nothing. */}}
           <div class="cv-upauto">
             <label class="cv-check"><input type="checkbox" name="autoUpdate" value="1" form="up-settings"{{if .Data.Caravana.Enabled}} checked{{end}}{{if .Data.Caravana.Disabled}} disabled{{end}}><span>Install patch releases by themselves</span></label>
-            <span class="cv-upautoat"><label for="up-auto-hour">at</label> <select id="up-auto-hour" name="autoUpdateHour" form="up-settings" class="cv-select"{{if .Data.Caravana.Disabled}} disabled{{end}}>{{range .Data.Caravana.Hours}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></span>
+            <span class="cv-upautoat"><label for="up-auto-hour">at</label> <select id="up-auto-hour" name="autoUpdateHour" form="up-settings" class="cv-field cv-select"{{if .Data.Caravana.Disabled}} disabled{{end}}>{{range .Data.Caravana.Hours}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></span>
           </div>
           <div id="up-autoline" class="cv-upcheckedrow">{{template "up-autoline" .Data.Caravana}}</div>
         </div>

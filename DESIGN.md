@@ -584,6 +584,10 @@ Precise and unadorned: controls feel like labeled switches on a panel, not soft 
 - **Date:** the same field, its value in mono and centered in the box, in the page's color scheme.
 - **Select:** the same ground and edge with a native menu in the page's color scheme (`cv-select`),
   **32px** tall like the field, 2px corners, mono 13px (the field's size), 11rem at least, label above.
+  The browser's arrow is off (`appearance: none`); the console draws its own down chevron, 8×4 with 1.5px
+  arms in Label Text (Body Text under the pointer and on focus), its right end 12px in like the field's left
+  inset, and 28px of right padding so a long value stops 8px before it. Two gradients draw it, so it takes a
+  token and follows both themes (the CSP allows no `data:` image). It looks the same in Firefox, Chrome and Safari.
   It is the console's only select: the Apps filter's State and Kind, the Logs toolbar (Copy, Stream), the
   Variables page's Service, the Domains page's "Sends traffic to", Settings' Kind and Project. The
   buttons that sit in a row with selects (the filter's Apply and Clear, the Logs toolbar's) are 32px

@@ -496,7 +496,7 @@ func TestAutomaticCaravanaUpdatesRow(t *testing.T) {
 	if strings.Contains(row, "disabled") || !strings.Contains(body, `<input type="hidden" name="autoForm" value="1">`) {
 		t.Errorf("an installed updater's controls are disabled, or the form has no marker")
 	}
-	if !strings.Contains(row, `class="cv-select"`) || !strings.Contains(row, `name="autoUpdate" value="1" form="up-settings"`) {
+	if !strings.Contains(row, `class="cv-field cv-select"`) || !strings.Contains(row, `name="autoUpdate" value="1" form="up-settings"`) {
 		t.Errorf("the controls:\n%s", row)
 	}
 
