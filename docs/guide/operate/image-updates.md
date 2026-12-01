@@ -18,11 +18,12 @@ Caravana looks at each service of an app's live version and finds one of two kin
   for a service (see [Automatic updates](#automatic-updates-and-settings)). It wins over a moved tag.
 
 A tag is a version when it is `MAJOR`, `MAJOR.MINOR` or `MAJOR.MINOR.PATCH`, with an optional `v` in front and an optional suffix
-after a dash (`8.3.2-trixie`, `v26.9.4`). `latest`, `main`, dates and tags with four numbers or a leading zero (`24.04`) are
-not. The newer tag keeps the shape: the same `v`, the same number of numbers and the very same suffix, so `2.4.0-alpine` is
-offered `2.4.1-alpine`, never `2.4.1`. **Patch versions** (`2.4.x`) need three numbers; **minor versions** (`2.x`) take a higher
-minor or patch. A tag with one number, such as `17`, only moves. Never a new major version, and never a pre-release (`rc`,
-`beta`, `alpha`, `pre`, `dev`, `snapshot`, `preview`, `nightly` or `canary` in the suffix).
+after a dash (`8.3.2-trixie`, `v26.9.4`). `latest`, `main`, a date written as one number (`20261130`) and a tag with four numbers
+or with a leading zero in a number (`24.04`, `2026.01.05`) are not; a dotted date without leading zeros, such as `2026.11.28`,
+reads as a version. The newer tag keeps the shape: the same `v`, the same number of numbers and the very same suffix, so
+`2.4.0-alpine` is offered `2.4.1-alpine`, never `2.4.1`. **Patch versions** (`2.4.x`) need three numbers; **minor versions**
+(`2.x`) take a higher minor or patch. A tag with one number, such as `17`, only moves. Never a new major version, and never a
+pre-release (`rc`, `beta`, `alpha`, `pre`, `dev`, `snapshot`, `preview`, `nightly` or `canary` in the suffix).
 
 Caravana reads the tag list (up to 20,000 tags) from the image's own registry, Docker Hub, `ghcr.io` or any that answers the
 standard list, with the credentials in **Settings › Registries** for a private one (see [Private registries](../deploy/registries.md)).
@@ -35,9 +36,10 @@ live version.
 ## When it looks
 
 Once a day, in the scanner's daily pass (**Operator › Security › Daily scan**, 04:00 UTC unless you changed it), and when you
-ask: **Check now** at the end of the app's **Security** tab (deploy level), or **Check for newer images** on **Operator ›
-Security** for every app (admin). Either says "Checking for newer images. The result shows here when the scans are done." One
-check runs at a time; asking while one runs changes nothing.
+ask: **Check now** at the end of the services' panel on the app's **Security** tab, beside **Scan now** (deploy level, and only
+when the live version has services), or **Check for newer images** on **Operator › Security** for every app (admin). Either says
+"Checking for newer images. The result shows here when the scans are done." One check runs at a time; asking while one runs
+changes nothing.
 
 ## How a newer image is judged
 
@@ -60,20 +62,21 @@ under it:
   <img alt="The Security tab of the api service: a line saying api 2.4.1 is out, a newer patch of 2.4.0, and that updating fixes 2 critical and adds none, the Update button, the two critical findings with their fixes, and the Scan now and Check now buttons." src="../../images/app-security-update-light.png" width="760">
 </picture>
 
-The other lines have no button: "A newer image is out; it is being checked for vulnerabilities." (or "…, but it couldn't be checked
+The other lines don't offer an update: "A newer image is out; it is being checked for vulnerabilities." (or "…, but it couldn't be checked
 for vulnerabilities." with the reason), "A newer image is out, but it fixes none of these.", "A newer image is out, but it adds 1
 critical, so it isn't offered.", and ◆ "Updating to the newer image failed on Nov 30 and was rolled back. Automatic updates won't
-try it again." (**Update** stays on that one, to try by hand.)
+try it again."
 
 **Update** needs the deploy level on the app (see [People and roles](../../people.md)). It deploys exactly the digest that was
 scanned, not whatever the tag points at now, and replaces only that service's copies; the other services keep their digests. With
 a version, the service's image in the app becomes the newer tag; with a moved tag, it stays as you wrote it. The rollout is the
 usual health-checked one and reverts on failure (see [How a deploy works](../deploy/rollback.md)). The history says "Updated the
-image of `web`: fixes 6 critical and 2 high.". If the app keeps a [Compose file](../deploy/compose.md), the `image:` line is
-rewritten and the file is kept; when the file can't take the new image (a variable, an alias), **Update** says so and changes
-nothing. With
+image of `web`: fixes 6 critical and 2 high.". **Update** is refused while the app's newest deployment isn't the one running,
+as it isn't after a failed or reverted update, until another deploy of the app ends healthy. If the app keeps a
+[Compose file](../deploy/compose.md), the `image:` line is rewritten and the file is kept; when the file can't take the new image
+(a variable, an alias), **Update** says so and changes nothing. With
 [Refuse to deploy an image with a fixable critical finding](../../image-scanning.md#refuse-to-deploy-a-fixable-critical) on, an
-update whose image still has one is refused like any deploy.
+update is refused when any image of the app, not only the updated one, has a fixable critical finding.
 
 ## Automatic updates and settings
 
@@ -88,14 +91,26 @@ them greyed.
 - **Update automatically**: **Off** (the default), **When the tag points to a newer image**, or **Also to a newer patch version**
   (greyed until a service looks for newer versions).
 - **Start in**: **Any hour**, or one hour from **00:00 UTC** to **23:00 UTC**. Automatic updates start only in that hour.
-- **Newer versions of** each service whose tag is a version: **Off**, **Patch versions** (`2.4.x`) or **Minor versions**
-  (`2.x`). A minor version is offered on the tab and never applied automatically.
+- **Newer versions of** `2.4.0` (with "in `api`" added when the app has several services), for each service whose tag is a
+  version: **Off**, **Patch versions** (`2.4.x`) or **Minor versions** (`2.x`).
+
+The options combine like this:
+
+- A minor version is offered on the tab and never applied automatically. A service on **Minor versions** gets a minor candidate
+  even when the newest tag is only a higher patch.
+- A newer version wins over a moved tag. With **When the tag points to a newer image** and a service on **Patch versions**, a
+  newer patch version is offered but not applied automatically, and while it exists the moved tag is not a candidate for that
+  service.
+- A tag with two numbers (`16.4`) has no **Patch versions** choice. A tag with one number (`17`) has only **Off** and **Minor
+  versions**, which finds nothing. A pre-release tag has no row.
 
 Caravana updates on its own only an offered image, in an app that isn't stopped and whose newest deployment is the one running,
-one app at a time and at most once an hour per app. With the deploy check on, it leaves out an image that still has a fixable
-critical finding. The history says **by image updates**, and the successful or failed deploy notification ends "started by
-image updates" (see [Notifications](notifications.md)). A failed update is reverted like any deploy, and Caravana doesn't try that
-image again until the registry offers another; you may still press **Update**.
+one app at a time and at most once an hour per app. With the deploy check on, it leaves out an image that itself still has a
+fixable critical finding; but the deploy check looks at every image of the app, so an update refused because another service has
+one is recorded as a failed deployment. The history says **by image updates**, and the successful or failed deploy
+notification ends "started by image updates" (see [Notifications](notifications.md)). A failed update is reverted like any
+deploy. Until another deploy of the app ends healthy, Caravana neither looks for newer images for it nor updates it, and
+**Update** is refused; after that it still never applies the failed image on its own.
 
 ## What needs you
 
@@ -165,8 +180,8 @@ jobs:
           image: ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
 ```
 
-For GitLab CI and Bitbucket Pipelines, run the same three steps on a schedule with
-`docker build --pull` and the `caravana` command: [The remote CLI](../../cli.md) has an example for each.
+For GitLab CI and Bitbucket Pipelines, [The remote CLI](../../cli.md) has a pipeline for each to start from (build, push, then
+`caravana deploy`); add `--pull` to its `docker build` and run it on a schedule.
 
 Caravana doesn't start your CI itself: that would need a token with write access to your repository, which it doesn't hold and
 shouldn't, and a scheduled rebuild covers the need.

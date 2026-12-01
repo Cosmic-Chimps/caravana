@@ -68,23 +68,22 @@ through the scan job's own Nomad Variable, which is deleted with the job; no pag
   its findings is offered with **Update**, and below the services the **Image updates** section holds the app's automatic
   updates: see [Keeping images current](#keeping-images-current). Without the scanner the tab is not there, and its address
   answers "Not found". The tab carries the same mark and count as the tag below (■ for critical, ◆ for high), which count only
-  what the needs-you list raises (below): medium, low, and findings that no update fixes and no one exploits add nothing to
+  what the needs-you list raises (below): medium, low, and findings in a service with no offered update that aren't known exploited add nothing to
   it, and neither do findings in [Caravana's own images](#caravanas-own-images). On the **Deployments** tab, each history entry says "1 critical · 9 high" for its
   images, and that line is a link to the Security tab.
 - **Operator › Security** lists every image the installation runs, with who runs it (each app is a link to its Security tab), the apps a
   **Newer image** is offered to, its counts and its last scan, and the recent scan runs. **Check for newer images** (admin) is beside
   **Scan all now**.
 - **The needs-you list** ends with one row for the image findings you can act on, after every other item. It is closed. A
-  finding is raised only when an update is offered for its service (a newer image that fixes it, see
-  [Keeping images current](#keeping-images-current)) or when it is known exploited; the rest stay counted on the Security tab and
+  finding is raised only when an update is offered for its service (a newer image that fixes at least one of the service's critical or high findings, see
+  [Keeping images current](#keeping-images-current)) or when it is known exploited (once a service has an update, every fixable package of it at or above the notify level is raised, whether or not the update fixes that package); the rest stay counted on the Security tab and
   Operator › Security. It counts packages with a fix at or above the notify level (critical by default; critical and high is a
   setting), in the apps you haven't stopped, and says ■ "`uptime-kuma` has an update that fixes 6 critical packages." (or "3 apps
   have updates that fix 14 critical and 2 high packages."), and, for known exploited findings no update fixes, ■ "`blog` has a known
   exploited vulnerability and no update." (or "2 apps have known exploited vulnerabilities and no update."). The mark is ◆ when
   the updates fix only high packages. Open the row for one line per app, with its counts and **See the update** (the app's Security
   tab) or, for a known exploited finding with no update, **Open findings**; owners and admins also get a link to Operator ›
-  Security. The row is on the Apps home, the Operator Overview and the side panel of a project's page. It goes when a deploy
-  brings an image without the findings. Findings in [Caravana's own images](#caravanas-own-images) aren't in this row's counts;
+  Security. The row is on the Apps home, the Operator Overview and the side panel of a project's page. It goes when a deploy brings an image without the findings, and also, with a "resolved" message, when the update stops being offered while the finding is still there (the tag points back, or a rescan changes the verdict). Findings in [Caravana's own images](#caravanas-own-images) aren't in this row's counts;
   admins get them as a last line of the row.
 - **A tag under an app's status** in the apps table of the Apps home, the project's page and the Operator
   Overview: "■ 9 critical" or "◆ 4 high", the number of packages the needs-you list raises for the app, at its worst level.
@@ -106,7 +105,7 @@ The needs-you list with its row for image findings opened, an update for `api` a
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/apps-home-security-dark.png">
-  <img alt="Part of the Apps page: the needs-you list with a failed schedule run, then the row for image findings, opened: 2 apps have fixable vulnerabilities, 2 critical packages, 3 high packages, 1 known exploited, a link to Operator, Security, and one line per app with its counts and an Open findings button." src="images/apps-home-security-light.png" width="760">
+  <img alt="Part of the Apps page: the needs-you list with a failed schedule run, then the row for image findings, opened: api has an update that fixes 2 critical packages and web has a known exploited vulnerability and no update, a link to Operator, Security, and one line per app with its counts and a See the update or Open findings button." src="images/apps-home-security-light.png" width="760">
 </picture>
 
 An app's **Security** tab:
@@ -237,6 +236,5 @@ doesn't block: the deploy goes on with a warning saying the image wasn't checked
 ## Security here, Updates there
 
 Operator › Updates counts the operating system updates of your servers and names no vulnerability: those packages
-belong to the server and are fixed by `apt`. Operator › Security is about what you deploy: the fix is to rebuild the
-image or bump its base, and the advisory ID is what lets you judge whether a finding matters to your app. The
+belong to the server and are fixed by `apt`. Operator › Security is about what you deploy: the fix is to rebuild the image, bump its base, or press **Update** when a newer image is offered, and the advisory ID is what lets you judge whether a finding matters to your app. The
 exception is [Caravana's own images](#caravanas-own-images), where the fix is a Caravana update.

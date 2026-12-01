@@ -8,6 +8,7 @@ package ui
 
 import (
 	"context"
+	crand "crypto/rand"
 	"fmt"
 	"hash/fnv"
 	"maps"
@@ -28,6 +29,7 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/audit"
 	"github.com/cosmic-chimps/caravana/internal/edge"
 	"github.com/cosmic-chimps/caravana/internal/metrics"
+	"github.com/cosmic-chimps/caravana/internal/selfbackup"
 	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
 	"github.com/cosmic-chimps/caravana/internal/vulns"
@@ -254,6 +256,36 @@ func (d *docsDemo) seedDocsBackups(t *testing.T) {
 	}
 	if _, err := d.Store.PinBackup(ctx, appID, ids[2], "before-1.8", d.ago(4*24*time.Hour)); err != nil {
 		t.Fatalf("PinBackup: %v", err)
+	}
+}
+
+// seedDocsSelfBackup makes the installation one that has set Caravana's own backup up (feature 063): a
+// recovery key was made (its private half is dropped here, as the console never keeps it: only the public
+// half and the fingerprint are stored) and the daily backup has succeeded every night since. The runs are
+// stored, never started, so nothing reaches the made-up destination and no needs-you item is open for it.
+func (d *docsDemo) seedDocsSelfBackup(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	key, err := selfbackup.NewKey(crand.Reader)
+	if err != nil {
+		t.Fatalf("NewKey: %v", err)
+	}
+	if err := d.Store.SetSelfBackupKey(ctx, key.Public(), key.Fingerprint(), d.ago(12*24*time.Hour)); err != nil {
+		t.Fatalf("SetSelfBackupKey: %v", err)
+	}
+	first := lastAt(d.now, 3)
+	for i := 6; i >= 0; i-- {
+		started := first.AddDate(0, 0, -i).Add(time.Minute)
+		id := fmt.Sprintf("%032x", 0x5e1fb4c0de00+i*104729)
+		if _, err := d.Store.InsertSelfBackup(ctx, store.SelfBackup{ID: id, Trigger: store.SelfBackupBySchedule, StartedAt: started,
+			Destination: "main", KeyFingerprint: key.Fingerprint()}); err != nil {
+			t.Fatalf("InsertSelfBackup: %v", err)
+		}
+		if err := d.Store.FinishSelfBackup(ctx, id, store.SelfBackupSucceeded, started.Add(time.Duration(6+i%3)*time.Second), store.SelfBackupResult{
+			Destination: "main", Object: selfbackup.ObjectKey("caravana", started.Unix()), Bytes: int64(2_400_000 + (6-i)*96_000),
+			KeyFingerprint: key.Fingerprint(), Version: docsDemoVersion, Schema: 53}); err != nil {
+			t.Fatalf("FinishSelfBackup: %v", err)
+		}
 	}
 }
 

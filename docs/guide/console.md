@@ -47,7 +47,7 @@ The entries, in order:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/apps-home-dark.png">
-  <img alt="The Apps page: a headline that ends with the apps whose findings an update fixes and the app with a known exploited vulnerability, a needs-you list with one failed schedule run and one closed row for image findings, and the apps grouped by project and environment, two of them with a tag such as 2 critical or 3 high under their status." src="../images/apps-home-light.png" width="760">
+  <img alt="The Apps page: a headline that ends with the apps whose findings an update fixes and the app with a known exploited vulnerability, a needs-you list with one failed schedule run and one closed row for image findings, and the apps grouped by project and environment, two of them with a 2 critical tag and a 1 high tag under their status." src="../images/apps-home-light.png" width="760">
 </picture>
 
 The first thing on the page is the sentence that sums everything up, followed by the needs-you
