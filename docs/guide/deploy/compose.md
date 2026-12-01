@@ -25,9 +25,10 @@ its own page (see below).
   you set for copies and memory on Configure is replaced by what the file says. Everything the file has no words for
   stays as it is: secrets, domains, health checks, backups and the other options only the API sets.
 
-In the text box, **Tab** indents with two spaces (each selected line, when you select several), **Shift+Tab** takes them
-back, and **Enter** starts the new line at the same indentation. To move on to the next field with the keyboard, press
-**Esc**, then **Tab**.
+In the text box, on New app, Deploy from Compose and **Configure › Source** alike, **Tab** indents with two spaces (each
+selected line, when you select several), **Shift+Tab** takes them back, and **Enter** starts the new line at the same
+indentation. To move on to the next field with the keyboard, press **Esc**, then **Tab**. Without JavaScript, Tab moves to
+the next field as in any form.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/app-configure-source-dark.png">
