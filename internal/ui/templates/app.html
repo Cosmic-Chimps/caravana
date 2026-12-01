@@ -1561,16 +1561,16 @@
   <div class="cv-pghead">
     <div class="cv-pghead-text">
       <h2 id="vars-title" class="cv-pgtitle">Variables &amp; secrets</h2>
-      <p class="cv-pgsub">One row per name. A change deploys the app.</p>
+      <p class="cv-pgsub">{{if .Many}}One row per service and name.{{else}}One row per name.{{end}} A change deploys the app.</p>
     </div>
     <span class="cv-spacer"></span>
     {{if .CanEdit}}<a href="#env-editor" class="cv-btn cv-btn-secondary cv-btn-sm">{{icon "file-text" 14}}Edit as .env</a>{{end}}
     {{if .CanSet}}<a href="#add" class="cv-btn cv-btn-primary cv-btn-sm">{{icon "plus" 14}}Add {{if .Kept}}secret{{else}}variable{{end}}</a>{{end}}
   </div>
-  {{if .Kept}}<p class="cv-note">{{"This app is edited through its Compose file."}} Its variables are read-only here; change the file on <a href="/apps/{{.ID}}/configure/source">Source</a>. Secrets can still be set and removed.</p>{{end}}
+  {{if .Kept}}<p class="cv-note">{{"This app is edited through its Compose file."}} Plain variables are written in the file: change them on <a href="/apps/{{.ID}}/configure/source">Source</a>. Secrets are kept outside the file, and are set and removed here.</p>{{end}}
 </section>
 
-<div class="cv-panel cv-vars{{if .Many}} cv-vars-many{{end}}" role="table" aria-label="Variables and secrets">
+<div class="cv-panel cv-vars{{if .Many}} cv-vars-many{{end}}{{if .Kept}} cv-vars-file{{end}}" role="table" aria-label="Variables and secrets">
   <div class="cv-vhead cv-label" role="row">
     <span role="columnheader">Name</span>
     <span role="columnheader">Value</span>
@@ -1594,6 +1594,8 @@
           <div><button type="submit" class="cv-btn cv-btn-danger cv-btn-sm">Remove and deploy</button></div>
         </form>
       </details>
+      {{else if and (not .Secret) $.Kept}}
+      <a href="/apps/{{$.ID}}/configure/source" class="cv-vact-link" aria-label="Change {{.Name}} in the Compose file">change in the file</a>
       {{end}}
     </div>
   </div>
@@ -1610,7 +1612,7 @@
 
 {{if not .ReadOnly}}
 <section id="add" class="cv-panel cv-gpanel" aria-labelledby="add-title">
-  <h2 id="add-title" class="cv-label">Add or change</h2>
+  <h2 id="add-title" class="cv-label">Add or change{{if .Kept}} a secret{{end}}</h2>
   <form method="post" action="/apps/{{.ID}}/variables" class="cv-formcol cv-formcol-narrow" autocomplete="off">
     <input type="hidden" name="revision" value="{{.Revision}}">
     <fieldset class="cv-fieldset cv-formcol"{{if .Stopped}} disabled{{end}}>

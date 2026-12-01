@@ -803,7 +803,9 @@ drawn, not its length either: ten dots and a lock icon.
 - **Tables** (Variables, Domains): a `cv-panel` of grid rows, a 38px Raised Control head in Label style,
   rows 52px at least with 1px dividers, Raised Control on hover. A Variables confirmation opens as an overlay
   under its row's button, so the panel doesn't clip; a Domains row's (feature 023) opens inline, in the open
-  row's detail (see Domains). A narrow table stacks its cells by its own width.
+  row's detail (see Domains). A narrow table stacks its cells by its own width. On a kept Compose file's
+  app, a plain variable's row has "change in the file" where a secret's has Remove: a quiet link to Source
+  (`cv-vact-link`, sans 12px, fg-3, underlined in line-3), not a button, so many rows don't make many buttons.
 - **Backups:** a banner when there is no destination (Panel shape, warning mark, one button), a row for
   each service that could be backed up and isn't (warning mark, a sentence, "Back up daily"), then one
   `<details>` per backed-up service: the summary row (chevron, status mark, what, how often and kept, last

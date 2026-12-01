@@ -540,6 +540,10 @@ func validateEnv(field string, env []EnvVar) (map[string]bool, error) {
 	return seen, nil
 }
 
+// SecretAlsoEnv ends the refusal of a secret whose name is also a plain env var of its
+// service; the console's Compose form of an app that exists words it at the file.
+const SecretAlsoEnv = "is also a plain env var of this service"
+
 // validateSecrets checks the secrets' names against each other and the plain
 // env, and their values. Messages never include a value.
 func validateSecrets(field string, secrets []Secret, envNames map[string]bool) error {
@@ -552,7 +556,7 @@ func validateSecrets(field string, secrets []Secret, envNames map[string]bool) e
 		case seen[s.Name]:
 			return NewFieldError(f+".name", "%q is set twice", s.Name)
 		case envNames[s.Name]:
-			return NewFieldError(f+".name", "%q is also a plain env var of this service", s.Name)
+			return NewFieldError(f+".name", "%q %s", s.Name, SecretAlsoEnv)
 		}
 		seen[s.Name] = true
 		if s.From != nil {

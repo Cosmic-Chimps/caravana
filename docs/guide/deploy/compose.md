@@ -64,7 +64,8 @@ After the first deploy each of these is changed on its own page, and a deploy fr
 A service that the file adds to an existing app starts without them: set them on those pages afterwards.
 
 Put passwords and keys in secrets, not in `environment:`. The file is kept as you typed it (below) and plain
-environment values are shown in the app's Variables.
+environment values are shown in the app's Variables. A secret's name can't also be in the file's environment: to make
+it a plain variable, remove the secret first.
 
 The overlay has more keys that only the API sets: `domains` options (`path`, `wwwRedirect`, `teamOnly`), `publish` (open a
 port on the server's address, see [Published ports](../../published-ports.md)), `identities`

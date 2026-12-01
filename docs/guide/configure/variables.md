@@ -101,11 +101,15 @@ What this means when you deploy from outside the console:
 
 ## Apps edited through a Compose file
 
-An app made from a Compose file keeps the file, so its plain variables come from the file. On such an app the
-Variables page shows them read-only ("This app is edited through its Compose file."); change them in the file,
-under **Configure › Source**. Secrets can still be added and removed on this page: the console rewrites the secret
-names in the kept overlay for you, and no secret value is ever stored in the kept file or in a deployment
-record.
+An app made from a Compose file keeps the file, so its plain variables are written in the file. On such an app the
+Variables page shows them read-only, and each plain row has a **change in the file** link to **Configure › Source**,
+where you edit the file. Secrets are kept outside the file: the page's form is **Add or change a secret**, and each
+secret row has **Remove**. The console rewrites the secret names in the kept overlay for you, and no secret value is
+ever stored in the kept file or in a deployment record. **Configure › Source** lists the secrets beside the file.
+
+A secret's name can't also be in the file's environment: to make it a plain variable, remove the secret first. A
+file that names a secret in its `environment:` is refused at the file, naming the variable and its service, and
+nothing is deployed.
 
 ## Secrets from a provider, and templates
 

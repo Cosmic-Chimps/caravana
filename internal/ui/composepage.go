@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -81,7 +82,37 @@ type composeView struct {
 // refusals instead of deploying, so skipping Preview is safe; without the
 // button, the nearest "Deploy" was the top bar's link, which leaves the page.
 func (v composeView) CanDeploy() bool {
-	return (v.Previewed || v.Kept || v.NotKept) && len(v.Refusals) == 0
+	return (v.Previewed || v.Kept || v.NotKept) && len(v.Refusals) == 0 && len(v.Draft.File.Error) == 0
+}
+
+// keptSecret is one secret name of an app that exists and the services that have it, for
+// the note under the file: secrets are kept outside the file.
+type keptSecret struct {
+	Name     string
+	Services []string
+}
+
+// KeptSecrets are the stored app's secrets by name, each with its services, for the form
+// of an app that exists (its secrets travel by name, outside the file). Nil for a new app.
+func (v composeView) KeptSecrets() []keptSecret {
+	if !v.Existing {
+		return nil
+	}
+	by := map[string][]string{}
+	for _, svc := range v.Draft.Services {
+		for _, sec := range svc.Secrets {
+			if !slices.Contains(by[sec.Name], svc.Name) {
+				by[sec.Name] = append(by[sec.Name], svc.Name)
+			}
+		}
+	}
+	out := make([]keptSecret, 0, len(by))
+	for _, name := range slices.Sorted(maps.Keys(by)) {
+		services := by[name]
+		slices.Sort(services)
+		out = append(out, keptSecret{Name: name, Services: services})
+	}
+	return out
 }
 
 // FileRows is the height of the file's textarea: a row for each line and one
@@ -429,6 +460,10 @@ func onField(subject, message string) sentence {
 // refuse puts a field error on its input, or, for a path of the file itself
 // ("services.web.build"), in the list of refusals.
 func (v *composeView) refuse(d *composeDraft, fe *app.FieldError) {
+	if words, ok := secretInFile(d, fe); ok {
+		d.File.Error = words
+		return
+	}
 	if f, subject := d.fieldFor(fe.Field); f != nil {
 		f.Error = onField(subject, fe.Message)
 		if strings.HasSuffix(fe.Field, ".backup.engine") && fe.Message == app.NoVolumeToBackUp {
@@ -438,6 +473,40 @@ func (v *composeView) refuse(d *composeDraft, fe *app.FieldError) {
 		return
 	}
 	v.Refusals = append(v.Refusals, composeNote{Path: fe.Field, Message: fe.Message})
+}
+
+// secretInFile is the refusal of a file whose environment names one of the app's secrets, in
+// the words of the file it is about, for the form of an app that exists: the form has no
+// input for a secret, so the model's path (services.web.secrets[0].name) would point at
+// nothing. ok is false for any other error.
+func secretInFile(d *composeDraft, fe *app.FieldError) (sentence, bool) {
+	if !d.fixed() || !strings.HasSuffix(fe.Message, app.SecretAlsoEnv) || !strings.HasSuffix(fe.Field, ".name") {
+		return nil, false
+	}
+	svc, ok := serviceOfPath(fe.Field)
+	if !ok {
+		return nil, false
+	}
+	name, err := strconv.Unquote(strings.TrimSpace(strings.TrimSuffix(fe.Message, app.SecretAlsoEnv)))
+	if err != nil {
+		return nil, false
+	}
+	return sentence{mono(name), plain(" of "), mono(svc),
+		plain(" is a secret, so it can't also be in the file's environment. Take the line out of the file, or remove the secret in Variables & secrets first.")}, true
+}
+
+// serviceOfPath is the service a secret's path names in the file's terms
+// ("services.web.secrets[0].name"), as the Compose flow words every refusal.
+func serviceOfPath(path string) (string, bool) {
+	rest, ok := strings.CutPrefix(path, "services.")
+	if !ok {
+		return "", false
+	}
+	name, tail, ok := strings.Cut(rest, ".")
+	if !ok || !strings.HasPrefix(tail, "secrets[") {
+		return "", false
+	}
+	return name, true
 }
 
 // ---- pages ---------------------------------------------------------------
