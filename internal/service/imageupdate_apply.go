@@ -9,6 +9,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/store"
+	"github.com/cosmic-chimps/caravana/internal/vulns"
 )
 
 // Updating images (feature 066, plan D8 and D10): a deploy of the newer image the
@@ -59,7 +60,7 @@ func (s *Service) UpdateImages(ctx context.Context, appID string, services []str
 	if err != nil {
 		return DeployResult{}, err
 	}
-	if len(newest) == 1 && newest[0].Deployment.ID != live.Deployment.ID {
+	if inTheWay(newest, live) {
 		return DeployResult{}, fmt.Errorf("app %q: its newest deployment isn't the one running: %w", appID, ErrNoImageUpdate)
 	}
 	better, err := s.betterCandidates(ctx, []store.AppRecord{rec})
@@ -284,16 +285,10 @@ func (s *Service) autoUpdateApp(ctx context.Context, rec store.AppRecord, better
 	if set.Hour != nil && now.Hour() != *set.Hour {
 		return
 	}
-	// The deploy gate (044) refuses an image with a fixable critical finding: a candidate that still has
-	// one would be refused on every pass, so it is left for the owner.
-	gate := false
-	if scan, err := s.store.GetScanSettings(ctx); err == nil {
-		gate = scan.RefuseFixableCritical
-	}
 	var names []string
 	for _, svc := range rec.App.Services {
 		v, ok := better[updateKey{id, svc.Name}]
-		if !ok || v.Failed || gate && v.Verdict.Remains.Critical > 0 {
+		if !ok || v.Failed {
 			continue
 		}
 		if v.Kind == ImageUpdateTag || v.Kind == ImageUpdatePatch && set.Auto == ImageAutoPatch {
@@ -307,8 +302,15 @@ func (s *Service) autoUpdateApp(ctx context.Context, rec store.AppRecord, better
 	if err != nil {
 		return
 	}
-	// The newest deployment is the live one: none is pending or running, and none failed after it.
-	if newest, err := s.store.ListDeployments(ctx, id, 1); err != nil || len(newest) == 1 && newest[0].Deployment.ID != live.Deployment.ID {
+	// Nothing stands between the live deployment and an update: none is pending or running, and none but a
+	// failed update ended after it.
+	if newest, err := s.store.ListDeployments(ctx, id, 1); err != nil || inTheWay(newest, live) {
+		return
+	}
+	// The deploy gate (044) checks every image of the deployment it would make, the updated ones and those it
+	// keeps: with one of them holding a fixable critical, the update would be refused on every pass, so the app
+	// is left for the owner (its Security tab says why when they press Update).
+	if s.gateWouldRefuse(ctx, rec.App, live, better, names) {
 		return
 	}
 	if !s.markAutoAttempt(id, now) {
@@ -341,4 +343,33 @@ func (s *Service) forgetAutoAttempt(appID string) {
 	s.scan.mu.Lock()
 	defer s.scan.mu.Unlock()
 	delete(s.scan.autoAttempted, appID)
+}
+
+// gateWouldRefuse says the deploy gate is on and an image the update of names would deploy (each named
+// service's candidate, every other service's live image) has a stored fixable critical finding.
+func (s *Service) gateWouldRefuse(ctx context.Context, a app.App, live store.DeploymentRecord, better map[updateKey]ImageUpdateView, names []string) bool {
+	set, err := s.store.GetScanSettings(ctx)
+	if err != nil || !set.RefuseFixableCritical {
+		return false
+	}
+	var images []string
+	for _, svc := range a.Services {
+		image := live.Deployment.Digests[svc.Name]
+		if slices.Contains(names, svc.Name) {
+			image = better[updateKey{a.ID, svc.Name}].Image
+		}
+		if scannable(image) && !slices.Contains(images, image) {
+			images = append(images, image)
+		}
+	}
+	found, err := s.store.FixableFindings(ctx, images, vulns.Critical)
+	if err != nil {
+		return true // unknown: leave it to the next pass
+	}
+	for _, image := range images {
+		if len(found[image]) > 0 {
+			return true
+		}
+	}
+	return false
 }

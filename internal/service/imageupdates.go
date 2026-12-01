@@ -236,13 +236,14 @@ func (s *Service) checkAppImages(ctx context.Context, rec store.AppRecord, have 
 		return false
 	}
 	// A deployment pending, running or failed after the live one: the owner or Caravana is in
-	// the middle of something. Leave the rows as they are.
+	// the middle of something. Leave the rows as they are. A failed update isn't in the way: its
+	// image is marked, and a newer one may still come.
 	newest, err := s.store.ListDeployments(ctx, id, 1)
 	if err != nil {
 		s.log.Warn("image updates: read the newest deployment", "app", id, "error", err)
 		return false
 	}
-	if len(newest) == 1 && newest[0].Deployment.ID != live.Deployment.ID {
+	if inTheWay(newest, live) {
 		return false
 	}
 	set, err := s.store.GetImageUpdateSettings(ctx, id)
@@ -603,4 +604,17 @@ func imageUpdateSettingsView(v ImageUpdateSettings) map[string]any {
 		auto = ImageAutoOff
 	}
 	return map[string]any{"imageUpdates": map[string]any{"auto": auto, "hour": hour, "versions": versions}}
+}
+
+// inTheWay says the app's newest deployment (newest holds at most one) stands between its live one and an
+// update: it is pending or running, or it ended without being healthy and wasn't an update of images. A failed or
+// reverted update leaves the live deployment running and the app as it was, apart from a newer version's tag:
+// the owner may try it again by hand, and the check keeps looking for a newer image.
+func inTheWay(newest []store.DeploymentRecord, live store.DeploymentRecord) bool {
+	if len(newest) == 0 || newest[0].Deployment.ID == live.Deployment.ID {
+		return false
+	}
+	n := newest[0]
+	failed := n.Status == store.StatusFailed || n.Status == store.StatusReverted
+	return !failed || n.ImageUpdate == nil
 }

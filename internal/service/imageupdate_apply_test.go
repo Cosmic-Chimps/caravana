@@ -580,3 +580,78 @@ func TestAnUpdateThatFailsBeforeNomadRanItMarksNothing(t *testing.T) {
 		t.Errorf("candidate = %+v, %v; want it kept and not marked failed", c, ok)
 	}
 }
+
+func TestAfterAFailedUpdateTheCheckGoesOnAndTheOwnerMayRetry(t *testing.T) {
+	e := updateEnv(t)
+	ctx := context.Background()
+	deployApp(t, e, webApp("web1"))
+	moveTag(t, e, "web1", updNew)
+
+	e.nomad.Default(api.Deployment{Status: api.DeploymentStatusRunning}, api.Deployment{Status: api.DeploymentStatusFailed, StatusDescription: "Failed due to progress deadline"})
+	res, err := e.svc.UpdateImages(ctx, "web1", nil, Condition{}, app.TriggerConsole)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := waitFinal(t, e.store, res.Deployment.ID); rec.Status == store.StatusHealthy {
+		t.Fatalf("setup: the update ended %s", rec.Status)
+	}
+	waitFor(t, "the failed image to be marked", func() bool {
+		c, ok := candidateOf(t, e, "web1", "web")
+		return ok && c.FailedImage == updNew
+	})
+
+	// The failed update isn't in the way: the tag moves again and the check finds the newer image.
+	e.nomad.Succeed()
+	e.registry.AddIndex("acme/web", "1", updDigest3)
+	checkAndScan(t, e, "web1", "acme/web@"+updDigest3)
+	c, ok := candidateOf(t, e, "web1", "web")
+	if !ok || c.Image != "acme/web@"+updDigest3 {
+		t.Fatalf("candidate after a failed update = %+v, %v; want the newer image", c, ok)
+	}
+
+	// And the owner may update by hand, with no other deploy in between.
+	res, err = e.svc.UpdateImages(ctx, "web1", nil, Condition{}, app.TriggerConsole)
+	if err != nil {
+		t.Fatalf("UpdateImages after a failed update: %v", err)
+	}
+	if rec := waitFinal(t, e.store, res.Deployment.ID); rec.Status != store.StatusHealthy || rec.Deployment.Digests["web"] != "acme/web@"+updDigest3 {
+		t.Errorf("the retry ended %s on %v: %s", rec.Status, rec.Deployment.Digests, rec.Error)
+	}
+}
+
+func TestTheAutoPassLeavesAnAppTheGateWouldRefuse(t *testing.T) {
+	ctx := context.Background()
+	// web's live image and api's both hold the zlib critical; only web's tag moves to a clean image.
+	e, _, _ := updateSetup(t, map[string]string{updLive: resultText(zlibLine, busyboxLine), updAPILive: resultText(zlibLine)})
+	e.registry.AddIndex("acme/api", "1", updDigest4)
+	a := webApp("duo")
+	a.Services = append(a.Services, app.Service{Name: "api", Image: "acme/api:1", Ports: []app.Port{{Name: "http", ContainerPort: 90}}, Health: &app.HealthCheck{Path: "/"}})
+	deployApp(t, e, a)
+	waitRun(t, e, updLive, 1)
+	waitRun(t, e, updAPILive, 1)
+	if _, err := e.svc.SetScanSettings(ctx, ScanSettings{NotifyLevel: "critical", RefuseFixableCritical: true, DailyHour: 4}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.SetImageUpdateSettings(ctx, "duo", ImageUpdateSettings{Auto: ImageAutoTag}); err != nil {
+		t.Fatal(err)
+	}
+	e.registry.AddIndex("acme/web", "1", updDigest2)
+	checkAndScan(t, e, "duo", updNew)
+
+	// The gate would refuse api's image, which the update keeps: the pass leaves the app.
+	runAuto(t, e)
+	time.Sleep(30 * time.Millisecond)
+	if n := len(deploymentsOf(t, e, "duo")); n != 1 {
+		t.Fatalf("%d deployments with the gate on, want the first alone", n)
+	}
+
+	// With the gate off, the same pass updates web.
+	if _, err := e.svc.SetScanSettings(ctx, ScanSettings{NotifyLevel: "critical", DailyHour: 4}); err != nil {
+		t.Fatal(err)
+	}
+	runAuto(t, e)
+	waitFor(t, "the automatic update", func() bool { return len(deploymentsOf(t, e, "duo")) == 2 })
+	if latest := deploymentsOf(t, e, "duo")[0]; latest.Deployment.Trigger != app.TriggerAutoUpdate {
+		t.Errorf("latest trigger = %q, want autoupdate", latest.Deployment.Trigger)
+	}
+}

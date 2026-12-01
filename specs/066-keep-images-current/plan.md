@@ -152,6 +152,8 @@ type Verdict struct {
 `Service.UpdateImages(ctx, appID string, services []string, cond Condition, trigger app.Trigger) (DeployResult, error)`:
 - `services` empty = every service whose candidate is Better. Each named service must have a candidate that is Better, else 409
   `no_image_update` (field `services[i]`). An app whose newest deployment isn't its live one is 409 `no_image_update` too (no field).
+  A failed or reverted update isn't in the way (`inTheWay`): the live deployment still runs and the owner may retry by hand, and the
+  check (D6) goes on looking for a newer image after it. Any other deployment after the live one is.
 - Needs deploy level on the app (an images-only change: `ImagesOnlyChange` lets a deployer do it).
 - Builds the app from the stored one: for a `patch`/`minor` candidate the service's `Image` becomes `ref` (a kept Compose file is
   rewritten with `compose.ReplaceImages`, else dropped by the normal rule); a `tag` candidate leaves `Image` as it is.
@@ -190,6 +192,10 @@ A service has no D1 candidate when it is built (050) or its app's live deploymen
   candidate is still Better).
 - It notifies like any deploy: `deploy.succeeded` / `deploy.failed` with trigger `autoupdate` (the who-words "by image updates", ruling R5).
 - A failed candidate isn't tried again until the check finds another `image` (D5's `failed_image`).
+- A failed update marks its image only when Nomad registered it (the image ran); a failure before (Nomad down, a secret provider
+  unreachable) marks nothing.
+- With the deploy gate on (044), an app is left alone while any image the update would deploy (the candidates and the services it
+  keeps) has a fixable critical: the gate checks every image of a deployment, so it would refuse every pass.
 
 ### D11 Needs-you keeps what can be acted on
 
