@@ -181,6 +181,7 @@ func TestAnOwnersImageHasNoCaravanaItem(t *testing.T) {
 	installScanner(t, e)
 	rec := deployApp(t, e, whoami())
 	waitRun(t, e, rec.Deployment.Digests["web"], 1)
+	offerFixingUpdate(t, e, "whoami", "web", rec.Deployment.Digests["web"])
 	if got := caravanaImageItems(t, e, context.Background()); len(got) != 0 {
 		t.Errorf("caravana_image_vulnerable items = %+v, want none", got)
 	}

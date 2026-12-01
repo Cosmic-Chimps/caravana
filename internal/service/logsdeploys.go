@@ -196,6 +196,8 @@ func deployWhoWords(rec store.DeploymentRecord) string {
 		return "after a restore"
 	case app.TriggerUpdate:
 		return "by Caravana"
+	case app.TriggerAutoUpdate:
+		return "by image updates"
 	}
 	return "by " + string(rec.Deployment.Trigger)
 }

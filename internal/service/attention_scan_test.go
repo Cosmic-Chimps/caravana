@@ -47,6 +47,31 @@ func scannedWhoami(t *testing.T, e *env, text *atomic.Value) string {
 	return image
 }
 
+// offerFixingUpdate gives appID's service a newer image that is Better than the one it runs (feature 066,
+// D11): its candidate row with a stored, clean scan, so the service's fixable findings are listed as items
+// ("an update fixes them"). It is the setup of the tests that predate the rule that an item is listed only
+// when it can be acted on; they test what an item says, not whether an update exists.
+func offerFixingUpdate(t *testing.T, e *env, appID, service, current string) string {
+	t.Helper()
+	return offerUpdate(t, e, appID, service, current)
+}
+
+// offerUpdate is offerFixingUpdate for a candidate whose stored scan has the given lines: none fixes everything,
+// the live image's own lines fix nothing.
+func offerUpdate(t *testing.T, e *env, appID, service, current string, lines ...string) string {
+	t.Helper()
+	ctx := context.Background()
+	cand := "traefik/whoami@sha256:" + strings.Repeat("9", 64)
+	if err := e.store.UpsertImageCandidate(ctx, store.ImageCandidate{AppID: appID, Service: service, Kind: store.ImageKindTag,
+		Current: current, Ref: "traefik/whoami:latest", Image: cand}); err != nil {
+		t.Fatalf("UpsertImageCandidate: %v", err)
+	}
+	if err := e.store.SaveScanResult(ctx, cand, scanResultOf(lines...), true, time.Now().UTC()); err != nil {
+		t.Fatalf("SaveScanResult: %v", err)
+	}
+	return cand
+}
+
 func kevLine(advisory, severity, fixed, pkg, version string) string {
 	l := strings.Split(matchLine(advisory, severity, "fixed", fixed, pkg, version), "\t")
 	l[len(l)-1] = "kev"
@@ -61,6 +86,7 @@ func TestImageVulnerableOpensOneItemPerPackage(t *testing.T) {
 	unfixed := matchLine("CVE-2024-5535", "Critical", "not-fixed", "", "libssl", "1.1")
 	text.Store(resultText(zlibLine, zlib2, curl, unfixed, busyboxLine, opensslLine))
 	image := scannedWhoami(t, e, &text)
+	offerFixingUpdate(t, e, "whoami", "web", image)
 
 	items := vulnerableItems(t, e)
 	if len(items) != 1 {
@@ -149,6 +175,7 @@ func TestAFixedImageRemovesTheItem(t *testing.T) {
 	var text atomic.Value
 	text.Store(resultText(zlibLine))
 	image := scannedWhoami(t, e, &text)
+	offerFixingUpdate(t, e, "whoami", "web", image)
 	if len(vulnerableItems(t, e)) != 1 {
 		t.Fatal("no item before the fix")
 	}
@@ -168,7 +195,8 @@ func TestAStoppedAppIsNotJudgedAndNotInstalledMeansNoItems(t *testing.T) {
 	ctx := context.Background()
 	var text atomic.Value
 	text.Store(resultText(zlibLine))
-	scannedWhoami(t, e, &text)
+	image := scannedWhoami(t, e, &text)
+	offerFixingUpdate(t, e, "whoami", "web", image)
 	if len(vulnerableItems(t, e)) != 1 {
 		t.Fatal("no item")
 	}
@@ -207,7 +235,8 @@ func TestRemovingTheScannerSendsNoResolved(t *testing.T) {
 	ctx := context.Background()
 	var text atomic.Value
 	text.Store(resultText(zlibLine))
-	scannedWhoami(t, e, &text)
+	image := scannedWhoami(t, e, &text)
+	offerFixingUpdate(t, e, "whoami", "web", image)
 	e.svc.resolveAfter = time.Nanosecond
 
 	if err := e.svc.checkProblems(ctx); err != nil {
@@ -276,7 +305,8 @@ func TestAppScanItemsAreAttentionsItemsForTheApp(t *testing.T) {
 	var text atomic.Value
 	curl := matchLine("CVE-2023-0001", "High", "fixed", "8.1", "curl", "8.0")
 	text.Store(resultText(zlibLine, curl, busyboxLine))
-	scannedWhoami(t, e, &text)
+	image := scannedWhoami(t, e, &text)
+	offerFixingUpdate(t, e, "whoami", "web", image)
 	if _, err := e.svc.SetScanSettings(ctx, ScanSettings{NotifyLevel: "high", DailyHour: 4}); err != nil {
 		t.Fatal(err)
 	}
@@ -318,4 +348,97 @@ func TestImageVulnerableLinksToTheSecurityTab(t *testing.T) {
 	if got, want := problemPath(AttentionImageVulnerable, "shop--staging--web", "zlib"), "/apps/shop--staging--web/security"; got != want {
 		t.Errorf("problemPath = %q, want %q", got, want)
 	}
+}
+
+// An image_vulnerable item is listed only when it can be acted on (feature 066, D11): its service has an
+// update that fixes something, or the package has a known exploited finding.
+func TestImageVulnerableIsListedOnlyForAnUpdateOrKnownExploited(t *testing.T) {
+	kev := kevLine("CVE-2021-44228", "Critical", "2.15.0", "log4j-core", "2.14.1")
+
+	t.Run("a fixable finding with no update opens nothing", func(t *testing.T) {
+		e, _ := newScanEnv(t)
+		var text atomic.Value
+		text.Store(resultText(zlibLine))
+		scannedWhoami(t, e, &text)
+		if items := vulnerableItems(t, e); len(items) != 0 {
+			t.Errorf("items = %+v, want none: nothing can be done about it", items)
+		}
+		got, installed, err := e.svc.AppScanItems(context.Background(), "whoami")
+		if err != nil || !installed || len(got) != 0 {
+			t.Errorf("AppScanItems = %+v, %v, %v; want none", got, installed, err)
+		}
+	})
+
+	t.Run("an update that fixes it opens the item and says which", func(t *testing.T) {
+		e, _ := newScanEnv(t)
+		var text atomic.Value
+		text.Store(resultText(zlibLine))
+		image := scannedWhoami(t, e, &text)
+		offerFixingUpdate(t, e, "whoami", "web", image)
+		items := vulnerableItems(t, e)
+		if len(items) != 1 {
+			t.Fatalf("items = %+v, want zlib", items)
+		}
+		it := items[0]
+		if it.UpdateRef != "traefik/whoami:latest" || it.UpdateKind != store.ImageKindTag || it.UpdateFixesCritical != 1 || it.UpdateFixesHigh != 0 {
+			t.Errorf("update fields = %q %q %d %d, want the tag candidate fixing 1 critical", it.UpdateRef, it.UpdateKind, it.UpdateFixesCritical, it.UpdateFixesHigh)
+		}
+		got, _, err := e.svc.AppScanItems(context.Background(), "whoami")
+		if err != nil || !reflect.DeepEqual(got, items) {
+			t.Errorf("AppScanItems = %+v, %v; want Attention's %+v", got, err, items)
+		}
+	})
+
+	t.Run("a candidate that fixes nothing is no update", func(t *testing.T) {
+		e, _ := newScanEnv(t)
+		var text atomic.Value
+		text.Store(resultText(zlibLine))
+		image := scannedWhoami(t, e, &text)
+		offerUpdate(t, e, "whoami", "web", image, zlibLine) // the newer image still has it
+		if items := vulnerableItems(t, e); len(items) != 0 {
+			t.Errorf("items = %+v, want none", items)
+		}
+	})
+
+	t.Run("a candidate that adds a critical finding is no update", func(t *testing.T) {
+		e, _ := newScanEnv(t)
+		var text atomic.Value
+		text.Store(resultText(zlibLine))
+		image := scannedWhoami(t, e, &text)
+		offerUpdate(t, e, "whoami", "web", image, matchLine("CVE-2025-0001", "Critical", "not-fixed", "", "libfoo", "1.0"))
+		if items := vulnerableItems(t, e); len(items) != 0 {
+			t.Errorf("items = %+v, want none", items)
+		}
+	})
+
+	t.Run("a known exploited finding is listed with no update", func(t *testing.T) {
+		e, _ := newScanEnv(t)
+		var text atomic.Value
+		text.Store(resultText(zlibLine, kev))
+		scannedWhoami(t, e, &text)
+		items := vulnerableItems(t, e)
+		if len(items) != 1 || items[0].Package != "log4j-core" || !items[0].KEV {
+			t.Fatalf("items = %+v, want only log4j-core, known exploited", items)
+		}
+		if it := items[0]; it.UpdateRef != "" || it.UpdateKind != "" || it.UpdateFixesCritical != 0 || it.UpdateFixesHigh != 0 {
+			t.Errorf("update fields = %+v, want none", it)
+		}
+	})
+
+	t.Run("an update beside a known exploited finding carries its fields", func(t *testing.T) {
+		e, _ := newScanEnv(t)
+		var text atomic.Value
+		text.Store(resultText(zlibLine, kev))
+		image := scannedWhoami(t, e, &text)
+		offerFixingUpdate(t, e, "whoami", "web", image)
+		items := vulnerableItems(t, e)
+		if len(items) != 2 {
+			t.Fatalf("items = %+v, want zlib and log4j-core", items)
+		}
+		for _, it := range items {
+			if it.UpdateRef == "" || it.UpdateFixesCritical != 2 {
+				t.Errorf("item %s: update %q fixes %d critical, want the tag candidate fixing 2", it.Package, it.UpdateRef, it.UpdateFixesCritical)
+			}
+		}
+	})
 }

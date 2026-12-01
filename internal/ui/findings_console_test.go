@@ -31,6 +31,27 @@ func (e *consoleEnv) flagged(t *testing.T, id string) {
 	a.Services[0].Domains[0].Host = strings.ReplaceAll(id, "--", "-") + ".example.com"
 	e.seed(t, a, seedDeploy{ID: "d-" + id, Trigger: app.TriggerConsole, Status: store.StatusHealthy, Version: 7})
 	e.copies(id, "web", 7, 2, 0)
+	e.offerCleanUpdate(t, id, "web")
+}
+
+// secUpdateImage is the newer image every flagged app is offered: its scan holds nothing.
+const secUpdateImage = "traefik/whoami@sha256:9999999999999999999999999999999999999999999999999999999999999999"
+
+// offerCleanUpdate gives the app's service a newer image that is better than the scanned one it runs (feature
+// 066, D11): a candidate with a stored scan that holds none of its findings. A finding is raised as a needs-you
+// item only when it can be acted on, and these tests are about what the items say, not about whether an update
+// exists; an app flagged before the scan is stored has nothing to fix, so the candidate then isn't better.
+func (e *consoleEnv) offerCleanUpdate(t *testing.T, id, service string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := e.Store.UpsertImageCandidate(ctx, store.ImageCandidate{AppID: id, Service: service, Kind: store.ImageKindTag,
+		Current: secImageRef, Ref: "traefik/whoami:latest", Image: secUpdateImage}); err != nil {
+		t.Fatalf("UpsertImageCandidate: %v", err)
+	}
+	res := vulns.Result{DBBuilt: secTime(t, secDBBuilt), DBSchema: "6", Scanner: "0.117.0"}
+	if err := e.Store.SaveScanResult(ctx, secUpdateImage, res, false, secTime(t, secScannedAt)); err != nil {
+		t.Fatalf("SaveScanResult: %v", err)
+	}
 }
 
 // needsRegion is the page's needs-you section, from its label to the next section.

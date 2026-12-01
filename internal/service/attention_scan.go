@@ -26,6 +26,11 @@ import (
 // tab's mark go with it, and one caravana_image_vulnerable item per image tells the admins instead. Its key is
 // caravana_image_vulnerable|||<image>.
 
+// An item is listed only when it can be acted on (feature 066, plan D11): its service has an update that
+// fixes something (a candidate that is Better) or one of the package's findings is known exploited. The
+// other fixable findings stay on the Security tab and Operator › Security, counted and never hidden, and
+// open no item and no notification.
+//
 // scanItems is the kind's items for the stored apps, and the caravana_image_vulnerable items for the images of
 // Caravana's own that they run. off is true while the image scanner isn't installed: neither kind is judged
 // then, so the notifier sends no "resolved" for them (judged.Scans).
@@ -58,6 +63,11 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items,
 		return nil, nil, false, err
 	}
 	scans, err := s.store.ListImageScans(ctx)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	// An update that fixes something is what the owner can act on (feature 066, D11).
+	better, err := s.betterCandidates(ctx, apps)
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -102,6 +112,16 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items,
 			}
 			if rec, ok := places[u.App]; ok {
 				it.Project, it.Environment, it.AppName = rec.Place.Project, rec.Place.Environment, rec.Place.Name
+			}
+			update, hasUpdate := better[updateKey{u.App, u.Service}]
+			// Listed for an update that fixes something or a known exploited finding; every other
+			// fixable finding stays on the Security tab, counted and never raised.
+			if !hasUpdate && !it.KEV {
+				continue
+			}
+			if hasUpdate {
+				it.UpdateRef, it.UpdateKind = update.Ref, update.Kind
+				it.UpdateFixesCritical, it.UpdateFixesHigh = update.Verdict.Fixes.Critical, update.Verdict.Fixes.High
 			}
 			it.Detail = plainText(imageVulnerableParts(it, placeParts(func(s string) string { return s }, it, slashed(it.Service))))
 			items = append(items, it)

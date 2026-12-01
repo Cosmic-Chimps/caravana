@@ -83,6 +83,16 @@ type scanState struct {
 	// unpurged holds the jobs whose purge failed; the runner tries again.
 	unpurged  map[string]bool
 	lastDaily time.Time // when the runner last looked at the daily pass (wall time)
+
+	// The automatic image updates (feature 066, D10). autoRun is held while the pass runs, so two
+	// never overlap. The rest is read and written under mu: the wall time the runner last started
+	// the pass, how often it may, and the time of the last attempt per app (so one app is tried at
+	// most once an hour; a restart forgets it, which only costs a retry of a candidate that is
+	// still better).
+	autoRun       sync.Mutex
+	autoPassed    time.Time
+	autoGap       time.Duration
+	autoAttempted map[string]time.Time
 }
 
 // runningScan is the scan being executed, so a removal can stop it.
@@ -93,7 +103,8 @@ type runningScan struct {
 }
 
 func newScanState() scanState {
-	return scanState{limit: defaultScanLimit, poll: 5 * time.Second, idle: 30 * time.Second, unpurged: map[string]bool{}}
+	return scanState{limit: defaultScanLimit, poll: 5 * time.Second, idle: 30 * time.Second, unpurged: map[string]bool{},
+		autoGap: time.Minute, autoAttempted: map[string]time.Time{}}
 }
 
 func (s *Service) scanTimings() (limit, poll, idle time.Duration) {
@@ -226,6 +237,7 @@ func (s *Service) runScanner(ctx context.Context) {
 		woke := s.wakes.channel(scansKey)
 		s.drainScans(ctx)
 		s.checkDaily(ctx)
+		s.checkAutoUpdates()
 		_, _, idle := s.scanTimings()
 		select {
 		case <-ctx.Done():
@@ -309,7 +321,7 @@ func (s *Service) executeScan(ctx context.Context, run store.ScanRun) bool {
 				s.log.Warn("record a skipped scan", "error", err)
 				return false
 			}
-			s.scanDone(bg, run.Image)
+			s.scanDone(bg, run.Image, run.Trigger)
 			return true
 		}
 	}
@@ -348,7 +360,7 @@ func (s *Service) executeScan(ctx context.Context, run store.ScanRun) bool {
 		if _, err := s.queueRun(bg, run.Image, run.Trigger, store.ScanSourceRegistry); err != nil {
 			s.log.Warn("queue the scan again from the registry", "error", err)
 		}
-		s.scanDone(bg, run.Image)
+		s.scanDone(bg, run.Image, run.Trigger)
 		return true
 	}
 
@@ -358,7 +370,7 @@ func (s *Service) executeScan(ctx context.Context, run store.ScanRun) bool {
 			s.log.Warn("settle a scan", "error", err)
 			return false
 		}
-		s.scanDone(bg, run.Image)
+		s.scanDone(bg, run.Image, run.Trigger)
 		return true
 	}
 	if isDB {
@@ -366,7 +378,7 @@ func (s *Service) executeScan(ctx context.Context, run store.ScanRun) bool {
 			s.log.Warn("settle a scan", "error", err)
 			return false
 		}
-		s.scanDone(bg, run.Image)
+		s.scanDone(bg, run.Image, run.Trigger)
 		return true
 	}
 	// A scan of the registry wrote the image's SBOM beside its findings.
@@ -379,7 +391,7 @@ func (s *Service) executeScan(ctx context.Context, run store.ScanRun) bool {
 		s.log.Warn("settle a scan", "error", err)
 		return false
 	}
-	s.scanDone(bg, run.Image)
+	s.scanDone(bg, run.Image, run.Trigger)
 	return true
 }
 
@@ -397,11 +409,15 @@ func (s *Service) recordTry(ctx context.Context, image, status, reason string) {
 }
 
 // scanDone tells the pages and the waiters that a scan ended: the pages of every
-// app that runs the image, and the lists.
-func (s *Service) scanDone(ctx context.Context, image string) {
+// app that runs the image, and the lists. The end of a candidate's scan is also when an
+// automatic update may become possible (feature 066, D10).
+func (s *Service) scanDone(ctx context.Context, image, trigger string) {
 	s.wakes.wake(scansKey)
 	s.publish(Change{What: ChangeScans})
 	s.publish(Change{What: ChangeAttention})
+	if trigger == store.ScanTriggerCandidate {
+		s.kickAutoUpdates()
+	}
 	if image == "" {
 		return
 	}

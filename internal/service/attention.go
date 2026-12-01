@@ -189,6 +189,12 @@ type AttentionItem struct {
 	Image                   string
 	MoreAdvisories          int
 	KEV                     bool
+	// The update that fixes an image_vulnerable item (feature 066): the image to write in the app
+	// (UpdateRef, the stored one for a moved tag), what kind of newer image it is ("tag", "patch" or
+	// "minor") and the fixable critical and high findings it fixes. All zero when the service has no
+	// update that is better than what it runs: the item is then listed for a known exploited finding.
+	UpdateRef, UpdateKind                string
+	UpdateFixesCritical, UpdateFixesHigh int
 	// The facts of caravana_image_vulnerable (feature 065), beside Image and the worst package's
 	// Package, PackageVersion, Advisory, Severity and FixedIn above: the console's name of the image,
 	// how many fixable packages it has at or above the notify level and how many apps run it.

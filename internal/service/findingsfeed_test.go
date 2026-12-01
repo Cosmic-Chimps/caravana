@@ -233,7 +233,8 @@ func TestTheCheckWritesOneFeedLinePerApp(t *testing.T) {
 	var text atomic.Value
 	musl := matchLine("CVE-2023-9999", "Critical", "fixed", "1.2.4", "musl", "1.2.3")
 	text.Store(resultText(zlibLine, musl))
-	scannedWhoami(t, e, &text)
+	image := scannedWhoami(t, e, &text)
+	offerFixingUpdate(t, e, "whoami", "web", image)
 
 	if err := e.svc.checkProblems(ctx); err != nil {
 		t.Fatal(err)

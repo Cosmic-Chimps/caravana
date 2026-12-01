@@ -183,6 +183,12 @@ func (s *Service) noteDeploy(ctx context.Context, a app.App, m made, deploymentI
 	if m.diff {
 		changes = appChanges(m.before, a)
 	}
+	if m.imageUpdate != nil {
+		// A moved tag changes no field of the app: say which pinned image each service moved to.
+		for _, u := range m.imageUpdate.Services {
+			changes = append(changes, audit.Change{Path: "services[" + u.Service + "].image pinned", Op: audit.OpChanged, From: u.From, To: u.To})
+		}
+	}
 	if o, ok := ctx.Value(deployNoteKey{}).(deployNoteOverride); ok {
 		action, changes = o.action, append(changes, o.changes...)
 	}

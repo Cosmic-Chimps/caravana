@@ -287,6 +287,8 @@ func startedBy(t app.Trigger) string {
 		return ", started after a restore"
 	case app.TriggerUpdate:
 		return ", started by Caravana"
+	case app.TriggerAutoUpdate:
+		return ", started by image updates"
 	}
 	return ""
 }

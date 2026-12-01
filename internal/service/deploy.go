@@ -87,6 +87,16 @@ type made struct {
 	// artifact the app names that lives outside Nomad (a static site's archive, feature 064) goes where
 	// the deployment will fetch it. A refused deploy uploads nothing, and a failed upload saves nothing.
 	upload func(context.Context) error
+	// prepinned says, by service name, the pinned image a service runs without being looked up: an
+	// update of images (feature 066) deploys the digest it scanned, and keeps every other service on
+	// the digest it runs. A built service named here isn't built.
+	prepinned map[string]string
+	// imageUpdate is what the deployment updated, recorded beside it (nil for any other deploy).
+	imageUpdate *app.ImageUpdate
+	// allowed says the caller judged who may make this change (an update of images is an images-only
+	// change by construction, which deploy level allows, even for an app that keeps its Compose file),
+	// so saveAndDeploy doesn't judge the body again.
+	allowed bool
 }
 
 // droppedFileWarning is recorded when a deploy from a definition (or from a
@@ -145,7 +155,7 @@ func (s *Service) saveAndDeploy(ctx context.Context, a app.App, cond Condition, 
 	}
 	// What the person may deploy depends on what the deploy changes (feature 053): a redeploy of
 	// a past version or a promotion (pin) is judged by its own method.
-	if pin == nil {
+	if pin == nil && !m.allowed {
 		if err := s.allowSave(ctx, a, m); err != nil {
 			return DeployResult{}, err
 		}
@@ -516,6 +526,11 @@ func (s *Service) deployWarned(ctx context.Context, a app.App, trigger app.Trigg
 	builtAt, builds := -1, false
 	if pin == nil {
 		builtAt, builds = a.BuiltService()
+		if builds {
+			if _, given := m.prepinned[a.Services[builtAt].Name]; given {
+				builds = false // an update deploys the digest the built service runs: nothing to build
+			}
+		}
 	}
 	var rec store.DeploymentRecord
 	var buildID string
@@ -533,6 +548,13 @@ func (s *Service) deployWarned(ctx context.Context, a app.App, trigger app.Trigg
 			s.noteDeploy(ctx, a, m, "")
 		}
 		return DeployResult{}, err
+	}
+	if m.imageUpdate != nil {
+		if err := s.store.SetDeploymentImageUpdate(ctx, dep.ID, m.imageUpdate); err != nil {
+			s.log.Error("record the image update of a deployment", "deployment", dep.ID, "error", err)
+		} else {
+			rec.ImageUpdate = m.imageUpdate
+		}
 	}
 	s.noteDeploy(ctx, a, m, dep.ID)
 	s.deploymentChanged(a.ID)
@@ -581,7 +603,7 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 	)
 	if pin != nil {
 		digests = pin.digests
-	} else if digests, warnings, err = s.deployer.ResolveWith(ctx, a, built.prepinned()); err != nil {
+	} else if digests, warnings, err = s.deployer.ResolveWith(ctx, a, mergePrepinned(m.prepinned, built.prepinned())); err != nil {
 		s.keepNewSecrets(ctx, a, dep.ID)
 		return asResult(s.fail(rec, err))
 	}
@@ -708,6 +730,20 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 	return DeployResult{DeploymentRecord: rec, TeamPasswords: shown}, nil
 }
 
+// mergePrepinned is the images given to ResolveWith: what an update of images pinned and what a
+// build pushed. The build's wins, though the two never name the same service.
+func mergePrepinned(given, built map[string]string) map[string]string {
+	if len(given) == 0 {
+		return built
+	}
+	if len(built) == 0 {
+		return given
+	}
+	out := maps.Clone(given)
+	maps.Copy(out, built)
+	return out
+}
+
 // fail records a deploy that failed before Nomad accepted the job and
 // returns the error for the client.
 func (s *Service) fail(rec store.DeploymentRecord, cause error) (store.DeploymentRecord, error) {
@@ -716,6 +752,7 @@ func (s *Service) fail(rec store.DeploymentRecord, cause error) (store.Deploymen
 		rec = upd
 		s.notifyDeploy(rec)
 		s.siteDeploymentEnded(rec)
+		s.imageUpdateEnded(rec)
 	} else {
 		s.log.Error("record failed deployment", "deployment", id, "error", err)
 	}
@@ -920,6 +957,7 @@ func (s *Service) finish(appID, deploymentID string, status store.Status, msg st
 		// deployment that was already final fails the write and says nothing.
 		s.notifyDeploy(rec)
 		s.siteDeploymentEnded(rec)
+		s.imageUpdateEnded(rec)
 		// A new image is scanned once the deploy that brought it is healthy (feature 044).
 		if status == store.StatusHealthy {
 			s.scanAfterDeploy(rec)
