@@ -1097,7 +1097,7 @@ restore_backup() {
     NOMAD_ADDR="$(env_value "$ENV_FILE" NOMAD_ADDR)" NOMAD_TOKEN="$(env_value "$ENV_FILE" NOMAD_TOKEN)" \
     CARAVANA_LISTEN="$(env_value "$ENV_FILE" CARAVANA_LISTEN)" \
     "$bin" "${args[@]}" ||
-    fail "the restore didn't finish (the message above says why). Nothing of Caravana's own was changed: run the installer again with --restore once it is fixed"
+    fail "the restore didn't finish (the message above says why). Caravana's database wasn't moved into place (Nomad may have taken some of the variables: the message says how many, and a second run writes them again). Run the installer again with --restore once it is fixed, and it finishes the restore"
   restore_secret="" recovery_key=""
   changed+=(restored)
 }
