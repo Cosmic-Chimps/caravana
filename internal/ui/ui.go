@@ -195,6 +195,7 @@ func (s *server) routeTable() []route {
 		{"POST", "/ops/self-backup/settings", s.protected(s.requireSession(s.saveSelfBackupSettings))},
 		{"GET", "/ops/self-backup/key", s.requireSession(s.showRecoveryKeyConfirm)},
 		{"POST", "/ops/self-backup/key", s.protected(s.requireSession(s.makeRecoveryKey))},
+		{"POST", "/ops/self-backup/restores/{id}/data", s.protected(s.requireSession(s.startRestoreData))},
 		{"GET", "/ops/security", s.requireSession(s.showOpsSecurity)},
 		{"GET", "/parts/ops/security", s.requirePart(s.partOpsSecurity)},
 		{"POST", "/ops/security/install", s.protected(s.requireSession(s.installScanner))},

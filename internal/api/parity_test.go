@@ -395,12 +395,14 @@ var consoleParity = map[string]parity{
 	// Caravana's own backup (feature 063): the page and its region read the state and the runs (and getUpdates for the
 	// sidebar's mark); Back up now, the settings and the key are the API's startSelfBackup, putSelfBackupSettings and
 	// createRecoveryKey. The confirmation before a new key reads nothing and changes nothing.
-	"GET /ops/self-backup":           {ops: []string{"getSelfBackups", "listSelfBackupRuns", "getUpdates"}},
-	"GET /parts/ops/self-backup":     {ops: []string{"getSelfBackups", "listSelfBackupRuns"}},
+	"GET /ops/self-backup":           {ops: []string{"getSelfBackups", "listSelfBackupRuns", "getSelfRestore", "getUpdates"}},
+	"GET /parts/ops/self-backup":     {ops: []string{"getSelfBackups", "listSelfBackupRuns", "getSelfRestore"}},
 	"POST /ops/self-backup/runs":     {ops: []string{"startSelfBackup"}},
 	"POST /ops/self-backup/settings": {ops: []string{"putSelfBackupSettings"}},
 	"GET /ops/self-backup/key":       {why: "asks the owner to confirm before a new recovery key: it reads and changes nothing"},
 	"POST /ops/self-backup/key":      {ops: []string{"createRecoveryKey"}},
+	// The restore panel (after caravana admin restore) is read with the page (getSelfRestore); its one button is restoreSelfRestoreData.
+	"POST /ops/self-backup/restores/{id}/data": {ops: []string{"restoreSelfRestoreData"}},
 	// The Operator Updates page (feature 027 page 3): what is waiting (getUpdates) and the needs-you items about
 	// the OS (listAttention). The part is the same regions drawn again on the updates notice. The two forms start a
 	// check in the background (checkUpdates, what=release or packages) and save the one setting caravana owns

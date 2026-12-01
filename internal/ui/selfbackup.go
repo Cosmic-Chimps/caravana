@@ -66,7 +66,13 @@ type sbState struct {
 	IsAdmin   bool
 	Runs      []sbRunRow
 	PartHref  string
+	// Restore is the restore panel, nil when this installation wasn't restored (or long ago).
+	Restore *sbRestore
 }
+
+// Polling says something is going that the page should keep reading: a backup, or a restore's redeploys or
+// data step.
+func (s sbState) Polling() bool { return s.Running || (s.Restore != nil && s.Restore.Poll) }
 
 // sbSettings is the settings form's state: what is stored, and the hours the select offers.
 type sbSettings struct {
@@ -263,6 +269,10 @@ func (s *server) loadSelfBackup(r *http.Request) (sbState, sbSettings, sbKey, se
 	now := s.now().UTC()
 	who, _ := service.PrincipalFrom(ctx)
 	state := selfBackupStateOf(now, who.Email, who.Admin(), st, runs)
+	var err2 error
+	if state.Restore, err2 = s.loadSelfRestore(r); err2 != nil {
+		return sbState{}, sbSettings{}, sbKey{}, st, err2
+	}
 	settings := sbSettings{Enabled: st.Settings.Enabled, Hour: st.Settings.Hour, Keep: st.Settings.Keep, Hours: sbHours(st.Settings.Hour)}
 	if st.Settings.Enabled {
 		settings.Summary = fmt.Sprintf("Every day at %02d:00 UTC, keeping the last %d.", st.Settings.Hour, st.Settings.Keep)
@@ -290,8 +300,8 @@ func (s *server) drawSelfBackup(w http.ResponseWriter, r *http.Request, status i
 		return
 	}
 	head.LiveURL = "/live?watch=selfbackup"
-	if state.Running {
-		head.Refresh = selfBackupRefreshSeconds // without script the page reloads itself while a backup runs
+	if state.Polling() {
+		head.Refresh = selfBackupRefreshSeconds // without script the page reloads itself while a backup or a restore goes
 	}
 	s.render(w, status, "opsselfbackup", selfBackupPage{pageData: head, State: state, Settings: settings, Key: key,
 		IsOwner: head.Who.Owner(), Saved: saved, Refusal: refusal, GuideHref: selfBackupGuideHref})
@@ -312,7 +322,7 @@ func (s *server) partSelfBackup(w http.ResponseWriter, r *http.Request, session 
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	if state.Running {
+	if state.Polling() {
 		s.renderPart(w, "opsselfbackup", "sb-part", state)
 		return
 	}

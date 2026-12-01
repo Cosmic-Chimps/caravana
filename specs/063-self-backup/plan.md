@@ -244,3 +244,39 @@ add the zone), automatic data restores, a second destination for Caravana's own 
 - **`selfbackup.CheckVariables`** is the one rule (a path `Keep` keeps, items present) that `deploy.ImportVariables` and the restore both
   apply, so a bad backup is refused before the database is even opened.
 - **Exit codes**: 0 done, 1 failed, 2 usage, 3 a state the restore refuses (in use, data folder not empty, no backups, store too new).
+- **C2: items, the data step and the routes.** `service/selfrestore.go`. At Start a `pending` restore is planned (one `redeploy` item per app by ID: `waiting`,
+  or `skipped` with "stopped: Start redeploys it", "never deployed" or "no recorded definition"), set `running`, and a goroutine redeploys the waiting items
+  one at a time (`RedeployVersion` of the newest healthy deployment, trigger `restore`, waiting up to 15 minutes each). A restore left `running` goes on
+  with the items still waiting; an item left `running` follows the restore deployment it made, if there is one, instead of making another. The restore is
+  `done` when every item ended, failures included. `self_restore_items.ref` holds the deployment a redeploy made; **for a `data` item it holds the
+  backup chosen while it waits, then the restore record**, so a backup made later of the fresh database can never take the place of the one the owner
+  saw (a small difference from D15's wording).
+- **Trigger `restore` was refused by the translator.** `app.validateDeployment` accepted five triggers and not `restore` (phase A added the constant,
+  its words and the openapi enum, not this): every restore redeploy failed with `deployment.trigger: "restore" is not …` until C2's tests ran. It is
+  accepted now, with a case in `validate_test.go`.
+- **D11, Start without a job.** `StartApp` takes the stop marker off, lets the app's lock go (the deploy takes it) and calls `RedeployVersion` of the newest
+  healthy deployment with the Start's own trigger; if that is refused before it starts (an image gone, say) the marker goes back, so the app stays stopped
+  and the owner sees why. An app with no healthy deployment is `ErrNoLiveDeployment` as before.
+- **D12/D13 routes.** `GET /v1/self-restores/latest` (`getSelfRestore`: the restore, its items, and `data`, the services the data step would restore now,
+  empty while a data step has items waiting or running) and `POST /v1/self-restores/{id}/data` (`restoreSelfRestoreData`, 202; 404
+  `self_restore_not_found` for any other ID, 409 `self_restore_data_running` and `no_restorable_data`). Admin level (the data step restores every
+  app's service, which only an admin or owner may do). openapi 0.81.0 (main was 0.80.0). The data goroutine waits for the app's redeploy item to be `done`
+  (a `skipped` or `failed` item skips its data with "the app isn't back: …") and ends each item when the service's restore record ends (60 minutes at
+  most). The audit entry is one `requested` on the self-backup settings resource ("restoreData": N services); the clock-driven redeploys add none.
+- **Console.** The panel (`#restore`, first on Operator › Caravana backup, drawn while the restore runs and for 30 days after) is existing parts only, a
+  second region swapped out of band by the same part (`/parts/ops/self-backup` stays one route; it answers 286 once no backup, redeploy or data restore
+  goes). `POST /ops/self-backup/restores/{id}/data` is the button (admin, 303 back to the panel; a refusal draws the page again with 409 or 404).
+- **C3: `install.sh --restore`.** Besides D9's flags it refuses, before anything changes: a restore option without `--restore`, `--restore` with
+  `--join`, `--leave` or `--uninstall`, a host where `current` already points at a version ("Caravana already runs on this server", with the
+  `caravana admin restore --replace` way for a live one), a missing endpoint, bucket or access key ID, values with characters those never have,
+  and a recovery key that isn't `cvrk_` and 58 base32 characters (typed or in the environment). **The two secrets are asked during the preflight**,
+  not at the restore (minutes later): `ask_secret` reads `CARAVANA_RESTORE_SECRET_KEY` and `CARAVANA_RECOVERY_KEY` or asks on `/dev/tty` without echo,
+  keeps them in shell variables that are never exported, `unset`s the two names at once (so nothing the installer starts inherits them) and hands
+  them to the one `caravana admin restore` command through its environment. A recovery key as an argument (`cvrk_…`) is refused by its shape.
+  The restore runs from `$OPT/<version>/caravana` after `install_updater` and before `start_version`; `ensure_admin` is skipped, the closing words say
+  what to do next, and `register_first_server` adopts the restored server 1 as D9 says. `--email` is still required (the ACME email), and the
+  restore's options are not recorded in `install.env`, so a rerun never restores again. `deploy/dev/install-test.sh` has `ONLY=restore`
+  (`check_restore_host`: rclone's S3 server on the VM, whoami with a secret, a recovery key, the refusals, `--uninstall --purge` plus whoami's job and
+  the destination's variable deleted from Nomad, the restoring install, the old API token working, whoami redeployed with its secret, no secret in the
+  installer's output or Caravana's log). Written and shellchecked (the five older SC2337 warnings of that file are the current shellcheck's, not new);
+  see the lab and VM notes in the report for whether it was run.

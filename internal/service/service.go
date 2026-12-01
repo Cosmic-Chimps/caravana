@@ -221,7 +221,8 @@ type Service struct {
 	previewExpiry atomic.Int64  // when positive, how long every preview may sit idle, in nanoseconds (the lab's shortcut)
 
 	// Caravana's own backup (feature 063), see selfbackup.go.
-	selfBackup selfBackupState
+	selfBackup  selfBackupState
+	selfRestore selfRestoreState
 
 	// Static sites (feature 064), see sites.go and sitearchives.go: siteSem holds one token per upload being
 	// normalized, and siteGrace is how old an archive must be before the clean-up may delete it.
@@ -346,7 +347,8 @@ func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Lo
 
 		consoleAddr: newConsoleAddressState(),
 
-		selfBackup: newSelfBackupState(),
+		selfBackup:  newSelfBackupState(),
+		selfRestore: newSelfRestoreState(),
 
 		siteSem: make(chan struct{}, siteNormalizations),
 
@@ -677,6 +679,12 @@ func (s *Service) Start(ctx context.Context) error {
 		defer s.backupWatcher.Done()
 		s.runSelfBackupPass(ctx, selfGap)
 	}()
+	// A restore of Caravana's own backup (feature 063): its apps are redeployed from the database it brought, one
+	// at a time, and a restore a previous process left goes on. Last, so Nomad's events and the watchers a
+	// deploy needs are running before the first redeploy starts.
+	if err := s.startSelfRestore(ctx); err != nil {
+		return err
+	}
 	return nil
 }
 

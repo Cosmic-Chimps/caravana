@@ -2576,7 +2576,7 @@ Migration 0048, API 0.67.0, no new module, no policy change, constitution unchan
 Feature 063 (`specs/063-self-backup`, CodeAlta task `qck4`, worktree branches `alta/scenic-loom-xv2q` (phases A and B) and
 `alta/coral-plateau-bj2z` (phase C)): Caravana backs itself up, and the backup can be restored. `plan.md` D1–D16 are the decisions and its
 Deviations sections (phases A to C) the changes; operator doc: `docs/self-backup.md` (page `host/self-backup`). Migration 0049, API 0.70.0
-(0.71.0 for the restore panel's two routes), no new module, no policy change, constitution unchanged.
+(0.81.0 adds the restore panel's two routes), no new module, no policy change, constitution unchanged.
 - What is backed up (`selfbackup.Keep`, pure): the SQLite file (`VACUUM INTO` copy, `quick_check`) and the Nomad Variables Caravana owns:
   `caravana/*` except `caravana/cluster/*` (the cluster's CA and gossip key belong to the cluster the installer makes), and
   `nomad/jobs/<app>/<service>` (the apps' secret sets and secret files, the only copy of a kept value). Registry copies, volume requests, helper

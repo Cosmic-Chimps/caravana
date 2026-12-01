@@ -156,6 +156,8 @@ func startServiceLogging(t *testing.T, st *store.Store, d *deploy.Deployer, sec 
 	svc.updater.gap = time.Hour
 	// Server labels: the reconcile at Start finds nothing yet; tests of it call reconcileNodeLabels.
 	svc.labelGap = time.Hour
+	// A restore's goroutines look at what they wait for every few milliseconds.
+	svc.selfRestore.poll = 5 * time.Millisecond
 	// Clean-ups: the pass at Start finds nothing; tests of it call cleanupPass.
 	svc.cleanupGap = time.Hour
 	// Previews: the reaper's pass is one gap after Start; tests of it call reapPreviews.

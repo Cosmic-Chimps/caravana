@@ -83,6 +83,7 @@ var walkClasses = map[string][]string{
 		"DELETE /v1/certificates/uploaded/{id}",
 		"POST /v1/certificates/drops", "GET /v1/certificates/drops", "GET /v1/certificates/drops/{id}",
 		"GET /v1/self-backups", "POST /v1/self-backups/runs", "GET /v1/self-backups/runs", "GET /v1/self-backups/runs/{id}",
+		"GET /v1/self-restores/latest", "POST /v1/self-restores/{id}/data",
 		"GET /v1/builds/settings", "PUT /v1/builds/settings",
 	},
 	"app:view": {

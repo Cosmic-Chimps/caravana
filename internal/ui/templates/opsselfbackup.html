@@ -14,7 +14,7 @@
      the button. Takes an sbState. */}}
 {{define "sb-state"}}
 <div class="cv-def">
-  {{if .Running}}<span hidden hx-get="{{.PartHref}}" hx-trigger="every 3s" hx-target="#sb-state" hx-swap="innerHTML"></span>{{end}}
+  {{if .Polling}}<span hidden hx-get="{{.PartHref}}" hx-trigger="every 3s" hx-target="#sb-state" hx-swap="innerHTML"></span>{{end}}
   <p>{{template "status-pill" .Status}}</p>
   {{range .Lines}}<p class="text-base text-fg-1" role="status">{{.Lead}}{{with .When}} {{template "clock" .}}{{end}}{{template "sentence" .Tail}}</p>
   {{end}}
@@ -46,9 +46,37 @@
 <p class="cv-upnone">Nothing yet.</p>
 {{end}}{{end}}
 
-{{/* sb-part: what /parts/ops/self-backup answers: the state region, and by id the past backups. Takes an sbState. */}}
+{{/* sb-restore: the restore panel's inside (after caravana admin restore): the state, how each app's redeploy went and
+     the data step. Takes an *sbRestore, or draws nothing for nil. */}}
+{{define "sb-restore"}}{{with .Restore}}
+<section class="cv-upsec" id="restore" aria-labelledby="sb-restore-title">
+  <div class="cv-mnsec"><h2 class="cv-label" id="sb-restore-title">Restore</h2><span class="cv-mnsec-link">times in UTC</span></div>
+  <div class="cv-panel cv-def">
+    <p>{{template "status-pill" .Status}}</p>
+    <p class="text-base text-fg-1">{{template "sentence" .Intro}}</p>
+    {{with .Progress}}<p class="text-base text-fg-1" role="status">{{template "sentence" .}}</p>{{end}}
+    <div class="cv-uppast">
+      {{range .Items}}<div class="cv-uppastrow cv-sbrow"><span class="cv-uppastmark"><span class="cv-mark cv-mark-{{.Mark}}" aria-hidden="true"></span></span><span class="cv-uppasttext">{{template "sentence" .Text}}</span></div>
+      {{else}}<p class="cv-upnone">No apps.</p>{{end}}
+    </div>
+    <h3 class="cv-label">Data</h3>
+    <p class="text-base text-fg-1">Volumes come up empty and databases fresh. Each service's own Backups tab restores any backup; this restores the newest of each one at a time, once its app is back. A service that has already started writing new data is restored over.</p>
+    {{if .DataRows}}<div class="cv-uppast">
+      {{range .DataRows}}<div class="cv-uppastrow cv-sbrow"><span class="cv-uppastmark"><span class="cv-mark cv-mark-{{.Mark}}" aria-hidden="true"></span></span><span class="cv-uppasttext">{{template "sentence" .Text}}</span></div>
+      {{end}}
+    </div>{{end}}
+    {{if .PostHref}}
+    <ul class="text-sm text-fg-2">{{range .Data}}<li>{{template "sentence" .Text}}</li>{{end}}</ul>
+    <div class="cv-actions"><form method="post" action="{{.PostHref}}"><button type="submit" class="cv-btn cv-btn-secondary">Restore every service's newest backup</button></form></div>
+    {{else if not .DataRows}}<p class="text-sm text-fg-2">No service has a backup policy with a backup to restore.</p>{{end}}
+  </div>
+</section>
+{{end}}{{end}}
+
+{{/* sb-part: what /parts/ops/self-backup answers: the state region, by id the past backups and the restore panel. Takes an sbState. */}}
 {{define "sb-part"}}{{template "sb-state" .}}
 <div hx-swap-oob="innerHTML:#sb-runs">{{template "sb-runs" .}}</div>
+<div hx-swap-oob="innerHTML:#sb-restore">{{template "sb-restore" .}}</div>
 {{end}}
 
 {{define "content"}}
@@ -58,6 +86,7 @@
 </header>
 {{with .Refusal}}<div role="alert" class="cv-notice"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
 <div class="cv-upbody">
+  <div id="sb-restore">{{template "sb-restore" .State}}</div>
   <section class="cv-upsec" aria-labelledby="sb-state-title">
     <div class="cv-mnsec"><h2 class="cv-label" id="sb-state-title">Backup</h2><span class="cv-mnsec-link">times in UTC</span></div>
     <div id="sb-state" class="cv-panel" aria-live="polite" hx-get="{{.State.PartHref}}" hx-trigger="sse:selfbackup, sse:attention, sse:sync" hx-swap="innerHTML">{{template "sb-state" .State}}</div>
