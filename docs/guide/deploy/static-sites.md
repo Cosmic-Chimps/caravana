@@ -171,7 +171,9 @@ caravana deploy shop--staging--landing --site hotel-landing.html
 ```
 
 `--site` takes a file or a folder (the command packs a folder, and refuses a symbolic link). `--domain <host>` is the
-address a new site is served at; on a site that exists it adds the domain when the site doesn't have it yet. `--single-page`
+address a new site is served at; on a site that exists it adds the domain beside the ones the site has, and never replaces or
+removes one. A domain the site already has changes nothing, so the same command can run on every push: only the run that
+makes the app or adds the domain needs maintain. `--single-page`
 turns the setting on and `--single-page=false` off; left out, a stored site keeps its choice. `--destination <name>` picks the
 backup destination. See [The remote CLI](../../cli.md#static-sites).
 
@@ -188,10 +190,13 @@ Send `If-Match` with the app's revision to replace a stored site (see [The HTTP 
 `text/html`, `application/zip`, `application/gzip` (or `application/x-gzip`, `application/x-tar+gzip`) or
 `application/octet-stream`; any other is `415 unsupported_media_type`. A refused site is `422 site_refused`, an upload
 over 50 MB `413 site_too_large`, no destination `409 no_backup_destination`, and an app that is not a site `409 not_a_site`.
-A `domain` that isn't a host name is `400 invalid_field`, one another app has `409 domain_taken`, both on the field `domain`.
-A deploy token can upload for its own app, and make it with a domain when the person who made the token has maintain
-there. A domain sent to a site that has it changes nothing; to change or remove domains, use **Configure › Domains**, or
-send the app to `deployApp` with `domains` set.
+The `domain` is lowercased (`Docs.Example.com` is taken as `docs.example.com`). Every refusal about it is on the field
+`domain`: no value, two values or one that isn't a host name is `400 invalid_field`, a host another app has is `409
+domain_taken`, a host under a [connected DNS zone](../../dns-providers.md) whose record points elsewhere is `409
+dns_record_exists`, and adding a domain without maintain is `403 not_allowed`. Under a connected zone with no record,
+Caravana makes the record, so the site is reachable with no step of yours. A deploy token can upload for its own app, and
+make it with a domain when the person who made the token has maintain there. A domain sent to a site that has it changes
+nothing; to change or remove domains, use **Configure › Domains**, or send the app to `deployApp` with `domains` set.
 
 The GitHub Action has two inputs for it, `site` (a file or a folder, packed for you) and `single-page`, which cannot be
 combined with `image`, `definition` or `preview`. They are in a release of the action after v1.2.0, so check its README for the

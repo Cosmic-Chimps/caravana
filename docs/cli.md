@@ -156,9 +156,10 @@ message.
 
 If the app doesn't exist it is made (`If-None-Match: *`), served at `--domain` when it is given. If it exists it must
 be a static site (or an app created with nothing in it yet), and it is changed on the revision the command read
-(`If-Match`, retried once if the app changed in between); `--domain` then adds the domain when the site doesn't have it
-yet, and a domain it has changes nothing. Making the app or adding a domain needs maintain on its environment (a deploy
-token has the rights of the person who made it), and a domain another app has is `409 domain_taken`.
+(`If-Match`, retried once if the app changed in between); `--domain` then adds the domain beside the domains the site
+has when it doesn't have it yet, and never replaces or removes one. A domain the site already has changes nothing, so the
+same command can run on every push: only the run that makes the app or adds the domain needs maintain on its environment
+(a deploy token has the rights of the person who made it). A domain another app has is `409 domain_taken`.
 `--single-page` makes every path the site has no file for serve `/index.html` (a single-page app), `--single-page=false`
 turns it off, and leaving it out keeps a stored site's choice. `--destination name` picks the backup destination; without
 it a stored site keeps its own, else the project's, else the installation's default. With no destination at all the
