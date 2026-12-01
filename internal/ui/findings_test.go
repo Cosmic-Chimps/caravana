@@ -107,15 +107,15 @@ func TestSecurityGroup(t *testing.T) {
 			upItem("uptime-kuma", "", "", "", "zlib", true, true, 6), upItem("uptime-kuma", "", "", "", "curl", true, false, 6),
 			upItem("uptime-kuma", "", "", "", "ssl", true, false, 6)}, admin: true,
 			wantMark: "failed", wantHead: "uptime-kuma has an update that fixes 3 critical packages.",
-			wantLines: []string{"uptime-kuma | 3 critical | See the update"}, wantOps: true},
+			wantLines: []string{"uptime-kuma | fixes 3 critical | See the update"}, wantOps: true},
 		{name: "one app, high only, is a warning and a package is singular", items: []service.AttentionItem{upItem("a", "", "", "", "zlib", false, false, 1)},
-			wantMark: "warning", wantHead: "a has an update that fixes 1 high package.", wantLines: []string{"a | 1 high | See the update"}},
+			wantMark: "warning", wantHead: "a has an update that fixes 1 high package.", wantLines: []string{"a | fixes 1 high | See the update"}},
 		{name: "several apps are counted, the worst first, both levels named", items: []service.AttentionItem{
 			upItem("b", "", "", "", "zlib", false, false, 1),
 			upItem("a", "", "", "", "zlib", true, false, 1), upItem("a", "", "", "", "curl", false, false, 1),
 			upItem("shop--staging--web", "shop", "staging", "web", "zlib", true, false, 1)},
 			wantMark: "failed", wantHead: "3 apps have updates that fix 2 critical and 2 high packages.",
-			wantLines: []string{"a | 1 critical, 1 high | See the update", "Shop › staging › web | 1 critical | See the update", "b | 1 high | See the update"}},
+			wantLines: []string{"a | fixes 1 critical, 1 high | See the update", "Shop › staging › web | fixes 1 critical | See the update", "b | fixes 1 high | See the update"}},
 		{name: "known exploited with no update is its own sentence, with the failed mark", items: []service.AttentionItem{vulnItem("blog", "", "", "", "zlib", false, true)},
 			wantMark: "failed", wantHead: "blog has a known exploited vulnerability and no update.", wantLines: []string{"blog | 1 known exploited | Open findings"}},
 		{name: "several known exploited", items: []service.AttentionItem{vulnItem("blog", "", "", "", "zlib", false, true), vulnItem("wiki", "", "", "", "curl", true, true)},
@@ -124,7 +124,7 @@ func TestSecurityGroup(t *testing.T) {
 		{name: "updates, then known exploited, after them", items: []service.AttentionItem{
 			upItem("a", "", "", "", "zlib", false, false, 1), vulnItem("blog", "", "", "", "zlib", true, true)},
 			wantMark: "failed", wantHead: "a has an update that fixes 1 high package. blog has a known exploited vulnerability and no update.",
-			wantLines: []string{"blog | 1 known exploited | Open findings", "a | 1 high | See the update"}},
+			wantLines: []string{"blog | 1 known exploited | Open findings", "a | fixes 1 high | See the update"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -305,7 +305,7 @@ func TestSecurityGroupKeepsEachCountWhole(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{`<span class="cv-nowrap">1 critical package</span>.`,
-		`<span class="cv-nowrap">1 critical</span>`, `<span class="cv-nowrap">1 known exploited</span>`, ">See the update</a>", ">Open findings</a>"} {
+		`<span class="cv-nowrap">fixes 1 critical</span>`, `<span class="cv-nowrap">1 known exploited</span>`, ">See the update</a>", ">Open findings</a>"} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("the group lacks %s:\n%s", want, b.String())
 		}

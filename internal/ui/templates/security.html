@@ -38,7 +38,7 @@
      panels. It is outside the panel's live region, so a refresh never replaces what is being typed. Those who may
      maintain the app change it; the others read it in the same form, greyed. Takes a secUpdateSettings. */}}
 {{define "image-updates"}}
-<section id="image-updates" class="cv-upsec" aria-labelledby="iu-title">
+<section id="image-updates" class="cv-upsec cv-upsec-app" aria-labelledby="iu-title">
   <div class="cv-mnsec"><h2 class="cv-label" id="iu-title">Image updates</h2></div>
   {{if .ReadOnly}}<p class="cv-note">Your role here is to look: changing how this app updates its images is for people who maintain it.</p>{{end}}
   <form method="post" action="{{.Action}}" class="cv-panel cv-sform">

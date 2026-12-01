@@ -25,7 +25,7 @@ import (
 
 // imageUpdatesGuide is the guide's recipe for rebuilding an image in CI with a fresh base image (the "how" link
 // of a service built by the owner's CI). Phase D writes that page.
-const imageUpdatesGuide = "https://cosmic-chimps.github.io/caravana/guide/image-updates/#rebuild-in-ci"
+const imageUpdatesGuide = "https://cosmic-chimps.github.io/caravana/operate/image-updates/#rebuild-in-ci"
 
 // The kinds of line the Security tab draws for a service's newer image (secUpdate.Kind).
 const (
@@ -371,7 +371,7 @@ func (s *server) updateImages(w http.ResponseWriter, r *http.Request, session st
 	}
 	_, err := s.svc.UpdateImages(ctx, id, services, service.Condition{IfRevision: revision}, app.TriggerConsole)
 	if err == nil {
-		http.Redirect(w, r, "/apps/"+url.PathEscape(id)+"/security", http.StatusSeeOther)
+		http.Redirect(w, r, "/apps/"+url.PathEscape(id)+"/deployments", http.StatusSeeOther)
 		return
 	}
 	switch {

@@ -398,7 +398,7 @@ func TestUpdatePost(t *testing.T) {
 		e.offer(t, store.ImageKindTag, "traefik/whoami:latest", true)
 		e.Reg.AddIndex("traefik/whoami", "latest", strings.TrimPrefix(secUpdateImage, "traefik/whoami@"))
 		resp, page := e.postForm(t, "/apps/whoami/image-updates", url.Values{"service": {"web"}, "revision": {e.revisionOf(t, "whoami")}})
-		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/apps/whoami/security" {
+		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/apps/whoami/deployments" {
 			t.Fatalf("update = %d to %q:\n%s", resp.StatusCode, resp.Header.Get("Location"), text(page))
 		}
 		var found *store.DeploymentRecord
