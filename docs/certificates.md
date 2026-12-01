@@ -108,7 +108,7 @@ limits below are Cloudflare's (*as of writing, not checked live*).
   HTTPS, or a redirect rule, would. Turn Always Use HTTPS off, or add a Configuration Rule that turns it off for
   `/.well-known/acme-challenge/*`. Renewals, every 60 days, take the same path, so a redirect turned on later
   breaks the renewal, and the domain then shows **certificate expiring** before the certificate runs out. If both
-  are already so, the first order may have failed before DNS pointed at the server (a domain added before its
+  already are, the issuer's first try may have failed before DNS pointed at the server (a domain added before its
   record existed), and Traefik doesn't try again on its own: remove the domain and add it back.
 - **Upload a Cloudflare origin certificate.** In Cloudflare, SSL/TLS › Origin Server makes a certificate for
   your zone (`example.com, *.example.com` by default) that lasts up to fifteen years. Upload it here (see above),

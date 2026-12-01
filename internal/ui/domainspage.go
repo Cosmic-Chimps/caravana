@@ -680,7 +680,7 @@ func cloudflareDetail(d domainDetail, issuerName string, v service.DomainView, c
 			plain(" in Settings › Certificates, then set the SSL/TLS mode to Full (strict). It lasts for years, and the proxy stays on."),
 		}},
 		// Until task 42f9's Try again: a first order that failed before DNS pointed here isn't made again.
-		{Key: "already set", Value: plainS("if both are already so, the first order may have failed before DNS pointed here, and it isn't tried again on its own: remove the domain and add it back.")},
+		{Key: "already set", Value: plainS(withIssuer("if both already are, Let's Encrypt's first try may have failed before DNS pointed here, and it isn't tried again on its own: remove the domain and add it back.", issuerName))},
 		{Key: "now", Value: plainS(strings.Join(seenElsewhere(v.DNS), ", ") + " · Cloudflare's proxy")},
 		{Key: "last check", Checked: &checked, After: " · " + checksEvery},
 	}
