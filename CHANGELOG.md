@@ -10,6 +10,130 @@ released sections only. `tools/release.sh unreleased` shows what the next releas
 Each section has the changes that matter to a user, in this order and only as needed: Added,
 Changed, Fixed, Security, then **Upgrade** when an upgrade needs more than rerunning the installer.
 
+## 0.25.0 - 2026-12-01
+
+### Added
+- **A weekly check of the images Caravana pins.** Every image Caravana runs for you (Caddy for static sites, rclone, BusyBox, SQLite,
+  Grype, BuildKit, Git) is scanned each week, and an issue in Caravana's repository lists any fixable vulnerability and whether
+  upstream already has a fixed image. Caravana's own build of Caddy for static sites (`ghcr.io/cosmic-chimps/caravana-static`, no
+  operating system packages, published with an SBOM and a build attestation) is made by the same repository every week.
+- **Newer images that fix the findings.** With the image scanner installed, Caravana looks every day (and on Check now) for a newer
+  image of each running service: the tag now points to another image, or, when you turn it on for a service, a newer patch or minor
+  version is out (never a new major version). It scans the newer image before anything runs, and when it fixes critical or high
+  findings and adds no critical one, the app's Security tab offers **Update**, which deploys exactly the image it scanned and
+  replaces only that service's copies.
+- **Automatic image updates, per app.** Image updates on an app's Security tab can update on their own when the tag points to a
+  newer image, or also to a newer patch version, optionally only in one UTC hour. A failed update is rolled back as any deploy and
+  isn't tried again until the tag points elsewhere; the history says "by image updates", and notifications go out as for any deploy.
+- **Rebuilds for your own images.** A service built from Git offers **Build again**, and every build now takes the newest base image
+  (`FROM` is always looked up). A service your CI builds links to the guide's recipe for a weekly rebuild in CI.
+- **API 0.77.0**: `getImageUpdates`, `putImageUpdateSettings`, `checkAppImageUpdates`, `checkImageUpdates` and `updateImages` (a
+  deploy token may update its own app); the newer image on scans, needs-you items and deployments.
+- **A domain that stays on "waiting for Let's Encrypt" now says why, and has Try again.** Traefik orders a
+  certificate when a route appears and not again until its configuration changes, so an order that failed while DNS still pointed at an
+  old server left the domain on Traefik's own certificate for good, with nothing said. Caravana now reads the failed
+  orders from Traefik's log and keeps only the kind of problem, its status, the address the issuer reached and the
+  time (never the issuer's text). The row says **certificate refused** ("refused 14:20 UTC"), its banner and detail say the reason and what to check, and **Try again** makes Traefik order again
+  without a restart or a deploy (for a person who may deploy the app). It makes Traefik retry every certificate it
+  lacks, each failed order counts against its own domain's limit of 5 failed checks an hour (shown, with the time to try
+  again), and orders are at least five minutes apart.
+  Caravana also orders again by itself, at most once an hour for a domain, when its DNS starts pointing here, and the
+  Add domain panel says "ordered once DNS points here" for a domain whose DNS isn't. The needs-you list and the
+  notification channels get a new item, `domain_cert_refused`. API 0.80.0: `orderCertificate`
+  (`POST /v1/domains/{host}/certificate/order`, 202), `certificate.lastError`, `orderedAt` and `orderedBy` on a domain,
+  the codes `no_certificate_issuer`, `domain_not_served`, `certificate_present`, `domain_dns_not_here`,
+  `certificate_rate_limited` and `certificate_order_too_soon`.
+- **A static site gets its address from CI.** The API's site upload takes `?domain=<host>`, and `caravana deploy --site`
+  takes `--domain`: a new site is made with that domain, and a site that doesn't have it yet gains it, so a site made from
+  CI is served at its address without a visit to the console. Adding a domain needs maintain on the app's environment,
+  as it does anywhere else; a host another app has is `409 domain_taken`.
+
+### Changed
+- **A site follows Caravana's image.** A site on an image Caravana pinned takes the newer one at its next deploy, and after an update
+  Caravana redeploys each running site on it by itself (the history says "by Caravana"). A site made with your own
+  `CARAVANA_STATIC_IMAGE` keeps it.
+- **Findings in Caravana's own images say so.** On an app's Security tab they read "Caravana's own image (Caddy for static sites)",
+  with no "rebuild the image" advice, and they no longer mark the app. Admins see one needs-you item per image instead of one per
+  app and package. A deploy is never refused for a fixable critical in Caravana's own image: it warns instead.
+- **Needs-you raises only what can be acted on.** A vulnerability is listed when an update fixes it or when it is known exploited.
+  Every other finding stays counted on the app's Security tab and on Operator › Security, and no longer opens a notification or
+  marks the app.
+- **The advice for a domain behind Cloudflare's proxy that "already is set" now says press Try again**, where it said to
+  remove the domain and add it back (docs and the row's detail).
+- **A domain behind Cloudflare's proxy with no certificate yet says how to get one.** It used to read "DNS points
+  elsewhere … change the record", which would have meant turning the proxy off. Its row now says **proxied, no
+  certificate**, a warning (visitors reach the app through Cloudflare in its Full mode), and gives two ways
+  through: let Let's Encrypt reach the server (SSL/TLS mode Full, no HTTPS redirect for
+  `/.well-known/acme-challenge/`), or upload a Cloudflare origin certificate with Full (strict). The needs-you item
+  and the notification say the same, and the API's `domain_dns_elsewhere` item has `level` (`warning` behind
+  Cloudflare's proxy, else `failed`). API 0.79.0.
+- **Tab indents the Compose file.** In the Compose file editor (New app › Compose file, Deploy from Compose, and Source of an app
+  edited through its file) Tab inserts two spaces, or indents each selected line, Shift+Tab takes them back and Enter keeps the line's
+  indentation. Press Esc, then Tab, to move on to the next field. Ctrl/Cmd+Z undoes an indent.
+- **Links that leave the console open in a new tab and say so.** An app's address (in its header
+  and on the Apps home), a CI run, an advisory, the release notes, the guide and a
+  template's upstream all open in a new tab, with the external-link icon after the text and
+  "opens in a new tab" for screen readers. Links inside the console still open in place.
+- **A kept Compose file's app says where secrets live.** Its Variables & secrets page names the form **Add or change a secret**,
+  each plain variable links to the file on Source ("change in the file"), and the lede counts one row per service and name. Source
+  lists the secrets kept outside the file, and a file that puts a secret's name in its `environment:` is refused at the file, in
+  words that name the variable and its service.
+- **A page whose sign-in ended no longer stays with its data on it.** When you sign out in another
+  tab, are removed, or your session runs out, an open console page goes to the sign-in page, which
+  brings you back to it. A page with something typed in a form stays instead, with the rest of the
+  page hidden and a way to sign in again in a new tab, so what you typed can still be sent.
+
+### Fixed
+- **Every select's arrow has room.** The console draws its own down chevron, 12px in from the right
+  edge like the field's text on the left, the same in Firefox, Chrome and Safari and in both themes;
+  before, Chrome and Safari drew the arrow against the border. The automatic update hour on Operator ›
+  Updates is now a field like every other select.
+
+### Security
+- **A newer builder for builds from Git.** Builds run BuildKit 0.35.1 (it was 0.26.2), the rootless image, on amd64 and
+  arm64. Of the 203 fixable high or critical vulnerabilities the earlier image had (among them the Go standard
+  library it was built with, OpenSSL, PCRE2 and zlib), 3 remain, which BuildKit has no fixed release for yet. This matters because a build clones with the app's
+  deploy key or token and pushes with the registry's credentials.
+- **A newer rclone helper image.** The rclone image that backs up databases and volumes, copies backups and downloads
+  static sites is now rclone 1.76.0 on Alpine 3.24.4 (it was rclone 1.71.2 on Alpine 3.22.2). Its fixable high or
+  critical vulnerabilities go from 139 to 9: all of its Go code's and musl's are gone, and most of zlib's and OpenSSL's.
+  The 9 left are zlib's and OpenSSL's newest advisories: Alpine has fixed packages, but no rclone image has them yet.
+- **The SQLite helper image moves to the newest `alpine/sqlite`** (Alpine 3.24.4), which fixes none of its 9 fixable
+  vulnerabilities: it has the same zlib and OpenSSL as before, and no `alpine/sqlite` image has the fixed packages yet.
+  Both images run on amd64 and arm64.
+- **A newer image scanner.** The image scanner add-on now runs Grype 0.122.1 (it was 0.117.0). Its own fixable high or
+  critical vulnerabilities go from 30 to none: the Go standard library, `golang.org/x/net`, `golang.org/x/crypto`, gRPC,
+  containerd, go-jose, `klauspost/compress` and `andybalholm/brotli` it was built with all have fixes in it. This matters
+  because the scanner pulls private images with your registry credentials. It runs on amd64 and arm64.
+- **Sites are served by Caravana's own image.** A static site now runs on `ghcr.io/cosmic-chimps/caravana-static`, Caddy
+  built by Caravana's repository with only the Caddy program and a MIME types file in it, published with an SBOM and a
+  build attestation. Caddy's official image it replaces had 11 fixable high or critical vulnerabilities and no fixed
+  release yet; the new one has none.
+
+### Upgrade
+- Nothing to do: the next build pulls and uses the new builder, and it reuses the app's existing build cache. A
+  builder you set yourself with `CARAVANA_BUILDER_IMAGE` stays as it is.
+- A build log may now show the warning "failed check for fsverity support" when it reads the cache. It is harmless:
+  the new BuildKit checks whether the host's file system supports fsverity, and carries on without it.
+- An app takes the new helper images at its next deploy: the services that run one (a volume, a SQLite or OpenSearch
+  backup, a static site) get new copies once then, and the others keep running. The timed PostgreSQL, MySQL and MongoDB
+  backups also move at the app's next deploy; restores, backup copies and destination checks use the new rclone at once.
+- Nothing to do: the next scan uses the new scanner, and it keeps the vulnerability database already downloaded (the
+  database format is the same). The Security page names the scanner 0.122.1 once a scan has run with it.
+- The first scans with the new scanner may add or drop a few findings, since Grype matches packages a little
+  differently between versions: a few "needs you" items, and their notifications, may open or resolve once without any
+  image changing.
+- Nothing to do: a minute after the updated Caravana starts, it redeploys each running site that is on Caravana's earlier
+  image (the history says "by Caravana"), and every later deploy of a site takes the new image too. A site made with your
+  own `CARAVANA_STATIC_IMAGE` keeps it.
+- Sites now pull their image from `ghcr.io`, not Docker Hub. A host whose firewall or proxy lets only Docker Hub through
+  needs `ghcr.io` allowed too, or `CARAVANA_STATIC_IMAGE` set to an image it can reach.
+- A site's copy has no shell any more (the image holds only Caddy): Terminal says "no shell found in this image" and
+  Run a command fails to start.
+- If Settings › Registries has an entry for the whole of `ghcr.io` with credentials, sites pull with them. The image is
+  public, so any valid token works, but an expired or revoked one makes the pull fail. The entry's **Test** shows that;
+  renew the token, or limit the entry to your own path (`ghcr.io/<your org>`) so the site image pulls without credentials.
+
 ## 0.24.0 - 2026-11-30
 
 ### Added
