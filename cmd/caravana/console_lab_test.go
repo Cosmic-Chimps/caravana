@@ -133,6 +133,7 @@ func runConsole(t *testing.T, target gateTarget, email, password string) {
 		{"console-dns-providers", c.dnsProviders},
 		{"console-certificates", c.consoleCertificates},
 		{"console-security", c.consoleSecurity},
+		{"console-image-updates", c.consoleImageUpdates},
 		{"console-build", c.consoleBuild},
 		{"console-static-site", c.consoleStaticSite},
 		{"console-delete", c.deleteApp},

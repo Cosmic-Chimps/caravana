@@ -149,7 +149,7 @@
       {{if .Saved}}<div role="status" class="cv-notice"><span class="cv-mark cv-mark-healthy" aria-hidden="true"></span><span>Saved.</span></div>{{end}}
       <div class="cv-setrow">
         <div class="cv-setrow-text"><label class="cv-setrow-label" for="sec-level">Tell me about</label>
-          <p class="cv-setrow-hint" id="sec-level-hint">The lowest severity that opens an item on the needs-you list. Only findings with a fix open one.</p></div>
+          <p class="cv-setrow-hint" id="sec-level-hint">The lowest severity that opens an item on the needs-you list, for a finding a newer image fixes or one known to be exploited.</p></div>
         <div class="cv-setrow-ctl">
           <select class="cv-field cv-select" id="sec-level" name="notifyLevel" aria-describedby="sec-level-hint{{if .Form.Level.Error}} sec-level-error{{end}}"{{if .Form.Level.Error}} aria-invalid="true"{{end}}>{{range .Form.Levels}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
           {{template "field-error" .Form.Level}}

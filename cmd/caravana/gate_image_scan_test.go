@@ -256,7 +256,7 @@ func (g *gate) deployScanApp(t *testing.T, id, image string) gateDeployment {
 //	a. install it (about 2 minutes: the database is 204 MB);
 //	b. alpine 3.14.0 is scanned after its deploy and CVE-2022-37434 is found in zlib, with its
 //	   fields; the image is listed with its app and server;
-//	c. the needs-you item and the webhook's problem.opened name zlib;
+//	c. the needs-you item (raised because a newer patch version fixes it, 066) and the webhook's problem.opened name zlib;
 //	d. a daily rescan of the unchanged digest finds a dropped finding again (a lab hook deletes the
 //	   row), from the SBOM the first scan kept: no pull, no credentials;
 //	e. alpine 3.14.10 (zlib fixed) resolves the item, and problem.resolved is sent;
@@ -407,6 +407,15 @@ func (g *gate) imageScanStep(t *testing.T) {
 		t.Errorf("GET /v1/scans doesn't list %s used by %s/web on a server: %+v", oldImage, scanApp, list)
 	}
 
+	// 066: a finding is raised on the needs-you list only when it can be acted on, so the service looks for
+	// newer patch versions of its tag: 3.14.10 is out, and its scan says it fixes the zlib critical.
+	g.sendWant(t, http.StatusOK, http.MethodPut, "/v1/apps/"+scanApp+"/image-updates/settings", `{"auto":"off","versions":{"web":"patch"}}`)
+	g.sendWant(t, http.StatusAccepted, http.MethodPost, "/v1/apps/"+scanApp+"/image-updates/check", "")
+	cand := g.waitCandidate(t, scanApp, 10*time.Minute)
+	if cand.Kind != "patch" || !strings.HasSuffix(cand.Ref, ":3.14.10") || !cand.Verdict.Better || cand.Verdict.Fixes.Critical < 1 || cand.Verdict.Adds.Critical != 0 {
+		t.Errorf("the candidate = %+v, want a better patch 3.14.10 that fixes the zlib critical", cand)
+	}
+
 	// c. The item and the notification. The notifier checks every 30 s.
 	isZlibOpened := func(m scanMessage) bool {
 		return m.Type == "problem.opened" && m.App == scanApp && m.Package == "zlib"
@@ -438,6 +447,9 @@ func (g *gate) imageScanStep(t *testing.T) {
 	}
 	if detail, ok := zlibItem(); !ok || !strings.Contains(detail, "1.2.12-r2") {
 		t.Errorf("/v1/attention has no image_vulnerable item for %s/web naming zlib and 1.2.12-r2 (got %q)", scanApp, detail)
+	}
+	if up, _ := g.attentionUpdateOf(t, scanApp); up == nil || up.Kind != "patch" || !strings.HasSuffix(up.Ref, ":3.14.10") || up.FixesCritical < 1 {
+		t.Errorf("the item's update = %+v, want a patch update to 3.14.10 that fixes a critical", up)
 	}
 
 	// d. The daily rescan of an unchanged digest finds a finding again, from the kept SBOM.

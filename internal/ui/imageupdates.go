@@ -289,7 +289,7 @@ func (s *server) attachUpdateLines(panel *secPanel, view service.AppScanView, re
 		panel.Services[i].Update = secUpdateOf(now, sv.Update, current, c.Deploy)
 		panel.Services[i].Rebuild = secRebuildOf(sv, c.Deploy)
 	}
-	if len(panel.Services) > 0 && c.Deploy {
+	if len(panel.Services) > 0 && c.Deploy && canUpdateImages(rec.App) {
 		panel.CheckAction = "/apps/" + url.PathEscape(rec.App.ID) + "/image-updates/check"
 	}
 }
@@ -512,4 +512,15 @@ func (s *server) checkAllImages(w http.ResponseWriter, r *http.Request, session 
 // securityRefusal draws the Security tab again with a refusal above the panel.
 func (s *server) securityRefusal(w http.ResponseWriter, r *http.Request, id string, status int, refusal sentence) {
 	s.securityPageWith(w, r, status, id, refusal, nil)
+}
+
+// canUpdateImages says an app may ever have a newer image: a static site (feature 064) serves its files from
+// Caravana's own image, which Caravana moves itself (065), so it has no Image updates section and no Check now.
+func canUpdateImages(a app.App) bool {
+	for _, svc := range a.Services {
+		if svc.Site == nil {
+			return true
+		}
+	}
+	return false
 }

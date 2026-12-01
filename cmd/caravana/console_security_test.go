@@ -147,6 +147,13 @@ func (c *console) consoleSecurity(t *testing.T) {
 		v := c.g.appScan(t, id)
 		return len(v.Services) == 1 && v.Services[0].Scan != nil && v.Services[0].Scan.Status == "ok" && v.Services[0].Scan.ScannedAt != nil
 	})
+	// 066: the Apps home raises a finding only when it can be acted on, so the app looks for newer patch
+	// versions of its tag; 3.14.10 fixes the zlib critical, and its scan makes the update an offer.
+	c.g.sendWant(t, http.StatusOK, http.MethodPut, "/v1/apps/"+id+"/image-updates/settings", `{"auto":"off","versions":{"web":"patch"}}`)
+	c.g.sendWant(t, http.StatusAccepted, http.MethodPost, "/v1/apps/"+id+"/image-updates/check", "")
+	if cand := c.g.waitCandidate(t, id, 10*time.Minute); !cand.Verdict.Better {
+		t.Fatalf("the candidate = %+v, want a better one", cand)
+	}
 	if text := pageText(get("/ops/security")); !strings.Contains(text, "database of") {
 		t.Errorf("Operator › Security doesn't give the database's date after the first scan:\n%s", text)
 	}
@@ -172,7 +179,7 @@ func (c *console) consoleSecurity(t *testing.T) {
 		t.Errorf("/parts/apps/%s/security lacks %s", id, scanAdvisory)
 	}
 	// The findings are quiet on the Apps home: one closed Security group at the end of the needs-you list,
-	// one line for the app with an Open findings link, and a tag under the app's status pill.
+	// one line for the app with a See the update link, and a tag under the app's status pill.
 	home := get("/apps")
 	groupAt := strings.Index(home, `id="needs-security"`)
 	if groupAt < 0 {
@@ -185,8 +192,8 @@ func (c *console) consoleSecurity(t *testing.T) {
 	if open := regexp.MustCompile(`<details[^>]*id="needs-security"[^>]*>`).FindString(home); strings.Contains(open, " open") {
 		t.Errorf("the Security group is open: %s", open)
 	}
-	if gt := pageText(group); !strings.Contains(gt, "fixable vulnerabilities") || !strings.Contains(gt, "critical") || !strings.Contains(gt, id) ||
-		!strings.Contains(group, `href="/apps/`+id+`/security"`) || !strings.Contains(gt, "Open findings") {
+	if gt := pageText(group); !strings.Contains(gt, "has an update that fixes") || !strings.Contains(gt, "critical") || !strings.Contains(gt, id) ||
+		!strings.Contains(group, `href="/apps/`+id+`/security"`) || !strings.Contains(gt, "See the update") {
 		t.Errorf("the Security group lacks its sentence or the app's line:\n%s", gt)
 	}
 	if strings.Contains(pageText(group), "zlib") {
@@ -228,7 +235,12 @@ func (c *console) consoleSecurity(t *testing.T) {
 		t.Errorf("the confirmation page is wrong:\n%s", pageText(removePage))
 	}
 	post303("/ops/security/remove", url.Values{}, "/ops/security")
-	waitFor(t, "the image scanner to be removed", 10*time.Minute, func() bool { return c.g.scanAddonQuiet().State == "available" })
+	if !waitUntil(10*time.Minute, func() bool { return c.g.scanAddonQuiet().State == "available" }) {
+		a := c.g.scanAddonQuiet()
+		t.Errorf("timed out after 10m0s waiting for the image scanner to be removed (it is %q: %s)", a.State, a.Reason)
+		logTail(t, c.g.target)
+		t.FailNow()
+	}
 	if text := pageText(get("/ops/security")); !strings.Contains(text, "Install the image scanner") {
 		t.Errorf("Operator › Security after the removal doesn't offer the install:\n%s", text)
 	}
