@@ -455,12 +455,24 @@ func RemovedSecrets(old, next app.App) []app.Warning {
 // app is store.ErrNotFound, and one with no services yet is ErrAppNotDefined,
 // before anything is validated or recorded. Feature 004's webhook calls it.
 func (s *Service) Redeploy(ctx context.Context, appID string, trigger app.Trigger) (store.DeploymentRecord, error) {
+	return s.redeployIf(ctx, appID, trigger, Condition{})
+}
+
+// redeployIf is Redeploy with a condition on the stored app, for a caller that judged the app at a revision and
+// must not act on a newer one (the pass that moves static sites, siteimage.go). With IfRevision set, an app that
+// is no longer at that revision is ErrAppChanged before anything is validated, saved or deployed, also when the
+// redeploy would save nothing: the owner's newer deploy is then not superseded. The save, when there is one, is
+// conditional too, so a change made after the read can't be overwritten.
+func (s *Service) redeployIf(ctx context.Context, appID string, trigger app.Trigger, cond Condition) (store.DeploymentRecord, error) {
 	if err := s.Allow(ctx, NeedApp(LevelDeploy), Target{AppID: appID}); err != nil {
 		return store.DeploymentRecord{}, err
 	}
 	rec, err := s.store.GetApp(ctx, appID)
 	if err != nil {
 		return store.DeploymentRecord{}, err
+	}
+	if cond.IfRevision != "" && rec.Revision != cond.IfRevision {
+		return store.DeploymentRecord{}, fmt.Errorf("app %q is now at revision %s: %w", appID, rec.Revision, ErrAppChanged)
 	}
 	if !rec.App.Defined() {
 		return store.DeploymentRecord{}, fmt.Errorf("app %q: %w", appID, ErrAppNotDefined)
@@ -490,7 +502,7 @@ func (s *Service) Redeploy(ctx context.Context, appID string, trigger app.Trigge
 	a, siteWarnings := s.followSiteImage(a)
 	warnings = append(warnings, siteWarnings...)
 	if len(warnings) > 0 {
-		if err := s.saveApp(ctx, a, Condition{}, rec.Compose); err != nil {
+		if err := s.saveApp(ctx, a, cond, rec.Compose); err != nil {
 			return store.DeploymentRecord{}, err
 		}
 		s.appChanged(a.ID)

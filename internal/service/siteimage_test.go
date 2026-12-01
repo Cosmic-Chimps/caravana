@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -295,6 +296,73 @@ func TestFollowSiteImagesRedeploysTheStaleOnes(t *testing.T) {
 	l.svc.followSiteImages(ctx)
 	if recs, _ := l.svc.ListDeployments(ctx, "shop--staging--stale", 0); len(recs) != before["shop--staging--stale"]+1 {
 		t.Errorf("a second pass made another deployment: %d", len(recs))
+	}
+}
+
+// An owner's upload made after the pass judged a site and before it redeploys is theirs: the pass leaves it, and
+// neither supersedes the owner's deployment nor writes the older archive over their files.
+func TestFollowSiteImagesLeavesASiteItsOwnerChangedMeanwhile(t *testing.T) {
+	ctx := context.Background()
+	l := newPastLab(t)
+	l.nothingIsCaravanas()
+	l.upload(t, ctx, siteID, page("seed"), SiteOptions{})
+	l.setImage(t, siteID, pastCaddy)
+	l.upload(t, ctx, siteID, page("old"), SiteOptions{}) // healthy, on the past image
+	l.pastIsCaravanas()
+
+	var owners store.DeploymentRecord
+	l.svc.siteJudged = func(id string) {
+		owners = l.upload(t, ctx, id, page("the owner's"), SiteOptions{})
+	}
+	l.svc.followSiteImages(ctx)
+
+	if owners.Deployment.ID == "" {
+		t.Fatal("the pass never judged the site")
+	}
+	recs, err := l.svc.ListDeployments(ctx, siteID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rec := range recs {
+		if rec.Deployment.Trigger == app.TriggerUpdate {
+			t.Errorf("deployment %s was made by the pass, want none: the owner's deploy came first", rec.Deployment.ID)
+		}
+	}
+	if recs[0].Deployment.ID != owners.Deployment.ID || recs[0].Status != store.StatusHealthy {
+		t.Errorf("newest = %s %s, want the owner's %s still live", recs[0].Deployment.ID, recs[0].Status, owners.Deployment.ID)
+	}
+	if got, want := l.storedSite(t, siteID).Archive, owners.Definition.Services[0].Site.Archive; got != want {
+		t.Errorf("stored archive = %s, want the owner's %s", got, want)
+	}
+}
+
+// redeployIf with a revision the app has left is refused before anything is saved or deployed, also when the
+// redeploy would save nothing.
+func TestRedeployIfRefusesAChangedApp(t *testing.T) {
+	ctx := context.Background()
+	l := newPastLab(t)
+	l.upload(t, ctx, siteID, page("one"), SiteOptions{}) // on the current image: a redeploy saves nothing
+	rec, err := l.svc.GetApp(ctx, siteID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.upload(t, ctx, siteID, page("two"), SiteOptions{})
+	before, err := l.svc.ListDeployments(ctx, siteID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = l.svc.redeployIf(ctx, siteID, app.TriggerUpdate, Condition{IfRevision: rec.Revision})
+	if !errors.Is(err, ErrAppChanged) {
+		t.Fatalf("redeployIf at an old revision = %v, want ErrAppChanged", err)
+	}
+	after, _ := l.svc.ListDeployments(ctx, siteID, 0)
+	if len(after) != len(before) {
+		t.Errorf("deployments = %d, want %d: a refused redeploy records none", len(after), len(before))
+	}
+	now, _ := l.svc.GetApp(ctx, siteID)
+	if _, err := l.svc.redeployIf(ctx, siteID, app.TriggerUpdate, Condition{IfRevision: now.Revision}); err != nil {
+		t.Errorf("redeployIf at the current revision = %v, want it to go ahead", err)
 	}
 }
 

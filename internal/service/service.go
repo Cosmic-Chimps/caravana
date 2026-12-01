@@ -226,13 +226,16 @@ type Service struct {
 	siteSem   chan struct{}
 	siteGrace atomic.Int64 // nanoseconds; atomic because a clean-up after a deployment reads it while a test changes it
 	// Caravana's own images (feature 065), see ownimages.go and siteimage.go: ownImage says whether an image is
-	// one of Caravana's (nomadjob.OwnImageOf; tests name past pins). A static site follows Caravana's current
-	// static image; siteFollowDelay is how long after Start the one pass runs and
-	// siteFollowWait and siteFollowPoll how long it waits for each redeploy to end, and how often it looks.
+	// one of Caravana's (nomadjob.OwnImageOf; tests name past pins), and it counts only under a static site's service
+	// (ownServiceImage). A static site follows Caravana's current static image; siteFollowDelay is how long
+	// after Start the one pass runs and siteFollowWait and siteFollowPoll how long it waits for each redeploy
+	// to end, and how often it looks. siteJudged is set only by tests: it runs after the pass judged an app
+	// and before it redeploys it, so a test can change the app in that gap.
 	ownImage        func(string) (nomadjob.OwnImage, bool)
 	siteFollowDelay time.Duration
 	siteFollowWait  time.Duration
 	siteFollowPoll  time.Duration
+	siteJudged      func(appID string)
 
 	// The audit log (feature 057), see audit.go and auditlog.go: when the prune pass first runs after
 	// Start, and how often after that.

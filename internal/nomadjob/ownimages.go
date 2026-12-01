@@ -74,9 +74,10 @@ func OwnImages() []OwnImage {
 
 // OwnImageOf is the Caravana image that ref names, if it is one: ref's sha256 digest is the digest of an image
 // Caravana pins now or pinned before. Only the digest counts, so "caddy@sha256:X" and
-// "docker.io/library/caddy@sha256:X" are the same image. An image the owner chose (a CARAVANA_*_IMAGE setting
-// or a definition) is not Caravana's unless it happens to carry one of Caravana's digests; one with no digest
-// never is.
+// "docker.io/library/caddy@sha256:X" are the same image. This says what the image is, not whether Caravana put
+// it where it runs: the service layer counts it as Caravana's only under a static site's service
+// (service.ownServiceImage), so an owner's app that runs the same digest is the owner's. One with no digest
+// never matches.
 func OwnImageOf(ref string) (OwnImage, bool) { return matchOwnImage(OwnImages(), ref) }
 
 // matchOwnImage is OwnImageOf over list.

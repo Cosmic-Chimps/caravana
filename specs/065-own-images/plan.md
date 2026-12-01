@@ -55,7 +55,8 @@ func OwnImageOf(ref string) (OwnImage, bool)
 ```
 
 - `OwnImageOf` matches by the `sha256:` digest alone, against `Image` and every `Past` entry, so `caddy@sha256:X` and
-  `docker.io/library/caddy@sha256:X` are the same image.
+  `docker.io/library/caddy@sha256:X` are the same image. It says what an image is, not where Caravana put it: the service layer
+  counts an image as Caravana's only under a static site's service (D6).
 - An image the owner set with a `CARAVANA_*_IMAGE` setting is never "own", unless it happens to be a digest Caravana pinned.
 - `Past` starts empty for every role, except the static image's after the pin moves (D3).
 - A test checks three things:
@@ -163,6 +164,16 @@ changes: the files, domains and settings stay; only the server under them moves.
 - The stored app's revision moves (its image changed), so a CI holding the old revision gets one 412 and reads again.
 
 ### D6 Whose image a finding is in
+
+- **Where Caravana put it.** An image is Caravana's only where Caravana put it:
+  - the static role applies only to a service that has a `Site`;
+  - the helper roles (backup, names, sqlite, scanner, builder, git) never apply to an app's service, since they run in helper tasks
+    and jobs;
+  - so an owner's app that runs plain `caddy:2-alpine` (or a past rclone digest) as its own service is the owner's: its findings
+    are raised as `image_vulnerable`, the gate refuses them, and their remedy is the scanner's;
+  - `service.ownServiceImage(svc, image)` is the one judgement; a live use reads it through the app's recorded definition;
+  - the per-image views (`ImageScans`, `ScansOf`) call an image Caravana's only when every live use of it is Caravana's placement,
+    so one owner's use keeps an owner's findings visible.
 
 - **Security tab and API.**
   - `ServiceScan.Caravana` and `ImageScanSummary.Caravana` carry the `OwnImage.Name` when the image is Caravana's (API

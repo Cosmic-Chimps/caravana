@@ -262,7 +262,9 @@ func TestCheckLeavesOutWhatItCannotUpdate(t *testing.T) {
 		}
 	})
 
-	t.Run("one of Caravana's own images", func(t *testing.T) {
+	t.Run("Caravana's image under an owner's service is the owner's", func(t *testing.T) {
+		// An image is Caravana's only where Caravana put it: a static site's service (065's review). An owner's app
+		// on the same digest gets a newer image like any of the owner's.
 		e, _, _ := updateSetup(t, nil)
 		deployApp(t, e, webApp("own"))
 		e.svc.ownImage = func(ref string) (nomadjob.OwnImage, bool) {
@@ -272,8 +274,8 @@ func TestCheckLeavesOutWhatItCannotUpdate(t *testing.T) {
 		if err := e.svc.CheckImageUpdates(ctx, "own"); err != nil {
 			t.Fatal(err)
 		}
-		if c, ok := candidateOf(t, e, "own", "web"); ok {
-			t.Errorf("candidate = %+v for Caravana's own image; want none", c)
+		if _, ok := candidateOf(t, e, "own", "web"); !ok {
+			t.Error("no candidate for an owner's service on Caravana's digest; want one, as for any owner image")
 		}
 	})
 

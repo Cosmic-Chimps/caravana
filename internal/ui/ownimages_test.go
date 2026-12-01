@@ -55,12 +55,22 @@ func caravanaScanEnv(t *testing.T) *consoleEnv {
 		secFindingFor("f3", "CVE-2024-0003", vulns.Medium, "openssl", "3.0.1", ""))
 }
 
-// caravanaEnvWith is caravanaScanEnv with the findings the scan has (none: a clean image).
+// caravanaEnvWith is caravanaScanEnv with the findings the scan has (none: a clean image). The whoami app is a static
+// site's service, the one placement of Caravana's own image.
 func caravanaEnvWith(t *testing.T, findings ...vulns.Finding) *consoleEnv {
+	t.Helper()
+	site := whoamiApp()
+	site.Services[0].Site = &app.Site{Archive: strings.Repeat("a", 64), Size: 1, Files: 1, Destination: "main"}
+	return scannedWhoami(t, site, findings...)
+}
+
+// scannedWhoami is a console that names whoami's image one of Caravana's static images, with a for the app and the
+// scan the findings give.
+func scannedWhoami(t *testing.T, a app.App, findings ...vulns.Finding) *consoleEnv {
 	t.Helper()
 	e := newConsoleEnvWith(t, whoamiIsCaravanas)
 	e.Clock.Set(secTime(t, "2026-11-19T12:00:00Z"))
-	e.seed(t, whoamiApp(), seedDeploy{ID: "w1", Trigger: app.TriggerConsole, Status: store.StatusHealthy, Version: 7})
+	e.seed(t, a, seedDeploy{ID: "w1", Trigger: app.TriggerConsole, Status: store.StatusHealthy, Version: 7})
 	e.copies("whoami", "web", 7, 2, 0)
 	e.setAddon(t, store.AddonInstalled, "")
 	e.scanWith(t, secImageRef, findings...)
@@ -129,6 +139,29 @@ func TestOwnersImageSecurityTabKeepsItsRemedy(t *testing.T) {
 	}
 }
 
+// The image of Caravana's static site under an owner's own service is the owner's: its Security tab has the remedy
+// and none of Caravana's words, and the app is raised for it.
+func TestCaravanaDigestUnderAnOwnersServiceIsTheOwners(t *testing.T) {
+	e := scannedWhoami(t, whoamiApp(), // no Site: the owner's service
+		secFindingFor("f1", "CVE-2026-0001", vulns.Critical, "zlib", "1.3.2-r1", "1.4-r0"))
+	for _, path := range []string{"/apps/whoami/security", "/apps", "/ops/security"} {
+		resp, body := e.get(t, path)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s = %d", path, resp.StatusCode)
+		}
+		words := text(body)
+		for _, not := range []string{"Caravana's own image", "Caravana's own: Caddy", "A Caravana update brings the fix", "Open Updates"} {
+			if strings.Contains(words, not) {
+				t.Errorf("GET %s says %q for an owner's app", path, not)
+			}
+		}
+	}
+	_, body := e.get(t, "/apps/whoami/security")
+	if !strings.Contains(text(body), "rebuild the image") {
+		t.Errorf("the owner's image lost its remedy:\n%s", text(body))
+	}
+}
+
 // R3 and R7: an app whose only findings are in Caravana's image has no tag, no needs-you line and no tab mark.
 func TestCaravanaImageRaisesNothingOnTheApp(t *testing.T) {
 	e := caravanaScanEnv(t)
@@ -160,7 +193,7 @@ func TestHistoryCountLineLeavesCaravanaImagesOut(t *testing.T) {
 	e.scanWith(t, ownersRef,
 		secFindingFor("g1", "CVE-2025-0001", vulns.High, "curl", "8.0", "8.1"),
 		secFindingFor("g2", "CVE-2025-0002", vulns.High, "busybox", "1.35.0", ""))
-	scans, err := e.Svc.ScansOf(context.Background(), []string{secImageRef, ownersRef})
+	scans, err := e.Svc.ScansOf(context.Background(), "whoami", []string{secImageRef, ownersRef})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/audit"
 	"github.com/cosmic-chimps/caravana/internal/deploy"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
@@ -174,7 +175,7 @@ func (s *Service) AppScan(ctx context.Context, appID string) (AppScanView, error
 	if err != nil {
 		return AppScanView{}, err
 	}
-	if view.Services, err = s.serviceScans(ctx, appID, dep.Deployment.Digests, true); err != nil {
+	if view.Services, err = s.serviceScans(ctx, appID, dep.Deployment.Digests, siteServices(rec, dep), true); err != nil {
 		return AppScanView{}, err
 	}
 	err = s.attachUpdates(ctx, rec, dep, view.Services)
@@ -198,16 +199,16 @@ func (s *Service) DeploymentScan(ctx context.Context, appID, deploymentID string
 	if view.Settings, err = s.imageUpdateSettings(ctx, appID); err != nil {
 		return AppScanView{}, err
 	}
+	stored, err := s.store.GetApp(ctx, appID)
+	if err != nil {
+		return AppScanView{}, err
+	}
 	live, err := s.store.LatestHealthyDeployment(ctx, appID)
 	isLive := err == nil && live.Deployment.ID == deploymentID
-	if view.Services, err = s.serviceScans(ctx, appID, rec.Deployment.Digests, isLive); err != nil {
+	if view.Services, err = s.serviceScans(ctx, appID, rec.Deployment.Digests, siteServices(stored, rec), isLive); err != nil {
 		return AppScanView{}, err
 	}
 	if isLive {
-		stored, err := s.store.GetApp(ctx, appID)
-		if err != nil {
-			return AppScanView{}, err
-		}
 		if err := s.attachUpdates(ctx, stored, live, view.Services); err != nil {
 			return AppScanView{}, err
 		}
@@ -240,8 +241,9 @@ func (s *Service) attachUpdates(ctx context.Context, rec store.AppRecord, live s
 	return nil
 }
 
-// serviceScans builds the entries for digests (service → image), with findings.
-func (s *Service) serviceScans(ctx context.Context, appID string, digests map[string]string, withServers bool) ([]ServiceScan, error) {
+// serviceScans builds the entries for digests (service → image), with findings. sites names the services that
+// serve a static site: only their image can be Caravana's own (ownimages.go).
+func (s *Service) serviceScans(ctx context.Context, appID string, digests map[string]string, sites map[string]bool, withServers bool) ([]ServiceScan, error) {
 	open, err := s.openRunsByImage(ctx)
 	if err != nil {
 		return nil, err
@@ -262,11 +264,12 @@ func (s *Service) serviceScans(ctx context.Context, appID string, digests map[st
 			continue
 		}
 		entry := ServiceScan{Service: name, Image: image, Open: open[image]}
-		entry.Caravana, _ = s.ownImageName(image)
+		own, isOwn := s.ownPlacedImage(sites[name], image)
+		entry.Caravana = own.Name
 		if lookup != nil {
 			entry.Servers = lookup.of(appID, name)
 		}
-		if entry.Scan, err = s.imageScanView(ctx, image, true); err != nil {
+		if entry.Scan, err = s.imageScanView(ctx, image, isOwn, true); err != nil {
 			return nil, err
 		}
 		out = append(out, entry)
@@ -274,8 +277,9 @@ func (s *Service) serviceScans(ctx context.Context, appID string, digests map[st
 	return out, nil
 }
 
-// imageScanView reads one image's stored scan, nil when it has none.
-func (s *Service) imageScanView(ctx context.Context, image string, findings bool) (*ImageScanView, error) {
+// imageScanView reads one image's stored scan, nil when it has none. own says the image is Caravana's where the
+// caller runs it: each fixable finding then says a Caravana update brings the fix.
+func (s *Service) imageScanView(ctx context.Context, image string, own, findings bool) (*ImageScanView, error) {
 	scan, err := s.store.GetImageScan(ctx, image)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, nil
@@ -290,7 +294,6 @@ func (s *Service) imageScanView(ctx context.Context, image string, findings bool
 			return nil, err
 		}
 		v.Findings = make([]ScanFinding, len(stored))
-		_, own := s.ownImageName(image)
 		for i, f := range stored {
 			v.Findings[i] = ScanFinding{StoredFinding: f, Fixable: f.Fixable(), Remediation: f.Remediation()}
 			if own && v.Findings[i].Fixable {
@@ -332,8 +335,8 @@ type ImageScanSummary struct {
 	Scan *store.ImageScan
 	// Open is the run queued or running for it.
 	Open *store.ScanRun
-	// Caravana is what the image is, in the console's words, when it is one of Caravana's own (feature 065);
-	// "" for an owner's image.
+	// Caravana is what the image is, in the console's words, when it is one of Caravana's own (feature 065) and
+	// every live use of it is Caravana's placement; "" for an owner's image, also one an owner shares with a site.
 	Caravana string
 	// Newer are the services among UsedBy that have a newer image that fixes something (feature 066,
 	// plan D7): the update the owner is offered for this image. Servers is not set.
@@ -367,14 +370,20 @@ func (s *Service) ImageScans(ctx context.Context) ([]ImageScanSummary, error) {
 	var out []ImageScanSummary
 	for _, image := range distinctImages(uses) {
 		sum := ImageScanSummary{Image: image, Open: open[image]}
-		sum.Caravana, _ = s.ownImageName(image)
+		var own nomadjob.OwnImage
+		allOwn := true // one use that isn't Caravana's placement makes the image the owner's
 		for _, u := range uses {
 			if u.Image == image {
 				sum.UsedBy = append(sum.UsedBy, ScanUse{App: u.App, Service: u.Service, Servers: lookup.of(u.App, u.Service)})
 				if _, ok := better[updateKey{u.App, u.Service}]; ok {
 					sum.Newer = append(sum.Newer, ScanUse{App: u.App, Service: u.Service})
 				}
+				o, ok := u.own(s)
+				own, allOwn = o, allOwn && ok
 			}
+		}
+		if allOwn {
+			sum.Caravana = own.Name
 		}
 		if scan, err := s.store.GetImageScan(ctx, image); err == nil {
 			sum.Scan = &scan
@@ -386,15 +395,33 @@ func (s *Service) ImageScans(ctx context.Context) ([]ImageScanSummary, error) {
 	return out, nil
 }
 
-// ScansOf reads the stored scans of the given images in one query, for the
-// history's one-line counts. It is nil while the image scanner isn't installed,
-// and an image with no scan is missing from the map. An image of Caravana's own
-// (feature 065) is missing too: the owner can't act on its findings, so a count line
-// never counts them (the designer's ruling R3, as scanItems leaves them out).
-func (s *Service) ScansOf(ctx context.Context, images []string) (map[string]store.ImageScan, error) {
+// ScansOf reads the stored scans of the given images, which the deployments of app appID ran, in one query, for
+// the history's one-line counts. It is nil while the image scanner isn't installed, and an image with no scan is
+// missing from the map. An image of Caravana's own (feature 065) is missing too: the owner can't act on its
+// findings, so a count line never counts them (the designer's ruling R3, as scanItems leaves them out). An image is
+// Caravana's here only when the app is a static site and no live use of the image anywhere is an owner's service,
+// so an owner's findings are never left out.
+func (s *Service) ScansOf(ctx context.Context, appID string, images []string) (map[string]store.ImageScan, error) {
 	installed, err := s.scannerInstalled(ctx)
 	if err != nil || !installed || len(images) == 0 {
 		return nil, err
+	}
+	rec, err := s.store.GetApp(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	var ownersUses map[string]bool // images some live service of an owner runs
+	if rec.App.HasSite() {
+		uses, err := s.liveUses(ctx)
+		if err != nil {
+			return nil, err
+		}
+		ownersUses = map[string]bool{}
+		for _, u := range uses {
+			if !u.Site {
+				ownersUses[u.Image] = true
+			}
+		}
 	}
 	all, err := s.store.ListImageScans(ctx)
 	if err != nil {
@@ -406,9 +433,13 @@ func (s *Service) ScansOf(ctx context.Context, images []string) (map[string]stor
 	}
 	out := map[string]store.ImageScan{}
 	for _, scan := range all {
-		if _, own := s.ownImageName(scan.Image); want[scan.Image] && !own {
-			out[scan.Image] = scan
+		if !want[scan.Image] {
+			continue
 		}
+		if _, own := s.ownPlacedImage(rec.App.HasSite(), scan.Image); own && !ownersUses[scan.Image] {
+			continue
+		}
+		out[scan.Image] = scan
 	}
 	return out, nil
 }

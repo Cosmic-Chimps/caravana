@@ -351,10 +351,10 @@ func (s *Service) findCandidate(ctx context.Context, a app.App, svc app.Service,
 	if !scannable(liveImage) {
 		return store.ImageCandidate{}, false, nil
 	}
-	if _, own := s.ownImageName(svc.Image); own {
+	if _, own := s.ownServiceImage(svc, svc.Image); own {
 		return store.ImageCandidate{}, false, nil
 	}
-	if _, own := s.ownImageName(liveImage); own {
+	if _, own := s.ownServiceImage(svc, liveImage); own {
 		return store.ImageCandidate{}, false, nil
 	}
 	ref, err := registry.Parse(svc.Image)

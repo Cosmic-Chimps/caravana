@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"time"
@@ -80,7 +81,8 @@ func (s *Service) followSiteDigests(a app.App, digests map[string]string) map[st
 // followSiteImages is the pass that moves the static sites an update left on an earlier image (feature 065, plan
 // D5). It runs once, a minute after Start: Caravana's image changes only with a new binary, so no other loop
 // could find anything. The owner's files, domains and settings stay; only the server under them moves, through
-// the ordinary Redeploy, which takes the new image and warns about it.
+// the ordinary redeploy, which takes the new image and warns about it, and only while the app is still at the
+// revision the pass judged: a site its owner changed since is left, since that deploy moves the image itself.
 //
 // It visits a site that is defined and not stopped, whose newest deployment is healthy (a site whose last deploy
 // failed is the owner's to look at) and whose image is one of Caravana's static images other than the current
@@ -101,7 +103,16 @@ func (s *Service) followSiteImages(ctx context.Context) {
 		if !s.siteNeedsNewImage(ctx, rec) {
 			continue
 		}
-		moved, err := s.Redeploy(ctx, rec.App.ID, app.TriggerUpdate)
+		if s.siteJudged != nil {
+			s.siteJudged(rec.App.ID)
+		}
+		// Only while the app is still as it was judged: an owner's upload or edit made since is theirs, and
+		// their own deploy already moves the image (followSiteImage runs in saveAndDeploy).
+		moved, err := s.redeployIf(ctx, rec.App.ID, app.TriggerUpdate, Condition{IfRevision: rec.Revision})
+		if errors.Is(err, ErrAppChanged) {
+			s.log.Info("sites: a site changed while it was judged; left to its owner's deploy", "app", rec.App.ID)
+			continue
+		}
 		if err != nil {
 			s.log.Warn("sites: move a site to Caravana's current image", "app", rec.App.ID, "error", err)
 			continue

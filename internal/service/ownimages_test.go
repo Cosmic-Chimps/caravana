@@ -10,10 +10,13 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/metrics"
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
+	"github.com/cosmic-chimps/caravana/internal/s3/s3test"
+	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
-// whoamiIsCaravanas makes the image the fake registry gives whoami one of Caravana's own, as the Caddy of a static
-// site is: the findings tests need an app running such an image, and Caravana's list names only the pins.
+// whoamiIsCaravanas makes the image the fake registry gives whoami one of Caravana's own static images, as the Caddy
+// of a static site is: the findings tests need an app running such an image, and Caravana's list names only the
+// pins. It is Caravana's only under a service that has a Site (siteWhoami); under a plain whoami it is the owner's.
 func whoamiIsCaravanas(e *env) {
 	e.svc.ownImage = func(ref string) (nomadjob.OwnImage, bool) {
 		if strings.HasPrefix(ref, "traefik/whoami@") {
@@ -21,6 +24,36 @@ func whoamiIsCaravanas(e *env) {
 		}
 		return nomadjob.OwnImageOf(ref)
 	}
+}
+
+// siteWhoami is whoami made a static site's service: the one placement of Caravana's static image. The app is
+// stored and redeployed, since a first deploy of a definition would look for its archive in the bucket.
+func siteWhoami(t *testing.T, e *env, id string) store.DeploymentRecord {
+	t.Helper()
+	ctx := context.Background()
+	srv := s3test.New()
+	t.Cleanup(srv.Close)
+	secret := srv.SecretAccessKey
+	if _, err := e.svc.SaveBackupDestination(ctx, "main", DestinationInput{Endpoint: srv.URL, Region: srv.Region,
+		Bucket: srv.Bucket, Prefix: "caravana", AccessKeyID: srv.AccessKeyID, SecretAccessKey: &secret}); err != nil {
+		t.Fatalf("SaveBackupDestination: %v", err)
+	}
+	a := whoami()
+	a.ID = id
+	a.Services[0].Domains = nil // whoami has the one domain
+	a.Services[0].Site = &app.Site{Archive: strings.Repeat("a", 64), Size: 1, Files: 1, Destination: "main"}
+	if _, err := e.store.InsertApp(ctx, a, nil); err != nil {
+		t.Fatalf("InsertApp: %v", err)
+	}
+	rec, err := e.svc.Redeploy(ctx, id, app.TriggerManual)
+	if err != nil {
+		t.Fatalf("Redeploy %s: %v", id, err)
+	}
+	rec = waitFinal(t, e.store, rec.Deployment.ID)
+	if rec.Status != store.StatusHealthy {
+		t.Fatalf("deployment of %s ended %s: %s", id, rec.Status, rec.Error)
+	}
+	return rec
 }
 
 func caravanaImageItems(t *testing.T, e *env, ctx context.Context) []AttentionItem {
@@ -46,7 +79,7 @@ func TestGateWarnsAboutACaravanaImageInsteadOfRefusing(t *testing.T) {
 	gateOn(t, e)
 	whoamiIsCaravanas(e)
 
-	rec := deployApp(t, e, whoami()) // deployApp fails the test unless the deploy ended healthy
+	rec := siteWhoami(t, e, "whoami") // fails the test unless the deploy ended healthy
 	want := "web's image is Caravana's own (Caddy for static sites) and has a fixable critical vulnerability. A Caravana update brings the fix."
 	var got []app.Warning
 	for _, w := range rec.Warnings {
@@ -56,6 +89,21 @@ func TestGateWarnsAboutACaravanaImageInsteadOfRefusing(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Message != want {
 		t.Errorf("warnings = %+v, want one on services[0].image saying %q", rec.Warnings, want)
+	}
+}
+
+// An owner's app that runs Caravana's own static image is the owner's: it is gated, since Caravana put the image
+// under a static site's service and nowhere else.
+func TestGateRefusesCaravanasImageUnderAnOwnersService(t *testing.T) {
+	e, _ := newScanEnv(t)
+	playScans(t, e.nomad, everyScanOK(resultText(zlibLine)))
+	installScanner(t, e)
+	gateOn(t, e)
+	whoamiIsCaravanas(e)
+	var refused *ImageVulnerableError
+	_, err := e.svc.Deploy(context.Background(), whoami(), app.TriggerManual) // no Site: the owner's service
+	if !errors.Is(err, ErrImageVulnerable) || !errors.As(err, &refused) || refused.Field != "services[0].image" {
+		t.Fatalf("Deploy = %v, want ErrImageVulnerable at services[0].image", err)
 	}
 }
 
@@ -82,12 +130,9 @@ func TestFindingsInACaravanaImageAreOneItemForTheInstallation(t *testing.T) {
 	playScans(t, e.nomad, everyScanOK(text))
 	installScanner(t, e)
 	whoamiIsCaravanas(e)
-	rec := deployApp(t, e, whoami())
+	rec := siteWhoami(t, e, "whoami")
 	image := rec.Deployment.Digests["web"]
-	other := whoami()
-	other.ID = "second"
-	other.Services[0].Domains = nil // whoami has the one domain
-	deployApp(t, e, other)
+	siteWhoami(t, e, "second")
 	waitRun(t, e, image, 1)
 
 	// (The store lists the worst first, then by package: the two criticals tie and openssl comes before zlib.)
@@ -196,5 +241,96 @@ func TestAnOwnersImageHasNoCaravanaItem(t *testing.T) {
 		if f.Remediation == CaravanaFix {
 			t.Errorf("an owner's image says %q", f.Remediation)
 		}
+	}
+}
+
+// An owner's app that runs the digest of Caravana's static image has the owner's findings: an image_vulnerable
+// item, no caravana_image_vulnerable one, and the scanner's own remediation.
+func TestCaravanasImageUnderAnOwnersServiceIsTheOwners(t *testing.T) {
+	e, _ := newScanEnv(t)
+	// Since 066 an image_vulnerable item opens for a newer image or a known-exploited finding: the finding is KEV,
+	// so the owner's item exists whatever the candidates.
+	playScans(t, e.nomad, everyScanOK(resultText(kevLine("CVE-2022-37434", "Critical", "1.2.12-r2", "zlib", "1.2.11-r3"), opensslLine)))
+	installScanner(t, e)
+	whoamiIsCaravanas(e)
+	rec := deployApp(t, e, whoami())
+	image := rec.Deployment.Digests["web"]
+	waitRun(t, e, image, 1)
+	ctx := context.Background()
+
+	if got := caravanaImageItems(t, e, ctx); len(got) != 0 {
+		t.Errorf("caravana_image_vulnerable items = %+v, want none: the app is the owner's", got)
+	}
+	if items := vulnerableItems(t, e); len(items) == 0 {
+		t.Error("no image_vulnerable item, want the owner's")
+	}
+	view, err := e.svc.AppScan(ctx, "whoami")
+	if err != nil || len(view.Services) != 1 || view.Services[0].Caravana != "" {
+		t.Fatalf("AppScan = %+v, %v; want no Caravana name", view, err)
+	}
+	for _, f := range view.Services[0].Scan.Findings {
+		if f.Remediation == CaravanaFix {
+			t.Errorf("%s says %q for the owner's image", f.Package, f.Remediation)
+		}
+	}
+	sums, err := e.svc.ImageScans(ctx)
+	if err != nil || len(sums) != 1 || sums[0].Caravana != "" {
+		t.Errorf("ImageScans = %+v, %v; want the owner's", sums, err)
+	}
+	scans, err := e.svc.ScansOf(ctx, "whoami", []string{image})
+	if err != nil || len(scans) != 1 {
+		t.Errorf("ScansOf = %+v, %v; want the owner's scan counted", scans, err)
+	}
+}
+
+// One owner's use makes the image the owner's in the per-image views, so an owner's findings are never hidden;
+// the site's own service still reads it as Caravana's.
+func TestAnImageUsedByASiteAndAnOwnersAppIsTheOwners(t *testing.T) {
+	e, _ := newScanEnv(t)
+	// Since 066 an image_vulnerable item opens for a newer image or a known-exploited finding: the finding is KEV,
+	// so the owner's item exists whatever the candidates.
+	playScans(t, e.nomad, everyScanOK(resultText(kevLine("CVE-2022-37434", "Critical", "1.2.12-r2", "zlib", "1.2.11-r3"), opensslLine)))
+	installScanner(t, e)
+	whoamiIsCaravanas(e)
+	rec := siteWhoami(t, e, "site")
+	image := rec.Deployment.Digests["web"]
+	other := whoami()
+	other.ID = "owners"
+	other.Services[0].Domains = nil
+	deployApp(t, e, other)
+	waitRun(t, e, image, 1)
+	ctx := context.Background()
+
+	sums, err := e.svc.ImageScans(ctx)
+	if err != nil || len(sums) != 1 || len(sums[0].UsedBy) != 2 || sums[0].Caravana != "" {
+		t.Fatalf("ImageScans = %+v, %v; want one image used by two, the owner's", sums, err)
+	}
+	for _, id := range []string{"site", "owners"} {
+		scans, err := e.svc.ScansOf(ctx, id, []string{image})
+		if err != nil || len(scans) != 1 {
+			t.Errorf("ScansOf(%s) = %+v, %v; want the scan counted", id, scans, err)
+		}
+	}
+	view, err := e.svc.AppScan(ctx, "site")
+	if err != nil || len(view.Services) != 1 || view.Services[0].Caravana != "Caddy for static sites" {
+		t.Errorf("the site's own AppScan = %+v, %v; want Caravana's image", view, err)
+	}
+	if items := vulnerableItems(t, e); len(items) == 0 {
+		t.Error("no image_vulnerable item for the owner's app")
+	}
+}
+
+// The site alone is Caravana's everywhere: the history's counts leave its image out.
+func TestScansOfLeavesASitesImageOut(t *testing.T) {
+	e, _ := newScanEnv(t)
+	playScans(t, e.nomad, everyScanOK(resultText(zlibLine)))
+	installScanner(t, e)
+	whoamiIsCaravanas(e)
+	rec := siteWhoami(t, e, "site")
+	image := rec.Deployment.Digests["web"]
+	waitRun(t, e, image, 1)
+	scans, err := e.svc.ScansOf(context.Background(), "site", []string{image})
+	if err != nil || len(scans) != 0 {
+		t.Errorf("ScansOf = %+v, %v; want nothing: the image is Caravana's under a site", scans, err)
 	}
 }

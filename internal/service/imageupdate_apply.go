@@ -108,7 +108,7 @@ func (s *Service) UpdateImages(ctx context.Context, appID string, services []str
 		}
 		// Every other service stays on the digest it runs, as long as its image is what that digest
 		// was resolved from. One of Caravana's own images resolves again: it follows Caravana's.
-		if _, own := s.ownImageName(svc.Image); own {
+		if _, own := s.ownServiceImage(svc, svc.Image); own {
 			continue
 		}
 		if def := live.Definition; def != nil && live.Deployment.Digests[svc.Name] != "" {

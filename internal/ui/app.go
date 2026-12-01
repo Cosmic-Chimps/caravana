@@ -922,7 +922,7 @@ func (s *server) loadHistory(r *http.Request, appID string) (historyRegion, erro
 			refs = append(refs, ref)
 		}
 	}
-	scans, err := s.svc.ScansOf(ctx, refs)
+	scans, err := s.svc.ScansOf(ctx, appID, refs)
 	if err != nil {
 		return historyRegion{}, err
 	}

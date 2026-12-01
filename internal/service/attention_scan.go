@@ -81,8 +81,10 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items,
 	}
 
 	usedBy := map[string][]string{} // a Caravana image → the apps that run it
+	ownName := map[string]string{}  // a Caravana image → its name
 	for _, u := range running {
-		if _, own := s.ownImageName(u.Image); own {
+		if o, own := u.own(s); own {
+			ownName[u.Image] = o.Name
 			if !slices.Contains(usedBy[u.Image], u.App) {
 				usedBy[u.Image] = append(usedBy[u.Image], u.App)
 			}
@@ -133,7 +135,7 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items,
 		if !ok || len(list) == 0 {
 			continue
 		}
-		name, _ := s.ownImageName(image)
+		name := ownName[image]
 		worst := list[0]
 		packages := map[string]bool{}
 		for _, f := range list {
