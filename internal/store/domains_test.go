@@ -291,3 +291,87 @@ func TestDeleteAppDeletesDomainRows(t *testing.T) {
 		t.Errorf("after DeleteApp: checks %+v, passwords %+v, want only %q's", checks, passwords, other)
 	}
 }
+
+// The ACME columns (task 42f9) are written by their own calls: a check upsert
+// never touches them, and DNSHereSince travels with the upsert.
+func TestDomainACMEColumns(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t)
+	in := testCheck("shop.example.com", "shop")
+	since := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	in.DNSHereSince = &since
+	if err := s.UpsertDomainCheck(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.GetDomainCheck(ctx, in.Host)
+	if got.ACMEError != nil || got.OrderedAt != nil || got.OrderedBy != "" || got.DNSHereSince == nil || !got.DNSHereSince.Equal(since) {
+		t.Fatalf("a new row = %+v", got)
+	}
+
+	retry := time.Date(2026, 12, 1, 15, 12, 41, 0, time.UTC)
+	e := &ACMEError{Type: "rateLimited", Status: 429, Address: "65.20.104.184", RetryAfter: &retry, At: time.Date(2026, 12, 1, 14, 0, 0, 5, time.UTC)}
+	if err := s.SetDomainACMEError(ctx, in.Host, e); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 1, 14, 30, 0, 0, time.UTC)
+	if err := s.SetDomainOrdered(ctx, []string{in.Host, "nobody.example.com"}, at, "caravana"); err != nil {
+		t.Fatal(err)
+	}
+	// A new check keeps all of it, and may clear DNSHereSince.
+	in.DNSHereSince = nil
+	if err := s.UpsertDomainCheck(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetDomainCheck(ctx, in.Host)
+	if !reflect.DeepEqual(got.ACMEError, e) || got.OrderedAt == nil || !got.OrderedAt.Equal(at) || got.OrderedBy != "caravana" || got.DNSHereSince != nil {
+		t.Errorf("after an upsert: %+v", got)
+	}
+	if _, err := s.GetDomainCheck(ctx, "nobody.example.com"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an order for a host with no row made one: %v", err)
+	}
+	if err := s.SetDomainOrdered(ctx, []string{in.Host}, at, "somebody"); err == nil {
+		t.Error("SetDomainOrdered accepted an unknown actor")
+	}
+
+	if err := s.SetDomainACMEError(ctx, in.Host, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetDomainCheck(ctx, in.Host)
+	if got.ACMEError != nil || got.OrderedAt == nil {
+		t.Errorf("nil should clear the error only: %+v", got)
+	}
+	if err := s.ClearDomainOrder(ctx, in.Host); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetDomainCheck(ctx, in.Host)
+	if got.OrderedAt != nil || got.OrderedBy != "" || got.ACMEError != nil {
+		t.Errorf("after a clear: %+v", got)
+	}
+}
+
+// Migration 0054 adds the columns: rows from before read as having none.
+func TestUpgradeTo0054(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	db := testDB(t, dir)
+	if _, err := migrate(ctx, db, migrationsUpTo(t, 53)); err != nil {
+		t.Fatal(err)
+	}
+	const at = "2026-11-01T10:00:00.000000000Z"
+	if _, err := db.ExecContext(ctx, `INSERT INTO domain_checks (host, app_id, service, state, dns_status, dns_seen, dns_expected, cert_status, cert_issuer, checked_at)
+		VALUES ('old.example.com', 'shop', 'web', 'live', 'ok', '[]', '[]', 'none', '', ?)`, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatalf("Open = %v", err)
+	}
+	defer st.Close()
+	got, err := st.GetDomainCheck(ctx, "old.example.com")
+	if err != nil || got.ACMEError != nil || got.OrderedAt != nil || got.OrderedBy != "" || got.DNSHereSince != nil {
+		t.Errorf("an old row = %+v, %v", got, err)
+	}
+}

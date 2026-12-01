@@ -88,3 +88,62 @@ func TestSyncTeamPasswords(t *testing.T) {
 		}
 	})
 }
+
+func TestOrderCertificates(t *testing.T) {
+	ctx := context.Background()
+	d, _, nomad := newTestDeployer(t)
+
+	t.Run("makes the variable when there is none", func(t *testing.T) {
+		if err := d.OrderCertificates(ctx); err != nil {
+			t.Fatal(err)
+		}
+		got := nomad.Variable(TraefikVariablePath)
+		if !strings.HasPrefix(got[OrderItem], "order:$2") || len(got) != 1 {
+			t.Errorf("variable = %v, want one htpasswd line", got)
+		}
+	})
+
+	t.Run("a new value every time, the other items kept", func(t *testing.T) {
+		nomad.SetVariable(TraefikVariablePath, map[string]string{"shop-web-1a2b3c4d-auth": "team:$2a$10$aaa"})
+		if err := d.OrderCertificates(ctx); err != nil {
+			t.Fatal(err)
+		}
+		first := nomad.Variable(TraefikVariablePath)
+		if first["shop-web-1a2b3c4d-auth"] != "team:$2a$10$aaa" || first[OrderItem] == "" {
+			t.Fatalf("variable = %v", first)
+		}
+		if err := d.OrderCertificates(ctx); err != nil {
+			t.Fatal(err)
+		}
+		second := nomad.Variable(TraefikVariablePath)
+		if second[OrderItem] == first[OrderItem] || second["shop-web-1a2b3c4d-auth"] != first["shop-web-1a2b3c4d-auth"] {
+			t.Errorf("second = %v, first = %v", second, first)
+		}
+	})
+
+	t.Run("a Team-only sync keeps the item", func(t *testing.T) {
+		before := nomad.Variable(TraefikVariablePath)[OrderItem]
+		want := map[string]string{"shop-web-5e6f7a8b-auth": "team:$2a$10$ccc"}
+		if err := d.SyncTeamPasswords(ctx, want); err != nil {
+			t.Fatal(err)
+		}
+		got := nomad.Variable(TraefikVariablePath)
+		if got[OrderItem] != before || got["shop-web-5e6f7a8b-auth"] != "team:$2a$10$ccc" || got["shop-web-1a2b3c4d-auth"] != "" {
+			t.Errorf("variable = %v", got)
+		}
+		if err := d.SyncTeamPasswords(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := nomad.Variable(TraefikVariablePath); got[OrderItem] != before || len(got) != 1 {
+			t.Errorf("variable = %v, want the order item alone", got)
+		}
+	})
+
+	t.Run("a Nomad refusal is an error", func(t *testing.T) {
+		nomad.FailVariables(403)
+		defer nomad.FailVariables(0)
+		if err := d.OrderCertificates(ctx); err == nil {
+			t.Error("OrderCertificates() = nil with variables refused")
+		}
+	})
+}

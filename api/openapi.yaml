@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.79.0
+  version: 0.80.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -6453,6 +6453,54 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
 
+  /v1/domains/{host}/certificate/order:
+    parameters:
+      - $ref: "#/components/parameters/DomainHost"
+    post:
+      operationId: orderCertificate
+      summary: Try again to get a domain's certificate.
+      description: |
+        Makes Traefik order the host's certificate again, without removing the domain. Traefik
+        orders a certificate when a router appears and again only when its configuration changes,
+        so an order that failed (DNS didn't point here yet) leaves the domain on Traefik's own
+        certificate for good; this changes the configuration on purpose. `certificate.lastError`
+        of `getDomain` says why the last order failed. The host is checked fresh first and the
+        domain is answered as it is then, with `certificate.orderedAt` and `orderedBy` `owner`;
+        Traefik orders a few seconds later and the certificate shows once it succeeds. An order made
+        less than a minute ago that nothing has refused since is not made twice: the answer is the
+        domain as it is. After a refusal this orders again at once. Caravana also orders by itself
+        (`orderedBy` `caravana`) once the domain's DNS starts pointing here, at most once an hour.
+        Needs deploy on the domain's app. Refused with 409 when an order would change nothing:
+        `no_certificate_issuer` (Traefik has no certificate resolver here), `domain_not_served`
+        (the app is stopped or has no healthy deployment), `certificate_present` (Traefik already
+        presents a certificate for the domain that isn't its own), `domain_dns_not_here` (the
+        domain's DNS doesn't point at this host or at a proxy in front of it; the order would fail
+        again) or `certificate_rate_limited` (the issuer limits failed orders for the domain: `message`
+        says when to try again).
+      tags: [domains]
+      responses:
+        "202":
+          description: The order was asked for. The domain, as it is now.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Domain"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/DomainNotFound"
+        "409":
+          $ref: "#/components/responses/CertificateOrderRefused"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "502":
+          $ref: "#/components/responses/NomadUnavailable"
+
   /v1/apps/{id}/domains/{host}/team-password:
     parameters:
       - $ref: "#/components/parameters/AppID"
@@ -10791,6 +10839,7 @@ components:
             (a schedule's latest run failed), `schedule_skipping` (its last 3 slots were
             skipped), `domain_dns_elsewhere` (a domain's DNS points at another host) or
             `domain_cert_expiring` (a domain's certificate is near its end and not renewed),
+            `domain_cert_refused` (the issuer refused a domain's certificate and its DNS points here),
             `certificate_expiring` (an uploaded certificate is near its end or has ended; nothing
             renews it), `caravana_image_vulnerable` (one of Caravana's own images has fixable vulnerabilities; a Caravana
             update brings the fix; feature 065) or `disk_nearly_full` (a filesystem of the host is 85 % full or more),
@@ -10881,6 +10930,13 @@ components:
           type: string
           format: date-time
           description: "`problem.opened` of `domain_cert_expiring`, `certificate_expiring` and `server_certificate_expiring`: when the certificate ends."
+        acmeProblem:
+          type: string
+          description: "`problem.opened` of `domain_cert_refused` (task 42f9): the ACME problem type the issuer answered (`connection`, `rateLimited`, ...), never its text; `text` says it in words."
+        retryAfter:
+          type: string
+          format: date-time
+          description: "`problem.opened` of `domain_cert_refused` when the issuer is rate limiting the domain: when the limit ends."
         certificate:
           type: string
           description: "`problem.opened` of `certificate_expiring` (feature 034): the uploaded certificate's ID. Such an event has no app, project or environment; `title` is \"Certificate expiring: <first name>\" or \"Certificate expired: …\"."
@@ -12730,6 +12786,50 @@ components:
             - $ref: "#/components/schemas/UploadedRef"
             - type: "null"
           description: The uploaded certificate (`uploadCertificate`) the host presents, recognised by `fingerprint`; null for any other.
+        lastError:
+          oneOf:
+            - $ref: "#/components/schemas/DomainCertificateError"
+            - type: "null"
+          description: |
+            Why the last certificate order failed, read from Traefik's log (the problem type, status and address only, never the CA's text); null when none is known or the host
+            has a certificate that isn't Traefik's own. Shown until a new order (`orderedAt`) is made.
+        orderedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When a new order was last asked for (`orderCertificate`, or Caravana by itself); null for none.
+        orderedBy:
+          type: [string, "null"]
+          enum: [owner, caravana, null]
+          description: Who asked for it.
+
+    DomainCertificateError:
+      type: object
+      additionalProperties: false
+      required: [type, status, message, address, retryAfter, at]
+      properties:
+        type:
+          type: string
+          description: |
+            The ACME problem type without its `urn:ietf:params:acme:error:` prefix (`connection`, `dns`,
+            `unauthorized`, `tls`, `caa`, `rateLimited`, `rejectedIdentifier`, `serverInternal`); empty when the log had none.
+        status:
+          type: [integer, "null"]
+          description: The HTTP status the issuer answered, null when the log had none.
+        message:
+          type: string
+          description: |
+            The refusal in Caravana's words, with the issuer's name: `Let's Encrypt refused: it couldn't connect to 65.20.104.184, the address DNS gave it.`
+        address:
+          type: [string, "null"]
+          description: The address a connection problem names (the one the issuer tried); null for none.
+        retryAfter:
+          type: [string, "null"]
+          format: date-time
+          description: For `rateLimited`, when the limit ends (the issuer's time, else an hour after `at`); null for any other.
+        at:
+          type: string
+          format: date-time
+          description: The time of the failure, from Traefik's log.
 
     DomainCheck:
       type: object
@@ -15872,7 +15972,7 @@ components:
         kind:
           type: string
           enum: [deploy_failed, out_of_memory, restarting, unhealthy, backup_failed, backup_copy_failed, restore_failed, no_backup_destination,
-            schedule_failed, schedule_skipping, domain_dns_elsewhere, domain_cert_expiring, disk_nearly_full,
+            schedule_failed, schedule_skipping, domain_dns_elsewhere, domain_cert_expiring, domain_cert_refused, disk_nearly_full,
             server_cpu_high, server_memory_high,
             os_reboot_required, os_security_updates, caravana_update_failed, server_down, server_certificate_expiring,
             copies_unplaced, server_move_incomplete, scale_at_max, image_vulnerable, caravana_image_vulnerable,
@@ -15885,7 +15985,10 @@ components:
             the run before was still going. `domain_dns_elsewhere`: a domain's DNS answers with
             an address that isn't this host's. `domain_cert_expiring`: a domain's certificate
             ends within the warning window (`getCertificateSettings`) and hasn't been renewed,
-            which is how a failing renewal shows. Both come from Caravana's last check of the
+            which is how a failing renewal shows. `domain_cert_refused`: the issuer refused the domain's
+            certificate (read from Traefik's log), its DNS points here and nothing was ordered since; `detail` is
+            the sentence ("Let's Encrypt refused: it couldn't connect to ..."), and `orderCertificate` tries again.
+            These come from Caravana's last check of the
             domain (`listDomains`) and go when a check finds it fixed, or the domain is removed.
             `disk_nearly_full`: a filesystem the host watches is 85 % full or more (a `warning`;
             `failed` from 95 %), from the newest host sample (`getHost`). It is about a server, so
@@ -17730,6 +17833,14 @@ components:
       description: |
         `domain_not_found`: no app has this host as a domain (`rotateTeamPassword`: the app
         hasn't). Or `not_found`: no app has this ID.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    CertificateOrderRefused:
+      description: |
+        `no_certificate_issuer`, `domain_not_served`, `certificate_present`, `domain_dns_not_here`
+        or `certificate_rate_limited`; `message` says why. Nothing was changed.
       content:
         application/json:
           schema:

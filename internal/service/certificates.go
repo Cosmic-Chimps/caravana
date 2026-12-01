@@ -205,6 +205,7 @@ func (s *Service) rejudgeCertificates(ctx context.Context, warn time.Duration) e
 			f.Certificate.Status = edge.CertExpiring
 		}
 		rec := recordOf(t, f, stateFor(t, f))
+		rec.DNSHereSince = c.DNSHereSince // the check's DNS facts are the stored ones
 		if rec.CertStatus == c.CertStatus && rec.State == c.State {
 			continue
 		}

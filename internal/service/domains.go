@@ -97,6 +97,8 @@ type DomainView struct {
 	Record *ManagedRecord
 	// Uploaded is the uploaded certificate the host presents (feature 034); nil for any other.
 	Uploaded *UploadedRef
+	// Order is why the host has no certificate yet and what was done about it; empty once it has one.
+	Order DomainOrder
 }
 
 // DNSRecord is a record the owner creates where they manage a domain's DNS.
@@ -121,6 +123,8 @@ type DomainCheck struct {
 	ManagedZone string
 	// Uploaded is the uploaded certificate the host presents (feature 034); nil for any other.
 	Uploaded *UploadedRef
+	// Order is why the host has no certificate yet and what was done about it; empty once it has one.
+	Order DomainOrder
 }
 
 // domainSettings are the edge checks' seams and settings, guarded by the
@@ -532,6 +536,9 @@ func viewOf(t domainTarget, cached *store.DomainCheckRecord) DomainView {
 		v.DNS, v.Certificate = f.DNS, f.Certificate
 		v.CheckedAt = new(cached.CheckedAt)
 		v.State = edge.StateOf(f, true, t.redirectOf != "")
+		if !certificatePresent(f.Certificate) {
+			v.Order = orderOf(cached)
+		}
 	}
 	if !t.served() {
 		v.State = edge.StateNotServed
@@ -708,9 +715,22 @@ func (s *Service) CheckDomain(ctx context.Context, host, appID string) (DomainCh
 	es := s.edgeSettings()
 	served := target != nil && target.served()
 	f := s.probe(ctx, es, host, served, expected, warn)
+	var order DomainOrder
 	if target != nil {
+		prev, err := s.previousCheck(ctx, host)
+		if err != nil {
+			return DomainCheck{}, fmt.Errorf("check %q: %w", host, err)
+		}
 		if _, err := s.saveCheck(ctx, *target, f); err != nil {
 			return DomainCheck{}, err
+		}
+		if served {
+			// A host waiting for its certificate: read why from Traefik's log, as the watcher does.
+			rec := recordOf(*target, f, stateFor(*target, f))
+			s.settleCheck(ctx, es, s.clock.Now().UTC(), []probedDomain{{t: *target, rec: rec, f: f, prev: prev}})
+		}
+		if cur, err := s.previousCheck(ctx, host); err == nil && !certificatePresent(f.Certificate) {
+			order = orderOf(cur)
 		}
 	}
 	zone, _, err := s.ManagedZone(ctx, host)
@@ -721,7 +741,7 @@ func (s *Service) CheckDomain(ctx context.Context, host, appID string) (DomainCh
 	if err != nil {
 		return DomainCheck{}, fmt.Errorf("check %q: %w", host, err)
 	}
-	out := DomainCheck{Host: host, Records: recordsFor(host, expected), DNS: f.DNS, Certificate: f.Certificate, CheckedAt: f.CheckedAt, ManagedZone: zone.Zone}
+	out := DomainCheck{Host: host, Records: recordsFor(host, expected), DNS: f.DNS, Certificate: f.Certificate, CheckedAt: f.CheckedAt, ManagedZone: zone.Zone, Order: order}
 	if u, ok := uploads[f.Certificate.Fingerprint]; ok && f.Certificate.Fingerprint != "" {
 		out.Uploaded = &UploadedRef{ID: u.ID, Subject: u.Subject}
 	}
@@ -744,6 +764,11 @@ func (s *Service) saveCheck(ctx context.Context, t domainTarget, f edge.Facts) (
 		return false, err
 	}
 	rec := recordOf(t, f, stateFor(t, f))
+	var prev *store.DomainCheckRecord
+	if had {
+		prev = &before
+	}
+	rec.DNSHereSince = hereSince(prev, f.DNS, s.clock.Now().UTC())
 	if err := s.store.UpsertDomainCheck(ctx, rec); err != nil {
 		return false, err
 	}

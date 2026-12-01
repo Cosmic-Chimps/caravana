@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cosmic-chimps/caravana/internal/acmelog"
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/edge"
@@ -36,6 +37,7 @@ const (
 	AttentionScheduleSkipping    AttentionKind = "schedule_skipping"     // a schedule's newest 3 slots were skipped: a warning
 	AttentionDomainDNSElsewhere  AttentionKind = "domain_dns_elsewhere"  // a domain's DNS points at another host (feature 023)
 	AttentionDomainCertExpiring  AttentionKind = "domain_cert_expiring"  // a domain's certificate is near its end and not renewed
+	AttentionDomainCertRefused   AttentionKind = "domain_cert_refused"   // the issuer refused a domain's certificate and DNS points here (task 42f9)
 	AttentionDiskNearlyFull      AttentionKind = "disk_nearly_full"      // a watched filesystem of the host is 85 % full or more (feature 025)
 	AttentionOSRebootRequired    AttentionKind = "os_reboot_required"    // the host needs a reboot: a failed item (feature 027)
 	AttentionOSSecurityUpdates   AttentionKind = "os_security_updates"   // security updates are waiting: a warning (feature 027)
@@ -129,6 +131,11 @@ type AttentionItem struct {
 	// domain_cert_expiring, when its certificate ends.
 	Domain      string
 	AddressSeen string
+	// Issuer and ACME are, for domain_cert_refused, the issuer's name ("" when the installation
+	// doesn't say) and the problem Traefik's log gave for the last order (type, status, address,
+	// retry time; never the CA's text). When is the time of that failure. Detail is the sentence.
+	Issuer string
+	ACME   acmelog.Problem
 	// AlsoHere is, for domain_dns_elsewhere, true when DNS also answers this
 	// host's own address, so AddressSeen is a record to remove, not to change.
 	// It is not in the API's item: Detail says it.
@@ -286,6 +293,7 @@ func (s *Service) Attention(ctx context.Context) (Attention, error) {
 		s.log.Warn("can't read copies from Nomad; the needs-you list leaves them out", "error", copiesErr)
 	}
 	out := attentionOf(time.Now(), apps, latest, copies, copiesErr, backups, restores, destErr == nil, scheds, domains)
+	s.nameIssuer(ctx, out.Items)
 	hj, err := s.judgeHosts(ctx, s.clock.Now().UTC())
 	if err != nil {
 		return Attention{}, fmt.Errorf("attention: %w", err)
@@ -899,11 +907,18 @@ func domainItems(now time.Time, apps map[string]store.AppRecord, checks []store.
 	var items []AttentionItem
 	for _, c := range checks {
 		var kind AttentionKind
+		order := orderOf(&c)
 		switch edge.State(c.State) {
 		case edge.StateDNSElsewhere:
 			kind = AttentionDomainDNSElsewhere
 		case edge.StateCertExpiring:
 			kind = AttentionDomainCertExpiring
+		case edge.StateCertPending:
+			// The issuer said no and DNS points here: nothing but the owner, or a new order, changes that.
+			if !order.Refused() || !factsOf(c).DNS.PointsHere() {
+				continue
+			}
+			kind = AttentionDomainCertRefused
 		default:
 			continue
 		}
@@ -912,6 +927,16 @@ func domainItems(now time.Time, apps map[string]store.AppRecord, checks []store.
 			continue
 		}
 		it := AttentionItem{Kind: kind, AppID: c.AppID, Service: c.Service, Domain: c.Host, When: c.CheckedAt}
+		if kind == AttentionDomainCertRefused {
+			it.When = order.LastError.At
+			it.ACME, _ = order.Problem()
+			if until := order.LimitedUntil(); !until.IsZero() {
+				it.ACME.RetryAfter = until
+			}
+			it.Detail = order.Refusal("") // Attention names the issuer
+			items = append(items, it)
+			continue
+		}
 		if kind == AttentionDomainDNSElsewhere {
 			it.AddressSeen = firstElsewhere(c.DNSSeen, c.DNSExpected)
 			it.AlsoHere = it.AddressSeen != "" && slices.ContainsFunc(c.DNSSeen, func(a string) bool { return slices.Contains(c.DNSExpected, a) })
@@ -938,6 +963,24 @@ func domainItems(now time.Time, apps map[string]store.AppRecord, checks []store.
 		items = append(items, it)
 	}
 	return items
+}
+
+// nameIssuer puts the issuer's name in the domain_cert_refused items and words their Detail with it.
+func (s *Service) nameIssuer(ctx context.Context, items []AttentionItem) {
+	var issuer string
+	named := false
+	for i := range items {
+		it := &items[i]
+		if it.Kind != AttentionDomainCertRefused {
+			continue
+		}
+		if !named {
+			issuer, _ = s.IssuerName(ctx)
+			named = true
+		}
+		it.Issuer = issuer
+		it.Detail = it.Domain + " has no certificate: " + refusalOf(issuer, it.ACME)
+	}
 }
 
 // CloudflareNoCertSentence is a domain_dns_elsewhere item's sentence for a domain behind

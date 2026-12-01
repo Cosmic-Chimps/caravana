@@ -92,6 +92,47 @@ The uploaded certificate's row names the domain and the other names of its route
 covers every domain of the service (a bought wildcard usually also names the apex:
 `example.com, *.example.com`).
 
+## When the certificate doesn't come
+
+Traefik orders a domain's certificate when its route appears, and not again on its own. An order that fails because
+DNS still pointed at an old server leaves the domain on Traefik's own certificate, which browsers warn about. Caravana
+reads the failed orders from Traefik's log and shows them:
+
+- The row says **certificate refused**, and its Certificate column says what the issuer answered in a few words and when:
+  "Let's Encrypt refused: couldn't connect, 14:20 UTC". Open the row (or read the banner above the table) for the sentence:
+  "Let's Encrypt refused: it couldn't connect to 65.20.104.184, the address DNS gave it."
+- The needs-you list and your notification channels get an item, `domain_cert_refused`, when the issuer refused the domain
+  and its DNS points here: "shop: shop.example.com has no certificate: Let's Encrypt refused: …". It resolves once the
+  domain has a certificate or a new order is made.
+- Caravana keeps only the kind of problem, the HTTP status, the address the issuer connected to, the end of a rate limit
+  and the time. It doesn't keep, show or send what the issuer wrote, which can hold a challenge token.
+
+What the common refusals mean, and what to check:
+
+| The row says | What happened | What to check |
+| --- | --- | --- |
+| couldn't connect | The issuer tried the address DNS gave it and nothing answered on port 80. The address in the sentence is the one it tried: it is often an old server, when the order was made before DNS was changed. | That address is this server's. Port 80 reaches this server from the internet, in your provider's firewall too. |
+| DNS problem | The issuer couldn't look the domain up. | The record exists and your DNS provider answers. |
+| wrong answer to its check | Something other than Traefik answered `/.well-known/acme-challenge/`: another server, a redirect to https (Always Use HTTPS, a redirect rule), or a proxy in front of this server. | Nothing in front of the host redirects that path. Behind Cloudflare, see below. |
+| TLS problem | The check's connection failed in TLS: something redirects http to https before Traefik. | The same redirects. |
+| CAA record forbids it | The domain's CAA record doesn't allow this issuer. | Add the issuer to the CAA record, or remove the record. |
+| rate limited | The issuer allows 5 failed checks per domain an hour. | Wait for the time on the row; Try again isn't offered until then. |
+| won't issue for this name | The issuer refuses the name itself. | Nothing to retry: use another name or another issuer. |
+| error on its side | The issuer had an error. | Try again in a few minutes. |
+
+**Try again** orders the certificate again. It is on the row and in the banner, for a person who may deploy the app, and it
+changes Traefik's configuration without restarting it or deploying the app. Traefik orders again a few seconds later, and
+the row says "ordering again since 14:30 UTC" until the certificate arrives or the issuer refuses again. Two things to
+know: it makes Traefik retry **every** certificate it lacks, not only this one's, and every failed order counts against the
+issuer's limit of 5 failed checks per domain an hour, so fix the cause first. Try again says why it refuses when an order
+would change nothing: the domain already has a certificate, its DNS doesn't point here (Caravana orders on its own once
+it does), its app isn't served, the installation has no issuer (`--acme none`), or the limit holds.
+
+Caravana also orders again by itself when a domain with no certificate has DNS that starts pointing here, at most once an
+hour for each domain, so a domain added before its record existed gets its certificate soon after the record is right.
+The row then says "(on its own, when DNS began to point here)". The API has the same: `getDomain` has
+`certificate.lastError`, `orderedAt` and `orderedBy`, and `orderCertificate` is Try again. Nothing needs the installer run again.
+
 ## Behind Cloudflare's proxy
 
 A domain whose DNS answers only Cloudflare's addresses is behind Cloudflare's proxy ("orange cloud"). Once it
@@ -109,7 +150,9 @@ limits below are Cloudflare's (*as of writing, not checked live*).
   `/.well-known/acme-challenge/*`. Renewals, every 60 days, take the same path, so a redirect turned on later
   breaks the renewal, and the domain then shows **certificate expiring** before the certificate runs out. If both
   already are, the issuer's first try may have failed before DNS pointed at the server (a domain added before its
-  record existed), and Traefik doesn't try again on its own: remove the domain and add it back.
+  record existed), and Traefik doesn't try again on its own: press **Try again** on the row (see
+  [When the certificate doesn't come](#when-the-certificate-doesnt-come)). If the issuer said why it refused, the row
+  says that too.
 - **Upload a Cloudflare origin certificate.** In Cloudflare, SSL/TLS › Origin Server makes a certificate for
   your zone (`example.com, *.example.com` by default) that lasts up to fifteen years. Upload it here (see above),
   then set the SSL/TLS mode to Full (strict). Browsers don't trust an origin certificate, so it is marked "not

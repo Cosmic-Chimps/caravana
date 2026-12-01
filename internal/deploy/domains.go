@@ -2,9 +2,13 @@ package deploy
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"maps"
 
+	"github.com/hashicorp/nomad/api"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -33,17 +37,80 @@ const TeamUser = "team"
 // domain, so a higher cost would slow every page.
 const teamBcryptCost = 10
 
+// OrderItem is the item of the variable that makes Traefik order its missing
+// certificates again (task 42f9). Traefik's ACME provider orders a router's
+// certificate again only when its dynamic configuration changes, and a first
+// order that failed (DNS wasn't pointing here yet) leaves the router without a
+// certificate for good. The team.yml template renders every "-auth" item as a
+// basicAuth middleware, which no router uses, so writing a new value here
+// changes the configuration and nothing else: no restart, no job change (lab,
+// Traefik 3.7.13: an order about 30 s later, nothing else logged).
+const OrderItem = "caravana_order-auth"
+
 // SyncTeamPasswords makes the variable nomad/jobs/traefik hold exactly
 // entries: the key is the middleware name ("<router>-auth") and the value is
 // its htpasswd line ("team:<hash>", from TeamLine). Whatever the variable held
 // before is replaced, so a removed domain's line goes away. With no entries it
-// holds a marker item only.
+// holds a marker item only. The one item it keeps is OrderItem, the owner's
+// "Try again": dropping it would change Traefik's configuration and start an
+// order nobody asked for.
 func (d *Deployer) SyncTeamPasswords(ctx context.Context, entries map[string]string) error {
 	items := maps.Clone(entries)
+	if items == nil {
+		items = map[string]string{}
+	}
+	if current, found, err := d.readVariableIfAny(ctx, TraefikVariablePath); err != nil {
+		return err
+	} else if found {
+		if v, ok := current[OrderItem]; ok {
+			items[OrderItem] = v
+		}
+	}
 	if len(items) == 0 {
-		items = map[string]string{teamMarkerItem: "none"}
+		items[teamMarkerItem] = "none"
 	}
 	return d.writeVariable(ctx, TraefikVariablePath, items)
+}
+
+// OrderCertificates makes Traefik order again every certificate it lacks: it
+// writes a new value into OrderItem, the other items kept as they are. The
+// value is a valid htpasswd line (the template turns it into a middleware that
+// Traefik parses) and differs every time, so the configuration always changes.
+// The write checks the variable's index and, when someone wrote it in between,
+// reads it and tries once more. The caller holds the Team-only lock.
+func (d *Deployer) OrderCertificates(ctx context.Context) error {
+	secret := make([]byte, 16)
+	if _, err := rand.Read(secret); err != nil {
+		return fmt.Errorf("order certificates: %w", err)
+	}
+	// MinCost: the line is never checked, it only has to parse.
+	hash, err := bcrypt.GenerateFromPassword([]byte(hex.EncodeToString(secret)), bcrypt.MinCost)
+	if err != nil {
+		return fmt.Errorf("order certificates: %w", err)
+	}
+	line := "order:" + string(hash)
+
+	for attempt := 0; ; attempt++ {
+		v, _, err := d.nomad.Variables().Peek(TraefikVariablePath, (&api.QueryOptions{}).WithContext(ctx))
+		if err != nil {
+			return d.volumeError("read "+TraefikVariablePath, err)
+		}
+		next := &api.Variable{Path: TraefikVariablePath, Items: map[string]string{}}
+		if v != nil {
+			maps.Copy(next.Items, v.Items)
+			next.ModifyIndex = v.ModifyIndex
+		}
+		next.Items[OrderItem] = line
+		_, _, err = d.nomad.Variables().CheckedUpdate(next, (&api.WriteOptions{}).WithContext(ctx))
+		var conflict api.ErrCASConflict
+		if errors.As(err, &conflict) && attempt == 0 {
+			continue
+		}
+		if err != nil {
+			return d.volumeError("write "+TraefikVariablePath, err)
+		}
+		return nil
+	}
 }
 
 // TeamPasswordHash is the bcrypt hash of a Team-only domain's password, the

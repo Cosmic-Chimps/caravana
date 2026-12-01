@@ -512,6 +512,7 @@ var consoleAccess = map[string]accessRule{
 	// Domains: each row's routes are judged by the app that owns the host.
 	"POST /domains":                      addsDomains(),
 	"POST /domains/{host}/check":         checksDomainRow(),
+	"POST /domains/{host}/order":         domainOf(service.LevelDeploy), // Try again: a certificate order (task 42f9)
 	"POST /domains/{host}/options":       domainOf(service.LevelMaintain),
 	"POST /domains/{host}/remove":        domainOf(service.LevelMaintain),
 	"POST /domains/{host}/team-password": domainOf(service.LevelMaintain),

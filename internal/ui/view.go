@@ -29,6 +29,9 @@ type part struct {
 	Muted bool
 	// Nowrap keeps a mono token on one line: a version pair never breaks at its hyphen.
 	Nowrap bool
+	// Clock, when set, is a clock time drawn in place of Text (which holds its UTC words, so
+	// String and tests read it): the <time> element the console's script adds the local time to.
+	Clock *clockTime
 }
 
 // sentence is text the pages show as one line of prose, with its names and
@@ -39,6 +42,9 @@ type sentence []part
 
 func plain(text string) part { return part{Text: text} }
 func mono(text string) part  { return part{Text: text, Mono: true} }
+
+// clockPart is a clock time inside a sentence ("refused it at 14:20 UTC · 16:20 local").
+func clockPart(c clockTime) part { return part{Text: c.Text, Clock: &c} }
 
 // plainS is plain text as a sentence of its own, for join.
 func plainS(text string) sentence { return sentence{plain(text)} }

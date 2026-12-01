@@ -90,3 +90,31 @@ func TestFronted(t *testing.T) {
 		})
 	}
 }
+
+func TestPointsHere(t *testing.T) {
+	v4 := addrs("152.53.190.88")
+	tests := []struct {
+		name   string
+		status string
+		seen   []netip.Addr
+		want   bool
+	}{
+		{"ok", DNSOK, addrs("152.53.190.88"), true},
+		{"cloudflare only", DNSElsewhere, addrs("188.114.96.3", "104.16.1.1"), true},
+		{"host and cloudflare", DNSElsewhere, addrs("152.53.190.88", "188.114.96.3"), true},
+		{"an old address of another server", DNSElsewhere, addrs("198.51.100.9"), false},
+		{"cloudflare and a stranger", DNSElsewhere, addrs("188.114.96.3", "198.51.100.9"), false},
+		{"host and a stranger", DNSElsewhere, addrs("152.53.190.88", "198.51.100.9"), false},
+		{"none", DNSNone, nil, false},
+		{"unknown", DNSUnknown, nil, false},
+		{"elsewhere with nothing seen", DNSElsewhere, nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := DNS{Status: tt.status, Seen: tt.seen, Expected: v4}
+			if got := d.PointsHere(); got != tt.want {
+				t.Errorf("PointsHere = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

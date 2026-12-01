@@ -29,7 +29,7 @@ places that draw the same rows:
    the server has a public IPv6 address), **Name** the host (`@` for the root, or the first label of a
    subdomain), **Value** the server's public address.
 6. Press **Check now**. Under **Check** the panel shows two lines, each with a reason under it: `DNS points at
-   caravana` once the record is right, and **HTTPS certificate** (`issued after you add it` for a new domain).
+   caravana` once the record is right, and **HTTPS certificate** (`issued after you add it` for a new domain whose DNS is already here, `ordered once DNS points here` for one whose DNS isn't, when the server gets its certificates from an issuer).
 7. Press **Add domain and deploy**.
 
 Adding a domain is a deploy of the app, like any change to its definition: you land on the **Deployments**
@@ -64,6 +64,7 @@ minutes, and every minute while a Domains page is open; **Check again** checks a
 | **getting certificate** | DNS points here and Caravana is waiting for the issuer. It usually arrives within a minute of the first visit. | Wait, or press **Open it once** to make that first visit. If it lasts, check that port 80 reaches the server. |
 | **no DNS record** | The name has no record yet. | Add the record the row shows, then **Check again**. |
 | **DNS points elsewhere** | The record points at an address that is not this server, so no certificate can be got and visitors do not reach the app. The row shows what DNS says **now** and what it **should be**. | Change the record to the address shown. |
+| **certificate refused** | DNS points here, but the certificate issuer refused the order, and the row says why ("Let's Encrypt refused: couldn't connect, 14:20 UTC"). Traefik doesn't order again on its own, so the domain stays on Traefik's own certificate. | Fix what the row says, then press **Try again**. See below. |
 | **proxied, no certificate** | DNS answers only Cloudflare's addresses and the domain has no certificate of its own yet. Visitors reach the app through Cloudflare in its Full mode, but Cloudflare can't verify the connection to this server. | Let the issuer reach the server, or upload a Cloudflare origin certificate (see below). |
 | **DNS points elsewhere**, and "points here and at …" | DNS answers this server's address and another one: some visitors reach the other host. | Remove the old record shown (an old `A` beside the new one, or an `AAAA` to another server). |
 | **certificate expiring** | The certificate is near its end and has not been renewed. Let's Encrypt renews 30 days before the end, so a renewal has been failing. | Check that DNS points here and that port 80 reaches the server. For an uploaded certificate, upload a replacement. |
@@ -90,6 +91,21 @@ Cloudflare's proxy", that this works when Cloudflare forwards to this server, an
 checked after the deploy; once added, the row says what to do (below). A mix of this server's address and an address that is neither this server's nor a
 proxy's is not treated as a proxy: it stays **DNS points elsewhere**.
 
+### When the issuer refuses
+
+Caravana reads why an order failed from Traefik's log. A domain whose DNS points here and whose order was refused
+shows **certificate refused**, with a banner above the table and an item in the needs-you list, which your notification
+channels send too. The sentence says the reason in plain words, for example "Let's Encrypt refused: it couldn't connect to
+65.20.104.184, the address DNS gave it" (often an old server, when the order was made before DNS was changed). Check
+that DNS points here and that nothing in front of the host redirects `/.well-known/acme-challenge/`, then press
+**Try again** (for a person who may deploy the app). Traefik orders again a few seconds later without restarting, and the
+row says "ordering again since" until the certificate arrives. Try again makes Traefik retry every certificate it lacks, and
+the issuer allows 5 failed checks per domain an hour: while it limits a domain, the row says when to try again.
+
+You don't have to press it when DNS was the cause: Caravana orders again by itself once DNS starts pointing here, at most
+once an hour for a domain. The **Add** panel says this too: a domain whose DNS isn't here yet is "ordered once DNS points
+here". [Certificates](../../certificates.md#when-the-certificate-doesnt-come) lists what each reason means.
+
 ### Behind Cloudflare's proxy, with no certificate yet
 
 Before that first certificate, a domain behind Cloudflare's proxy is **proxied, no certificate**, a
@@ -99,8 +115,8 @@ here are Cloudflare's (*as of writing, not checked live*).
 - **Let the issuer reach this server.** Set Cloudflare's SSL/TLS mode to Full, and check that nothing redirects
   `http://<domain>/.well-known/acme-challenge/` to https (Always Use HTTPS, or a redirect rule): Let's Encrypt
   (or your own issuer) checks that address, and Traefik answers it on port 80 only. Renewals take the same path.
-  If both already are, the first try may have failed before DNS pointed here, and it isn't tried again on
-  its own: remove the domain and add it back (each is a deploy).
+  If both already are, the first try may have failed before DNS pointed here, and Traefik doesn't try again on
+  its own: press **Try again** on the row.
 - **Upload a Cloudflare origin certificate** that covers the domain in **Settings › Certificates**, then set the
   SSL/TLS mode to Full (strict). It lasts for years and needs no issuer, as long as the proxy stays on. The row
   is then **live · HTTPS**, and its certificate says "uploaded:".

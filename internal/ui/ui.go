@@ -311,6 +311,7 @@ func (s *server) routeTable() []route {
 		{"GET", "/domains", s.requireSession(s.showDomainsPage)},
 		{"POST", "/domains", s.protected(s.requireSession(s.addDomainsPost))},
 		{"POST", "/domains/{host}/check", s.protected(s.requireSession(s.checkDomainAgain))},
+		{"POST", "/domains/{host}/order", s.protected(s.requireSession(s.orderDomain))},
 		{"POST", "/domains/{host}/options", s.protected(s.requireSession(s.saveDomainOptions))},
 		{"POST", "/domains/{host}/remove", s.protected(s.requireSession(s.removeDomain))},
 		{"POST", "/domains/{host}/team-password", s.protected(s.requireSession(s.rotateTeamPassword))},

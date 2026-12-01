@@ -42,6 +42,7 @@ var walkClasses = map[string][]string{
 		"DELETE /v1/account/passkeys/{passkeyId}", "GET /v1/account/sign-in", "PUT /v1/account/sign-in",
 		"POST /v1/tokens", "GET /v1/tokens", "DELETE /v1/tokens/{tokenId}",
 		"GET /v1/apps", "GET /v1/deployments", "GET /v1/attention", "GET /v1/schedules", "GET /v1/domains", "GET /v1/domains/{host}",
+		"POST /v1/domains/{host}/certificate/order", // the app of the host isn't in the request: the service judges it
 		"GET /v1/projects", "GET /v1/projects/{project}", "GET /v1/projects/{project}/previews", "GET /v1/logs/around",
 		"GET /v1/templates", "GET /v1/templates/{name}", "GET /v1/templates/{name}/logo",
 		"GET /v1/schedules/{scheduleId}", "PUT /v1/schedules/{scheduleId}", "DELETE /v1/schedules/{scheduleId}",

@@ -121,7 +121,8 @@ type Service struct {
 	requestWatch logWatcher // the places Live Requests pages watch
 
 	// Domains (feature 023), see domains.go and domainwatch.go.
-	domainMu        sync.Mutex     // guards edgeCfg, the two gaps and domainsWatching
+	domainMu        sync.Mutex     // guards edgeCfg, the two gaps, domainsWatching and acmeReadErr
+	acmeReadErr     string         // the last failed read of Traefik's log for failed orders, logged once
 	edgeCfg         domainSettings // the checks' resolver, dialer and settings
 	hostAddrs       hostAddressCache
 	domainIdleGap   time.Duration // between two checks of every domain

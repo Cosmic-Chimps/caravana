@@ -164,6 +164,8 @@ func (s *server) attentionRowAgain(now time.Time, it service.AttentionItem, pl p
 			row.Mark = "warning" // visitors reach it through Cloudflare; its own certificate is missing
 		}
 		row.Action, row.Href = "Open domain", domainHref(it.Domain)
+	case service.AttentionDomainCertRefused:
+		row.Action, row.Href = "Open domain", domainHref(it.Domain)
 	case service.AttentionDomainCertExpiring:
 		row.Mark = "warning"
 		row.Action, row.Href = "Open domain", domainHref(it.Domain)
@@ -284,6 +286,8 @@ func headlineWords(it service.AttentionItem) string {
 			return "has a domain behind Cloudflare's proxy with no certificate"
 		}
 		return "has a domain pointing elsewhere"
+	case service.AttentionDomainCertRefused:
+		return "has a domain with no certificate"
 	case service.AttentionDomainCertExpiring:
 		return "has a certificate expiring"
 	case service.AttentionDiskNearlyFull:

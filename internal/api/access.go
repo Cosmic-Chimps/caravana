@@ -246,19 +246,21 @@ var accessRules = map[string]accessRule{
 	"DELETE /v1/tokens/{tokenId}":             signedIn(),
 
 	// Lists that span projects: the service shows each person their own places.
-	"GET /v1/apps":                        signedIn(),
-	"GET /v1/deployments":                 signedIn(),
-	"GET /v1/attention":                   signedIn(),
-	"GET /v1/schedules":                   signedIn(),
-	"GET /v1/domains":                     signedIn(),
-	"GET /v1/domains/{host}":              signedIn(),
-	"GET /v1/projects":                    signedIn(),
-	"GET /v1/projects/{project}":          signedIn(),
-	"GET /v1/projects/{project}/previews": signedIn(),
-	"GET /v1/logs/around":                 signedIn(), // by copy: the service finds the app and refuses what isn't theirs
-	"GET /v1/templates":                   signedIn(),
-	"GET /v1/templates/{name}":            signedIn(),
-	"GET /v1/templates/{name}/logo":       signedIn(),
+	"GET /v1/apps":           signedIn(),
+	"GET /v1/deployments":    signedIn(),
+	"GET /v1/attention":      signedIn(),
+	"GET /v1/schedules":      signedIn(),
+	"GET /v1/domains":        signedIn(),
+	"GET /v1/domains/{host}": signedIn(),
+	// Try again: the app of the host isn't in the request, so the service judges (deploy on it).
+	"POST /v1/domains/{host}/certificate/order": signedIn(),
+	"GET /v1/projects":                          signedIn(),
+	"GET /v1/projects/{project}":                signedIn(),
+	"GET /v1/projects/{project}/previews":       signedIn(),
+	"GET /v1/logs/around":                       signedIn(), // by copy: the service finds the app and refuses what isn't theirs
+	"GET /v1/templates":                         signedIn(),
+	"GET /v1/templates/{name}":                  signedIn(),
+	"GET /v1/templates/{name}/logo":             signedIn(),
 
 	// Reads of one place.
 	"GET /v1/metrics":       placeInQuery(service.LevelView),

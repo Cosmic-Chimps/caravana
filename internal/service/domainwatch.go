@@ -154,6 +154,7 @@ func (s *Service) checkDomainTargets(ctx context.Context, f DomainFilter, prune 
 	}
 
 	var mu sync.Mutex
+	var probed []probedDomain
 	changed := map[string]bool{} // app IDs whose rows changed state
 	note := func(rec store.DomainCheckRecord) {
 		prev, had := before[rec.Host]
@@ -212,10 +213,25 @@ func (s *Service) checkDomainTargets(ctx context.Context, f DomainFilter, prune 
 			wg.Go(func() {
 				defer func() { <-slots }()
 				f := s.probe(ctx, es, t.host, true, expected, warn)
-				save(recordOf(t, f, stateFor(t, f)))
+				rec := recordOf(t, f, stateFor(t, f))
+				var prev *store.DomainCheckRecord
+				if p, ok := before[t.host]; ok {
+					prev = &p
+				}
+				rec.DNSHereSince = hereSince(prev, f.DNS, s.clock.Now().UTC())
+				save(rec)
+				mu.Lock()
+				probed = append(probed, probedDomain{t: t, rec: rec, f: f, prev: prev})
+				mu.Unlock()
 			})
 		}
 		wg.Wait()
+		// Why a host has no certificate, and ordering it again when DNS points here now.
+		if ctx.Err() == nil {
+			for appID := range s.settleOrders(ctx, es, s.clock.Now().UTC(), probed, true) {
+				changed[appID] = true
+			}
+		}
 	}
 
 	if prune {

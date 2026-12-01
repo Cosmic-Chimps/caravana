@@ -17,7 +17,7 @@
 {{define "findings-tag-plain"}}{{with .}}<span class="cv-find cv-find-{{.Level}}"><span class="cv-mark cv-mark-{{.Mark}}" aria-hidden="true"></span>{{.Count}} {{.Level}}<span class="sr-only"> {{.Words}}</span></span>{{end}}{{end}}
 
 {{/* sentence: prose with its names and versions set in mono. Takes a sentence (a list of parts, see view.go). */}}
-{{define "sentence"}}{{range .}}{{if .Mono}}<span class="cv-inline-mono {{if .Muted}}text-fg-3{{else}}text-fg-1{{end}}{{if .Nowrap}} cv-nowrap{{end}}">{{.Text}}</span>{{else if .Muted}}<span class="text-fg-3{{if .Nowrap}} cv-nowrap{{end}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
+{{define "sentence"}}{{range .}}{{if .Clock}}{{template "clock" .Clock}}{{else if .Mono}}<span class="cv-inline-mono {{if .Muted}}text-fg-3{{else}}text-fg-1{{end}}{{if .Nowrap}} cv-nowrap{{end}}">{{.Text}}</span>{{else if .Muted}}<span class="text-fg-3{{if .Nowrap}} cv-nowrap{{end}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
 
 {{/* addr-lines: where a service answers by name (task 2xg2), one block per service: the names other apps of
      the place reach it at, its own name for the app's other services, and the names it shares with another

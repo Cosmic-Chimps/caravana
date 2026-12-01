@@ -319,6 +319,7 @@ var consoleParity = map[string]parity{
 	"GET /parts/domains/add-service": {ops: []string{"getApp", "listApps", "listDNSZones"}}, // the Add panel's service field for a picked app
 	"POST /domains":                  {ops: []string{"listApps", "getApp", "listDomains", "checkDomain", "deployApp", "listDNSZones"}},
 	"POST /domains/{host}/check":     {ops: []string{"checkDomain"}},
+	"POST /domains/{host}/order":     {ops: []string{"getDomain", "orderCertificate"}}, // Try again (task 42f9)
 	// The Options form (feature 023): Team only, the www redirect and the path of one domain, and Remove…, are a
 	// deploy of the app with that service's domains replaced, on the revision getApp gave (deployApp with
 	// If-Match; the Compose-file app goes through deployCompose's overlay). New password is rotateTeamPassword.

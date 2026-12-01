@@ -10,6 +10,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/edge/edgetest"
+	"github.com/cosmic-chimps/caravana/internal/service"
 )
 
 // Feature 023: the domains API. Every answer is checked against the contract.
@@ -109,6 +110,36 @@ func TestDomainsAPI(t *testing.T) {
 		}
 		status, _, raw = call(t, http.MethodPost, e.URL+"/v1/domains/check", "application/json", `{"host": "x.example.com", "app": "nope"}`)
 		wantError(t, "checkDomain unknown app", status, raw, http.StatusNotFound, codeNotFound, "")
+	})
+
+	t.Run("orderCertificate", func(t *testing.T) {
+		path := e.URL + "/v1/domains/whoami.localhost/certificate/order"
+		status, _, raw := call(t, http.MethodPost, e.URL+"/v1/domains/nope.example.com/certificate/order", "", "")
+		wantError(t, "an unknown domain", status, raw, http.StatusNotFound, codeDomainNotFound, "")
+		// No certificate resolver (the lab, --acme none): nothing orders.
+		status, _, raw = call(t, http.MethodPost, path, "", "")
+		wantError(t, "no issuer", status, raw, http.StatusConflict, codeNoCertificateIssuer, "")
+
+		e.Service.SetCertResolver("letsencrypt")
+		defer func() { // the later subtests read a host with no resolver: check it again without
+			e.Service.SetCertResolver("")
+			_ = e.Service.RefreshDomains(context.Background(), service.DomainFilter{})
+		}()
+		status, header, raw := call(t, http.MethodPost, path, "", "")
+		if status != http.StatusAccepted || header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("orderCertificate = %d %v %s, want 202 no-store", status, header, raw)
+		}
+		checkSchema(t, doc, raw, "Domain")
+		got := decodeAs[map[string]any](t, raw)
+		cert := got["certificate"].(map[string]any)
+		if cert["orderedBy"] != "owner" || cert["orderedAt"] == nil || cert["lastError"] != nil {
+			t.Errorf("certificate = %v, want ordered by the owner and no error", cert)
+		}
+		// Again within the minute: the same order, 202 as well.
+		status, _, raw = call(t, http.MethodPost, path, "", "")
+		if status != http.StatusAccepted {
+			t.Errorf("orderCertificate again = %d %s", status, raw)
+		}
 	})
 
 	t.Run("certificate settings and the list", func(t *testing.T) {
@@ -278,6 +309,7 @@ func TestTeamPasswordDeployToken(t *testing.T) {
 		{http.MethodGet, "/v1/domains"},
 		{http.MethodGet, "/v1/domains/admin.web.localhost"},
 		{http.MethodPost, "/v1/domains/check"},
+		{http.MethodPost, "/v1/domains/admin.web.localhost/certificate/order"},
 		{http.MethodGet, "/v1/settings/certificates"},
 		{http.MethodPut, "/v1/settings/certificates"},
 		{http.MethodGet, "/v1/certificates"},

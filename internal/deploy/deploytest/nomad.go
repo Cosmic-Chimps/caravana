@@ -123,6 +123,7 @@ type Nomad struct {
 
 	evals      []string                     // job ID of each eval forcePeriodic made, by index
 	vars       map[string]map[string]string // variable items, by path
+	varIndex   map[string]uint64            // the ModifyIndex of each variable, for check-and-set writes
 	varsStatus int                          // non-zero: every variables request answers it
 
 	discovery      map[string]discoveryAnswer // Nomad's /.well-known answers, by path (discovery.go)
@@ -215,9 +216,10 @@ func New(t testing.TB) *Nomad {
 		taskLogs:   map[taskLogKey][]byte{},
 		logChanged: make(chan struct{}),
 
-		vars:    map[string]map[string]string{},
-		stats:   map[string]api.AllocResourceUsage{},
-		volumes: map[string]*hostVolume{},
+		vars:     map[string]map[string]string{},
+		varIndex: map[string]uint64{},
+		stats:    map[string]api.AllocResourceUsage{},
+		volumes:  map[string]*hostVolume{},
 
 		files:       map[string]map[string]string{},
 		links:       map[string]map[string]string{},
@@ -1106,9 +1108,12 @@ func (n *Nomad) SetVariable(path string, items map[string]string) {
 	defer n.mu.Unlock()
 	if items == nil {
 		delete(n.vars, path)
+		delete(n.varIndex, path)
 		return
 	}
+	n.index++
 	n.vars[path] = maps.Clone(items)
+	n.varIndex[path] = n.index
 }
 
 // jobPath splits /v1/job/<id>/<sub> on the escaped path, so an ID with "/"
@@ -1605,7 +1610,7 @@ func (n *Nomad) variable(w http.ResponseWriter, r *http.Request, path string) {
 			http.Error(w, "variable not found", http.StatusNotFound)
 			return
 		}
-		n.writeJSON(w, &api.Variable{Namespace: "default", Path: path, Items: maps.Clone(items)})
+		n.writeJSON(w, &api.Variable{Namespace: "default", Path: path, Items: maps.Clone(items), ModifyIndex: n.varIndex[path]})
 	case http.MethodPut:
 		var v api.Variable
 		if err := json.NewDecoder(r.Body).Decode(&v); err != nil {
@@ -1626,14 +1631,31 @@ func (n *Nomad) variable(w http.ResponseWriter, r *http.Request, path string) {
 		}
 		n.mu.Lock()
 		defer n.mu.Unlock()
+		// ?cas=<index> is Nomad's check-and-set: the write happens only when the
+		// variable's ModifyIndex is that (0: when there is none), else 409 with
+		// the variable as it is.
+		if cas := r.URL.Query().Get("cas"); cas != "" {
+			want, err := strconv.ParseUint(cas, 10, 64)
+			if err != nil {
+				http.Error(w, "bad cas", http.StatusBadRequest)
+				return
+			}
+			if _, exists := n.vars[path]; n.varIndex[path] != want || (want == 0 && exists) {
+				w.WriteHeader(http.StatusConflict)
+				n.writeJSON(w, &api.Variable{Namespace: "default", Path: path, Items: maps.Clone(n.vars[path]), ModifyIndex: n.varIndex[path]})
+				return
+			}
+		}
 		n.index++
 		n.vars[path] = maps.Clone(v.Items)
-		n.writeJSON(w, &api.Variable{Namespace: "default", Path: path, Items: v.Items})
+		n.varIndex[path] = n.index
+		n.writeJSON(w, &api.Variable{Namespace: "default", Path: path, Items: v.Items, ModifyIndex: n.index})
 	case http.MethodDelete:
 		n.mu.Lock()
 		defer n.mu.Unlock()
 		n.index++
 		delete(n.vars, path)
+		delete(n.varIndex, path)
 		w.Header().Set("X-Nomad-Index", strconv.FormatUint(n.index, 10))
 		w.WriteHeader(http.StatusNoContent)
 	default:

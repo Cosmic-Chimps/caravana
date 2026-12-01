@@ -87,12 +87,16 @@ type Event struct {
 	Schedule string `json:"schedule,omitempty"`
 	ExitCode *int   `json:"exitCode,omitempty"`
 	// Domain is the host of a problem about a domain (feature 023:
-	// domain_dns_elsewhere, domain_cert_expiring) when it opens. AddressSeen
+	// domain_dns_elsewhere, domain_cert_expiring, domain_cert_refused) when it opens. AddressSeen
 	// is the address its DNS gave that isn't this host's (dns_elsewhere);
 	// ExpiresAt is when its certificate ends (cert_expiring).
 	Domain      string     `json:"domain,omitempty"`
 	AddressSeen string     `json:"addressSeen,omitempty"`
 	ExpiresAt   *time.Time `json:"expiresAt,omitempty"`
+	// ACMEProblem is, for domain_cert_refused (task 42f9), the ACME problem type the issuer
+	// answered ("connection", "rateLimited"; never its text) and RetryAfter when a rate limit ends.
+	ACMEProblem string     `json:"acmeProblem,omitempty"`
+	RetryAfter  *time.Time `json:"retryAfter,omitempty"`
 	// Mount is the filesystem of a problem about a disk (feature 025:
 	// disk_nearly_full) when it opens, Holds what is on it ("nomad" and/or
 	// "docker"), UsedPercent how full it is, FreeBytes what is left and Level

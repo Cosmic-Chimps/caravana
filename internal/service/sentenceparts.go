@@ -190,6 +190,8 @@ func ProblemParts(it AttentionItem, display func(string) string) []TextPart {
 			return parts(who, ": ", mono(it.Domain), " points here and at ", mono(it.AddressSeen), ": remove the record to ", mono(it.AddressSeen), ".")
 		}
 		return parts(who, ": ", mono(it.Domain), " points at ", mono(it.AddressSeen), ", which isn't this host.")
+	case AttentionDomainCertRefused:
+		return parts(who, ": ", mono(it.Domain), " has no certificate: "+refusalOf(it.Issuer, it.ACME))
 	case AttentionDomainCertExpiring:
 		// Detail is "The certificate for <host> expires in 6 days and hasn't been renewed."
 		if rest, ok := strings.CutPrefix(it.Detail, "The certificate for "+it.Domain); ok {
@@ -210,7 +212,7 @@ var AttentionKinds = []AttentionKind{
 	AttentionDeployFailed, AttentionOutOfMemory, AttentionRestarting, AttentionUnhealthy,
 	AttentionBackupFailed, AttentionBackupCopyFailed, AttentionRestoreFailed, AttentionNoBackupDestination,
 	AttentionScheduleFailed, AttentionScheduleSkipping,
-	AttentionDomainDNSElsewhere, AttentionDomainCertExpiring,
+	AttentionDomainDNSElsewhere, AttentionDomainCertExpiring, AttentionDomainCertRefused,
 	AttentionDiskNearlyFull, AttentionServerCPUHigh, AttentionServerMemoryHigh,
 	AttentionOSRebootRequired, AttentionOSSecurityUpdates,
 	AttentionCaravanaUpdateFailed,

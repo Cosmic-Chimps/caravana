@@ -89,3 +89,22 @@ func (d DNS) Fronted() bool {
 	}
 	return !(here && stranger)
 }
+
+// PointsHere says visitors of the host reach this host: its DNS answer is this
+// host's own addresses (status ok), or it is elsewhere only because every
+// foreign address is Cloudflare's (ProxyOf), a proxy that forwards here. A
+// stranger anywhere in the answer, an old A record to another server, an
+// address nobody knows, or no answer at all, is not "here": a certificate
+// order would fail for the same reason it failed before. Fronted is not this: it
+// is true for an unknown foreign address too, since a trusted certificate can
+// explain that one. Like ProxyOf it is a pure function of Status, Seen and
+// Expected.
+func (d DNS) PointsHere() bool {
+	switch d.Status {
+	case DNSOK:
+		return true
+	case DNSElsewhere:
+		return ProxyOf(d.Seen, d.Expected) == ProxyCloudflare
+	}
+	return false
+}

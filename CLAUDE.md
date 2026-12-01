@@ -2800,6 +2800,33 @@ the designer's rulings R1–R6 and Review in `contracts/console.md`; guide page 
   console step `console-image-updates`; `image-scan` and `console-security` turn patch candidates on. All passed on 2026-12-01.
   `console-security` once timed out waiting for the scanner's removal, with a dead `_scan-` job left; three reruns passed.
 
+Certificate refusals and Try again (CodeAlta task `42f9`, worktree branch `alta/airy-badger-c8q8`): a domain left on Traefik's
+own certificate says why, and orders again without a restart. Migration 0054, API 0.80.0, no new module, no policy change.
+- Traefik 3.7.13 (source and lab): every change of its merged dynamic configuration makes the ACME resolver order each
+  router's certificate it lacks; nothing else does, short of a restart. `deploy.OrderCertificates` writes a new bcrypt
+  htpasswd line into the item `caravana_order-auth` of `nomad/jobs/traefik` (023's Team-only variable): the team.yml
+  template renders it as an unused basicAuth middleware, so Traefik orders again within seconds, with no restart, no job
+  change and no installer rerun. `SyncTeamPasswords` keeps the item. It makes Traefik retry every missing certificate.
+- `internal/acmelog` (pure) reads Traefik's stderr lines "Unable to obtain ACME certificate for domain(s)" (common and JSON
+  formats, ANSI stripped; lego v5 writes `one or more domains had a problem: [host: err] [host2: err]` on one line) and
+  keeps only the problem type, HTTP status, a leading IP of the detail, a rate limit's retry time, the time and the
+  domains: the detail holds the challenge token, which is never kept. `Reason`/`Explain` are the one wording.
+- `domain_checks` gains the last error, `ordered_at`/`ordered_by` and `dns_here_since` (`edge.DNS.PointsHere`: ok, or every
+  foreign address Cloudflare's; `Fronted` is not this). The watcher reads Traefik's stderr (`walkProxyOutput` takes the
+  stream) when a probed host is pending, and orders again by itself (`autoOrderDue`, at most once an hour per host) when
+  DNS starts pointing here or a refusal predates DNS pointing here. `Service.OrderCertificate` is Try again (deploy level;
+  refusals `certificate_present`, `domain_dns_not_here`, `certificate_rate_limited`, `domain_not_served`,
+  `no_certificate_issuer`); `OrdersCertificates` says whether a resolver is set (the console promises nothing without one).
+- Needs-you `domain_cert_refused` (a cert_pending domain whose last order was refused while DNS points here). API:
+  `orderCertificate` (`POST /v1/domains/{host}/certificate/order`, 202), `certificate.lastError`, `orderedAt`, `orderedBy`.
+  Console: the pill "certificate refused", the cell, banner and detail with Try again (`POST /domains/{host}/order`), the
+  Cloudflare row's "already set" fact, DNS-problem notes and the Add panel's "ordered once DNS points here".
+- Lab: gate step `certificate-order-again` (`gate_order_again_test.go`: Pebble validating for real with a
+  pebble-challtestsrv DNS, whose `add-a` appends so `clear-a` comes first; the host first at 192.0.2.1 is refused with
+  `connection`, Try again after the fix gets Pebble's certificate with no Traefik restart, then `certificate_present`; no
+  challenge token in any answer, log or data file) passed on 2026-12-01 (54 s), and `TestConsoleLab`'s domain and
+  certificate steps passed.
+
 The documentation site (branch `docs-site`, 2026-11-26): the user guide is the Markdown under `docs/` (new
 pages in `docs/guide/`, the per-feature docs in `docs/*.md`), published to GitHub Pages
 (`https://cosmic-chimps.github.io/caravana/`) by `.github/workflows/pages.yml` from the Astro Starlight

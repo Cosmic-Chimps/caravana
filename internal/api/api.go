@@ -194,6 +194,7 @@ func (s *server) routes() []route {
 		{http.MethodGet, "/v1/domains", s.listDomains, false, false},
 		{http.MethodPost, "/v1/domains/check", s.checkDomain, false, false},
 		{http.MethodGet, "/v1/domains/{host}", s.getDomain, false, false},
+		{http.MethodPost, "/v1/domains/{host}/certificate/order", s.orderCertificate, false, false},
 		{http.MethodPost, "/v1/apps/{id}/domains/{host}/team-password", s.rotateTeamPassword, false, false},
 		{http.MethodGet, "/v1/settings/certificates", s.getCertificateSettings, false, false},
 		{http.MethodPut, "/v1/settings/certificates", s.putCertificateSettings, false, false},

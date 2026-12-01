@@ -33,6 +33,9 @@ type domainAddInput struct {
 type domainAddView struct {
 	// Issuer is the installation's issuer in words (service.CertificateSettings.IssuerName), "" for none.
 	Issuer string
+	// Orders says the installation orders certificates (a resolver is set), so a domain whose DNS isn't
+	// here yet gets its certificate once it is.
+	Orders bool
 	Action string // where it posts
 	// FixedApp is the app the form adds to on the app's own page: it is drawn
 	// as text (Fixed), not a select, and Revision is its revision.
@@ -179,6 +182,7 @@ func (s *server) domainAddFor(ctx context.Context, in domainAddInput, fixedApp s
 		return nil, err
 	}
 	v.Issuer = issuer
+	v.Orders = s.svc.OrdersCertificates()
 	zones, err := s.svc.DNSZones(ctx)
 	if err != nil {
 		return nil, err
@@ -334,6 +338,11 @@ func (v *domainAddView) applyCheck(chk service.DomainCheck) {
 	c := chk.Certificate
 	if c.Status == edge.CertNone || c.Status == "" {
 		v.Cert.Reason = plainS("issued after you add it")
+		// A host whose DNS isn't here yet would fail the first order: Caravana waits and orders when
+		// it sees the record (task 42f9). A record Caravana makes at the add is here at the first order.
+		if v.Orders && !chk.DNS.PointsHere() && !(chk.ManagedZone != "" && chk.DNS.Status == edge.DNSNone) {
+			v.Cert.Reason = plainS("ordered once DNS points here: Caravana asks again when it sees the record")
+		}
 		return
 	}
 	info := stateInfo(certState(c.Status))

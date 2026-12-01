@@ -98,6 +98,10 @@ type domainBanner struct {
 	Check   domainCheckForm
 	// NoCheck says the person may not check the domain again (maintain on its app).
 	NoCheck bool
+	// Order is Try again, which stands where Check again does for a domain its issuer refused (task
+	// 42f9); nil for any other banner, for a person who may not deploy the app, and while the issuer's
+	// limit holds.
+	Order *domainCheckForm
 	// Link is where the owner goes to fix it, when it isn't Check again: an uploaded certificate's replacement.
 	Link *actionLink
 }
@@ -144,6 +148,8 @@ type domainCertCell struct {
 	Text  string
 	Warn  bool
 	Title string
+	// Clock is a time drawn after Text ("Let's Encrypt refused: couldn't connect, " 14:20 UTC).
+	Clock *clockTime
 }
 
 // domainFact is one line of the detail's facts grid. Expires and Checked are
@@ -167,7 +173,11 @@ type domainDetail struct {
 	Wide     bool // the facts' keys are 110px (live, redirect), else 90px
 	// Records is the record box of a domain with no DNS record.
 	Records *recordBox
-	Check   *domainCheckForm
+	// Note is a line under the records: what Caravana does once DNS is right.
+	Note  sentence
+	Check *domainCheckForm
+	// Order is Try again: a post that makes Traefik order the certificate again (task 42f9).
+	Order   *domainCheckForm
 	Link    *actionLink
 	Options domainOptions
 }
@@ -281,6 +291,8 @@ func domainPill(v service.DomainView) statusView {
 		pill.Word = "not checked yet"
 	case behindCloudflare(v):
 		pill.Kind, pill.Word = "warning", "proxied, no certificate"
+	case certRefused(v):
+		pill.Kind, pill.Word = "failed", "certificate refused"
 	}
 	return pill
 }
@@ -294,6 +306,12 @@ func behindCloudflare(v service.DomainView) bool {
 	return v.State == edge.StateDNSElsewhere && v.DNS.Proxy == edge.ProxyCloudflare
 }
 
+// certRefused says the row waits for a certificate its issuer refused (task 42f9) and nothing has been
+// ordered since: it needs the owner, so it counts, opens and banners like the other problems.
+func certRefused(v service.DomainView) bool {
+	return v.State == edge.StateCertPending && v.Order.Refused()
+}
+
 // dayCount is a duration as whole days, "6 d"; under a day is "0 d".
 func dayCount(d time.Duration) string {
 	return strconv.Itoa(int(d/(24*time.Hour))) + " d"
@@ -303,6 +321,11 @@ func dayCount(d time.Duration) string {
 func certCellOf(now time.Time, issuerName string, v service.DomainView) domainCertCell {
 	if v.State == edge.StateNotServed {
 		return domainCertCell{Text: "—"}
+	}
+	if v.State == edge.StateCertPending {
+		if cell, ok := orderCellOf(now, issuerName, v.Order); ok {
+			return cell
+		}
 	}
 	cell := certCellFor(now, v.Certificate)
 	cell.Text = withIssuer(cell.Text, issuerName)
@@ -550,7 +573,7 @@ func domainStateDetail(now time.Time, issuerName string, v service.DomainView, b
 	checked := checkedWhen(now, v.CheckedAt)
 	switch {
 	case behindCloudflare(v):
-		return cloudflareDetail(d, issuerName, v, check, checked, banner)
+		return cloudflareDetail(d, now, issuerName, v, check, checked, banner)
 	case v.State == edge.StateDNSElsewhere && banner:
 		seen := seenElsewhere(v.DNS)
 		if alsoHere(v.DNS) {
@@ -569,6 +592,7 @@ func domainStateDetail(now time.Time, issuerName string, v service.DomainView, b
 		}
 		d.Sentence = plainS("Change the record to:")
 		d.Records = &box
+		d.Note = dnsOrderNote(issuerName)
 		d.Facts = []domainFact{
 			{Key: "now", Value: plainS(strings.Join(seen, ", ")), Failed: true},
 			{Key: "last check", Checked: &checked, After: " · " + checksEvery},
@@ -603,6 +627,7 @@ func domainStateDetail(now time.Time, issuerName string, v service.DomainView, b
 			{Key: "should be", Value: plainS(expectedText(v.DNS))},
 			{Key: "last check", Checked: &checked, After: " · " + checksEvery},
 		}
+		d.Note = dnsOrderNote(issuerName)
 		d.Check = &check
 	case edge.StateCertExpiring:
 		d.Sentence = plainS(expiringSentence(now, v.Certificate, v.Uploaded != nil) + " " + expiringExplain(issuerName, v.Uploaded != nil))
@@ -610,15 +635,14 @@ func domainStateDetail(now time.Time, issuerName string, v service.DomainView, b
 		if v.Uploaded != nil {
 			d.Link = &actionLink{Label: "Upload a replacement", Href: "/settings/certificates"}
 		}
-	case edge.StateSelfSigned, edge.StateCertPending:
+	case edge.StateCertPending:
+		return certPendingDetail(d, now, issuerName, v, check, checked, banner)
+	case edge.StateSelfSigned:
 		d.Sentence, d.Quiet = plainS(withIssuer(stateInfo(v.State).Sentence, issuerName)), true
-		if v.State == edge.StateCertPending {
-			// Traefik asks Let's Encrypt for a certificate on the first request it gets for the host.
-			d.Link = &actionLink{Label: "Open it once", Href: "https://" + v.Host + "/", External: true}
-		}
 	case edge.StateDNSNone:
 		d.Sentence = plainS("No DNS record yet. Add this record where you manage DNS:")
 		d.Records = &box
+		d.Note = dnsOrderNote(issuerName)
 		d.Check = &check
 	case edge.StateLive, edge.StateRedirect:
 		router := sentence{mono(v.Router)}
@@ -660,7 +684,7 @@ func domainStateDetail(now time.Time, issuerName string, v service.DomainView, b
 // own (behindCloudflare): what that means, and the two ways to give it one. The issuer's way says
 // what to check, not what is wrong: Caravana can't see Cloudflare's settings. Under a banner the
 // banner says the first part, so the detail starts at the two ways.
-func cloudflareDetail(d domainDetail, issuerName string, v service.DomainView, check domainCheckForm, checked when, banner bool) domainDetail {
+func cloudflareDetail(d domainDetail, now time.Time, issuerName string, v service.DomainView, check domainCheckForm, checked when, banner bool) domainDetail {
 	intro := sentence{plain("Two ways to give it a certificate:")}
 	if !banner {
 		intro = sentence{mono(v.Host), plain(" is behind Cloudflare's proxy and has no certificate of its own yet. Visitors reach "),
@@ -668,6 +692,14 @@ func cloudflareDetail(d domainDetail, issuerName string, v service.DomainView, c
 	}
 	d.Sentence = intro
 	d.Wide = true
+	// What the issuer said, when it said no, or the way to ask it again; both end at Try again.
+	alreadySet := domainFact{Key: "already set", Value: plainS(withIssuer("if both already are, Let's Encrypt's first try may have failed before DNS pointed here, and Traefik doesn't try again on its own: press Try again.", issuerName))}
+	switch {
+	case v.Order.Refused():
+		alreadySet = domainFact{Key: "refused", Value: join(refusalSentence(now, issuerName, v.Order), plainS(" Once both are set, press Try again."))}
+	case v.Order.Ordering():
+		alreadySet = domainFact{Key: "ordering", Value: orderingSentence(now, v.Order)}
+	}
 	d.Facts = []domainFact{
 		// The key names the issuer; the value starts at what to do.
 		{Key: strings.ToLower(withIssuer("Let's Encrypt", issuerName)), Value: sentence{
@@ -679,12 +711,12 @@ func cloudflareDetail(d domainDetail, issuerName string, v service.DomainView, c
 			plain("a Cloudflare origin certificate that covers "), mono(v.Host),
 			plain(" in Settings › Certificates, then set the SSL/TLS mode to Full (strict). It lasts for years, and the proxy stays on."),
 		}},
-		// Until task 42f9's Try again: a first order that failed before DNS pointed here isn't made again.
-		{Key: "already set", Value: plainS(withIssuer("if both already are, Let's Encrypt's first try may have failed before DNS pointed here, and it isn't tried again on its own: remove the domain and add it back.", issuerName))},
+		alreadySet,
 		{Key: "now", Value: plainS(strings.Join(seenElsewhere(v.DNS), ", ") + " · Cloudflare's proxy")},
 		{Key: "last check", Checked: &checked, After: " · " + checksEvery},
 	}
 	d.Check = &check
+	d.Order = orderFormFor(now, v, check)
 	d.Link = &actionLink{Label: "Upload a certificate", Href: "/settings/certificates"}
 	return d
 }
@@ -734,6 +766,11 @@ func bannerOf(now time.Time, issuerName string, v service.DomainView, check doma
 		}
 		b.Line = sentence{mono(v.Host), plain(" points at "), mono(addressesOf(seenElsewhere(v.DNS))), plain(", which isn't this host.")}
 		b.Explain = sentence{plain("Until it changes, caravana can't get a certificate and visitors won't reach "), mono(domainAppText(v)), plain(". Change the record where you manage DNS.")}
+	case certRefused(v):
+		b.Mark = "failed"
+		b.Line = sentence{mono(v.Host), plain(" has no certificate: " + orderIssuer(issuerName) + " refused it at "), clockPart(clockOf(now, v.Order.LastError.At)), plain(".")}
+		b.Explain = refusalAdvice(now, v.Order)
+		b.Order = orderFormFor(now, v, check)
 	case v.State == edge.StateCertExpiring:
 		left := v.Certificate.NotAfter.Sub(now)
 		tail := " and hasn't been renewed."
@@ -760,10 +797,12 @@ func bannerOf(now time.Time, issuerName string, v service.DomainView, check doma
 func domainsCount(rows []service.DomainView) string {
 	needs, pending, fine := 0, 0, 0
 	for _, v := range rows {
-		switch stateInfo(v.State).Mark {
-		case "failed", "warning":
+		switch {
+		case certRefused(v):
 			needs++
-		case "rolling":
+		case stateInfo(v.State).Mark == "failed", stateInfo(v.State).Mark == "warning":
+			needs++
+		case stateInfo(v.State).Mark == "rolling":
 			pending++
 		}
 		if v.State == edge.StateLive || v.State == edge.StateRedirect {
@@ -787,9 +826,9 @@ func domainsCount(rows []service.DomainView) string {
 }
 
 // domainProblem says a row's state needs the owner: it opens by itself.
-func domainProblem(s edge.State) bool {
-	m := stateInfo(s).Mark
-	return m == "failed" || m == "warning"
+func domainProblem(v service.DomainView) bool {
+	m := stateInfo(v.State).Mark
+	return m == "failed" || m == "warning" || certRefused(v)
 }
 
 // domainAnchor is a row's element id.
@@ -915,7 +954,7 @@ func domainViewsOf(now time.Time, issuerName string, list []service.DomainView, 
 		switch {
 		case explicit:
 			row.Open = v.Host == open
-		case !opened && domainProblem(v.State):
+		case !opened && domainProblem(v):
 			row.Open, opened = true, true
 		}
 		b, hasBanner := bannerOf(now, issuerName, v, check)
@@ -1043,6 +1082,13 @@ func (s *server) loadDomains(ctx context.Context, q domainsQuery, empty emptyVie
 		return domainsRegion{}, err
 	}
 	region.Rows, region.Banners, region.More = domainViewsOf(s.now(), issuer, list, apps, box, q.Open, appPage, q.Draft)
+	if !s.svc.OrdersCertificates() {
+		// Without a certificate resolver nothing orders a certificate (the lab, --acme none): no row
+		// may promise one once DNS is right.
+		for i := range region.Rows {
+			region.Rows[i].Detail.Note = nil
+		}
+	}
 	region.Footer = domainsFooter(issuer, list)
 	s.gateDomainRows(ctx, &region)
 	if len(list) == 0 {
@@ -1180,9 +1226,13 @@ func (s *server) checkDomainAgain(w http.ResponseWriter, r *http.Request, sessio
 // may not maintain keeps its state and loses Options, Remove, New password and Check again, and says
 // why where the Options were.
 func (s *server) gateDomainRows(ctx context.Context, region *domainsRegion) {
-	maintains := map[string]bool{}
+	maintains, deploys := map[string]bool{}, map[string]bool{}
 	for i := range region.Rows {
 		row := &region.Rows[i]
+		// Try again orders a certificate: the level that deploys the app (task 42f9).
+		if deploys[row.Host] = s.can(ctx, "deploy", row.AppID); !deploys[row.Host] {
+			row.Detail.Order = nil
+		}
 		ok := s.can(ctx, "maintain", row.AppID)
 		maintains[row.Host] = ok
 		if ok {
@@ -1194,6 +1244,9 @@ func (s *server) gateDomainRows(ctx context.Context, region *domainsRegion) {
 	for i := range region.Banners {
 		if ok, known := maintains[region.Banners[i].Host]; known && !ok {
 			region.Banners[i].NoCheck = true
+		}
+		if ok, known := deploys[region.Banners[i].Host]; known && !ok {
+			region.Banners[i].Order = nil
 		}
 	}
 }

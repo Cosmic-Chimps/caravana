@@ -202,6 +202,7 @@ func runGate(t *testing.T, target gateTarget) {
 		{"domains", false, g.domainsStep},
 		{"dns-records", false, g.dnsRecordsStep},
 		{"certificates", false, g.certificatesStep},
+		{"certificate-order-again", false, g.certificateOrderAgainStep},
 		{"logs", false, g.logsStep},
 		{"requests", false, g.requestsStep},
 		{"monitoring", false, g.monitoringStep},

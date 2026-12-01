@@ -230,7 +230,7 @@ func (s *Service) ReadRequests(ctx context.Context, q RequestQuery) (RequestRead
 	readCtx, cancel := context.WithTimeout(ctx, s.logDeadline)
 	defer cancel()
 
-	res, oldest, err := s.walkProxyOutput(readCtx, copies, walkLimits{budget: requestStreamBudget, from: win.from, upper: win.upper()})
+	res, oldest, err := s.walkProxyOutput(readCtx, copies, logline.Stdout, walkLimits{budget: requestStreamBudget, from: win.from, upper: win.upper()})
 	if err != nil {
 		if ctx.Err() != nil {
 			return RequestRead{}, ctx.Err()
@@ -243,7 +243,9 @@ func (s *Service) ReadRequests(ctx context.Context, q RequestQuery) (RequestRead
 	return finishRequestRead(read, q, win, oldest, res, narrow, owners), nil
 }
 
-// walkProxyOutput reads Traefik's stdout files of the allocations in copies
+// walkProxyOutput reads one stream of Traefik's files, stdout (the access log)
+// or stderr (its own log, where a failed certificate order is), of the
+// allocations in copies
 // (ProxyCopies: the running one first, then the older ones, newest first) with
 // walkLogStream, and answers the lines of all of them, oldest first, and the
 // oldest allocation it read. It goes on to the next allocation only when the
@@ -254,7 +256,7 @@ func (s *Service) ReadRequests(ctx context.Context, q RequestQuery) (RequestRead
 // The first allocation not being there is ErrNoProxy; a later one that Nomad
 // collected since the list ends the walk with the allocation before it. The
 // readCtx ending is stopDeadline with what was gathered.
-func (s *Service) walkProxyOutput(ctx context.Context, copies []deploy.Copy, lim walkLimits) (streamRead, deploy.Copy, error) {
+func (s *Service) walkProxyOutput(ctx context.Context, copies []deploy.Copy, stream logline.Stream, lim walkLimits) (streamRead, deploy.Copy, error) {
 	res := streamRead{reason: stopDeadline}
 	var last deploy.Copy
 	var batches [][]rawLine // newest allocation first
@@ -273,13 +275,13 @@ func (s *Service) walkProxyOutput(ctx context.Context, copies []deploy.Copy, lim
 			}
 			return streamRead{}, deploy.Copy{}, err
 		}
-		var stdout []deploy.LogFile
+		var wanted []deploy.LogFile
 		for _, f := range files {
-			if f.Stream == logline.Stdout {
-				stdout = append(stdout, f)
+			if f.Stream == stream {
+				wanted = append(wanted, f)
 			}
 		}
-		one, err := s.walkLogStream(ctx, c, stdout, walkLimits{budget: lim.budget - res.read, from: lim.from, upper: lim.upper})
+		one, err := s.walkLogStream(ctx, c, wanted, walkLimits{budget: lim.budget - res.read, from: lim.from, upper: lim.upper})
 		if err != nil {
 			return streamRead{}, deploy.Copy{}, err
 		}

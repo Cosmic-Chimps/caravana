@@ -62,7 +62,7 @@ func problemEvent(it AttentionItem, base string, at time.Time) notify.Event {
 		Project: it.Project, Environment: it.Environment, AppName: it.AppName,
 		Detail: limitDetail(it.Detail), URL: consoleLink(base, problemPath(it.Kind, it.AppID, problemSubject(it))), At: at,
 		Schedule: it.Schedule, ExitCode: it.ExitCode,
-		Domain: it.Domain, AddressSeen: it.AddressSeen, ExpiresAt: it.ExpiresAt, Server: it.Server, Destination: it.Destination,
+		Domain: it.Domain, AddressSeen: it.AddressSeen, ExpiresAt: it.ExpiresAt, ACMEProblem: it.ACME.Type, RetryAfter: retryAfterOf(it), Server: it.Server, Destination: it.Destination,
 	}
 	if it.Kind == AttentionDiskNearlyFull {
 		ev.Mount, ev.Holds, ev.UsedPercent, ev.FreeBytes, ev.Level =
@@ -118,6 +118,9 @@ func problemEvent(it AttentionItem, base string, at time.Time) notify.Event {
 		if it.Proxy == edge.ProxyCloudflare {
 			ev.Title = fmt.Sprintf("%s: %s has no certificate behind Cloudflare's proxy", it.AppID, it.Domain)
 		}
+		ev.Text, ev.Detail = it.Detail, "" // the sentence is the whole fact
+	case AttentionDomainCertRefused:
+		ev.Title = fmt.Sprintf("%s: %s has no certificate", it.AppID, it.Domain)
 		ev.Text, ev.Detail = it.Detail, "" // the sentence is the whole fact
 	case AttentionDomainCertExpiring:
 		ev.Title = fmt.Sprintf("%s: the certificate for %s is expiring", it.AppID, it.Domain)
@@ -327,7 +330,7 @@ func problemPath(kind AttentionKind, appID, subject string) string {
 		return "/settings/certificates"
 	case AttentionSelfBackupNoKey, AttentionSelfBackupFailed, AttentionSelfBackupOld:
 		return "/ops/self-backup"
-	case AttentionDomainDNSElsewhere, AttentionDomainCertExpiring:
+	case AttentionDomainDNSElsewhere, AttentionDomainCertExpiring, AttentionDomainCertRefused:
 		return "/domains?open=" + url.QueryEscape(subject) + "#domain-" + subject
 	}
 	return "/apps/" + url.PathEscape(appID)
@@ -819,4 +822,13 @@ func (s *Service) projectDisplay(ctx context.Context) func(string) string {
 		}
 		return id
 	}
+}
+
+// retryAfterOf is when a rate limit of a refused certificate ends, for the notification; nil for
+// any other item or error.
+func retryAfterOf(it AttentionItem) *time.Time {
+	if it.Kind != AttentionDomainCertRefused || it.ACME.RetryAfter.IsZero() {
+		return nil
+	}
+	return new(it.ACME.RetryAfter.UTC())
 }

@@ -27,10 +27,42 @@ type DomainCheckRecord struct {
 	// none was presented. It tells an uploaded certificate from an ACME one (feature 034).
 	CertFingerprint string
 	CheckedAt       time.Time
+	// DNSHereSince is when the host's DNS began to point here, as the checks saw it
+	// (edge.DNS.PointsHere); nil while it doesn't. UpsertDomainCheck writes it.
+	DNSHereSince *time.Time
+	// ACMEError is the newest failed order read from Traefik's log; nil when none.
+	// OrderedAt and OrderedBy say when a new order was last asked for and by whom
+	// ("owner" or "caravana"). SetDomainACMEError and SetDomainOrdered write
+	// these three; UpsertDomainCheck leaves them as they are.
+	ACMEError *ACMEError
+	OrderedAt *time.Time
+	OrderedBy string
+}
+
+// Who asked for a certificate order: DomainCheckRecord.OrderedBy.
+const (
+	OrderedByOwner    = "owner"
+	OrderedByCaravana = "caravana"
+)
+
+// ACMEError is what is kept of a failed order: a problem type, its status, the
+// address a connection problem named and the times, never the CA's text.
+type ACMEError struct {
+	Type       string // "connection", "rateLimited"; "" when the log had none
+	Status     int    // 0 when none
+	Address    string // "" when none
+	RetryAfter *time.Time
+	At         time.Time // the log line's time
 }
 
 const domainCheckColumns = `host, app_id, service, state, dns_status, dns_seen, dns_expected,
-	cert_status, cert_issuer, cert_not_after, cert_fingerprint, checked_at`
+	cert_status, cert_issuer, cert_not_after, cert_fingerprint, checked_at, dns_here_since,
+	acme_error_type, acme_error_status, acme_error_address, acme_error_retry_after, acme_error_at,
+	ordered_at, ordered_by`
+
+// upsertColumns are the columns UpsertDomainCheck writes: the ACME ones aren't there.
+const upsertColumns = `host, app_id, service, state, dns_status, dns_seen, dns_expected,
+	cert_status, cert_issuer, cert_not_after, cert_fingerprint, checked_at, dns_here_since`
 
 // UpsertDomainCheck saves the check of a host, replacing the one there is.
 func (s *Store) UpsertDomainCheck(ctx context.Context, r DomainCheckRecord) error {
@@ -43,15 +75,17 @@ func (s *Store) UpsertDomainCheck(ctx context.Context, r DomainCheckRecord) erro
 		return fmt.Errorf("save check of %q: %w", r.Host, err)
 	}
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO domain_checks (`+domainCheckColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO domain_checks (`+upsertColumns+`)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (host) DO UPDATE SET app_id = excluded.app_id, service = excluded.service,
 			state = excluded.state, dns_status = excluded.dns_status, dns_seen = excluded.dns_seen,
 			dns_expected = excluded.dns_expected, cert_status = excluded.cert_status,
 			cert_issuer = excluded.cert_issuer, cert_not_after = excluded.cert_not_after,
-			cert_fingerprint = excluded.cert_fingerprint, checked_at = excluded.checked_at`,
+			cert_fingerprint = excluded.cert_fingerprint, checked_at = excluded.checked_at,
+			dns_here_since = excluded.dns_here_since`,
 		r.Host, r.AppID, r.Service, r.State, r.DNSStatus, string(seen), string(expected),
-		r.CertStatus, r.CertIssuer, optionalTime(r.CertNotAfter), r.CertFingerprint, formatTime(r.CheckedAt))
+		r.CertStatus, r.CertIssuer, optionalTime(r.CertNotAfter), r.CertFingerprint, formatTime(r.CheckedAt),
+		optionalTime(r.DNSHereSince))
 	if err != nil {
 		return fmt.Errorf("save check of %q: %w", r.Host, err)
 	}
@@ -111,9 +145,11 @@ func (s *Store) DeleteDomainChecks(ctx context.Context, appID string) error {
 func scanDomainCheck(row scanner) (DomainCheckRecord, error) {
 	var r DomainCheckRecord
 	var seen, expected, checked string
-	var notAfter sql.NullString
+	var notAfter, hereSince, errType, errAddr, errRetry, errAt, orderedAt, orderedBy sql.NullString
+	var errStatus sql.NullInt64
 	err := row.Scan(&r.Host, &r.AppID, &r.Service, &r.State, &r.DNSStatus, &seen, &expected,
-		&r.CertStatus, &r.CertIssuer, &notAfter, &r.CertFingerprint, &checked)
+		&r.CertStatus, &r.CertIssuer, &notAfter, &r.CertFingerprint, &checked, &hereSince,
+		&errType, &errStatus, &errAddr, &errRetry, &errAt, &orderedAt, &orderedBy)
 	if err != nil {
 		return DomainCheckRecord{}, err
 	}
@@ -129,7 +165,79 @@ func scanDomainCheck(row scanner) (DomainCheckRecord, error) {
 	if r.CheckedAt, err = parseTime(checked); err != nil {
 		return DomainCheckRecord{}, err
 	}
+	if r.DNSHereSince, err = parseOptionalTime(hereSince); err != nil {
+		return DomainCheckRecord{}, err
+	}
+	if errAt.Valid {
+		e := &ACMEError{Type: errType.String, Status: int(errStatus.Int64), Address: errAddr.String}
+		if e.At, err = parseTime(errAt.String); err != nil {
+			return DomainCheckRecord{}, err
+		}
+		if e.RetryAfter, err = parseOptionalTime(errRetry); err != nil {
+			return DomainCheckRecord{}, err
+		}
+		r.ACMEError = e
+	}
+	if r.OrderedAt, err = parseOptionalTime(orderedAt); err != nil {
+		return DomainCheckRecord{}, err
+	}
+	r.OrderedBy = orderedBy.String
 	return r, nil
+}
+
+// SetDomainACMEError stores the newest failed order read for host, or clears
+// it with nil. A host with no check row is left alone (the next pass makes one).
+func (s *Store) SetDomainACMEError(ctx context.Context, host string, e *ACMEError) error {
+	var typ, addr, retry, at any
+	var status any
+	if e != nil {
+		typ, addr, at = e.Type, e.Address, formatTime(e.At)
+		status = e.Status
+		if e.RetryAfter != nil {
+			retry = formatTime(*e.RetryAfter)
+		}
+	}
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE domain_checks SET acme_error_type = ?, acme_error_status = ?, acme_error_address = ?,
+			acme_error_retry_after = ?, acme_error_at = ? WHERE host = ?`,
+		typ, status, addr, retry, at, host)
+	if err != nil {
+		return fmt.Errorf("save ACME error of %q: %w", host, err)
+	}
+	return nil
+}
+
+// SetDomainOrdered says a new order was asked for the hosts at at, by "owner"
+// or "caravana".
+func (s *Store) SetDomainOrdered(ctx context.Context, hosts []string, at time.Time, by string) error {
+	if by != "owner" && by != "caravana" {
+		return fmt.Errorf("order of %v: by %q must be owner or caravana", hosts, by)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("save order: %w", err)
+	}
+	defer tx.Rollback()
+	for _, h := range hosts {
+		if _, err := tx.ExecContext(ctx, "UPDATE domain_checks SET ordered_at = ?, ordered_by = ? WHERE host = ?",
+			formatTime(at), by, h); err != nil {
+			return fmt.Errorf("save order of %q: %w", h, err)
+		}
+	}
+	return tx.Commit()
+}
+
+// ClearDomainOrder forgets a host's failed order and its order: the certificate
+// came, so neither matters anymore.
+func (s *Store) ClearDomainOrder(ctx context.Context, host string) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE domain_checks SET acme_error_type = NULL, acme_error_status = NULL, acme_error_address = NULL,
+			acme_error_retry_after = NULL, acme_error_at = NULL, ordered_at = NULL, ordered_by = NULL
+		WHERE host = ?`, host)
+	if err != nil {
+		return fmt.Errorf("clear order of %q: %w", host, err)
+	}
+	return nil
 }
 
 // nonNil makes a nil list store as [] and not as null.

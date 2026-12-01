@@ -26,6 +26,13 @@ const (
 	codeDomainNotFound = "domain_not_found"
 	codeDomainTaken    = "domain_taken"
 	codeNotTeamOnly    = "not_team_only"
+
+	// Try again (task 42f9): a certificate order the host can't be given.
+	codeNoCertificateIssuer   = "no_certificate_issuer"
+	codeDomainNotServed       = "domain_not_served"
+	codeCertificatePresent    = "certificate_present"
+	codeDomainDNSNotHere      = "domain_dns_not_here"
+	codeCertificateRateLimits = "certificate_rate_limited"
 )
 
 // domainError maps the domain errors to their codes; mapError calls it.
@@ -38,6 +45,16 @@ func domainError(err error) *Error {
 		return &Error{Status: http.StatusNotFound, Code: codeDomainNotFound, Message: err.Error()}
 	case errors.Is(err, service.ErrNotTeamOnly):
 		return &Error{Status: http.StatusConflict, Code: codeNotTeamOnly, Message: err.Error()}
+	case errors.Is(err, service.ErrNoCertificateIssuer):
+		return &Error{Status: http.StatusConflict, Code: codeNoCertificateIssuer, Message: err.Error()}
+	case errors.Is(err, service.ErrDomainNotServed):
+		return &Error{Status: http.StatusConflict, Code: codeDomainNotServed, Message: err.Error()}
+	case errors.Is(err, service.ErrCertificatePresent):
+		return &Error{Status: http.StatusConflict, Code: codeCertificatePresent, Message: err.Error()}
+	case errors.Is(err, service.ErrDNSNotHere):
+		return &Error{Status: http.StatusConflict, Code: codeDomainDNSNotHere, Message: err.Error()}
+	case errors.Is(err, service.ErrCertificateRateLimited):
+		return &Error{Status: http.StatusConflict, Code: codeCertificateRateLimits, Message: err.Error()}
 	}
 	return nil
 }
@@ -60,6 +77,23 @@ type certificateJSON struct {
 	// certificate the host presents, null for any other (feature 034).
 	Fingerprint string               `json:"fingerprint"`
 	Uploaded    *service.UploadedRef `json:"uploaded"`
+	// LastError is why the last certificate order failed, read from Traefik's log, null when none
+	// is known or the host has a certificate; OrderedAt and OrderedBy say when a new order was last
+	// asked for and by whom ("owner" or "caravana"), null for none (task 42f9).
+	LastError *certificateErrorJSON `json:"lastError"`
+	OrderedAt *time.Time            `json:"orderedAt"`
+	OrderedBy *string               `json:"orderedBy"`
+}
+
+// certificateErrorJSON is the last failed order (schema DomainCertificateError). Message is the
+// issuer's refusal in Caravana's words; nothing the CA wrote is in it.
+type certificateErrorJSON struct {
+	Type       string     `json:"type"`
+	Status     *int       `json:"status"`
+	Message    string     `json:"message"`
+	Address    *string    `json:"address"`
+	RetryAfter *time.Time `json:"retryAfter"`
+	At         time.Time  `json:"at"`
 }
 
 // domainJSON is one domain (schema Domain).
@@ -97,8 +131,24 @@ func addrList(in []netip.Addr) []string {
 	return out
 }
 
-func toCertificateJSON(c edge.Certificate, uploaded *service.UploadedRef) certificateJSON {
-	j := certificateJSON{Status: c.Status, Issuer: c.Issuer, Fingerprint: c.Fingerprint, Uploaded: uploaded}
+func toCertificateJSON(c edge.Certificate, uploaded *service.UploadedRef, order service.DomainOrder, issuer string) certificateJSON {
+	j := certificateJSON{Status: c.Status, Issuer: c.Issuer, Fingerprint: c.Fingerprint, Uploaded: uploaded, OrderedAt: order.OrderedAt}
+	if order.OrderedBy != "" {
+		j.OrderedBy = &order.OrderedBy
+	}
+	if e := order.LastError; e != nil {
+		je := &certificateErrorJSON{Type: e.Type, Message: order.Refusal(issuer), At: e.At.UTC()}
+		if e.Status != 0 {
+			je.Status = &e.Status
+		}
+		if e.Address != "" {
+			je.Address = &e.Address
+		}
+		if until := order.LimitedUntil(); !until.IsZero() {
+			je.RetryAfter = new(until.UTC())
+		}
+		j.LastError = je
+	}
 	if !c.NotAfter.IsZero() {
 		j.NotAfter = new(c.NotAfter.UTC())
 	}
@@ -108,12 +158,12 @@ func toCertificateJSON(c edge.Certificate, uploaded *service.UploadedRef) certif
 	return j
 }
 
-func toDomainJSON(v service.DomainView) domainJSON {
+func toDomainJSON(v service.DomainView, issuer string) domainJSON {
 	return domainJSON{
 		Host: v.Host, App: v.App, Project: v.Project, Environment: v.Environment, AppName: v.AppName,
 		Service: v.Service, Port: v.Port, Path: v.Path, WWWRedirect: v.WWWRedirect, TeamOnly: v.TeamOnly,
 		Router: v.Router, RedirectOf: v.RedirectOf, State: string(v.State),
-		DNS: toDNSJSON(v.DNS), Certificate: toCertificateJSON(v.Certificate, v.Uploaded), CheckedAt: v.CheckedAt,
+		DNS: toDNSJSON(v.DNS), Certificate: toCertificateJSON(v.Certificate, v.Uploaded, v.Order, issuer), CheckedAt: v.CheckedAt,
 		Record: toManagedRecordJSON(v.Record),
 	}
 }
@@ -142,11 +192,12 @@ func (s *server) listDomains(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	issuer := s.issuerName(r)
 	out := struct {
 		Domains []domainJSON `json:"domains"`
 	}{Domains: make([]domainJSON, 0, len(views))}
 	for _, v := range views {
-		out.Domains = append(out.Domains, toDomainJSON(v))
+		out.Domains = append(out.Domains, toDomainJSON(v, issuer))
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
@@ -159,7 +210,29 @@ func (s *server) getDomain(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, toDomainJSON(v))
+	writeJSON(w, http.StatusOK, toDomainJSON(v, s.issuerName(r)))
+	return nil
+}
+
+// issuerName is the certificate issuer's name for the sentences of a domain's last error; "" when
+// the installation doesn't say (the sentence then says "The certificate authority").
+func (s *server) issuerName(r *http.Request) string {
+	name, _ := s.svc.IssuerName(r.Context())
+	return name
+}
+
+// orderCertificate answers POST /v1/domains/{host}/certificate/order: Try again. It makes Traefik
+// order the host's certificate again and answers 202 with the domain as it is then (the order is
+// made in the background by Traefik: the row's certificate changes when it succeeds). A host with
+// no such domain is 404; a certificate that is already there, DNS not pointing here, a limit of the
+// issuer, an app not served or an installation with no issuer is 409 with its own code.
+func (s *server) orderCertificate(w http.ResponseWriter, r *http.Request) error {
+	v, err := s.svc.OrderCertificate(r.Context(), r.PathValue("host"))
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusAccepted, toDomainJSON(v, s.issuerName(r)))
 	return nil
 }
 
@@ -206,7 +279,7 @@ func (s *server) checkDomain(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out := domainCheckJSON{Host: c.Host, Record: make([]dnsRecordJSON, 0, len(c.Records)),
-		DNS: toDNSJSON(c.DNS), Certificate: toCertificateJSON(c.Certificate, c.Uploaded), CheckedAt: c.CheckedAt, ManagedZone: c.ManagedZone}
+		DNS: toDNSJSON(c.DNS), Certificate: toCertificateJSON(c.Certificate, c.Uploaded, c.Order, s.issuerName(r)), CheckedAt: c.CheckedAt, ManagedZone: c.ManagedZone}
 	for _, rec := range c.Records {
 		out.Record = append(out.Record, dnsRecordJSON(rec))
 	}

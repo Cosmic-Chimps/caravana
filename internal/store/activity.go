@@ -47,7 +47,7 @@ var ServerProblemKinds = []string{
 // kind: nothing else says that the trouble is over.
 var OpenedProblemKinds = []string{
 	"disk_nearly_full", "server_cpu_high", "server_memory_high", "unhealthy", "restarting", "out_of_memory",
-	"domain_dns_elsewhere", "domain_cert_expiring",
+	"domain_dns_elsewhere", "domain_cert_expiring", "domain_cert_refused",
 	"os_reboot_required", "os_security_updates", "no_backup_destination",
 	"server_down", "server_certificate_expiring",
 	"scale_at_max",
