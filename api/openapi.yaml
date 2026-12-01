@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.76.0
+  version: 0.77.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -5490,6 +5490,210 @@ paths:
           $ref: "#/components/responses/BodyTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /v1/apps/{id}/image-updates:
+    parameters:
+      - $ref: "#/components/parameters/AppID"
+    get:
+      operationId: getImageUpdates
+      summary: Read the newer images found for an app's services, and its settings for updating them.
+      description: |
+        One entry per service of the app's live deployment (its newest healthy one). `update` is the
+        newer image Caravana found for the service (feature 066) and judged by the two stored scans:
+        `kind` says what moved (`tag`: the tag the service names points at a new image; `patch` or
+        `minor`: a newer version tag exists in the line the app's settings ask for), `ref` is the image
+        to write in the app, `image` is the candidate pinned by digest (what was scanned and what
+        `updateImages` deploys), `current` the pinned image it replaces. `verdict` is what the candidate
+        does to the live image's fixable critical and high findings once both have a stored scan
+        (`scanned`): `fixes` it removes, `remains` it still has, `adds` it brings, `better` (it fixes
+        something and adds no critical one) and `kevFixed`, how many fixed findings are known to be
+        exploited. `scan` is the candidate's scan (`none`, `queued`, `running`, `ok`, `failed`,
+        `skipped`, with `reason` for the last two). `failed` is true when an update to this very image
+        failed before, so it is never applied on its own. A service whose image is the owner's own
+        build has no `update` but `rebuild`: `git` (built from a Git repository on this host; Build
+        again takes the newest base) or `ci` (built by the owner's CI), with `rebuildFrom` (the
+        repository) and, for `git`, `rebuildBranch`. While the image scanner isn't installed the answer
+        is 200 with `installed: false`, the settings and no services. 404 for an app that doesn't exist.
+      tags: [scans]
+      responses:
+        "200":
+          description: The app's settings and candidates.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageUpdates"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    post:
+      operationId: updateImages
+      summary: Deploy the newer image of some services, or of every service that has a better one.
+      description: |
+        Deploys the candidate of each service named in `services` (every service whose candidate is
+        `better` when the body is left out or `services` is empty): the digest that was scanned, not
+        what the tag points at now. A candidate of a newer version writes its tag in the service's
+        image (in the kept Compose file too); a candidate of a moved tag leaves the image as it is.
+        Every other service stays on the digest it runs, so only the updated services' copies are
+        replaced. It is a normal health-checked deployment: it answers 202 with the deployment and its
+        `Location`, `trigger` is `manual` and `imageUpdate` says what moved. `If-Match` with the
+        `revision` from `getApp` saves only if the stored app still has it, else `412 app_changed`.
+        A deploy token for the app may call it, since it changes nothing but images.
+
+        409 `no_image_update`: the app's newest deployment isn't the one running, or no service has a
+        newer image that fixes anything; with `services` the `field` is `services[i]` of the service
+        at fault, and so it is when the kept Compose file can't take the new image. 409 `app_stopped`
+        and `app_not_defined` as for `deployApp`. The deploy's own codes otherwise.
+      tags: [deployments]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/OriginCommit"
+        - $ref: "#/components/parameters/OriginRef"
+        - $ref: "#/components/parameters/OriginActor"
+        - $ref: "#/components/parameters/OriginRun"
+        - $ref: "#/components/parameters/OriginRepository"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateImagesRequest"
+      responses:
+        "202":
+          description: Nomad accepted the job and the rollout continues in the background.
+          headers:
+            Location:
+              $ref: "#/components/headers/DeploymentLocation"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Deployment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ImageUpdateConflict"
+        "412":
+          $ref: "#/components/responses/AppChanged"
+        "413":
+          $ref: "#/components/responses/BodyTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ImageNotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+
+  /v1/apps/{id}/image-updates/settings:
+    parameters:
+      - $ref: "#/components/parameters/AppID"
+    put:
+      operationId: putImageUpdateSettings
+      summary: Change how an app's images are kept current.
+      description: |
+        Replaces the app's settings; the answer is the settings as saved. `auto` is `off`, `tag`
+        (Caravana updates a service when the tag it names moves, in `hour` UTC) or `patch` (also when
+        a newer patch version exists, for the services `versions` names); it never updates across a
+        minor or major version on its own, only an image that fixes something and adds no critical
+        finding, and never one whose update failed. `hour` is 0 to 23 (UTC) or null for any hour.
+        `versions` says per service how far to look for a newer version tag, `patch` or `minor`; it
+        names a service of the app whose image has a version tag (like `1.4.2`) and no digest. A bad
+        value is 400 `invalid_field` naming it: `auto`, `hour` or `versions.<service>`. Needs
+        maintain on the app.
+      tags: [scans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImageUpdateSettingsRequest"
+      responses:
+        "200":
+          description: The settings as saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageUpdateSettings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/BodyTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /v1/apps/{id}/image-updates/check:
+    parameters:
+      - $ref: "#/components/parameters/AppID"
+    post:
+      operationId: checkAppImageUpdates
+      summary: Look now for a newer image for each service of an app.
+      description: |
+        Answers 202 at once; the check runs in the background (at most ten minutes): it asks each
+        service's registry for a moved tag and, for the services `versions` asks, for newer version
+        tags, stores the candidates and queues a scan of each. `getImageUpdates` shows them as they
+        arrive. A check already running makes this one a no-op. 409 `scanner_not_installed` while the
+        image scanner isn't installed, 404 for an app that doesn't exist. Needs deploy on the app.
+      tags: [scans]
+      responses:
+        "202":
+          description: The check was accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageUpdateChecking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ScanConflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /v1/image-updates/check:
+    post:
+      operationId: checkImageUpdates
+      summary: Look now for a newer image for every app's services.
+      description: |
+        The same as `checkAppImageUpdates` for every app: 202 at once, the check in the background.
+        Admins only.
+      tags: [scans]
+      responses:
+        "202":
+          description: The check was accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageUpdateChecking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "409":
+          $ref: "#/components/responses/ScanConflict"
         "500":
           $ref: "#/components/responses/Internal"
 
@@ -11836,7 +12040,7 @@ components:
           description: The digest scanned; empty for the install's database run.
         trigger:
           type: string
-          enum: [install, deploy, daily, owner, gate]
+          enum: [install, deploy, daily, owner, gate, candidate]
         source:
           type: string
           enum: [registry, sbom, database]
@@ -11895,6 +12099,21 @@ components:
             ("Caddy for static sites"). The owner can't change such an image, so every fixable finding's
             `remediation` is "A Caravana update brings the fix." and an update of Caravana moves the service
             onto the fixed image. Absent for an image of the owner's.
+        update:
+          $ref: "#/components/schemas/ImageUpdate"
+          description: |
+            The newer image found for the service (feature 066), as `getImageUpdates` has it. Absent when
+            there is none, and on a deployment that isn't the live one.
+        rebuild:
+          type: string
+          enum: [git, ci]
+          description: The service's image is the owner's own build (`git` or `ci`); only a rebuild brings a newer base. Absent otherwise.
+        rebuildFrom:
+          type: string
+          description: The repository, with `rebuild`.
+        rebuildBranch:
+          type: string
+          description: The branch, with `rebuild` `git`.
 
     AppScan:
       type: object
@@ -11905,10 +12124,223 @@ components:
         installed:
           type: boolean
           description: The image scanner is installed. When it isn't, `services` is empty.
+        settings:
+          $ref: "#/components/schemas/ImageUpdateSettings"
+          description: The app's settings for keeping its images current (feature 066). Present while the image scanner is installed.
         services:
           type: array
           items:
             $ref: "#/components/schemas/ServiceScan"
+
+    ImageUpdateSettings:
+      type: object
+      additionalProperties: false
+      required: [auto, hour, versions]
+      description: How an app's images are kept current.
+      properties:
+        auto:
+          type: string
+          enum: [off, tag, patch]
+        hour:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 23
+          description: The UTC hour automatic updates run in; null for any hour.
+        versions:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [patch, minor]
+          description: Per service, how far to look for a newer version tag. A service not listed gets no version candidates.
+
+    ImageUpdateSettingsRequest:
+      type: object
+      additionalProperties: false
+      required: [auto]
+      properties:
+        auto:
+          type: string
+          enum: [off, tag, patch]
+        hour:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 23
+        versions:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [patch, minor]
+
+    ImageUpdateCounts:
+      type: object
+      additionalProperties: false
+      required: [critical, high]
+      properties:
+        critical: {type: integer, minimum: 0}
+        high: {type: integer, minimum: 0}
+
+    ImageUpdateVerdict:
+      type: object
+      additionalProperties: false
+      required: [scanned, fixes, remains, adds, better, kevFixed]
+      description: |
+        What a candidate image does to the live image's critical and high findings. All zero, with
+        `scanned` false, until both images have a stored scan.
+      properties:
+        scanned: {type: boolean}
+        fixes:
+          $ref: "#/components/schemas/ImageUpdateCounts"
+        remains:
+          $ref: "#/components/schemas/ImageUpdateCounts"
+        adds:
+          $ref: "#/components/schemas/ImageUpdateCounts"
+        better:
+          type: boolean
+          description: "Updating is worth it: it fixes something and adds no critical finding."
+        kevFixed:
+          type: integer
+          minimum: 0
+          description: How many of the fixed findings are known to be exploited.
+
+    ImageUpdate:
+      type: object
+      additionalProperties: false
+      required: [kind, ref, image, current, foundAt, scan, verdict, failed]
+      description: The newer image found for a service.
+      properties:
+        kind:
+          type: string
+          enum: [tag, patch, minor]
+          description: "`tag`: the tag the service names points at a new image. `patch` or `minor`: a newer version tag exists."
+        ref:
+          type: string
+          description: The image to write in the app (the stored one for a moved tag, else with the newer version's tag).
+        image:
+          type: string
+          description: The candidate pinned by digest (`repo@sha256:...`); what was scanned and what an update deploys.
+        current:
+          type: string
+          description: The pinned image the service runs now.
+        foundAt: {type: string, format: date-time}
+        scan:
+          type: string
+          enum: [none, queued, running, ok, failed, skipped]
+          description: The candidate's scan.
+        reason:
+          type: string
+          description: For a `failed` or `skipped` scan, Caravana's sentence.
+        verdict:
+          $ref: "#/components/schemas/ImageUpdateVerdict"
+        failedImage:
+          type: string
+          description: The newest candidate an update to which failed; absent when none did.
+        failedAt: {type: string, format: date-time}
+        failed:
+          type: boolean
+          description: An update to this very `image` failed before, so Caravana never applies it on its own.
+
+    ImageUpdateService:
+      type: object
+      additionalProperties: false
+      required: [service, image]
+      properties:
+        service: {type: string}
+        image:
+          type: string
+          description: The digest the service runs.
+        update:
+          $ref: "#/components/schemas/ImageUpdate"
+        rebuild:
+          type: string
+          enum: [git, ci]
+          description: |
+            The service's image is the owner's own build, so only a rebuild brings a newer base:
+            `git` (built from a Git repository on this host) or `ci` (built by the owner's CI).
+        rebuildFrom:
+          type: string
+          description: The repository, with `rebuild`.
+        rebuildBranch:
+          type: string
+          description: The branch, with `rebuild` `git`.
+
+    ImageUpdates:
+      type: object
+      additionalProperties: false
+      required: [app, installed, settings, services]
+      properties:
+        app: {type: string}
+        installed:
+          type: boolean
+          description: The image scanner is installed. When it isn't, `services` is empty.
+        settings:
+          $ref: "#/components/schemas/ImageUpdateSettings"
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImageUpdateService"
+
+    ImageUpdateChecking:
+      type: object
+      additionalProperties: false
+      required: [checking]
+      properties:
+        checking: {type: boolean, const: true}
+
+    UpdateImagesRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        services:
+          type: array
+          items: {type: string}
+          description: The services to update. Left out or empty, every service whose candidate is `better`.
+
+    AttentionUpdate:
+      type: object
+      additionalProperties: false
+      required: [ref, kind, fixesCritical, fixesHigh]
+      description: The newer image that fixes an `image_vulnerable` item.
+      properties:
+        ref:
+          type: string
+          description: The image to write in the app.
+        kind:
+          type: string
+          enum: [tag, patch, minor]
+        fixesCritical: {type: integer, minimum: 0}
+        fixesHigh: {type: integer, minimum: 0}
+
+    DeploymentImageUpdate:
+      type: object
+      additionalProperties: false
+      required: [services]
+      description: What a deployment that updated images moved.
+      properties:
+        services:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [service, from, to, ref, kind, fixesCritical, fixesHigh]
+            properties:
+              service: {type: string}
+              from:
+                type: string
+                description: The pinned image before.
+              to:
+                type: string
+                description: The pinned image after.
+              ref:
+                type: string
+                description: The image written in the app.
+              kind:
+                type: string
+                enum: [tag, patch, minor]
+              fixesCritical:
+                type: integer
+                minimum: 0
+                description: The fixable critical findings of `from` that `to` doesn't have, as the scans judged when the update was made.
+              fixesHigh: {type: integer, minimum: 0}
 
     ScanUse:
       type: object
@@ -15616,6 +16048,12 @@ components:
           type: integer
           minimum: 1
           description: For `caravana_image_vulnerable`, how many running apps' live deployments use the image.
+        update:
+          $ref: "#/components/schemas/AttentionUpdate"
+          description: |
+            For `image_vulnerable` (feature 066), the newer image that fixes it: its scans say it fixes
+            fixable critical or high findings and adds no critical one. Absent when the service has no such
+            update, and then the item is there for a known-exploited finding or one that only a rebuild fixes.
         scheduleId:
           type: string
           description: The schedule's ID (`getSchedule`), for the schedule kinds.
@@ -16022,9 +16460,11 @@ components:
         appName: {$ref: "#/components/schemas/PlaceAppName"}
         trigger:
           type: string
-          enum: [manual, webhook, console, restore, update]
+          enum: [manual, webhook, console, restore, update, autoupdate]
           description: |
-            What started it. `restore` is the redeploy Caravana makes of each app after it was
+            What started it. `autoupdate` is the deploy Caravana makes of newer images by itself when the
+            app's `auto` setting says so (feature 066); `imageUpdate` says what moved. An update the owner
+            asks for (`updateImages`) is `manual`. `restore` is the redeploy Caravana makes of each app after it was
             restored from its own backup (feature 063). `update` is the redeploy Caravana makes of a
             static site after an update of Caravana moved the image it serves sites with (feature 065):
             the files, domains and settings are the owner's, only the server under them moves, and the
@@ -16088,6 +16528,8 @@ components:
             made (`deployApp`, `deployCompose`, `promoteApp`, `redeployDeployment`). Absent for
             a deploy made from the console, by the webhook, and for deployments recorded before
             version 0.23.0.
+        imageUpdate:
+          $ref: "#/components/schemas/DeploymentImageUpdate"
         secretsRefreshed:
           type: boolean
           description: |
@@ -16401,7 +16843,7 @@ components:
                 `output_not_kept`, `builtin_schedule`, `schedule_exists`, `run_going`, `run_not_running`, `log_rotated`, `download_busy`,
                 `passkey_not_found`, `last_passkey`, `no_passkey`, `port_taken`, `no_public_network`,
                 `placement_impossible`, `server_moving`, `server_not_ready`, `no_other_server`,
-                `image_vulnerable`, `scanner_not_installed`, `addon_busy`, `addon_not_found`,
+                `image_vulnerable`, `scanner_not_installed`, `addon_busy`, `addon_not_found`, `no_image_update`,
                 `dns_record_exists`, `dns_address_unknown`, `dns_provider_refused`, `dns_provider_unavailable`,
                 `dns_zone_not_found`, `preview_limit`, `previews_open`, `not_a_preview`, `preview_password`,
                 `git_access_missing`, `git_host_key_unknown`, `build_registry_missing`, `build_not_found`,
@@ -16731,6 +17173,16 @@ components:
         `scanner_not_installed`: the image scanner isn't installed (the settings call names
         `refuseFixableCritical`). `no_live_deployment`: the app has no healthy deployment to scan.
         Nothing was queued or saved.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ImageUpdateConflict:
+      description: |
+        `no_image_update`: the app's newest deployment isn't the one running, or the service (the
+        `field`, `services[i]`) has no newer image that fixes anything, or the Compose file the app
+        keeps can't take the new image. `app_stopped`: the app is stopped. `app_not_defined`: the app
+        has no definition yet. Nothing was deployed.
       content:
         application/json:
           schema:

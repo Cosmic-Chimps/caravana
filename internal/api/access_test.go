@@ -57,6 +57,7 @@ var walkClasses = map[string][]string{
 		"POST /v1/projects", "DELETE /v1/projects/{project}", "GET /v1/host", "GET /v1/activity",
 		"GET /v1/addons", "PUT /v1/addons/{name}", "DELETE /v1/addons/{name}",
 		"GET /v1/scans", "POST /v1/scans", "GET /v1/scans/runs", "GET /v1/scans/settings", "PUT /v1/scans/settings",
+		"POST /v1/image-updates/check",
 		"GET /v1/updates", "PUT /v1/updates/settings", "POST /v1/updates/check", "POST /v1/updates/runs", "GET /v1/updates/runs",
 		"GET /v1/console-address", "POST /v1/console-address/changes", "GET /v1/console-address/changes/{id}",
 		"DELETE /v1/console-address/changes/{id}", "POST /v1/console-address/changes/{id}/switch",
@@ -89,12 +90,14 @@ var walkClasses = map[string][]string{
 		"GET /v1/apps/{id}/deployments/{deploymentId}", "GET /v1/apps/{id}/deployments/{deploymentId}/compose",
 		"GET /v1/apps/{id}/deployments/{deploymentId}/jobspec", "GET /v1/apps/{id}/deployments/{deploymentId}/build",
 		"GET /v1/apps/{id}/deployments/{deploymentId}/scan", "GET /v1/apps/{id}/jobspec", "GET /v1/apps/{id}/scan",
+		"GET /v1/apps/{id}/image-updates",
 		"GET /v1/apps/{id}/backups", "GET /v1/apps/{id}/webhook", "GET /v1/apps/{id}/services/{service}/git-access",
 		"POST /v1/apps/{id}/promote/preview",
 	},
 	"app:deploy": {
 		"POST /v1/apps/{id}/deployments", "POST /v1/apps/{id}/deployments/{deploymentId}/redeploy", "POST /v1/apps/{id}/restart",
 		"POST /v1/apps/{id}/start", "POST /v1/apps/{id}/secrets/refresh", "POST /v1/apps/{id}/backups", "PUT /v1/apps/{id}/site",
+		"POST /v1/apps/{id}/image-updates", "POST /v1/apps/{id}/image-updates/check",
 	},
 	"app:maintain": {
 		"POST /v1/apps/{id}/stop", "POST /v1/apps/{id}/copies/{copyId}/run", "GET /v1/apps/{id}/copies/{copyId}/terminal",
@@ -103,6 +106,7 @@ var walkClasses = map[string][]string{
 		"DELETE /v1/apps/{id}/backups/{backupId}/pin", "POST /v1/apps/{id}/webhook", "DELETE /v1/apps/{id}/webhook",
 		"POST /v1/apps/{id}/domains/{host}/team-password", "POST /v1/apps/{id}/services/{service}/git-access/deploy-key",
 		"PUT /v1/apps/{id}/services/{service}/git-access/token", "DELETE /v1/apps/{id}/services/{service}/git-access",
+		"PUT /v1/apps/{id}/image-updates/settings",
 	},
 	"appcfg": {"DELETE /v1/apps/{id}", "POST /v1/apps/{id}/compose", "POST /v1/apps/{id}/compose/preview"},
 	"place:view": {

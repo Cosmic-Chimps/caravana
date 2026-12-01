@@ -23,7 +23,15 @@ const (
 // codes; mapError calls it.
 func scansError(err error) *Error {
 	var vuln *service.ImageVulnerableError
+	var re *service.RefusalError
 	switch {
+	case errors.Is(err, service.ErrNoImageUpdate):
+		// An update asked for services[i] that has nothing to update to names it.
+		field := ""
+		if errors.As(err, &re) {
+			field = re.Field
+		}
+		return &Error{Status: http.StatusConflict, Code: codeNoImageUpdate, Field: field, Message: err.Error()}
 	case errors.As(err, &vuln):
 		// The message names the advisory, the package and the versions in
 		// Caravana's words; the field says which service's image.

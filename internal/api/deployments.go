@@ -80,6 +80,8 @@ type deploymentJSON struct {
 	// Site is the static site the deployment served (feature 064), from its recorded definition;
 	// absent on a deployment of anything else, and on one with no recorded definition.
 	Site *deploymentSiteJSON `json:"site,omitempty"`
+	// ImageUpdate is what an update of images moved (feature 066); absent on every other deployment.
+	ImageUpdate *deploymentImageUpdateJSON `json:"imageUpdate,omitempty"`
 	// TeamPasswords is set only in the answer of the deploy that turned a
 	// domain Team only (feature 023): host → its password, shown this once.
 	TeamPasswords map[string]string `json:"teamPasswords,omitempty"`
@@ -151,6 +153,7 @@ func toDeploymentJSON(rec store.DeploymentRecord) deploymentJSON {
 	d.TokenName = rec.Deployment.TokenName
 	d.Actor = rec.Deployment.Actor
 	d.SecretsRefreshed = rec.Deployment.Refresh
+	d.ImageUpdate = toDeploymentImageUpdateJSON(rec.ImageUpdate)
 	d.RegisteredAt = rec.RegisteredAt
 	if services, known := rec.Replaced(); known {
 		d.ReplacedServices = &services

@@ -572,3 +572,23 @@ func TestImageUpdateSettings(t *testing.T) {
 		t.Errorf("AppScan settings = %+v, %v", view.Settings, err)
 	}
 }
+
+// RequestImageUpdateCheck answers once the request is accepted, refuses what CheckImageUpdates refuses
+// before it returns, and the check it starts finds the same candidate in the background.
+func TestRequestImageUpdateCheckRunsInTheBackground(t *testing.T) {
+	e, _, _ := updateSetup(t, nil)
+	ctx := context.Background()
+	deployApp(t, e, webApp("web1"))
+	e.registry.AddIndex("acme/web", "1", updDigest2)
+
+	if err := e.svc.RequestImageUpdateCheck(ctx, "ghost"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("an app that doesn't exist = %v, want store.ErrNotFound", err)
+	}
+	if err := e.svc.RequestImageUpdateCheck(ctx, "web1"); err != nil {
+		t.Fatalf("RequestImageUpdateCheck: %v", err)
+	}
+	waitFor(t, "the background check to store the candidate", func() bool {
+		c, ok := candidateOf(t, e, "web1", "web")
+		return ok && c.Image == updNew
+	})
+}

@@ -61,9 +61,11 @@ type attentionItemJSON struct {
 	Fixable     int    `json:"fixablePackages,omitzero"`
 	UsedByCount int    `json:"usedByApps,omitzero"`
 	// scale_at_max (feature 043): the service's count, which is its maximum.
-	Count  int       `json:"count,omitzero"`
-	At     time.Time `json:"at"`
-	Detail string    `json:"detail,omitempty"`
+	Count int `json:"count,omitzero"`
+	// image_vulnerable (feature 066): the newer image that fixes it, when the service has one.
+	Update *attentionUpdateJSON `json:"update,omitempty"`
+	At     time.Time            `json:"at"`
+	Detail string               `json:"detail,omitempty"`
 }
 
 func toAttentionItemJSON(it service.AttentionItem) attentionItemJSON {
@@ -94,6 +96,9 @@ func toAttentionItemJSON(it service.AttentionItem) attentionItemJSON {
 	}
 	if it.Kind == service.AttentionImageVulnerable {
 		out.Level = string(it.Level) // failed when an advisory is critical, else warning; detail is the sentence
+		if it.UpdateRef != "" {
+			out.Update = &attentionUpdateJSON{Ref: it.UpdateRef, Kind: it.UpdateKind, FixesCritical: it.UpdateFixesCritical, FixesHigh: it.UpdateFixesHigh}
+		}
 	}
 	if it.Kind == service.AttentionCaravanaImageVulnerable {
 		out.Image, out.ImageName, out.Fixable, out.UsedByCount, out.Level = it.Image, it.ImageName, it.Fixable, it.UsedBy, string(it.Level)

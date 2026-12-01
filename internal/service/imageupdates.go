@@ -98,12 +98,43 @@ type updateKey struct{ App, Service string }
 
 // CheckImageUpdates looks for a newer image for every service of appID's live
 // deployment (every app's when appID is ""), stores what it finds and queues a
-// scan of each candidate (plan D6). It needs the image scanner installed
-// (ErrScannerNotInstalled) and, for one app, deploy level on it; for every app,
-// an admin. Only one check goes at a time: a call made while one runs returns at
-// once, since that check is already looking. An owner's check is noted in the
-// audit log.
+// scan of each candidate (plan D6), and returns when that is done. It needs the
+// image scanner installed (ErrScannerNotInstalled) and, for one app, deploy level
+// on it; for every app, an admin. Only one check goes at a time: a call made while
+// one runs returns at once, since that check is already looking. An owner's check
+// is noted in the audit log.
 func (s *Service) CheckImageUpdates(ctx context.Context, appID string) error {
+	if err := s.beginImageUpdateCheck(ctx, appID); err != nil {
+		return err
+	}
+	return s.checkImageUpdates(ctx, appID)
+}
+
+// RequestImageUpdateCheck is CheckImageUpdates that answers once the request is
+// accepted: the refusals (access, scanner, app) come back now, and the check goes on
+// in the background for at most imageUpdateCheckLimit. What it finds reaches the
+// readers through the ChangeScans notice. The API's check routes use it, since a
+// check of every app reads a registry per service.
+func (s *Service) RequestImageUpdateCheck(ctx context.Context, appID string) error {
+	if err := s.beginImageUpdateCheck(ctx, appID); err != nil {
+		return err
+	}
+	bg := s.background()
+	s.watchers.Add(1)
+	go func() {
+		defer s.watchers.Done()
+		checkCtx, cancel := context.WithTimeout(bg, imageUpdateCheckLimit)
+		defer cancel()
+		if err := s.checkImageUpdates(checkCtx, appID); err != nil && bg.Err() == nil {
+			s.log.Warn("image updates: the check failed", "app", appID, "error", err)
+		}
+	}()
+	return nil
+}
+
+// beginImageUpdateCheck is what both entry points settle before any check: the
+// access, the scanner, the app, and the audit note.
+func (s *Service) beginImageUpdateCheck(ctx context.Context, appID string) error {
 	need, target := NeedAdmin(), Target{}
 	if appID != "" {
 		need, target = NeedApp(LevelDeploy), Target{AppID: appID}
@@ -128,7 +159,7 @@ func (s *Service) CheckImageUpdates(ctx context.Context, appID string) error {
 		res = appResource(appID)
 	}
 	s.noteSetting(ctx, audit.ActionRequested, res, nil, audit.Change{Path: "image updates check", Op: audit.OpAdded, To: "requested"})
-	return s.checkImageUpdates(ctx, appID)
+	return nil
 }
 
 // checkImageUpdates is the check without the access, the scanner and the audit

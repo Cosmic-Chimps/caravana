@@ -297,6 +297,7 @@ var accessRules = map[string]accessRule{
 	"GET /v1/apps/{id}/deployments/{deploymentId}/scan":    appAt(service.LevelView),
 	"GET /v1/apps/{id}/jobspec":                            appAt(service.LevelView),
 	"GET /v1/apps/{id}/scan":                               appAt(service.LevelView),
+	"GET /v1/apps/{id}/image-updates":                      appAt(service.LevelView),
 	"GET /v1/apps/{id}/backups":                            appAt(service.LevelView),
 	"GET /v1/apps/{id}/webhook":                            appAt(service.LevelView),
 	"GET /v1/apps/{id}/services/{service}/git-access":      appAt(service.LevelView),
@@ -309,6 +310,9 @@ var accessRules = map[string]accessRule{
 	"POST /v1/apps/{id}/restart":                             appAt(service.LevelDeploy),
 	"POST /v1/apps/{id}/start":                               appAt(service.LevelDeploy),
 	"POST /v1/apps/{id}/secrets/refresh":                     appAt(service.LevelDeploy),
+	"POST /v1/apps/{id}/image-updates":                       appAt(service.LevelDeploy),
+	"POST /v1/apps/{id}/image-updates/check":                 appAt(service.LevelDeploy),
+	"PUT /v1/apps/{id}/image-updates/settings":               appAt(service.LevelMaintain),
 	"POST /v1/apps/{id}/backups":                             appAt(service.LevelDeploy), // Back up now
 	"POST /v1/apps/{id}/promote":                             intoEnvironment(service.LevelDeploy),
 
@@ -370,6 +374,7 @@ var accessRules = map[string]accessRule{
 	"PUT /v1/addons/{name}":                          admin(),
 	"DELETE /v1/addons/{name}":                       admin(),
 	"GET /v1/scans":                                  admin(),
+	"POST /v1/image-updates/check":                   admin(),
 	"POST /v1/scans":                                 admin(),
 	"GET /v1/scans/runs":                             admin(),
 	"GET /v1/scans/settings":                         admin(),

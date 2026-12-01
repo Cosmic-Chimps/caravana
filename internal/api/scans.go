@@ -151,19 +151,33 @@ type serviceScanJSON struct {
 	// CaravanaImage is what the image is, in the console's words, when it is one of Caravana's own (feature
 	// 065); absent for an image of the owner's.
 	CaravanaImage string `json:"caravanaImage,omitempty"`
+	// Update is the newer image found for the service (feature 066) and Rebuild what built an image
+	// only a rebuild brings a newer base to ("git" or "ci", from RebuildFrom and, for git, RebuildBranch).
+	// All absent when the service has neither.
+	Update        *imageUpdateJSON `json:"update,omitempty"`
+	Rebuild       string           `json:"rebuild,omitempty"`
+	RebuildFrom   string           `json:"rebuildFrom,omitempty"`
+	RebuildBranch string           `json:"rebuildBranch,omitempty"`
 }
 
-// appScanJSON is an app's scans (schema AppScan).
+// appScanJSON is an app's scans (schema AppScan). Settings are the app's image update settings
+// (feature 066), present while the image scanner is installed.
 type appScanJSON struct {
-	App       string            `json:"app"`
-	Installed bool              `json:"installed"`
-	Services  []serviceScanJSON `json:"services"`
+	App       string                   `json:"app"`
+	Installed bool                     `json:"installed"`
+	Settings  *imageUpdateSettingsJSON `json:"settings,omitempty"`
+	Services  []serviceScanJSON        `json:"services"`
 }
 
 func toAppScanJSON(v service.AppScanView) appScanJSON {
 	out := appScanJSON{App: v.App, Installed: v.Installed, Services: make([]serviceScanJSON, 0, len(v.Services))}
+	if v.Installed {
+		set := toImageUpdateSettingsJSON(v.Settings)
+		out.Settings = &set
+	}
 	for _, sv := range v.Services {
-		e := serviceScanJSON{Service: sv.Service, Image: sv.Image, Servers: sv.Servers, Run: scanRunPtr(sv.Open), CaravanaImage: sv.Caravana}
+		e := serviceScanJSON{Service: sv.Service, Image: sv.Image, Servers: sv.Servers, Run: scanRunPtr(sv.Open), CaravanaImage: sv.Caravana,
+			Update: toImageUpdateJSON(sv.Update), Rebuild: sv.Rebuild, RebuildFrom: sv.RebuildFrom, RebuildBranch: sv.RebuildBranch}
 		if e.Servers == nil {
 			e.Servers = []string{}
 		}
