@@ -332,6 +332,8 @@
   }
   .cv-select:hover, .cv-select:focus { --cv-chev: var(--color-fg-2); }
   .cv-select:disabled { --cv-chev: var(--color-fg-3); cursor: not-allowed; }
+  /* Forced colors (Windows high contrast) can drop background images: the system's own arrow comes back. */
+  @media (forced-colors: active) { .cv-select { appearance: auto; -webkit-appearance: auto; background-image: none; } }
   /* The toolbar's buttons are as tall as its selects, so the row is one height. */
   .cv-logbar .cv-btn { height: 32px; }
 
