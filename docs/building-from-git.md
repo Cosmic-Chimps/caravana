@@ -45,7 +45,8 @@ is the repository builds push to:
 - One service of an app may be built. Compose's `build:` is still refused, naming the field.
 
 A deploy of a built app answers at once (202, status `pending`) and the build runs in the background; deploy the app
-again, or call its webhook, and it builds the branch's newest commit. **Create, then add access** in New app saves the
+again, or call its webhook, and it builds the branch's newest commit. When the image scanner is installed, the app's Security tab offers **Build again** for this: see
+[Keep images current](guide/operate/image-updates.md#apps-built-from-git). **Create, then add access** in New app saves the
 app without deploying it, for a repository that needs a key or a token first.
 
 ## Where the image goes
@@ -123,6 +124,9 @@ Dockerfile is there, and **build** (rootless BuildKit) builds it and pushes. Bot
 
 - Builds run on the bridge network, and never on the server that holds the proxy once there is another server.
 - A build that is queued waits its turn: **Settings › Builds** sets how many run at once in the installation.
+- Every build looks each `FROM` up in its registry again (BuildKit's `image-resolve-mode=pull`, like `docker build --pull`), so
+  building again takes the newest base image even when the commit has not changed. The layer cache stays, and layers after a
+  changed base are built again.
 - Each app has a **build cache** on a host volume, `<app>_caravana-build`, emptied at the start of a build when it has
   grown past its size. It is deleted with the app.
 - The log is the last 64 KiB of the two tasks' output, masked, kept for the app's newest 50 builds. The Deployments tab

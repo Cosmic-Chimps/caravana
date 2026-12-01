@@ -40,7 +40,7 @@ so the tag is plain text here; open the app's **Security** tab for the findings)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/project-page-dark.png">
-  <img alt="The page of the shop project: tabs for its environments, the apps of the open environment as a table with a 2 critical and a 3 high tag under two statuses, and a side panel with what needs you (a failed schedule run and a closed row for image findings), the Promote to buttons and the latest deploys." src="../../images/project-page-light.png" width="760">
+  <img alt="The page of the shop project: tabs for its environments, the apps of the open environment as a table with a 2 critical and a 1 high tag under two statuses, and a side panel with what needs you (a failed schedule run and a closed row for image findings), the Promote to buttons and the latest deploys." src="../../images/project-page-light.png" width="760">
 </picture>
 
 ## App IDs

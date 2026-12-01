@@ -90,8 +90,8 @@ Then pick what you need:
   [domains and HTTPS](configure/domains.md), [volumes](configure/volumes.md),
   [copies, memory and health checks](configure/resources.md).
 - **Day to day:** [projects and environments](operate/projects.md), [logs](operate/logs.md),
-  [backups](operate/backups.md), [monitoring](operate/monitoring.md) and
-  [notifications](operate/notifications.md).
+  [backups](operate/backups.md), [monitoring](operate/monitoring.md),
+  [keeping images current](operate/image-updates.md) and [notifications](operate/notifications.md).
 - **Run the host:** [upgrade](host/upgrade.md), [add a server](host/servers.md),
   [sign-in](host/sign-in.md) and [troubleshooting](host/troubleshooting.md).
 - **Reference:** [settings](reference/settings.md), [the command line](reference/cli.md),

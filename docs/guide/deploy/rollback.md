@@ -65,9 +65,11 @@ Each entry in the history is one deployment.
 - **Who and what started it**, in plain words: *by you* or *by ana@example.com* for the console, *through the API by ci*
   for a token, *by the webhook*, *pushed to main by ana · 4e0a77c* for a deploy from [CI](ci.md) (with a **run** link),
   *promoted from staging* for a [promotion](../operate/projects.md), *Redeploy of* and the short ID of the deployment it repeats, for a redeploy of an earlier
-  version, *Refreshed secrets* for a [secret refresh](../../secret-providers.md), and *by Caravana* for a
+  version, *Refreshed secrets* for a [secret refresh](../../secret-providers.md), *by image updates* for an automatic [image update](../operate/image-updates.md), and *by Caravana* for a
   [static site](static-sites.md#the-image-that-serves-it) that Caravana redeployed itself after an update. The time and how
   long it took follow.
+- **An image update**, under the sentence, when the deploy updated images: *Updated the image of `web`: fixes 6 critical and 2
+  high.*, or *Updated `web` to `hollo` `0.6.7`: fixes 6 critical.* for a newer version (see [Keep images current](../operate/image-updates.md)).
 - **The stages**: **Queued** (waiting until Caravana has handed the new version to the scheduler), **Roll out** (with
   progress such as *1 of 2 new copies healthy*, and how long it took) and **Live** (the time it became live). An app built
   from [a Git repository](../../building-from-git.md) has a **Build** stage first. A failed stage is marked, and the stage

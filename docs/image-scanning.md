@@ -47,7 +47,7 @@ vulnerability database is more than 5 days old" and the pages keep showing the l
 
 - **After a deploy:** each image a healthy deployment brought that has no result from the last 24 hours.
 - **Every day** at 04:00 UTC (Operator › Security › Daily scan): every image a running app uses. This rescan
-  reads the SBOM kept from the image's first scan, so it pulls nothing and needs no registry credentials.
+  reads the SBOM kept from the image's first scan, so it pulls nothing and needs no registry credentials. The pass then looks for newer images (see [Keeping images current](#keeping-images-current)), and those scans read the registry.
 - **When you ask:** Scan now on an app, Scan all now on Operator › Security, or `POST /v1/scans` (`{"app": "<id>"}`,
   or no body for every app). These read the image from its registry.
 - **Before a deploy**, with the gate on (below).
@@ -64,37 +64,45 @@ through the scan job's own Nomad Variable, which is deleted with the job; no pag
   version, the version that fixes it, "known exploited" when the advisory is on CISA's KEV list), then every finding in
   a table, **All 3 findings** and so on. A clean image says "no known vulnerabilities"; an image the scanner hasn't
   read yet says "Not scanned yet", and one being read says "Scanning now" or "Queued to scan". **Scan now**, for owners
-  and admins, is at the end. Without the scanner the tab is not there, and its address answers "Not found".
-  The tab carries the same mark and count as the tag below (■ for critical, ◆ for high); medium, low and findings
-  without a fix add nothing to it, and neither do findings in [Caravana's own images](#caravanas-own-images). On the **Deployments** tab, each history entry says "1 critical · 9 high" for its
+  and admins, is at the end, with **Check now** for people who can deploy. Under a service's image, a newer image that fixes
+  its findings is offered with **Update**, and below the services the **Image updates** section holds the app's automatic
+  updates: see [Keeping images current](#keeping-images-current). Without the scanner the tab is not there, and its address
+  answers "Not found". The tab carries the same mark and count as the tag below (■ for critical, ◆ for high), which count only
+  what the needs-you list raises (below): medium, low, and findings that no update fixes and no one exploits add nothing to
+  it, and neither do findings in [Caravana's own images](#caravanas-own-images). On the **Deployments** tab, each history entry says "1 critical · 9 high" for its
   images, and that line is a link to the Security tab.
-- **Operator › Security** lists every image the installation runs, with who runs it (each app is a link to its Security tab), its counts and its last scan,
-  and the recent scan runs.
-- **The needs-you list** ends with one row for all the image findings, after every other item. It is closed, and
-  it sums up the apps and packages that have a vulnerability with a fix, at or above the notify level (critical by
-  default; critical and high is a setting), in the apps you haven't stopped: "3 apps have fixable vulnerabilities:
-  14 critical packages, 2 known exploited." (for one app, its name and "has"). Open it for one line per app, with
-  its counts and **Open findings**, which leads to the app's Security tab; owners and admins also get a link to
-  Operator › Security. The row is on the Apps home, the Operator Overview and the side panel of a project's page.
-  It goes when a deploy brings an image without the findings. Findings without a fix are listed on the pages but
-  open nothing. Findings in [Caravana's own images](#caravanas-own-images) aren't in this row's counts; admins get
-  them as a last line of the row.
+- **Operator › Security** lists every image the installation runs, with who runs it (each app is a link to its Security tab), the apps a
+  **Newer image** is offered to, its counts and its last scan, and the recent scan runs. **Check for newer images** (admin) is beside
+  **Scan all now**.
+- **The needs-you list** ends with one row for the image findings you can act on, after every other item. It is closed. A
+  finding is raised only when an update is offered for its service (a newer image that fixes it, see
+  [Keeping images current](#keeping-images-current)) or when it is known exploited; the rest stay counted on the Security tab and
+  Operator › Security. It counts packages with a fix at or above the notify level (critical by default; critical and high is a
+  setting), in the apps you haven't stopped, and says ■ "`uptime-kuma` has an update that fixes 6 critical packages." (or "3 apps
+  have updates that fix 14 critical and 2 high packages."), and, for known exploited findings no update fixes, ■ "`blog` has a known
+  exploited vulnerability and no update." (or "2 apps have known exploited vulnerabilities and no update."). The mark is ◆ when
+  the updates fix only high packages. Open the row for one line per app, with its counts and **See the update** (the app's Security
+  tab) or, for a known exploited finding with no update, **Open findings**; owners and admins also get a link to Operator ›
+  Security. The row is on the Apps home, the Operator Overview and the side panel of a project's page. It goes when a deploy
+  brings an image without the findings. Findings in [Caravana's own images](#caravanas-own-images) aren't in this row's counts;
+  admins get them as a last line of the row.
 - **A tag under an app's status** in the apps table of the Apps home, the project's page and the Operator
-  Overview: "■ 9 critical" or "◆ 4 high", the number of packages with a fixable finding at the app's worst level.
-  An app with none has no tag. The tag links to the Security tab, except on the project's page, where the whole
+  Overview: "■ 9 critical" or "◆ 4 high", the number of packages the needs-you list raises for the app, at its worst level.
+  An app with none has no tag, even when its findings are listed on the Security tab. The tag links to the Security tab, except on the project's page, where the whole
   row is a link.
 - **The Apps page's top sentence** counts outages, not findings: an app whose only items are findings counts as
-  healthy. A last sentence says how many apps have them, judging each app by its worst level: "Fixable critical
-  vulnerabilities in 3 apps.", or, when the apps differ, "Fixable vulnerabilities in 6 apps: critical in 5, high in 1."
-- **The Operator Overview's Live activity** has one line per app: when its first fixable findings appear
+  healthy. A last sentence says how many apps have updates that fix them, judging each app by its worst level: "Updates fix
+  critical vulnerabilities in 3 apps.", or, when the apps differ, "Updates fix vulnerabilities in 6 apps: critical in 5, high in
+  1.", and "A known exploited vulnerability in 1 app." for those no update fixes.
+- **The Operator Overview's Live activity** has one line per app: when its first findings that can be acted on appear
   ("`uptime-kuma`: 9 fixable critical vulnerabilities found.") and when the last of them is gone ("Resolved: `uptime-kuma` has
   no fixable vulnerabilities left."). A package that comes or goes while the app still has findings adds no line.
-- **Your notification channels** get one message for each app, service and package with a fixable vulnerability at
-  or above the notify level, like every other item: it names the package, its version, the advisory and the fixed
+- **Your notification channels** get one message for each app, service and package the needs-you list raises (a fixable
+  vulnerability at or above the notify level with an update offered, or known exploited), like every other item: it names the package, its version, the advisory and the fixed
   version. `GET /v1/attention` lists them the same way, one item each. A finding in one of
   [Caravana's own images](#caravanas-own-images) is one message for the image, not one for each app and package.
 
-The needs-you list with its row for image findings opened:
+The needs-you list with its row for image findings opened, an update for `api` and a known exploited finding in `web`:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/apps-home-security-dark.png">
@@ -105,14 +113,14 @@ An app's **Security** tab:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/app-security-dark.png">
-  <img alt="The Security tab of the web app, the last of its tabs, marked with a high-level diamond and the count 3: the scanned image, the badges 3 high, 3 fixable and 1 known exploited, when it was scanned and the database's date, the three fixable findings with their advisory, severity, package, installed version and the version that fixes it, then the opened table of all 3 findings and the Scan now button." src="images/app-security-light.png" width="760">
+  <img alt="The Security tab of the web app, the last of its tabs, marked with a high-level diamond and the count 1, the one package that is known exploited: the scanned image, the badges 3 high, 3 fixable and 1 known exploited, when it was scanned and the database's date, the three fixable findings with their advisory, severity, package, installed version and the version that fixes it, then the opened table of all 3 findings, the Scan now and Check now buttons, and the start of the Image updates section." src="images/app-security-light.png" width="760">
 </picture>
 
 And Operator › Security, with the add-on installed:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/ops-security-dark.png">
-  <img alt="Operator, Security: the installed image scanner with its version and database date, its settings (Tell me about, Deploy check, Daily scan, Database address), and the Images table with each image, who uses it, its findings, and when it was scanned." src="images/ops-security-light.png" width="760">
+  <img alt="Operator, Security: the installed image scanner with its version and database date, its Scan all now, Check for newer images and Remove buttons, its settings (Tell me about, Deploy check, Daily scan, Database address), and the Images table with each image, who uses it, the apps a newer image is offered to, its findings, and when it was scanned." src="images/ops-security-light.png" width="760">
 </picture>
 
 Severities are one scale: critical, high, medium, low, info (Grype's "negligible" and "unknown" are info). Each
@@ -120,6 +128,24 @@ finding has an ID that stays the same across scans, with the first and the last 
 when the database has one, and a remediation sentence. Read them all with `GET /v1/apps/{id}/scan`,
 `GET /v1/apps/{id}/deployments/{deploymentId}/scan` and `GET /v1/scans`; agents can use the MCP tool
 `get_app_scan`.
+
+## Keeping images current
+
+The scanner also looks for the fix. Every day, in the daily pass, and when you press **Check now** on an app's Security tab or
+**Check for newer images** on Operator › Security, Caravana looks for a newer image of each running service (the tag points to a
+new digest, or, when you turn it on per service, a newer patch or minor version), scans it before anything runs, and offers
+it as **Update** when it fixes critical or high findings and adds no critical one. Apps can update on their own, in an hour you
+choose, and an image you build yourself is rebuilt instead. [Keep images current](guide/operate/image-updates.md) has the rules,
+the settings and the recipe for rebuilding in CI.
+
+The API:
+
+- `GET /v1/apps/{id}/image-updates` (`getImageUpdates`): the app's settings and the newer image of each service. View level.
+- `PUT /v1/apps/{id}/image-updates/settings` (`putImageUpdateSettings`): `auto`, `hour` and `versions`. Maintain level.
+- `POST /v1/apps/{id}/image-updates/check` (`checkAppImageUpdates`, 202): look for newer images of one app. Deploy level.
+- `POST /v1/image-updates/check` (`checkImageUpdates`, 202): the same for every app. Admin.
+- `POST /v1/apps/{id}/image-updates` (`updateImages`): deploy the newer image of the named services, or of every service that
+  has one. Deploy level; a deploy token may call it for its own app. `If-Match` is optional.
 
 ## Caravana's own images
 
@@ -179,7 +205,7 @@ An app's Security tab for a static site, whose Caddy is Caravana's own image:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/app-security-own-image-dark.png">
-  <img alt="The Security tab of the docs static site: the Caddy image, the note that it is Caravana's own image and that its fixes come with Caravana updates, two medium findings with a fix, and the All 2 findings and Scan now buttons." src="images/app-security-own-image-light.png" width="760">
+  <img alt="The Security tab of the docs static site: the Caddy image, the note that it is Caravana's own image and that its fixes come with Caravana updates, two medium findings with a fix, and the All 2 findings, Scan now and Check now buttons." src="images/app-security-own-image-light.png" width="760">
 </picture>
 
 **What you do about it: update Caravana** (see [Keeping Caravana and the host up to date](guide/host/upgrade.md)). A release

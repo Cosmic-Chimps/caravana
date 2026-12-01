@@ -191,6 +191,9 @@ short commit and a **run** link, and notifications say the same. Nothing else ab
 
 For a preview environment for every pull request, see [Previews](../../previews.md).
 
+An image your CI builds does not pick up its base image's fixes by itself. To rebuild it on a schedule, see
+[Rebuild in CI](../operate/image-updates.md#rebuild-in-ci).
+
 ## The webhook
 
 If a call with no image is enough, the app's webhook is simpler: it needs no definition and no workflow knowledge. A

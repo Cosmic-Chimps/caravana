@@ -52,6 +52,7 @@ export const pages = [
   ['operate/database-backups', 'docs/database-backups.md'],
   ['operate/backup-destinations', 'docs/backup-destinations.md'],
   ['operate/monitoring', 'docs/guide/operate/monitoring.md'],
+  ['operate/image-updates', 'docs/guide/operate/image-updates.md'],
   ['operate/notifications', 'docs/guide/operate/notifications.md'],
 
   // Run the host

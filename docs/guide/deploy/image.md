@@ -64,6 +64,10 @@ The app keeps the image you typed. There are three ways to move to a new version
   token. See [From CI](ci.md).
 - **From the API.** Send the new image in a deploy request. See [The HTTP API](../reference/api.md).
 
+With the [image scanner](../../image-scanning.md) installed, Caravana also tells you when your tag points to a newer image
+or a newer patch version is out, and offers it as **Update** when it fixes critical or high findings: see
+[Keep images current](../operate/image-updates.md).
+
 A deploy that changes something is a new version of the app, and the previous version keeps serving until the new copies
 pass their health check. [How a deploy works](rollback.md) has the details.
 

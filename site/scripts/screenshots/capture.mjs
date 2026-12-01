@@ -88,7 +88,15 @@ const SCREENS = {
   },
   // The Security tab of a static site: its Caddy is Caravana's own image, so the panel says so.
   'app-security-own-image': {
-    path: `/apps/${DOCS}/security`, ready: '#security .cv-secsvc', h: 900, clip: ['#security'],
+    path: `/apps/${DOCS}/security`, ready: '#security .cv-secsvc', h: 900, clip: ['#security .cv-panel[aria-live="polite"]'],
+  },
+  // A newer image is offered to api: the line under its image says what updating fixes, and Update is the button.
+  'app-security-update': {
+    path: `/apps/${API}/security`, ready: '#security .cv-secsvc', h: 900, clip: ['#security .cv-panel[aria-live="polite"]'],
+  },
+  // The Image updates section below the panels: automatic updates, the hour and the newer patch versions of api.
+  'app-security-image-updates': {
+    path: `/apps/${API}/security`, ready: '#image-updates', h: 1300, clip: ['#image-updates'],
   },
   'app-configure': { path: `/apps/${WEB}/configure`, ready: 'main', h: 1200 },
   'app-configure-source': { path: `/apps/${WEB}/configure/source`, ready: 'main', h: 900 },

@@ -61,6 +61,7 @@ export const sidebar = [
       { label: 'Database backups', slug: 'operate/database-backups' },
       { label: 'Backup destinations', slug: 'operate/backup-destinations' },
       { label: 'Monitoring', slug: 'operate/monitoring' },
+      { label: 'Keep images current', slug: 'operate/image-updates' },
       { label: 'Notifications', slug: 'operate/notifications' },
     ],
   },

@@ -758,4 +758,36 @@ func (d *docsDemo) seedDocsScanner(t *testing.T) {
 			n++
 		}
 	}
+	d.seedDocsImageUpdate(t)
+}
+
+// seedDocsImageUpdate gives api a newer image (feature 066): the tag line 2.4.x has 2.4.1, found yesterday,
+// scanned and clean, so it fixes both of api's critical packages and adds none, and the Security tab offers
+// Update. The app's settings are the ones an owner might choose: automatic updates when the tag moves, in
+// the 03:00 UTC hour, and a look for newer patch versions of api. The candidate is a patch, which "tag" never
+// applies on its own, so the demo's automatic pass (it runs once, a minute after the start) deploys nothing.
+// web in production keeps its known exploited finding and has no newer image, so the needs-you list shows both
+// of its sentences. It must run after the scans are stored and before the service starts.
+func (d *docsDemo) seedDocsImageUpdate(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	id := shopID("production", "api")
+	dep, err := d.Store.LatestHealthyDeployment(ctx, id)
+	if err != nil {
+		t.Fatalf("LatestHealthyDeployment(%s): %v", id, err)
+	}
+	newer := "ghcr.io/acme/api@" + demoDigest("api:2.4.1")
+	res := vulns.Result{DBBuilt: lastAt(d.now, 3), DBSchema: "6", Scanner: "0.117.0"}
+	if err := d.Store.SaveScanResult(ctx, newer, res, true, d.ago(20*time.Hour)); err != nil {
+		t.Fatalf("SaveScanResult(%s): %v", newer, err)
+	}
+	if err := d.Store.UpsertImageCandidate(ctx, store.ImageCandidate{AppID: id, Service: "api", Kind: store.ImageKindPatch,
+		Current: dep.Deployment.Digests["api"], Ref: "ghcr.io/acme/api:2.4.1", Image: newer, FoundAt: d.ago(20 * time.Hour)}); err != nil {
+		t.Fatalf("UpsertImageCandidate: %v", err)
+	}
+	hour := 3
+	if err := d.Store.SaveImageUpdateSettings(ctx, store.ImageUpdateSettings{AppID: id, Auto: store.ImageAutoTag, Hour: &hour,
+		Versions: map[string]string{"api": store.ImageKindPatch}}); err != nil {
+		t.Fatalf("SaveImageUpdateSettings: %v", err)
+	}
 }
