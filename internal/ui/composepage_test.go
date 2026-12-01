@@ -680,3 +680,51 @@ func TestConfigureKeptFileEditFlow(t *testing.T) {
 		t.Error("the stale page holds a secret value")
 	}
 }
+
+// Task 9v8b: every page with the Compose file editor loads static/js/indent.js and marks the
+// field for it, with the hint drawn hidden (the script shows it); a page without the editor
+// loads no such script. An htmx swap of the form keeps the mark and the hint.
+func TestComposeEditorTakesTabAsIndentation(t *testing.T) {
+	const (
+		script = `<script src="/static/js/indent.js?v=`
+		mark   = `id="compose" name="compose" rows="`
+		attrs  = `data-indent="2" data-indent-hint="compose-indent-hint"`
+		hint   = `<span class="cv-data-muted cv-hint" id="compose-indent-hint" hidden>Tab indents with two spaces; press Esc, then Tab, to move on.</span>`
+	)
+	kept, _ := keptSentinelEnv(t)
+	fresh := newConsoleEnv(t)
+	for _, tc := range []struct {
+		e    *consoleEnv
+		path string
+	}{
+		{fresh, "/apps/new?from=compose"},
+		{kept, "/apps/shop/compose"},
+		{kept, "/apps/shop/configure/source"},
+	} {
+		resp, body := tc.e.get(t, tc.path)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s = %d", tc.path, resp.StatusCode)
+		}
+		if !strings.Contains(body, script) {
+			t.Errorf("GET %s doesn't load indent.js", tc.path)
+		}
+		if i := strings.Index(body, mark); i < 0 || !strings.Contains(body[i:i+200], attrs) {
+			t.Errorf("GET %s: the editor isn't marked %q", tc.path, attrs)
+		}
+		if !strings.Contains(body, hint) {
+			t.Errorf("GET %s lacks the hidden hint", tc.path)
+		}
+	}
+	for _, path := range []string{"/apps/new", "/apps/shop/deployments", "/apps/shop/configure"} {
+		if _, body := kept.get(t, path); strings.Contains(body, "indent.js") || strings.Contains(body, "data-indent") {
+			t.Errorf("GET %s loads indent.js or marks a field, with no Compose editor on it", path)
+		}
+	}
+
+	e := composeEnv(t)
+	hx := map[string]string{"Sec-Fetch-Site": "same-origin", "HX-Request": "true"}
+	_, body := e.do(t, request{method: http.MethodPost, path: "/apps/new/compose/preview", form: url.Values{"name": {"shop"}, "compose": {shopCompose}}, cookies: []*http.Cookie{e.Cookie}, headers: hx})
+	if !strings.Contains(body, attrs) || !strings.Contains(body, hint) {
+		t.Errorf("the swapped form lost the mark or the hint:\n%s", body)
+	}
+}

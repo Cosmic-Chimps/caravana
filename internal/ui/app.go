@@ -128,6 +128,12 @@ type appPage struct {
 	SecurityTab *securityTab
 }
 
+// HasComposeEditor says whether the page draws the Compose file editor (Deploy from Compose, or
+// Configure › Source of an app edited through its file), so its head loads static/js/indent.js (task 9v8b).
+func (p appPage) HasComposeEditor() bool {
+	return p.Compose != nil || (p.Configure != nil && p.Configure.Section == sectionSource && p.Configure.ComposeForm != nil)
+}
+
 // hasTab says whether the named tab's page exists yet.
 func (s *server) hasTab(key string) bool {
 	return slices.ContainsFunc(s.tabs, func(t tabSpec) bool { return t.Key == key })

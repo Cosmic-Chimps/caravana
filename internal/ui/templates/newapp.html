@@ -4,6 +4,9 @@
      "newapp-form" is also what an htmx post's answer is. Takes a newAppForm. The
      "Compose file" tab (?from=compose) draws compose.html's form instead. */}}
 
+{{/* The Compose tab loads static/js/indent.js: Tab indents the file (task 9v8b). */}}
+{{define "head"}}{{if .Compose}}<script src="{{asset "js/indent.js"}}" defer></script>{{end}}{{end}}
+
 {{define "newapp-form"}}
 <form method="post"{{if .GitHub}} action="/apps/new/github"{{else if .Git}} action="/apps/new/git"{{else}} action="/apps" hx-post="/apps" hx-target="this" hx-swap="outerHTML"{{end}} class="cv-panel cv-newapp p-5 flex flex-col gap-5">
   {{with .Notice}}<div role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}

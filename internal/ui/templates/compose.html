@@ -30,11 +30,12 @@
 
   <label class="cv-fld" for="compose">
     <span class="cv-label">{{if .Existing}}The file{{else}}Compose file{{end}}</span>
-    <textarea class="cv-field cv-field-area cv-field-file cv-field-mono" id="compose" name="compose" rows="{{.FileRows}}" wrap="off" autocomplete="off" autocapitalize="off" spellcheck="false" required{{if .Draft.File.Error}} aria-invalid="true" aria-describedby="compose-error"{{end}}{{if .Draft.File.Alert}} autofocus{{end}}>
+    <textarea class="cv-field cv-field-area cv-field-file cv-field-mono" id="compose" name="compose" rows="{{.FileRows}}" data-indent="2" data-indent-hint="compose-indent-hint" wrap="off" autocomplete="off" autocapitalize="off" spellcheck="false" required{{if .Draft.File.Error}} aria-invalid="true" aria-describedby="compose-error"{{end}}{{if .Draft.File.Alert}} autofocus{{end}}>
 {{.Draft.File.Value}}</textarea>
     {{if .Existing}}<span class="cv-data-muted cv-hint">A compose.yaml as docker compose reads it. Put passwords and keys in Variables &amp; secrets, not in the file.</span>
     {{else}}<span class="cv-data-muted cv-hint">A compose.yaml as docker compose reads it. Domains, health checks and secrets are set below, after the preview.</span>
     <span class="cv-data-muted cv-hint">Put passwords and keys in secrets below, not in the file.</span>{{end}}
+    <span class="cv-data-muted cv-hint" id="compose-indent-hint" hidden>Tab indents with two spaces; press Esc, then Tab, to move on.</span>
     {{template "field-error" .Draft.File}}
   </label>
   {{with .KeptSecrets}}<p class="cv-note">Secrets, kept outside the file: {{range $i, $s := .}}{{if $i}}, {{end}}<span class="cv-inline-mono text-fg-1">{{$s.Name}}</span> ({{range $j, $svc := $s.Services}}{{if $j}}, {{end}}<span class="cv-inline-mono text-fg-1">{{$svc}}</span>{{end}}){{end}}. They're set in <a href="/apps/{{$.AppID}}/variables">Variables &amp; secrets</a>. A secret's name can't also be in the file's environment: to make it a plain variable, remove the secret first.</p>{{end}}
