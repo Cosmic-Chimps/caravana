@@ -327,7 +327,7 @@ func (s *Service) runRemove(ctx context.Context) {
 		s.log.Warn("settle the scans still open", "error", err)
 	}
 	s.purgeLeftScanJobs(ctx)
-	if err := s.deployer.DeleteScanVolume(ctx); err != nil {
+	if err := s.deleteScanVolume(ctx); err != nil {
 		s.log.Warn("delete the scanner's volume", "error", err)
 		fail(reasonVolumeDelete)
 		return
@@ -343,4 +343,28 @@ func (s *Service) runRemove(ctx context.Context) {
 	}
 	s.scansChanged()
 	s.publish(Change{What: ChangeAttention})
+}
+
+// deleteScanVolume deletes the scanner's volume. Every scan job Nomad still lists is erased first, and the delete
+// is tried again for a while (volumeWait, every volumeGap): a scan job's copy that is stopping still holds the
+// volume, and Nomad refuses to delete a volume in use.
+func (s *Service) deleteScanVolume(ctx context.Context) error {
+	s.scan.mu.Lock()
+	wait, gap := s.scan.volumeWait, s.scan.volumeGap
+	s.scan.mu.Unlock()
+	deadline := time.Now().Add(wait)
+	for {
+		if _, err := s.deployer.PurgeScanJobs(ctx); err != nil {
+			s.log.Warn("erase the scan jobs left before the volume is deleted", "error", err)
+		}
+		err := s.deployer.DeleteScanVolume(ctx)
+		if err == nil || !time.Now().Add(gap).Before(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(gap):
+		}
+	}
 }

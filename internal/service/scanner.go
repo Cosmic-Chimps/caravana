@@ -76,6 +76,9 @@ type scanState struct {
 	poll    time.Duration // the longest between two reads of the scan's job
 	idle    time.Duration // the longest the runner waits for work
 	current *runningScan  // the scan the runner is executing
+	// volumeWait is how long a removal keeps trying to delete the scanner's volume, volumeGap the time between
+	// two tries: a purged scan job's copy can still hold it for a moment.
+	volumeWait, volumeGap time.Duration
 	// removing is true while the add-on is being removed: no scan starts.
 	removing bool
 	// updateCheck is held while a check for newer images runs (feature 066): one at a time.
@@ -83,6 +86,8 @@ type scanState struct {
 	// unpurged holds the jobs whose purge failed; the runner tries again.
 	unpurged  map[string]bool
 	lastDaily time.Time // when the runner last looked at the daily pass (wall time)
+	// afterUpdateRead runs in UpdateImages after it read the app, just before it saves (tests only, set before the call).
+	afterUpdateRead func()
 
 	// The automatic image updates (feature 066, D10). autoRun is held while the pass runs, so two
 	// never overlap. The rest is read and written under mu: the wall time the runner last started
@@ -103,7 +108,7 @@ type runningScan struct {
 }
 
 func newScanState() scanState {
-	return scanState{limit: defaultScanLimit, poll: 5 * time.Second, idle: 30 * time.Second, unpurged: map[string]bool{},
+	return scanState{volumeWait: 2 * time.Minute, volumeGap: 3 * time.Second, limit: defaultScanLimit, poll: 5 * time.Second, idle: 30 * time.Second, unpurged: map[string]bool{},
 		autoGap: time.Minute, autoAttempted: map[string]time.Time{}}
 }
 
@@ -201,6 +206,12 @@ func distinctImages(uses []scanUse) []string {
 // running for it: then it returns that run. It refuses with ErrScannerNotInstalled
 // while the add-on isn't installed.
 func (s *Service) queueScan(ctx context.Context, image, trigger string) (store.ScanRun, error) {
+	// The add-on's lock, so the check and the insert happen together: a removal (which takes it to mark the
+	// add-on removing) comes either before the check, and nothing is queued, or after the insert, and its
+	// runRemove fails the run with the others. Without it a run could be queued after the removal settled the
+	// queue, outlive it, and start on the next install.
+	s.scan.addonMu.Lock()
+	defer s.scan.addonMu.Unlock()
 	installed, err := s.scannerInstalled(ctx)
 	if err != nil {
 		return store.ScanRun{}, err
@@ -379,7 +390,7 @@ func (s *Service) executeScan(ctx context.Context, run store.ScanRun) bool {
 		if err := s.store.ClearSBOMKept(bg, run.Image); err != nil {
 			s.log.Warn("clear a kept SBOM", "error", err)
 		}
-		if _, err := s.queueRun(bg, run.Image, run.Trigger, store.ScanSourceRegistry); err != nil {
+		if _, err := s.queueScan(bg, run.Image, run.Trigger); err != nil && !errors.Is(err, ErrScannerNotInstalled) {
 			s.log.Warn("queue the scan again from the registry", "error", err)
 		}
 		s.scanDone(bg, run.Image, run.Trigger)

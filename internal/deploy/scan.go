@@ -254,6 +254,22 @@ func (d *Deployer) StopScan(ctx context.Context, jobID string) error {
 	return d.StopScheduleRun(ctx, jobID)
 }
 
+// PurgeScanJobs erases every scan job Nomad still lists (IDs starting "_scan-"), each with its variable, and
+// returns how many it found. The image scanner's removal calls it before it deletes the scanner's volume: a job
+// left by a run the service no longer follows would hold the volume.
+func (d *Deployer) PurgeScanJobs(ctx context.Context) (int, error) {
+	stubs, err := d.listJobs(ctx, nomadjob.ScanJobID(""))
+	if err != nil {
+		return 0, err
+	}
+	for _, stub := range stubs {
+		if err := d.PurgeScan(ctx, stub.ID); err != nil {
+			return len(stubs), err
+		}
+	}
+	return len(stubs), nil
+}
+
 // PurgeScan erases the scan job jobID with its allocations and deletes its
 // variable, which may hold registry credentials. A job or variable Nomad
 // doesn't have is done. Call it after the result is read: the purge takes the

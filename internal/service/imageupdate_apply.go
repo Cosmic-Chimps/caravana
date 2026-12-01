@@ -46,6 +46,12 @@ func (s *Service) UpdateImages(ctx context.Context, appID string, services []str
 	if !rec.App.Defined() {
 		return DeployResult{}, fmt.Errorf("app %q: %w", appID, ErrAppNotDefined)
 	}
+	// The app deployed is the one read here with new images: a caller that gave no condition gets the
+	// revision read here as one, so a deploy saved in between is never overwritten by this older
+	// definition (it is ErrAppChanged, and the caller reads again).
+	if cond == (Condition{}) {
+		cond = Condition{IfRevision: rec.Revision}
+	}
 	if rec.StoppedAt != nil {
 		return DeployResult{}, fmt.Errorf("app %q: %w", appID, ErrAppStopped)
 	}
@@ -135,6 +141,9 @@ func (s *Service) UpdateImages(ctx context.Context, appID string, services []str
 		} else {
 			m.file = rec.Compose // nothing in the app changes: the file is as it was
 		}
+	}
+	if hook := s.scan.afterUpdateRead; hook != nil {
+		hook() // tests only: a change saved between the read above and this save
 	}
 	return s.saveAndDeploy(ctx, next, cond, trigger, m, nil)
 }

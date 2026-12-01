@@ -655,3 +655,31 @@ func TestTheAutoPassLeavesAnAppTheGateWouldRefuse(t *testing.T) {
 		t.Errorf("latest trigger = %q, want autoupdate", latest.Deployment.Trigger)
 	}
 }
+
+func TestAnUpdateWithNoConditionNeverOverwritesADeployMadeMeanwhile(t *testing.T) {
+	e := updateEnv(t)
+	ctx := context.Background()
+	deployApp(t, e, webApp("web1"))
+	moveTag(t, e, "web1", updNew)
+
+	// The owner saves a change while the update is between its read of the app and its save.
+	changed := webApp("web1")
+	changed.Services[0].Env = []app.EnvVar{{Name: "OWNER", Value: "kept"}}
+	e.svc.scan.afterUpdateRead = func() {
+		e.svc.scan.afterUpdateRead = nil
+		if _, err := e.svc.Deploy(ctx, changed, app.TriggerManual); err != nil {
+			t.Errorf("the owner's deploy: %v", err)
+		}
+	}
+	_, err := e.svc.UpdateImages(ctx, "web1", nil, Condition{}, app.TriggerManual)
+	if !errors.Is(err, ErrAppChanged) {
+		t.Fatalf("UpdateImages with no condition after a save = %v; want ErrAppChanged", err)
+	}
+	stored, err := e.store.GetApp(ctx, "web1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env := stored.App.Services[0].Env; len(env) != 1 || env[0].Value != "kept" {
+		t.Errorf("stored env = %+v; the owner's change was overwritten", env)
+	}
+}

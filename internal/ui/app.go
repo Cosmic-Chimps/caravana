@@ -1254,6 +1254,7 @@ func refuseDeploy(form *deployForm, err error) (status int, notice sentence, ok 
 	}
 
 	var refErr *service.ReferenceError
+	var vulnErr *service.ImageVulnerableError
 	var existsErr *service.DNSRecordExistsError
 	var dnsErr *service.DNSProviderError
 	switch {
@@ -1264,6 +1265,14 @@ func refuseDeploy(form *deployForm, err error) (status int, notice sentence, ok 
 		return referenceRefusal(refErr)
 	case errors.Is(err, service.ErrAppStopped):
 		return http.StatusConflict, sentence{plain(appStoppedText)}, true
+	case errors.As(err, &vulnErr):
+		// The deploy check (044) refused an image with a fixable critical finding: said at the image's field when
+		// the form has one, else as the form's notice, never the error page.
+		words := vulnErr.Error() + ". The deploy check refuses an image with a fixable critical vulnerability; nothing was deployed."
+		if onField(vulnErr.Field, words) {
+			return http.StatusUnprocessableEntity, nil, true
+		}
+		return http.StatusUnprocessableEntity, sentence{plain(words)}, true
 	case errors.As(err, &existsErr):
 		return http.StatusConflict, sentence{mono(existsErr.Host), plain(" already has a record at Cloudflare pointing at "), mono(existsErr.Content), plain(". Remove it there, or point it here by hand. Nothing was deployed.")}, true
 	case errors.As(err, &dnsErr):

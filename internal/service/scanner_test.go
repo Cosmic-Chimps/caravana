@@ -1177,3 +1177,66 @@ func scanResultOf(lines ...string) vulns.Result {
 	}
 	return r
 }
+
+// A scan job the service no longer follows (left by a run it lost track of) would hold the scanner's volume: the
+// removal erases every scan job Nomad still lists before it deletes the volume (the code review of 066, point 3).
+func TestRemovingTheScannerErasesScanJobsItDoesNotFollow(t *testing.T) {
+	e, _ := newScanEnv(t)
+	ctx := context.Background()
+	playScans(t, e.nomad, everyScanOK(resultText(zlibLine)))
+	installScanner(t, e)
+	job := nomadjob.ScanJob("left1", nomadjob.ScanSource{Image: "img-left1"}, nomadjob.ScanOptions{}, nomadjob.Settings{}, nil)
+	if err := e.svc.deployer.StartScan(ctx, job, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.RemoveImageScanner(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the image scanner to be removed", func() bool {
+		st, _ := e.svc.scannerState(ctx)
+		return st == "" || st == store.AddonFailed
+	})
+	if st, _ := e.svc.scannerState(ctx); st != "" {
+		row, _ := e.store.GetAddon(ctx, store.AddonImageScanner)
+		t.Fatalf("the removal ended %s: %q", st, row.Reason)
+	}
+	if !e.nomad.Purged("_scan-left1") {
+		t.Error("the scan job nobody followed wasn't purged before the volume was deleted")
+	}
+}
+
+// A scan queued while a removal marks the add-on removing is either refused or settled by the removal: the check
+// and the insert happen under the add-on's lock, so no run outlives the removal (the code review of 066, point 3).
+func TestAScanAskedForDuringARemovalIsNotQueued(t *testing.T) {
+	e, _ := newScanEnv(t)
+	ctx := context.Background()
+	playScans(t, e.nomad, everyScanOK(resultText(zlibLine)))
+	installScanner(t, e)
+
+	e.svc.scan.addonMu.Lock() // a removal holds it while it marks the add-on removing
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.svc.queueScan(ctx, "img-late", store.ScanTriggerOwner)
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond) // the call is now waiting for the lock, before its check
+	if err := e.store.SaveAddon(ctx, store.Addon{Name: store.AddonImageScanner, State: store.AddonRemoving,
+		Version: nomadjob.DefaultScannerVersion}); err != nil {
+		e.svc.scan.addonMu.Unlock()
+		t.Fatal(err)
+	}
+	e.svc.scan.addonMu.Unlock()
+
+	if err := <-done; !errors.Is(err, ErrScannerNotInstalled) {
+		t.Errorf("queueScan during a removal = %v, want ErrScannerNotInstalled", err)
+	}
+	runs, err := e.store.ListScanRuns(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range runs {
+		if r.Image == "img-late" {
+			t.Errorf("a run of img-late was queued during the removal: %+v", r)
+		}
+	}
+}

@@ -622,3 +622,22 @@ func TestAStaticSiteHasNoImageUpdates(t *testing.T) {
 		t.Error("canUpdateImages(whoami) = false, want true")
 	}
 }
+
+// The deploy check (044) refusing an Update, or any console deploy, is said where the owner is, never the error
+// page: at the image's field when the form has one, else as the form's notice.
+func TestADeployCheckRefusalIsWorded(t *testing.T) {
+	refusal := &service.ImageVulnerableError{Field: "services[0].image", Service: "web", Image: "acme/web@sha256:1",
+		Finding: vulns.Finding{CVE: "CVE-2022-37434", Severity: vulns.Critical, Package: "zlib", Version: "1.2.11-r3", FixedIn: []string{"1.2.12-r2"}}}
+	status, notice, ok := refuseDeploy(&deployForm{}, refusal)
+	if !ok || status != http.StatusUnprocessableEntity {
+		t.Fatalf("refuseDeploy = %d, %v; want 422 with words", status, ok)
+	}
+	if words := notice.String(); !strings.Contains(words, "CVE-2022-37434") || !strings.Contains(words, "nothing was deployed") {
+		t.Errorf("notice = %q", words)
+	}
+	form := &deployForm{Fields: []deployField{{}}}
+	if status, notice, ok := refuseDeploy(form, refusal); !ok || status != http.StatusUnprocessableEntity || notice != nil ||
+		!strings.Contains(form.Fields[0].Error, "zlib") {
+		t.Errorf("on a form with the image field: %d, %v, notice %v, field error %q", status, ok, notice, form.Fields[0].Error)
+	}
+}
