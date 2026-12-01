@@ -221,6 +221,7 @@ func runGate(t *testing.T, target gateTarget) {
 		{"space", false, g.spaceStep},
 		{"autoscale", false, g.autoscaleStep},
 		{"image-scan", false, g.imageScanStep},
+		{"image-updates", false, g.imageUpdatesStep},
 		{"ports-closed", true, g.portsClosed},
 	}
 	for _, s := range steps {
