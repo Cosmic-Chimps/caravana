@@ -330,8 +330,9 @@
       linear-gradient(to bottom right, transparent calc(50% - 0.75px), var(--cv-chev) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px));
     background-size: 4px 4px; background-position: right 16px center, right 12px center; background-repeat: no-repeat;
   }
-  .cv-select:hover, .cv-select:focus { --cv-chev: var(--color-fg-2); }
-  .cv-select:disabled { --cv-chev: var(--color-fg-3); cursor: not-allowed; }
+  .cv-select:not(:disabled):is(:hover, :focus) { --cv-chev: var(--color-fg-2); }
+  /* A disabled select's chevron dims to fg-4 so it no longer looks like it opens (a mark, not text). */
+  .cv-select:disabled { --cv-chev: var(--color-fg-4); cursor: not-allowed; }
   /* Forced colors (Windows high contrast) can drop background images: the system's own arrow comes back. */
   @media (forced-colors: active) { .cv-select { appearance: auto; -webkit-appearance: auto; background-image: none; } }
   /* The toolbar's buttons are as tall as its selects, so the row is one height. */
