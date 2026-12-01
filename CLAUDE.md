@@ -2757,7 +2757,9 @@ no new module, no policy change.
   with one line naming the step (never rclone's output). The Caddy task can't read that variable. No `artifact` block (its key would
   sit in the job's URL). The HCL export writes the task and names the variable.
 - API: `PUT /v1/apps/{id}/site` (`deploySite`; `text/html`, `application/zip`, `application/gzip`, octet-stream; 413
-  `site_too_large`; `?singlePage`, `?destination`; no domain: add one by `deployApp`), codes `site_refused` (422, field `site`),
+  `site_too_large`; `?singlePage`, `?destination`, `?domain` (task 2d27, API 0.78.0: a new site's domain, or one added
+  to a stored site that lacks it; checked with `app.ValidHost`, and `onSiteDomain` names every refusal about it `domain`:
+  400, 409 `domain_taken`, 403 `not_allowed` below maintain); CLI `--domain`), codes `site_refused` (422, field `site`),
   `site_store_unavailable` (502), `site_archive_missing`, `not_a_site`; `Service.site`, `Deployment.site`, source kind `site`. A deploy
   token may upload for its own app (path-only scope rule; the body is never peeked); a new archive is deploy level
   (`ImagesOnlyChange` treats `site.archive|size|files` like `image`), a new app, `singlePage` or `destination` maintain. CLI

@@ -106,6 +106,8 @@ func TestDeploySiteOptionsAndContentTypes(t *testing.T) {
 		{[]string{"--single-page=false"}, "singlePage=false"},
 		{[]string{"--destination", "offsite"}, "destination=offsite"},
 		{[]string{"--single-page", "--destination", "offsite"}, "destination=offsite&singlePage=true"},
+		{[]string{"--domain", "www.example.com"}, "domain=www.example.com"},
+		{[]string{"--domain", "WWW.Example.com", "--single-page"}, "domain=WWW.Example.com&singlePage=true"},
 	} {
 		f := siteFake(t)
 		args := append([]string{"deploy", "web", "--site", "d.zip"}, tt.args...)
@@ -234,6 +236,8 @@ func TestDeploySiteUsageErrors(t *testing.T) {
 		"with --compose":       {[]string{"--site", "page.html", "--compose", "c.yaml"}, "can't be used together"},
 		"single-page alone":    {[]string{"--image", "a:1", "--single-page"}, "go with --site"},
 		"destination alone":    {[]string{"--image", "a:1", "--destination", "main"}, "go with --site"},
+		"domain alone":         {[]string{"--image", "a:1", "--domain", "www.example.com"}, "go with --site"},
+		"a bad domain":         {[]string{"--site", "page.html", "--domain", "not a host"}, "not a host name"},
 		"a bad destination":    {[]string{"--site", "page.html", "--destination", "Off Site"}, "not a destination"},
 		"an unknown extension": {[]string{"--site", "notes.txt"}, "--site takes a .html"},
 		"a missing file":       {[]string{"--site", "missing.html"}, "no such file"},

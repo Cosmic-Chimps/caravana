@@ -146,7 +146,7 @@ destinations and serves them with Caddy, so there is no image to build or push. 
 
 ```bash
 caravana deploy shop--staging--landing --site hotel-landing.html
-caravana deploy shop--production--docs --site dist --single-page --wait
+caravana deploy shop--production--docs --site dist --domain docs.example.com --single-page --wait
 ```
 
 A file goes as it is. A folder is packed into a `tar.gz` by the command (regular files and folders only: a symbolic
@@ -154,9 +154,11 @@ link or any other kind of entry is refused, naming it), and an upload over 50 MB
 sent. Caravana checks every entry again, so a site it doesn't accept is `422 site_refused` with the entry in the
 message.
 
-If the app doesn't exist it is made (`If-None-Match: *`), with no domain: add one in the console, or send the
-app with `domains` set to the API's `deployApp`. If it exists it must be a static site (or an app created with nothing in it yet), and it is
-changed on the revision the command read (`If-Match`, retried once if the app changed in between).
+If the app doesn't exist it is made (`If-None-Match: *`), served at `--domain` when it is given. If it exists it must
+be a static site (or an app created with nothing in it yet), and it is changed on the revision the command read
+(`If-Match`, retried once if the app changed in between); `--domain` then adds the domain when the site doesn't have it
+yet, and a domain it has changes nothing. Making the app or adding a domain needs maintain on its environment (a deploy
+token has the rights of the person who made it), and a domain another app has is `409 domain_taken`.
 `--single-page` makes every path the site has no file for serve `/index.html` (a single-page app), `--single-page=false`
 turns it off, and leaving it out keeps a stored site's choice. `--destination name` picks the backup destination; without
 it a stored site keeps its own, else the project's, else the installation's default. With no destination at all the

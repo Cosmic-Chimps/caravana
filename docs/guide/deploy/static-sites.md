@@ -161,34 +161,37 @@ where **Team only** and the other options work as for any app. **Copy to** and *
 Caravana copies its archive into the target app's own folder (see [Projects and environments](../operate/projects.md)).
 [Previews](../../previews.md) copy an app, so they take the site too, but the GitHub Action's `preview` mode does not
 accept `site`. Uploading a new version needs the deploy right on the app's environment;
-making the app, or changing **Single-page app**, needs maintain (see [People](../../people.md)).
+making the app, adding a domain, or changing **Single-page app**, needs maintain (see [People](../../people.md)).
 
 ## From the command line and CI
 
 ```bash
-caravana deploy shop--production--docs --site dist --single-page --wait
+caravana deploy shop--production--docs --site dist --domain docs.example.com --single-page --wait
 caravana deploy shop--staging--landing --site hotel-landing.html
 ```
 
-`--site` takes a file or a folder (the command packs a folder, and refuses a symbolic link). `--single-page` turns the setting
-on and `--single-page=false` off; left out, a stored site keeps its choice. `--destination <name>` picks the backup
-destination. See [The remote CLI](../../cli.md#static-sites).
+`--site` takes a file or a folder (the command packs a folder, and refuses a symbolic link). `--domain <host>` is the
+address a new site is served at; on a site that exists it adds the domain when the site doesn't have it yet. `--single-page`
+turns the setting on and `--single-page=false` off; left out, a stored site keeps its choice. `--destination <name>` picks the
+backup destination. See [The remote CLI](../../cli.md#static-sites).
 
-The API takes the file itself, not JSON. A new ID makes the app, with no domain:
+The API takes the file itself, not JSON. A new ID makes the app, served at `domain` when you send it:
 
 ```bash
 curl -fsS -X PUT -H "Authorization: Bearer $CARAVANA_TOKEN" \
   -H "Content-Type: application/zip" -H 'If-None-Match: *' \
   --data-binary @site.zip \
-  "$CARAVANA_URL/v1/apps/shop--production--docs/site?singlePage=true"
+  "$CARAVANA_URL/v1/apps/shop--production--docs/site?domain=docs.example.com&singlePage=true"
 ```
 
 Send `If-Match` with the app's revision to replace a stored site (see [The HTTP API](../reference/api.md)). The content type is
 `text/html`, `application/zip`, `application/gzip` (or `application/x-gzip`, `application/x-tar+gzip`) or
 `application/octet-stream`; any other is `415 unsupported_media_type`. A refused site is `422 site_refused`, an upload
-over 50 MB `413 site_too_large`, no destination `409 no_backup_destination`, and an app that is not a site `409 not_a_site`. A
-deploy token can upload for its own app. A site made through the API or the command has no domain: add one on **Configure ›
-Domains**, or send the app to `deployApp` with `domains` set.
+over 50 MB `413 site_too_large`, no destination `409 no_backup_destination`, and an app that is not a site `409 not_a_site`.
+A `domain` that isn't a host name is `400 invalid_field`, one another app has `409 domain_taken`, both on the field `domain`.
+A deploy token can upload for its own app, and make it with a domain when the person who made the token has maintain
+there. A domain sent to a site that has it changes nothing; to change or remove domains, use **Configure › Domains**, or
+send the app to `deployApp` with `domains` set.
 
 The GitHub Action has two inputs for it, `site` (a file or a folder, packed for you) and `single-page`, which cannot be
 combined with `image`, `definition` or `preview`. They are in a release of the action after v1.2.0, so check its README for the

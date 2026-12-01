@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/s3/s3test"
 	"github.com/cosmic-chimps/caravana/internal/service"
+	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
 // siteKey is the destination's secret key: it must be in no answer.
@@ -306,4 +308,94 @@ func TestDeploySiteDeployToken(t *testing.T) {
 	wantError(t, "another app", status, raw, http.StatusForbidden, codeTokenScope, "")
 	status, _, raw = putSite(t, e.RawURL, "", "home", "", "text/html", sitePage("x"))
 	wantError(t, "no credentials", status, raw, http.StatusUnauthorized, codeUnauthorized, "")
+}
+
+// ?domain= gives a site its address: a deploy token creates its own site with one, a domain the site lacks is added,
+// and every refusal about it is on the field "domain" (400 for the value, 409 domain_taken, 403 not_allowed below
+// the app's configure level).
+func TestDeploySiteDomain(t *testing.T) {
+	e, _ := siteEnv(t)
+	doc := loadContract(t)
+	shopProject(t, e)
+	const id = "shop--staging--home"
+
+	for query, what := range map[string]string{
+		"?domain=": "an empty domain",
+		"?domain=a.example.com&domain=b.example.com": "two domains",
+		"?domain=not%20a%20host":                     "a value that isn't a host name",
+		"?domain=-x.example.com":                     "a label that starts with a dash",
+	} {
+		status, _, raw := putSite(t, e.URL, "", id, query, "text/html", sitePage("x"))
+		wantError(t, what, status, raw, http.StatusBadRequest, codeInvalidField, "domain")
+	}
+	if status, _, _ := call(t, http.MethodGet, e.URL+"/v1/apps/"+id, "", ""); status != http.StatusNotFound {
+		t.Errorf("a refused domain stored the app: getApp = %d", status)
+	}
+
+	domainsOf := func(appID string) []string {
+		t.Helper()
+		status, _, raw := call(t, http.MethodGet, e.URL+"/v1/apps/"+appID, "", "")
+		if status != http.StatusOK {
+			t.Fatalf("getApp(%s) = %d %s", appID, status, raw)
+		}
+		checkSchema(t, doc, raw, "AppRecord")
+		rec := decodeAs[struct {
+			App struct {
+				Services []struct {
+					Domains []struct {
+						Host string `json:"host"`
+					} `json:"domains"`
+				} `json:"services"`
+			} `json:"app"`
+		}](t, raw)
+		var out []string
+		for _, d := range rec.App.Services[0].Domains {
+			out = append(out, d.Host)
+		}
+		return out
+	}
+
+	// A deploy token (the owner's) creates its own site with its address, as deployApp with a body does.
+	auth := scopedToken(t, e, "shop", "home")
+	status, _, raw := putSite(t, e.RawURL, auth, id, "?domain=Home.Example.com", "text/html", sitePage("one"), "If-None-Match", "*")
+	if status != http.StatusAccepted {
+		t.Fatalf("a deploy token creating its site with a domain = %d %s", status, raw)
+	}
+	waitHealthy(t, e, id, decodeAs[siteDeployment](t, raw).ID)
+	if got := domainsOf(id); !slices.Equal(got, []string{"home.example.com"}) {
+		t.Errorf("domains = %v, want [home.example.com]", got)
+	}
+
+	// A domain the site lacks is added; one it has changes nothing.
+	status, _, raw = putSite(t, e.URL, "", id, "?domain=www.example.com", "text/html", sitePage("two"))
+	if status != http.StatusAccepted {
+		t.Fatalf("adding a domain = %d %s", status, raw)
+	}
+	waitHealthy(t, e, id, decodeAs[siteDeployment](t, raw).ID)
+	if got := domainsOf(id); !slices.Equal(got, []string{"home.example.com", "www.example.com"}) {
+		t.Errorf("domains = %v, want both", got)
+	}
+
+	// Another app's domain.
+	status, _, raw = putSite(t, e.URL, "", "shop--staging--other", "?domain=www.example.com", "text/html", sitePage("x"))
+	wantError(t, "another app's domain", status, raw, http.StatusConflict, "domain_taken", "domain")
+
+	// A deploy-level member, and their deploy token, may upload but not add a domain.
+	memberID, memberToken := memberOf(t, e, "dee@example.com", []store.ProjectRoleRecord{{Project: "shop", Role: "deploy"}})
+	created, err := e.Auth.CreateScopedAPIToken(context.Background(), memberID, "dee-ci", nil, &service.TokenScope{Project: "shop", App: "home"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, a := range map[string]string{"the member": "Bearer " + memberToken, "the member's deploy token": "Bearer " + created.Token} {
+		status, _, raw = putSite(t, e.RawURL, a, id, "?domain=new.example.com", "text/html", sitePage("three"))
+		wantError(t, name+" adding a domain", status, raw, http.StatusForbidden, "not_allowed", "domain")
+	}
+	status, _, raw = putSite(t, e.RawURL, "Bearer "+created.Token, id, "?domain=www.example.com", "text/html", sitePage("three"))
+	if status != http.StatusAccepted {
+		t.Fatalf("the member's deploy token naming a domain the site has = %d %s", status, raw)
+	}
+	waitHealthy(t, e, id, decodeAs[siteDeployment](t, raw).ID)
+	if got := domainsOf(id); len(got) != 2 {
+		t.Errorf("domains = %v after the refusals", got)
+	}
 }

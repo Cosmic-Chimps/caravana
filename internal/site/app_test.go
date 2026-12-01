@@ -274,6 +274,48 @@ func TestApplyOptions(t *testing.T) {
 	})
 }
 
+// A domain the site doesn't have is added beside the others, on their port; one it has (in any case) changes nothing.
+func TestApplyDomain(t *testing.T) {
+	stored := storedSite(t)
+	same := testArchive(t, item{name: "index.html", data: "v1"})
+
+	got, err := Apply(stored, same, Options{Domain: "www.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doms := got.Services[0].Domains
+	if len(doms) != 2 || doms[0] != stored.Services[0].Domains[0] || doms[1] != (app.Domain{Host: "www.example.com", Port: "http"}) {
+		t.Errorf("domains = %+v, want the stored one kept and www.example.com added", doms)
+	}
+	if len(stored.Services[0].Domains) != 1 {
+		t.Error("Apply changed the stored app's domains")
+	}
+	if err := nomadjob.Check(got, settings()); err != nil {
+		t.Errorf("the applied app isn't valid: %v", err)
+	}
+	if field, ok := app.ImagesOnlyChange(stored, got); ok || field != "services[0].domains" {
+		t.Errorf("a new domain is a configure-level change: ImagesOnlyChange = %q, %v", field, ok)
+	}
+
+	for _, host := range []string{"landing.example.com", "Landing.Example.com"} {
+		kept, err := Apply(stored, same, Options{Domain: host})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, _ := json.Marshal(stored)
+		b, _ := json.Marshal(kept)
+		if string(a) != string(b) {
+			t.Errorf("%s: a domain the site has changed the app:\n%s\n%s", host, a, b)
+		}
+	}
+
+	bare := NewApp("bare", same, Options{Destination: "main"})
+	got, err = Apply(bare, same, Options{Domain: "bare.example.com"})
+	if err != nil || len(got.Services[0].Domains) != 1 || got.Services[0].Domains[0] != (app.Domain{Host: "bare.example.com", Port: "http"}) {
+		t.Errorf("a site with no domain gets it on its port: %+v, %v", got.Services[0].Domains, err)
+	}
+}
+
 func TestApplyRefusesAnAppThatIsNotASite(t *testing.T) {
 	a := testArchive(t, item{name: "index.html", data: "x"})
 	tests := map[string]app.App{

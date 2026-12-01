@@ -517,6 +517,82 @@ func TestSiteRights(t *testing.T) {
 	}
 }
 
+// An upload's domain (?domain= in the API): checked first, a new site's domain, added to a stored site that lacks it,
+// nothing when it has it, and every refusal about it is on the field "domain".
+func TestDeploySiteDomain(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	domains := func(id string) []string {
+		t.Helper()
+		rec, err := l.svc.GetApp(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, d := range rec.App.Services[0].Domains {
+			out = append(out, d.Host)
+		}
+		return out
+	}
+
+	// Not a host name: refused before anything is stored or put.
+	for _, bad := range []string{"not a host", "-x.example.com", "x..example.com", strings.Repeat("a", 300)} {
+		_, err := l.svc.DeploySite(ctx, siteID, bytes.NewReader(page("one")), "", SiteOptions{Domain: bad}, Condition{}, app.TriggerManual)
+		if fieldOf(err) != "domain" {
+			t.Errorf("DeploySite(domain %q) = %v, want a field error on domain", bad, err)
+		}
+	}
+	if _, err := l.svc.GetApp(ctx, siteID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a refused domain stored an app: %v", err)
+	}
+	if keys := l.archiveKeys("caravana", siteID); len(keys) != 0 {
+		t.Errorf("a refused domain put %v in the bucket", keys)
+	}
+
+	// A new site gets it, lowercased.
+	first := l.upload(t, ctx, siteID, page("one"), SiteOptions{Domain: "Home.Example.com"})
+	if got := domains(siteID); !slices.Equal(got, []string{"home.example.com"}) {
+		t.Errorf("domains = %v, want [home.example.com]", got)
+	}
+	// One it has, in any case, changes nothing: no new job version.
+	again := l.upload(t, ctx, siteID, page("one"), SiteOptions{Domain: "HOME.example.com"})
+	if first.JobVersion == nil || again.JobVersion == nil || *again.JobVersion != *first.JobVersion {
+		t.Errorf("the same upload with a domain the site has made another job version (%v after %v)", again.JobVersion, first.JobVersion)
+	}
+	// One it lacks is added beside it.
+	l.upload(t, ctx, siteID, page("two"), SiteOptions{Domain: "www.example.com"})
+	if got := domains(siteID); !slices.Equal(got, []string{"home.example.com", "www.example.com"}) {
+		t.Errorf("domains = %v, want both", got)
+	}
+
+	// Another app's domain: domain_taken on the field "domain", nothing saved.
+	_, err := l.svc.DeploySite(ctx, "shop--staging--other", bytes.NewReader(page("x")), "", SiteOptions{Domain: "www.example.com"}, Condition{}, app.TriggerManual)
+	var taken *DomainTakenError
+	if !errors.As(err, &taken) || taken.Field != "domain" || taken.App != siteID {
+		t.Errorf("DeploySite(a taken domain) = %v, want a *DomainTakenError on domain naming %s", err, siteID)
+	}
+	if _, err := l.svc.GetApp(ctx, "shop--staging--other"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a refused domain stored an app: %v", err)
+	}
+
+	// Adding a domain changes the app's setup: a deploy-level person is refused on "domain", but may upload with one
+	// the site has.
+	member := asPerson(shopMember())
+	_, err = l.svc.DeploySite(member, siteID, bytes.NewReader(page("three")), "", SiteOptions{Domain: "new.example.com"}, Condition{}, app.TriggerManual)
+	var notAllowed *NotAllowedError
+	if !errors.As(err, &notAllowed) || notAllowed.Field != "domain" {
+		t.Errorf("a member's new domain = %v, want a *NotAllowedError on domain", err)
+	}
+	if got := domains(siteID); len(got) != 2 {
+		t.Errorf("a refused domain was stored: %v", got)
+	}
+	res, err := l.svc.DeploySite(member, siteID, bytes.NewReader(page("three")), "", SiteOptions{Domain: "www.example.com"}, Condition{}, app.TriggerManual)
+	if err != nil {
+		t.Fatalf("a member's upload naming a domain the site has = %v, want it allowed", err)
+	}
+	waitFinal(t, l.store, res.Deployment.ID)
+}
+
 // The destination's secret key is in the destination's Nomad Variable and the task's own: nowhere else.
 func TestSiteSentinel(t *testing.T) {
 	ctx := context.Background()

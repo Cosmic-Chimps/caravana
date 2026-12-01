@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/s3"
@@ -96,8 +97,11 @@ type SiteOptions struct {
 	// Destination names the backup destination the archive is kept in. Empty keeps a stored site's, else the
 	// project's default, else the installation's.
 	Destination string
-	// Domain is the host a new site is served at. It is used only when the upload makes the app; empty means no
-	// domain yet. A stored site's domains are changed where domains are.
+	// Domain is a host the site is served at: a new site's one domain, or one added to a stored site's when it
+	// doesn't have it (one it has changes nothing). Empty means none. It is checked like any domain's host
+	// (lowercased, then app.ValidHost), and every refusal about it names the field "domain". Adding a domain is a
+	// change of the app's setup: below its configure level it is a *NotAllowedError on "domain". A stored site's
+	// domains are otherwise changed where domains are.
 	Domain string
 }
 
@@ -111,6 +115,8 @@ const siteNormalizations = 1
 //   - a stored site app keeps everything but its archive (site.Apply);
 //   - any other defined app is ErrNotASite.
 //
+// o.Domain is checked before anything else is read (a field error on "domain").
+//
 // The upload is normalized first (a *site.Error names what is wrong with it and nothing is touched), the
 // destination is resolved (ErrNoBackupDestination, or a field error on "destination"), every check of a deploy
 // passes, and only then is the archive put in the bucket (a *SiteStoreError, and nothing is saved). The same
@@ -121,6 +127,12 @@ func (s *Service) DeploySite(ctx context.Context, appID string, upload io.Reader
 	// allowSave's to say, once the app is made.
 	if err := s.Allow(ctx, NeedApp(LevelDeploy), Target{AppID: appID}); err != nil {
 		return DeployResult{}, err
+	}
+	if o.Domain != "" {
+		o.Domain = strings.ToLower(o.Domain)
+		if !app.ValidHost(o.Domain) {
+			return DeployResult{}, app.NewFieldError("domain", "%q is not a host name", o.Domain)
+		}
 	}
 	stored, err := s.store.GetApp(ctx, appID)
 	exists := err == nil
@@ -182,7 +194,44 @@ func (s *Service) DeploySite(ctx context.Context, appID string, upload io.Reader
 		// failed upload saves nothing.
 		upload: func(ctx context.Context) error { return s.putSiteArchive(ctx, dest, appID, archive) },
 	}
-	return s.saveAndDeploy(ctx, a, cond, trigger, m, nil)
+	res, err := s.saveAndDeploy(ctx, a, cond, trigger, m, nil)
+	return res, onSiteDomain(err, a, o.Domain)
+}
+
+// onSiteDomain names the field "domain" in a refusal about the domain an upload asked for (host): a deploy below
+// the app's configure level, the domain another app has, a DNS record that points elsewhere. The deploy names it
+// by its place in the definition, which the client of an upload never sent. Any other error is returned as it is.
+// Each of these refusals comes before the app is saved, unwrapped.
+func onSiteDomain(err error, a app.App, host string) error {
+	var recorded *DeployError
+	if err == nil || host == "" || len(a.Services) != 1 || errors.As(err, &recorded) {
+		return err // a deployment already recorded keeps its error as recorded
+	}
+	j := slices.IndexFunc(a.Services[0].Domains, func(d app.Domain) bool { return strings.EqualFold(d.Host, host) })
+	if j < 0 {
+		return err
+	}
+	prefix := fmt.Sprintf("services[0].domains[%d]", j)
+	ours := func(field string) bool { return field == prefix || strings.HasPrefix(field, prefix+".") }
+	var notAllowed *NotAllowedError
+	var taken *DomainTakenError
+	var exists *DNSRecordExistsError
+	var field *app.FieldError
+	switch {
+	case errors.As(err, &notAllowed) && (notAllowed.Field == "services[0].domains" || ours(notAllowed.Field)):
+		out := *notAllowed
+		out.Field = "domain"
+		return &out
+	case errors.As(err, &taken) && ours(taken.Field):
+		return &DomainTakenError{Field: "domain", Host: taken.Host, App: taken.App}
+	case errors.As(err, &exists) && ours(exists.Field):
+		out := *exists
+		out.Field = "domain"
+		return &out
+	case errors.As(err, &field) && ours(field.Field):
+		return app.NewFieldError("domain", "%s", field.Message)
+	}
+	return err
 }
 
 // normalizeSite is site.Normalize, one at a time: an upload unpacks in memory, up to 200 MB. A waiting upload

@@ -2,6 +2,7 @@ package site
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
@@ -12,7 +13,9 @@ const ServiceName = "web"
 
 // Options are what an owner chooses about a site, beside the files.
 type Options struct {
-	// Domain is the host the site is served at. NewApp only; empty means no domain yet.
+	// Domain is a host the site is served at. In NewApp it is the app's one domain; in Apply it is added to the
+	// stored site's domains when they don't have it yet. Empty means none (NewApp) or "keep the domains" (Apply).
+	// It is a lowercase host name: the caller checks it (app.ValidHost).
 	Domain string
 	// Image is the Caddy image, pinned by digest. NewApp only; empty means nomadjob.DefaultStaticImage. A
 	// stored site on one of Caravana's own static images follows Caravana's current one (FollowImage); a stored
@@ -56,8 +59,8 @@ func NewApp(id string, a Archive, o Options) app.App {
 }
 
 // Apply gives a stored site app the new archive a. Everything else is kept (domains, env, Team only, resources,
-// replicas, placement, the image, the health check), except what depends on the archive or the options: the Site
-// and the Caddyfile when the single-page choice changes. It returns ErrNotASite for an app that isn't a site
+// replicas, placement, the image, the health check), except what depends on the archive or the options: the Site,
+// the Caddyfile when the single-page choice changes, and o.Domain added when the site doesn't have it yet. It returns ErrNotASite for an app that isn't a site
 // app. stored is not changed.
 func Apply(stored app.App, a Archive, o Options) (app.App, error) {
 	if stored.Source.Kind != app.SourceSite || len(stored.Services) != 1 || stored.Services[0].Site == nil {
@@ -83,6 +86,15 @@ func Apply(stored app.App, a Archive, o Options) (app.App, error) {
 		svc.Files[i].Content = caddyfile.Content
 	} else {
 		svc.Files = append(svc.Files, caddyfile)
+	}
+
+	if o.Domain != "" && !slices.ContainsFunc(svc.Domains, func(d app.Domain) bool { return strings.EqualFold(d.Host, o.Domain) }) {
+		// Every domain of a service goes to one port: the one the site's domains already use.
+		port := "http"
+		if len(svc.Domains) > 0 {
+			port = svc.Domains[0].Port
+		}
+		svc.Domains = append(slices.Clone(svc.Domains), app.Domain{Host: o.Domain, Port: port})
 	}
 
 	stored.Services = []app.Service{svc}

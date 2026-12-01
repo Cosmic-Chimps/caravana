@@ -105,7 +105,7 @@ func (f *newAppForm) fieldFor(path string) *formField {
 		return &f.Image
 	case strings.HasPrefix(path, "services[0].ports["):
 		return &f.Port
-	case strings.HasPrefix(path, "services[0].domains["):
+	case strings.HasPrefix(path, "services[0].domains["), path == "domain": // "domain": a static site's, named by DeploySite
 		return &f.Domain
 	case strings.HasPrefix(path, "services[0].health"):
 		return &f.Health

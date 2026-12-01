@@ -59,7 +59,8 @@ func (b *trackedBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// siteOptions reads the optional ?singlePage= and ?destination= of an upload.
+// siteOptions reads the optional ?singlePage=, ?destination= and ?domain= of an upload. The domain's host is the
+// service's to check (DeploySite), so the console's field and this parameter refuse the same hosts.
 func siteOptions(r *http.Request) (service.SiteOptions, error) {
 	var o service.SiteOptions
 	q := r.URL.Query()
@@ -75,6 +76,12 @@ func siteOptions(r *http.Request) (service.SiteOptions, error) {
 		return o, &Error{Status: http.StatusBadRequest, Code: codeInvalidField, Field: "destination", Message: "send one destination name"}
 	} else if len(v) == 1 {
 		o.Destination = v[0]
+	}
+	if v, present := q["domain"]; present {
+		if len(v) != 1 || v[0] == "" {
+			return o, &Error{Status: http.StatusBadRequest, Code: codeInvalidField, Field: "domain", Message: "send one host name"}
+		}
+		o.Domain = v[0]
 	}
 	return o, nil
 }

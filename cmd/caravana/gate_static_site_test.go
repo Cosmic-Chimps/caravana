@@ -18,6 +18,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -323,9 +324,10 @@ func (g *gate) siteStderr(jobID string) string {
 
 // staticSiteStep, in the order it checks:
 //  1. with no backup destination, an upload is 409 no_backup_destination and makes no app;
-//  2. a single HTML file is uploaded to a new app (If-None-Match: *), its archive is in the bucket under _sites/<app>/,
-//     it is healthy; a domain is added through deployApp and Traefik serves the file, compressed with
-//     Accept-Encoding, 404 for a missing path, 200 on the health path (R1);
+//  2. a single HTML file is uploaded to a new app (If-None-Match: *) with ?domain= (a value that isn't a host name is
+//     400 on the field domain first), its archive is in the bucket under _sites/<app>/, it is healthy, and Traefik
+//     serves the file at the domain, compressed with Accept-Encoding, 404 for a missing path, 200 on the health path
+//     (R1);
 //  3. a zip with a top folder, a subfolder, a stylesheet and a 404.html: the folder is unwrapped, /sub/ and the
 //     stylesheet are served, a missing path is the 404.html with status 404;
 //  4. the same files with ?singlePage=true: the archive is the same, an unknown path serves index.html and real
@@ -387,8 +389,13 @@ func (g *gate) staticSiteStep(t *testing.T) {
 	g.startBucket(t)
 	g.routeBucketToTheMac(t)
 
-	// 2. One HTML file.
-	status, raw := g.putSite(t, id, "text/html", page(one), "", "If-None-Match", "*")
+	// 2. One HTML file, made with its address (?domain=). A value that isn't a host name is refused at the field first.
+	status, raw := g.putSite(t, id, "text/html", page(one), "domain=not%20a%20host", "If-None-Match", "*")
+	rec(raw)
+	if status != http.StatusBadRequest || !strings.Contains(string(raw), `"field":"domain"`) {
+		t.Fatalf("PUT site with a domain that isn't a host name = %d %s, want 400 on the field domain", status, raw)
+	}
+	status, raw = g.putSite(t, id, "text/html", page(one), "domain="+url.QueryEscape(host), "If-None-Match", "*")
 	rec(raw)
 	d1 := siteDeployment(t, raw)
 	if status != http.StatusAccepted || d1.ID == "" || d1.Site == nil || d1.Site.Files != 1 {
@@ -401,7 +408,7 @@ func (g *gate) staticSiteStep(t *testing.T) {
 		t.Fatalf("the bucket's %s holds %q (%v), want %s.tar.gz", folder, listed, err, d1.Site.Archive)
 	}
 
-	// The API makes a site with no domain; deployApp gives it one, carrying the stored app back (plan, phase B).
+	// deployApp changes the domain's options later (step 8), carrying the stored app back (plan, phase B).
 	type record struct {
 		App      map[string]any `json:"app"`
 		Revision string         `json:"revision"`
@@ -428,7 +435,6 @@ func (g *gate) staticSiteStep(t *testing.T) {
 		}
 		return d
 	}
-	d1b := redeployWithDomain(false)
 
 	header, _ := g.waitSite(t, host, "/", "", "", http.StatusOK, one, 90*time.Second)
 	if ct := header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
@@ -490,11 +496,11 @@ func (g *gate) staticSiteStep(t *testing.T) {
 	}
 
 	// 5. Roll back to the deployment of step 2 (it has the domain): the first page, and no single-page fallback.
-	st, raw := g.send(t, http.MethodPost, "/v1/apps/"+id+"/deployments/"+d1b.ID+"/redeploy", "")
+	st, raw := g.send(t, http.MethodPost, "/v1/apps/"+id+"/deployments/"+d1.ID+"/redeploy", "")
 	rec(raw)
 	rb := siteDeployment(t, raw)
 	if st != http.StatusAccepted || rb.ID == "" {
-		t.Fatalf("redeploy %s = %d %s, want 202", d1b.ID, st, raw)
+		t.Fatalf("redeploy %s = %d %s, want 202", d1.ID, st, raw)
 	}
 	if final := g.waitFinalOf(t, id, rb.ID, 5*time.Minute); final.Status != "healthy" {
 		t.Fatalf("the rollback ended %s: %s", final.Status, final.Error)

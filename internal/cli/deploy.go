@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/apiclient"
+	"github.com/cosmic-chimps/caravana/internal/app"
 )
 
 // maxComposeBytes is the API's limit for a Compose file.
@@ -38,7 +39,7 @@ func addDeployFlags(fs *flag.FlagSet) deployFlags {
 
 const deployUsage = `usage: caravana deploy <id> --image [service=]image [--image ...] [flags]
        caravana deploy <id> --compose file.yaml [--overlay overlay.json] [--name N] [flags]
-       caravana deploy <id> --site file-or-folder [--single-page[=false]] [--destination name] [flags]
+       caravana deploy <id> --site file-or-folder [--domain host] [--single-page[=false]] [--destination name] [flags]
 
 With --image, deploys new images to the app and keeps everything else in the
 stored app: it reads the app, replaces the image of the service named (the
@@ -61,6 +62,8 @@ is made if it doesn't exist; an app that exists must be a static site.
   --overlay file            the overlay, with --compose
   --name N                  the app's display name, with --compose
   --site path               deploy this file or folder as a static site instead
+  --domain host             with --site: the host the site is served at; added to a
+                            stored site that doesn't have it yet (needs maintain)
   --single-page[=false]     with --site: every path with no file serves /index.html
                             (a single-page app); left out, a stored site keeps its choice
   --destination name        with --site: the backup destination to keep the site in
@@ -86,6 +89,7 @@ func runDeploy(ctx context.Context, x *invocation, args []string) int {
 	sitePath := fs.String("site", "", "")
 	singlePage := fs.Bool("single-page", false, "")
 	destination := fs.String("destination", "", "")
+	domain := fs.String("domain", "", "")
 	df := addDeployFlags(fs)
 	pos, code, ok := x.parse(fs, args, 1, 1)
 	if !ok {
@@ -107,8 +111,8 @@ func runDeploy(ctx context.Context, x *invocation, args []string) int {
 		return x.usageError("say what to deploy: --image, --compose or --site")
 	case *composeFile == "" && (*overlayFile != "" || *name != ""):
 		return x.usageError("--overlay and --name go with --compose")
-	case *sitePath == "" && (singlePageGiven || *destination != ""):
-		return x.usageError("--single-page and --destination go with --site")
+	case *sitePath == "" && (singlePageGiven || *destination != "" || *domain != ""):
+		return x.usageError("--domain, --single-page and --destination go with --site")
 	case *df.timeout <= 0:
 		return x.usageError("--timeout must be longer than zero")
 	}
@@ -119,6 +123,9 @@ func runDeploy(ctx context.Context, x *invocation, args []string) int {
 		if err := checkName("destination", *destination); err != nil {
 			return x.fail(err)
 		}
+	}
+	if *domain != "" && !app.ValidHost(strings.ToLower(*domain)) {
+		return x.fail(apiclient.InvalidInputf("--domain: %q is not a host name", *domain))
 	}
 	for _, im := range images {
 		if im == "" {
@@ -160,7 +167,7 @@ func runDeploy(ctx context.Context, x *invocation, args []string) int {
 	var r *apiclient.Reply
 	var err error
 	if *sitePath != "" {
-		choices := siteChoices{destination: *destination}
+		choices := siteChoices{destination: *destination, domain: *domain}
 		if singlePageGiven {
 			choices.singlePage = singlePage
 		}

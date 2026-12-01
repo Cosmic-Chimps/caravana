@@ -154,6 +154,7 @@ func packSite(fsys fs.FS) ([]byte, error) {
 type siteChoices struct {
 	singlePage  *bool // nil when --single-page wasn't given
 	destination string
+	domain      string
 }
 
 func (c siteChoices) query() url.Values {
@@ -163,6 +164,9 @@ func (c siteChoices) query() url.Values {
 	}
 	if c.destination != "" {
 		q.Set("destination", c.destination)
+	}
+	if c.domain != "" {
+		q.Set("domain", c.domain)
 	}
 	return q
 }

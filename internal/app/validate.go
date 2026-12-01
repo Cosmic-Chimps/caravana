@@ -642,7 +642,7 @@ func validatePorts(field string, ports []Port) (map[string]bool, error) {
 func validateDomains(field string, domains []Domain, ports, hosts map[string]bool) error {
 	for j, dom := range domains {
 		f := fmt.Sprintf("%s.domains[%d]", field, j)
-		if !validHost(dom.Host) {
+		if !ValidHost(dom.Host) {
 			return NewFieldError(f+".host", "%q is not a lowercase hostname", dom.Host)
 		}
 		if hosts[dom.Host] {
@@ -708,9 +708,9 @@ func validateRedirectPairs(a App) error {
 	return nil
 }
 
-// validHost reports whether h is a lowercase hostname. This also keeps
+// ValidHost reports whether h is a lowercase hostname. This also keeps
 // backticks, spaces and "||" out of the Traefik router rule.
-func validHost(h string) bool {
+func ValidHost(h string) bool {
 	if h == "" || len(h) > maxHostLen {
 		return false
 	}

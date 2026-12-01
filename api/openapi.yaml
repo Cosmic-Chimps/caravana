@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.77.0
+  version: 0.78.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -4184,8 +4184,10 @@ paths:
         archives are kept; an older one is `409 site_archive_missing`). The same files again make no
         new job version.
 
-        A new ID makes the app, with no domain: add one with `deployApp` (a service's `domains`) or
-        in the console. A stored site app keeps everything but its archive. An app that was
+        A new ID makes the app, served at `domain` when it is given (else with no domain: add one
+        with `deployApp`, a service's `domains`, or in the console). A stored site app keeps
+        everything but its archive, and gains `domain` when it doesn't have it yet; a domain it
+        has changes nothing. An app that was
         created without services becomes the site. Any other app is `409 not_a_site`. A site with no
         `index.html` at its root is deployed with a warning.
 
@@ -4195,8 +4197,10 @@ paths:
         `/index.html`; left out, a stored site keeps its choice and a new one is `false`.
 
         A person with `deploy` on the app's place may upload a new archive to a site app; creating
-        the app, or changing `singlePage` or `destination`, needs `maintain`, as the same change
-        does with `deployApp`. A deploy token may upload for its own app.
+        the app, adding a domain, or changing `singlePage` or `destination`, needs `maintain`, as the
+        same change does with `deployApp` (`403 not_allowed`, with `field` `domain` for a domain). A
+        deploy token may upload for its own app, and create it with a domain when the person behind
+        it may.
 
         Two optional preconditions make the save safe against other writers, as for `deployCompose`:
         `If-Match` with the `revision` from `getApp` (`412 app_changed`), `If-None-Match: *` to create
@@ -4220,6 +4224,19 @@ paths:
             invalid_field` with `field` `destination`.
           schema:
             type: string
+        - name: domain
+          in: query
+          required: false
+          description: |
+            A host the site is served at, like a service's `domains[].host` (it is lowercased): a new
+            site's domain, or one added to a stored site that doesn't have it yet. One value; an empty
+            one, two, or one that isn't a host name is `400 invalid_field` with `field` `domain`. A host
+            another app has is `409 domain_taken`, and a DNS record that points elsewhere `409
+            dns_record_exists`, both with `field` `domain`.
+          schema:
+            type: string
+            maxLength: 253
+          example: www.example.com
         - $ref: "#/components/parameters/IfMatch"
         - $ref: "#/components/parameters/IfNoneMatch"
         - $ref: "#/components/parameters/OriginCommit"
@@ -4275,8 +4292,9 @@ paths:
             `app_exists` (`field: "id"`): `If-None-Match: *` was sent and an app with this ID is
             stored. `not_a_site`: the app is defined and is not a static site. `no_backup_destination`:
             no destination is set (add one in Settings › Backup storage, or with
-            `putBackupDestination`). `app_stopped`, `job_conflict`, `port_taken` and
-            `no_public_network`: as for `deployApp`. Nothing was changed.
+            `putBackupDestination`). `domain_taken` and `dns_record_exists` (`field: "domain"`): another
+            app has the domain, or its DNS record points elsewhere. `app_stopped`, `job_conflict`,
+            `port_taken` and `no_public_network`: as for `deployApp`. Nothing was changed.
           content:
             application/json:
               schema:
