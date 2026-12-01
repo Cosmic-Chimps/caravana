@@ -186,6 +186,7 @@ func runGate(t *testing.T, target gateTarget) {
 		{"backup-copies", false, g.backupCopiesStep},
 		{"mysql-backup-restore", false, g.mysqlBackupRestoreStep},
 		{"mongodb-backup-restore", false, g.mongodbBackupRestoreStep},
+		{"self-backup", false, g.selfBackupStep},
 		{"stop-timeout", false, g.stopTimeoutStep},
 		{"https-trusted", true, g.httpsTrusted},
 		{"http-redirects", true, g.httpRedirects},

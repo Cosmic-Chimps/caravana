@@ -280,3 +280,12 @@ add the zone), automatic data restores, a second destination for Caravana's own 
   the destination's variable deleted from Nomad, the restoring install, the old API token working, whoami redeployed with its secret, no secret in the
   installer's output or Caravana's log). Written and shellchecked (the five older SC2337 warnings of that file are the current shellcheck's, not new);
   see the lab and VM notes in the report for whether it was run.
+- **C5: gate step `self-backup`** (`cmd/caravana/gate_self_backup_test.go`, listed after the steps that use the bucket). Lab only: it needs the hooks
+  `WhileCaravanaStopped` and `RouteS3`, so a real host skips it. An app with a secret is deployed; an owner makes the recovery key (the answer holds it once)
+  and Back up now; the bucket holds one `.cvbackup` and neither the app's secret, the bucket's key nor the recovery key appear in the clear in any bucket
+  file. With Caravana stopped the app's job and its secret variable are purged and the data folder is moved aside, then `runAdmin("restore", "--latest", …)`
+  runs with the two secrets only in its environment. Caravana starts on the restored database: the restore ends `done`, the app's redeploy item is `done`
+  with trigger `restore`, the app is healthy and the container sees its secret again, the destination's key is back, no `self_backup_*` needs-you item
+  exists, and the restore's output, Caravana's log and the data folder hold no secret. Passed in the lab on 2026-12-02 (48.7 s, `-run
+  'TestLab/^(api-needs-token|self-backup)$'`). The first run failed only on an empty `find` answer (Nomad's exec reporting the exit before the output, 029's race),
+  so the listing is asked again for up to 20 s.
