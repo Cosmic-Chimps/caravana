@@ -310,6 +310,19 @@ async function take(context, page, name, screen, theme) {
     options.clip = await clipOf(page, screen.clip);
     options.fullPage = true;
   }
+  if (process.env.COUNT) {
+    // COUNT=<css selector> says how many such elements each frame shows: which pictures a change of that
+    // element's look touches.
+    const n = await page.evaluate(({ selector, clip }) => {
+      const frame = clip || { x: 0, y: 0, width: innerWidth, height: innerHeight };
+      return [...document.querySelectorAll(selector)].filter((el) => {
+        const r = el.getBoundingClientRect();
+        const x = r.x + scrollX, y = r.y + scrollY;
+        return r.width > 0 && r.height > 0 && x < frame.x + frame.width && x + r.width > frame.x && y < frame.y + frame.height && y + r.height > frame.y;
+      }).length;
+    }, { selector: process.env.COUNT, clip: options.clip });
+    if (theme === THEMES[0]) log(`count ${name} ${n}`);
+  }
   await page.screenshot(options);
 }
 
