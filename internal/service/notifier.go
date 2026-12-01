@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/edge"
 	"github.com/cosmic-chimps/caravana/internal/metrics"
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/notify"
@@ -114,6 +115,9 @@ func problemEvent(it AttentionItem, base string, at time.Time) notify.Event {
 		ev.Text, ev.Detail = it.Detail, "" // the sentence is the whole fact
 	case AttentionDomainDNSElsewhere:
 		ev.Title = fmt.Sprintf("%s: %s points elsewhere", it.AppID, it.Domain)
+		if it.Proxy == edge.ProxyCloudflare {
+			ev.Title = fmt.Sprintf("%s: %s has no certificate behind Cloudflare's proxy", it.AppID, it.Domain)
+		}
 		ev.Text, ev.Detail = it.Detail, "" // the sentence is the whole fact
 	case AttentionDomainCertExpiring:
 		ev.Title = fmt.Sprintf("%s: the certificate for %s is expiring", it.AppID, it.Domain)

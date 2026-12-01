@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.78.0
+  version: 0.79.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -16051,7 +16051,7 @@ components:
         level:
           type: string
           enum: [warning, failed]
-          description: For `disk_nearly_full`, `warning` from 85 % used and `failed` from 95 %. For `server_cpu_high` and `server_memory_high`, `warning`. For `caravana_update_failed`, `failed` for a run that failed and `warning` for the other states. For `server_down`, `failed`; for `server_certificate_expiring` and `server_move_incomplete`, `warning`. For `image_vulnerable`, `failed` when an advisory is critical, else `warning`. For `certificate_expiring`, `failed` once the certificate has ended, else `warning`. For `self_backup_failed`, `failed`; for the other `self_backup_*` kinds, `warning`. For `caravana_image_vulnerable`, `warning`.
+          description: For `disk_nearly_full`, `warning` from 85 % used and `failed` from 95 %. For `server_cpu_high` and `server_memory_high`, `warning`. For `caravana_update_failed`, `failed` for a run that failed and `warning` for the other states. For `server_down`, `failed`; for `server_certificate_expiring` and `server_move_incomplete`, `warning`. For `image_vulnerable`, `failed` when an advisory is critical, else `warning`. For `certificate_expiring`, `failed` once the certificate has ended, else `warning`. For `self_backup_failed`, `failed`; for the other `self_backup_*` kinds, `warning`. For `caravana_image_vulnerable`, `warning`. For `domain_dns_elsewhere`, `warning` when every address DNS gave that isn't this host's is Cloudflare's (the domain is behind Cloudflare's proxy and has no certificate of its own yet, while visitors reach it through Cloudflare; `detail` says so), else `failed`.
         image:
           type: string
           description: For `caravana_image_vulnerable` (feature 065), the digest of the Caravana image (`repo@sha256:...`).

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/cosmic-chimps/caravana/internal/edge"
 	"github.com/cosmic-chimps/caravana/internal/metrics"
 	"github.com/cosmic-chimps/caravana/internal/service"
 )
@@ -159,6 +160,9 @@ func (s *server) attentionRowAgain(now time.Time, it service.AttentionItem, pl p
 			row.Action, row.Href = "Open monitoring", "/monitoring#host"
 		}
 	case service.AttentionDomainDNSElsewhere:
+		if it.Proxy == edge.ProxyCloudflare {
+			row.Mark = "warning" // visitors reach it through Cloudflare; its own certificate is missing
+		}
 		row.Action, row.Href = "Open domain", domainHref(it.Domain)
 	case service.AttentionDomainCertExpiring:
 		row.Mark = "warning"
@@ -276,6 +280,9 @@ func headlineWords(it service.AttentionItem) string {
 	case service.AttentionScheduleSkipping:
 		return "has a schedule being skipped"
 	case service.AttentionDomainDNSElsewhere:
+		if it.Proxy == edge.ProxyCloudflare {
+			return "has a domain behind Cloudflare's proxy with no certificate"
+		}
 		return "has a domain pointing elsewhere"
 	case service.AttentionDomainCertExpiring:
 		return "has a certificate expiring"

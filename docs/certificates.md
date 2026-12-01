@@ -92,6 +92,32 @@ The uploaded certificate's row names the domain and the other names of its route
 covers every domain of the service (a bought wildcard usually also names the apex:
 `example.com, *.example.com`).
 
+## Behind Cloudflare's proxy
+
+A domain whose DNS answers only Cloudflare's addresses is behind Cloudflare's proxy ("orange cloud"). Once it
+has a trusted certificate of its own it is **live · HTTPS** on Domains, with "Cloudflare's proxy" beside its DNS.
+Before that, its row says **proxied, no certificate**, a warning: visitors reach the app through
+Cloudflare while its SSL/TLS mode is Full (Cloudflare accepts Traefik's own certificate then), but Cloudflare
+can't verify the connection to your server. The needs-you list and your notification channels say the same.
+There are two ways to give it a certificate, and neither needs the proxy turned off. Cloudflare's menus and
+limits below are Cloudflare's (*as of writing, not checked live*).
+
+- **Let the issuer reach this host.** The issuer (Let's Encrypt unless you changed it) checks
+  `http://<domain>/.well-known/acme-challenge/<token>` through Cloudflare, and Traefik answers it on port 80
+  only. Set Cloudflare's SSL/TLS mode to Full, and check that nothing redirects that path to https: Always Use
+  HTTPS, or a redirect rule, would. Turn Always Use HTTPS off, or add a Configuration Rule that turns it off for
+  `/.well-known/acme-challenge/*`. Renewals, every 60 days, take the same path, so a redirect turned on later
+  breaks the renewal, and the domain then shows **certificate expiring** before the certificate runs out. If both
+  already are, the issuer's first try may have failed before DNS pointed at the server (a domain added before its
+  record existed), and Traefik doesn't try again on its own: remove the domain and add it back.
+- **Upload a Cloudflare origin certificate.** In Cloudflare, SSL/TLS › Origin Server makes a certificate for
+  your zone (`example.com, *.example.com` by default) that lasts up to fifteen years. Upload it here (see above),
+  then set the SSL/TLS mode to Full (strict). Browsers don't trust an origin certificate, so it is marked "not
+  trusted by browsers" and the domain needs the proxy to stay on; the issuer isn't involved, for those names or
+  their renewals. Once Traefik serves it, the row is **live · HTTPS** and its certificate column says "uploaded:".
+
+A zone connected under Settings › DNS providers whose records are proxied is the same case.
+
 ## Several servers
 
 Traefik runs on the first server only, and so do its certificates. Nothing changes on joined servers.
