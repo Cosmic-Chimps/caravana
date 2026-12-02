@@ -174,3 +174,5 @@ Reply with one JSON object and nothing else:
 You give no verdict. The caller computes it: "changes requested" when any finding is `must` or a check failed, "incomplete" when a role's session failed, otherwise "approve".
 
 ## Lessons
+
+- 2026-12-02: When a test helper waits for a deployment record to be final and then calls stop, start, restart, pin or unpin, check that it waits for the app to be idle (`waitIdle` / `WaitAppIdleForTests`), not only for a free lock: after the record is written, `finish` still takes the app's lock to settle secrets.

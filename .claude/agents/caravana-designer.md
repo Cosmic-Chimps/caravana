@@ -224,3 +224,5 @@ Reply with one JSON object and nothing else:
 You give no verdict. The caller computes it: "changes requested" when any finding is `must` or a check failed, "incomplete" when a role's session failed, otherwise "approve".
 
 ## Lessons
+
+- 2026-12-02: When the diff under internal/ui touches only _test.go files and no template, style, sentence builder, DESIGN.md or PRODUCT.md, report an empty review without rendering, and say that no page changed.
