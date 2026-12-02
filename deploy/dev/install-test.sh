@@ -1422,8 +1422,10 @@ check_restore_host() {
     [ "$SECONDS" -lt "$end" ] || die "whoami wasn't deployed again by the restore"
     sleep 3
   done
-  [ "$(vm sudo sh -c 'docker exec "$(docker ps -q --filter name=web- | head -1)" printenv GREETING' 2>/dev/null)" = "$RESTORE_GREETING" ] ||
-    die "whoami's secret wasn't rendered after the restore"
+  # traefik/whoami is built from scratch (no printenv, no shell), so the secret is read from the environment
+  # Nomad gave the container: the template renders it as env when the task starts.
+  vm sudo sh -c 'docker inspect --format "{{range .Config.Env}}{{println .}}{{end}}" $(docker ps -q --filter name=web-)' 2>/dev/null |
+    grep -qxF -- "GREETING=$RESTORE_GREETING" || die "whoami's secret wasn't rendered after the restore"
   [ "$(vm sudo caravana-nomad var get -item secretAccessKey caravana/backup-destinations/main 2>/dev/null)" = "$RESTORE_SECRET_KEY" ] ||
     die "the destination's secret key wasn't written back to Nomad"
   att="$(api -fsS "https://$DOMAIN/v1/attention")"
