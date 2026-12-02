@@ -277,7 +277,8 @@ branches, rebuilding `internal/ui/static/app.css` (`tools/ui-css.sh build`), and
 the lead merges.
 
 `caravana_docs` writes and updates the documentation: the guide in `docs/guide/`, the operator docs and screenshots.
-When a change alters what a user sees or does, the lead sends it the commit, branch, what changed and which files to read.
+When a change alters what a user sees or does, the task session sends it the docs request itself when it is done (see
+"When a task is done: review"); the lead only steps in when `caravana_docs` was not running.
 
 ## Lab runs
 
@@ -305,6 +306,12 @@ After your last commit on the task branch, run the review workflow:
 - If the change affects templates (a Docker Compose key Caravana now manages, ignores or rewrites, or the template
   format: `internal/compose/**`, `internal/templates/**`), say so in the report under **Templates impact:** which key,
   and what a template should now do.
+- If the change alters what a user sees or does (the console, the API, the CLI, the installer, settings, errors), send
+  `caravana_docs` a docs request with SendMessage, after the review passes: the task id, the branch and its last commit,
+  what changed for the user, which files and pages to read, and which screenshots are now out of date. It cuts its
+  `docs-*` branch from yours and merges after your feature. Say in your report to the lead that you sent it, under
+  **Docs:**. If `caravana_docs` is not running or the send fails, put the same request under **Docs:** in the report so
+  the lead forwards it. Changes with nothing for a user to see (tests, refactors) need no docs request: say "Docs: none".
 
 Review roles and checks are in `.alta/review-roles.json` (the lab checks there are manual and take the `lab` lock);
 the role briefs are `.claude/agents/caravana-reviewer.md` and `.claude/agents/caravana-designer.md`. The docs are
