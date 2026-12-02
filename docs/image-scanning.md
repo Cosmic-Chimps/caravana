@@ -88,10 +88,10 @@ through the scan job's own Nomad Variable, which is deleted with the job; no pag
 - **A tag under an app's status** in the apps table of the Apps home, the project's page and the Operator
   Overview. It counts the packages with a fixable finding in the app's live images, at the worst level: "191 critical", or
   "12 high" when none is critical. When a scanned update exists it adds what the update fixes: "191 critical · update fixes
-  120". The mark (■ critical, ◆ high) is drawn only when there is something to act on, an update or a known exploited
-  finding; without either the tag is a plain count, and nothing is raised for it. The count stops at the notify level set on
-  **Operator › Security**: with the default, critical, an app whose fixable findings are all high has no tag; with critical
-  and high, it reads "12 high". The tag links to the Security tab, except on the project's page, where the whole row is a
+  120". The mark (■ critical, ◆ high) is drawn only when there is something to act on at or above the notify level, an update
+  or a known exploited finding; without either the tag is a plain count, and nothing is raised for it. High findings always count: the notify level set on
+  **Operator › Security** decides only what is marked and raised. With the default, critical, an app whose fixable findings
+  are all high reads a plain "12 high", or "12 high · update fixes 4" when an update exists, with no mark and no row. The tag links to the Security tab, except on the project's page, where the whole row is a
   link.
 - **The Apps page's top sentence** counts outages, not findings: an app whose only items are findings counts as
   healthy. A last sentence says how many apps have updates that fix them, judging each app by its worst level: "Updates fix
