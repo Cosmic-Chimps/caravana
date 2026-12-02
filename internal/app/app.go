@@ -625,7 +625,19 @@ type HealthCheck struct {
 	// Timeout is how long one check may take. Zero means 2s. It must be
 	// shorter than Interval.
 	Timeout time.Duration `json:"timeout,omitempty"`
+	// StartPeriod is how long a copy has to pass its first check, which a
+	// rollout waits for before it calls the copy unhealthy. Zero means
+	// DefaultStartPeriod; otherwise MinStartPeriod to MaxStartPeriod. A slow
+	// first start (database migrations) needs more than the default.
+	StartPeriod time.Duration `json:"startPeriod,omitzero"`
 }
+
+// The start period (HealthCheck.StartPeriod) and its bounds.
+const (
+	DefaultStartPeriod = 3 * time.Minute
+	MinStartPeriod     = 30 * time.Second
+	MaxStartPeriod     = 30 * time.Minute
+)
 
 // Resources are what a service reserves on its node.
 type Resources struct {

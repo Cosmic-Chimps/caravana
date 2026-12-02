@@ -25,7 +25,7 @@ func TestSetServiceIfHealthDefinition(t *testing.T) {
 		port = h.Port
 	}
 
-	rec, err := e.svc.SetServiceIf(ctx, "whoami", "web", ServiceSettings{Health: &HealthSettings{Path: "/ready", Interval: 5 * time.Second, Timeout: time.Second}}, Condition{IfRevision: before.Revision}, app.TriggerConsole)
+	rec, err := e.svc.SetServiceIf(ctx, "whoami", "web", ServiceSettings{Health: &HealthSettings{Path: "/ready", Interval: 5 * time.Second, Timeout: time.Second, StartPeriod: 10 * time.Minute}}, Condition{IfRevision: before.Revision}, app.TriggerConsole)
 	if err != nil {
 		t.Fatalf("SetServiceIf: %v", err)
 	}
@@ -34,8 +34,8 @@ func TestSetServiceIfHealthDefinition(t *testing.T) {
 	}
 	waitFinal(t, e.store, rec.Deployment.ID)
 	after, _ := e.svc.GetApp(ctx, "whoami")
-	if h := after.App.Services[0].Health; h == nil || h.Path != "/ready" || h.Interval != 5*time.Second || h.Timeout != time.Second || h.Port != port {
-		t.Errorf("health = %+v, want /ready every 5s with timeout 1s and port %q", h, port)
+	if h := after.App.Services[0].Health; h == nil || h.Path != "/ready" || h.Interval != 5*time.Second || h.Timeout != time.Second || h.StartPeriod != 10*time.Minute || h.Port != port {
+		t.Errorf("health = %+v, want /ready every 5s with timeout 1s, a 10 minute start period and port %q", h, port)
 	}
 
 	// Empty is the default check: a TCP connection.
@@ -45,7 +45,7 @@ func TestSetServiceIfHealthDefinition(t *testing.T) {
 	}
 	waitFinal(t, e.store, rec.Deployment.ID)
 	after, _ = e.svc.GetApp(ctx, "whoami")
-	if h := after.App.Services[0].Health; h == nil || h.Path != "" || h.Interval != 0 || h.Timeout != 0 {
+	if h := after.App.Services[0].Health; h == nil || h.Path != "" || h.Interval != 0 || h.Timeout != 0 || h.StartPeriod != 0 {
 		t.Errorf("health = %+v, want the TCP default", h)
 	}
 }
@@ -64,7 +64,7 @@ func TestSetServiceIfHealthKeptFile(t *testing.T) {
 	composeHealthy(t, e, req)
 	before, _ := e.svc.GetApp(ctx, "whoami")
 
-	rec, err := e.svc.SetServiceIf(ctx, "whoami", "web", ServiceSettings{Health: &HealthSettings{Path: "/ready", Interval: 5 * time.Second, Timeout: time.Second}}, Condition{IfRevision: before.Revision}, app.TriggerConsole)
+	rec, err := e.svc.SetServiceIf(ctx, "whoami", "web", ServiceSettings{Health: &HealthSettings{Path: "/ready", Interval: 5 * time.Second, Timeout: time.Second, StartPeriod: 10 * time.Minute}}, Condition{IfRevision: before.Revision}, app.TriggerConsole)
 	if err != nil {
 		t.Fatalf("SetServiceIf: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestSetServiceIfHealthKeptFile(t *testing.T) {
 		t.Fatalf("kept file = %+v, want the same text", after.Compose)
 	}
 	web := after.Compose.Services["web"]
-	want := compose.Health{Path: "/ready", Port: 80, Interval: 5 * time.Second, Timeout: time.Second}
+	want := compose.Health{Path: "/ready", Port: 80, Interval: 5 * time.Second, Timeout: time.Second, StartPeriod: 10 * time.Minute}
 	if web.Health == nil || *web.Health != want {
 		t.Errorf("overlay health = %+v, want %+v", web.Health, want)
 	}
@@ -134,11 +134,11 @@ func TestWithHealth(t *testing.T) {
 		"web": {Health: &compose.Health{Path: "/old"}},
 		"api": {Identities: []app.Identity{{Name: "bella", Audience: []string{"a"}}}, Health: &compose.Health{Path: "/x"}},
 	}}
-	got := withHealth(file, "web", "", 0, 0)
+	got := withHealth(file, "web", HealthSettings{})
 	if _, ok := got.Services["web"]; ok {
 		t.Errorf("web = %+v, want no entry", got.Services["web"])
 	}
-	got = withHealth(file, "api", "", 0, 0)
+	got = withHealth(file, "api", HealthSettings{})
 	if o := got.Services["api"]; o.Health != nil || len(o.Identities) != 1 {
 		t.Errorf("api = %+v, want its identities and no health", o)
 	}

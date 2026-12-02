@@ -35,6 +35,8 @@ func TestGetAppDeployAppRoundTrip(t *testing.T) {
 	for _, tc := range []struct{ name, body string }{
 		{"empty-health", `{"source": {"kind": "image"}, "services": [{"name": "web", "image": "traefik/whoami:latest",
 			"ports": [{"name": "http", "containerPort": 80}], "health": {}}]}`},
+		{"start-period", `{"source": {"kind": "image"}, "services": [{"name": "web", "image": "traefik/whoami:latest",
+			"ports": [{"name": "http", "containerPort": 80}], "health": {"path": "/", "startPeriod": "5m"}}]}`},
 		{"disconnect", service(`, "disconnect": {"lostAfterSeconds": 60}`)},
 		{"placement", service(`, "placement": {"avoid": ["nowhere"]}`)},
 		{"scale", service(`, "scale": {"min": 1, "max": 2, "target": {"cpu": 70}}`)},

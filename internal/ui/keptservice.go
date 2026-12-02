@@ -136,7 +136,7 @@ func settingsOf(svc *editService, post url.Values) service.ServiceSettings {
 	var set service.ServiceSettings
 	e := svc.Edit
 	if svc.ShowHealth && has("healthPath") {
-		set.Health = &service.HealthSettings{Path: e.HealthPath, Interval: e.HealthInterval, Timeout: e.HealthTimeout}
+		set.Health = &service.HealthSettings{Path: e.HealthPath, Interval: e.HealthInterval, Timeout: e.HealthTimeout, StartPeriod: e.HealthStartPeriod}
 	}
 	if !svc.Scaled && !svc.OneCopy && has("copies") {
 		set.Size.Replicas = new(1) // empty is one copy
@@ -174,6 +174,8 @@ func keptServiceInput(path, service string, a app.App) string {
 			return "healthInterval"
 		case "health.timeout":
 			return "healthTimeout"
+		case "health.startPeriod":
+			return "healthStartPeriod"
 		case "replicas", "deploy.replicas", "scale":
 			return "copies"
 		case "resources.memoryMB", "mem_reservation", "deploy.resources.reservations.memory":

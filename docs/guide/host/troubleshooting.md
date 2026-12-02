@@ -30,6 +30,20 @@ The reasons Caravana words for a deploy that never started:
 
 A deploy to a stopped app is refused with "The app is stopped: start it first."
 
+## A slow first start (database migrations)
+
+An app that runs database migrations when it starts may take longer than the 3 minutes a copy has to pass its first health check. When that happens the copy is counted unhealthy, the rollout makes no progress and fails at its progress deadline (10 minutes), and the entry in the history says so. On the **first** deploy of an app there is no earlier version to go back to, so Nomad's message says *no stable job version to auto revert to*. Nomad leaves the copy running, and once its migrations finish it may well answer, but the deployment stays failed. Deploying again then usually works, since the migrations already ran; set the start period first so the next slow start doesn't fail the same way. On a later deploy the last good version keeps serving, as for any failed deploy.
+
+The fix is to give the copy longer, with the service's **start period**, the time it has to pass its first check:
+
+- In the console: **Configure › Services**, in the service's **Health check**, **Allow up to … minutes before the first check**. Empty is the default, 3 minutes; the form takes whole minutes from 1 to 30.
+- In the API: `health.startPeriod` on the service, a duration from `"30s"` to `"30m"` (`"5m"`), or `health.startPeriod` in the overlay of a Compose deploy.
+- In a Compose file: `healthcheck.start_period`. It is used when it is more than 3 minutes (up to 30); at or below that, the default already gives the copy as much time.
+
+The rollout's progress deadline grows with it: the longer of 10 minutes and the start period plus 5 minutes. A service that doesn't set one is deployed as before. Nothing else about the deploy changes: the copy still has to pass its check and stay healthy for 10 seconds before it takes traffic.
+
+A revert puts back the previous version of the **job**, not of the database. A migration that already ran stays run, so a revert after one leaves the old version of the app running against the new schema. Keep migrations compatible with the version before them (add a column before the code uses it, drop it a release later), or make the app handle a schema newer than itself. That is the app's business; Caravana can't undo a migration.
+
 ## Image not found, or a private registry
 
 "image not found, or private: add credentials for ghcr.io in Settings › Registries" means the registry says the image doesn't exist, which a private registry also says to someone who isn't signed in.

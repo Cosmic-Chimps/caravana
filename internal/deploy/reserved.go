@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/hashicorp/nomad/api"
 )
 
@@ -275,13 +276,13 @@ func (d *Deployer) lifecycles(ctx context.Context, key jobVersion) (taskHooks, e
 	}
 
 	hooks := taskHooks{}
-	checked := map[string]bool{}
+	checked := map[string]groupChecks{}
 	if err == nil {
 		for _, g := range job.TaskGroups {
 			if g == nil || g.Name == nil {
 				continue
 			}
-			checked[*g.Name] = hasChecks(g)
+			checked[*g.Name] = groupChecks{has: hasChecks(g), deadline: healthyDeadline(g)}
 			tasks := map[string]*api.TaskLifecycle{}
 			for _, t := range g.Tasks {
 				if t != nil && t.Lifecycle != nil && t.Lifecycle.Hook != "" {
@@ -297,7 +298,7 @@ func (d *Deployer) lifecycles(ctx context.Context, key jobVersion) (taskHooks, e
 	}
 	c.tasks[key] = hooks
 	if c.checked == nil {
-		c.checked = map[jobVersion]map[string]bool{}
+		c.checked = map[jobVersion]map[string]groupChecks{}
 	}
 	c.checked[key] = checked
 	c.mu.Unlock()
@@ -325,16 +326,38 @@ func hasChecks(g *api.TaskGroup) bool {
 	return false
 }
 
-// groupHasChecks says whether a job version's group has a service with checks.
-// It shares lifecycles' cache and its single read of the job.
-func (d *Deployer) groupHasChecks(ctx context.Context, key jobVersion, group string) (bool, error) {
+// groupChecks is what a job version's group says about its checks.
+type groupChecks struct {
+	has bool
+	// deadline is the time a copy has to pass its checks: the group's own
+	// healthy deadline when it sets one (a service's start period), else the
+	// default a deploy allows.
+	deadline time.Duration
+}
+
+// healthyDeadline is the group's own healthy deadline, or the default.
+func healthyDeadline(g *api.TaskGroup) time.Duration {
+	if g.Update != nil && g.Update.HealthyDeadline != nil && *g.Update.HealthyDeadline > 0 {
+		return *g.Update.HealthyDeadline
+	}
+	return nomadjob.HealthyDeadline
+}
+
+// groupChecksOf says whether a job version's group has a service with checks
+// and how long its copies have to pass them. It shares lifecycles' cache and
+// its single read of the job.
+func (d *Deployer) groupChecksOf(ctx context.Context, key jobVersion, group string) (groupChecks, error) {
 	if _, err := d.lifecycles(ctx, key); err != nil {
-		return false, err
+		return groupChecks{}, err
 	}
 	c := &d.cache
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.checked[key][group], nil
+	g, ok := c.checked[key][group]
+	if !ok {
+		g.deadline = nomadjob.HealthyDeadline
+	}
+	return g, nil
 }
 
 // forgetLifecycles drops the cached versions that no live copy has, so the

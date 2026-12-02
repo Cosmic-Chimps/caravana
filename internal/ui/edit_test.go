@@ -137,6 +137,10 @@ func TestParseEditFormErrors(t *testing.T) {
 		{"interval text", "healthInterval", "soon", "healthInterval", "seconds"},
 		{"interval negative", "healthInterval", "-5", "healthInterval", "seconds"},
 		{"timeout zero", "healthTimeout", "0", "healthTimeout", "seconds"},
+		{"start period zero", "healthStartPeriod", "0", "healthStartPeriod", "1 to 30"},
+		{"start period over", "healthStartPeriod", "31", "healthStartPeriod", "1 to 30"},
+		{"start period text", "healthStartPeriod", "soon", "healthStartPeriod", "whole number of minutes"},
+		{"start period decimal", "healthStartPeriod", "2.5", "healthStartPeriod", "whole number of minutes"},
 		{"cpu text", "cpu", "fast", "cpu", "whole number"},
 		{"cpu negative", "cpu", "-1", "cpu", "whole number"},
 		{"memory decimal", "memory", "1.5", "memory", "whole number"},
@@ -272,5 +276,49 @@ func TestParseEnv(t *testing.T) {
 		if _, problem := parseEnv(text); !strings.Contains(problem, wantText) {
 			t.Errorf("parseEnv(%q) problem = %q, want it to mention %q", text, problem, wantText)
 		}
+	}
+}
+
+// The start period input is whole minutes, 1 to 30, empty for the default; a stored value that isn't
+// whole minutes is drawn rounded up and kept while the input is left as drawn.
+func TestParseEditFormStartPeriod(t *testing.T) {
+	stored := richApp()
+	stored.Services[0].Health.StartPeriod = 90 * time.Second
+	f := formOf(stored, "r")
+	if web, _ := f.service("web"); web.HealthStartPeriod.Value != "2" {
+		t.Fatalf("a stored 90s is drawn %q, want 2", web.HealthStartPeriod.Value)
+	}
+	if db, _ := f.service("db"); db.HealthStartPeriod.Value != "" {
+		t.Errorf("no start period is drawn %q, want empty", db.HealthStartPeriod.Value)
+	}
+
+	for _, tc := range []struct {
+		name, value string
+		want        time.Duration
+	}{
+		{"left as drawn keeps the stored value", "2", 90 * time.Second},
+		{"changed", "10", 10 * time.Minute},
+		{"the longest", "30", 30 * time.Minute},
+		{"emptied is the default", "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			post := postOf(formOf(stored, "r"))
+			post.Set(inputName("web", "healthStartPeriod"), tc.value)
+			got, ok := parseEditForm(post, stored)
+			if !ok {
+				t.Fatalf("parse failed: %+v", got)
+			}
+			if web, _ := got.service("web"); web.Edit.HealthStartPeriod != tc.want {
+				t.Errorf("start period = %v, want %v", web.Edit.HealthStartPeriod, tc.want)
+			}
+		})
+	}
+
+	// A post without the input (the Source form's) keeps what is stored.
+	post := postOf(formOf(stored, "r"))
+	post.Del(inputName("web", "healthStartPeriod"))
+	got, _ := parseEditForm(post, stored)
+	if web, _ := got.service("web"); web.Edit.HealthStartPeriod != 90*time.Second {
+		t.Errorf("without the input: %v, want the stored 90s", web.Edit.HealthStartPeriod)
 	}
 }

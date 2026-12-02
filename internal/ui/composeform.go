@@ -733,7 +733,7 @@ func (d *composeDraft) keepHealth(rec store.AppRecord) {
 				h = &copied
 			}
 		} else if svc.Health != nil && len(svc.Ports) > 0 {
-			out := compose.Health{Path: svc.Health.Path, Interval: svc.Health.Interval, Timeout: svc.Health.Timeout}
+			out := compose.Health{Path: svc.Health.Path, Interval: svc.Health.Interval, Timeout: svc.Health.Timeout, StartPeriod: svc.Health.StartPeriod}
 			if len(svc.Ports) > 1 {
 				if i := slices.IndexFunc(svc.Ports, func(p app.Port) bool { return p.Name == svc.Health.Port }); i >= 0 {
 					out.Port = svc.Ports[i].ContainerPort

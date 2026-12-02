@@ -1440,6 +1440,7 @@
             {{template "field" (.F "healthInterval")}}
             {{template "field" (.F "healthTimeout")}}
           </div>
+          {{if not .Served}}<div class="max-w-md mt-3">{{template "field" (.F "healthStartPeriod")}}</div>{{end}}
           <p class="cv-note">New copies must pass this check before they take traffic; if they don't, the deploy is reverted.</p>
         </div>
         {{end}}

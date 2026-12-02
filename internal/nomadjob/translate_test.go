@@ -78,6 +78,7 @@ func goldenCases() []goldenCase {
 	cases = append(cases, openSearchBackupCases()...)
 	cases = append(cases, entrypointCases()...)
 	cases = append(cases, stopTimeoutCases()...)
+	cases = append(cases, startPeriodCases()...)
 	cases = append(cases, identityCases()...)
 	cases = append(cases, dnsCases()...)
 	cases = append(cases, limitsCases()...)
@@ -405,6 +406,40 @@ func stopTimeoutCases() []goldenCase {
 		"worker": "ghcr.io/acme/worker@sha256:" + strings.Repeat("c", 64),
 	}}
 	return []goldenCase{{name: "stop-timeout", app: worker, deployment: dep, settings: labSettings()}}
+}
+
+// startPeriodCases is a slow-starting web service (its group's healthy deadline
+// is the start period, the progress deadline five minutes more), a database on a
+// volume that also asks (the stop-then-start update keeps its own settings), and a
+// service that doesn't, which keeps the job's.
+func startPeriodCases() []goldenCase {
+	web := app.Service{
+		Name:    "web",
+		Image:   "ghcr.io/acme/blog:main",
+		Ports:   []app.Port{{Name: "http", ContainerPort: 8080}},
+		Domains: []app.Domain{{Host: "blog.example.com", Port: "http"}},
+		Health:  &app.HealthCheck{Path: "/up", StartPeriod: 10 * time.Minute},
+	}
+	db := app.Service{
+		Name:    "db",
+		Image:   "postgres:17",
+		Ports:   []app.Port{{Name: "pg", ContainerPort: 5432}},
+		Health:  &app.HealthCheck{StartPeriod: 8 * time.Minute},
+		Volumes: []app.Volume{{Name: "db-data", Path: "/var/lib/postgresql/data"}},
+	}
+	cache := app.Service{
+		Name:   "cache",
+		Image:  "redis:7",
+		Ports:  []app.Port{{Name: "redis", ContainerPort: 6379}},
+		Health: &app.HealthCheck{},
+	}
+	a := app.App{ID: "blog", Source: app.Source{Kind: app.SourceImage}, Services: []app.Service{web, db, cache}}
+	dep := app.Deployment{ID: "d1", Trigger: app.TriggerManual, Digests: map[string]string{
+		"web":   "ghcr.io/acme/blog@sha256:" + strings.Repeat("b", 64),
+		"db":    "postgres@sha256:" + strings.Repeat("f", 64),
+		"cache": "redis@sha256:" + strings.Repeat("a", 64),
+	}}
+	return []goldenCase{{name: "start-period", app: a, deployment: dep, settings: labSettings()}}
 }
 
 // domainCases are apps whose domains have options (feature 023), each with
@@ -1147,5 +1182,61 @@ services:
 	}
 	if got := OwnNames(a); len(got) != 2 || got["db"] != "gen-db-internal" {
 		t.Errorf("OwnNames = %v", got)
+	}
+}
+
+// A start period sets the group's healthy and progress deadlines and nothing
+// else changes for a service without one: its group has no deadlines of its own
+// (the job's apply) and its spec hash is what it was.
+func TestStartPeriodDeadlines(t *testing.T) {
+	base := specOf(t, whoamiApp())
+	for _, tc := range []struct {
+		name          string
+		period        time.Duration
+		healthy, prog time.Duration // zero: the group has none
+	}{
+		{"none", 0, 0, 0},
+		{"at the default", 3 * time.Minute, 3 * time.Minute, 10 * time.Minute},
+		{"a short one", 30 * time.Second, 30 * time.Second, 10 * time.Minute},
+		{"five minutes", 5 * time.Minute, 5 * time.Minute, 10 * time.Minute},
+		{"ten minutes", 10 * time.Minute, 10 * time.Minute, 15 * time.Minute},
+		{"the longest", 30 * time.Minute, 30 * time.Minute, 35 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := whoamiApp()
+			a.Services[0].Health.StartPeriod = tc.period
+			res, err := Translate(a, whoamiDeployment(), labSettings(), nil)
+			if err != nil {
+				t.Fatalf("Translate: %v", err)
+			}
+			u := res.Job.TaskGroups[0].Update
+			if u == nil {
+				t.Fatal("the group has no update block")
+			}
+			got := func(d *time.Duration) time.Duration {
+				if d == nil {
+					return 0
+				}
+				return *d
+			}
+			if got(u.HealthyDeadline) != tc.healthy || got(u.ProgressDeadline) != tc.prog {
+				t.Errorf("deadlines = %v, %v; want %v, %v", got(u.HealthyDeadline), got(u.ProgressDeadline), tc.healthy, tc.prog)
+			}
+			if (tc.period == 0) != (res.Job.TaskGroups[0].Meta[MetaSpec] == base) {
+				t.Errorf("spec hash %s against the base %s with a start period of %v", res.Job.TaskGroups[0].Meta[MetaSpec], base, tc.period)
+			}
+		})
+	}
+}
+
+func TestStartPeriodRefusals(t *testing.T) {
+	for _, period := range []time.Duration{time.Second, 29 * time.Second, 31 * time.Minute, -time.Minute} {
+		a := whoamiApp()
+		a.Services[0].Health.StartPeriod = period
+		_, err := Translate(a, whoamiDeployment(), labSettings(), nil)
+		var fe *app.FieldError
+		if !errors.As(err, &fe) || fe.Field != "services[0].health.startPeriod" {
+			t.Errorf("start period %v: error %v, want a field error on services[0].health.startPeriod", period, err)
+		}
 	}
 }

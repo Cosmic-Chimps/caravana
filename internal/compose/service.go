@@ -253,7 +253,10 @@ func applyOverlay(field string, svc *app.Service, sc types.ServiceConfig, ov Ove
 		if len(svc.Ports) == 0 {
 			return app.NewFieldError(field+".health", "the service has no ports to check")
 		}
-		h := &app.HealthCheck{Path: ov.Health.Path, Interval: ov.Health.Interval, Timeout: ov.Health.Timeout}
+		h := &app.HealthCheck{Path: ov.Health.Path, Interval: ov.Health.Interval, Timeout: ov.Health.Timeout, StartPeriod: ov.Health.StartPeriod}
+		if sp := h.StartPeriod; sp != 0 && (sp < app.MinStartPeriod || sp > app.MaxStartPeriod) {
+			return app.NewFieldError(field+".health.startPeriod", "must be 0 (the default, %v) or between %v and %v, got %v", app.DefaultStartPeriod, app.MinStartPeriod, app.MaxStartPeriod, sp)
+		}
 		if ov.Health.Port != 0 {
 			name, err := portName(field+".health.port", ov.Health.Port)
 			if err != nil {
@@ -272,6 +275,18 @@ func applyOverlay(field string, svc *app.Service, sc types.ServiceConfig, ov Ove
 		}
 	case composeCheck:
 		warn(".healthcheck", "isn't run: Nomad's checks are HTTP or TCP and need a port; Nomad restarts the service when it exits")
+	}
+	if svc.Health != nil && composeCheck && svc.Health.StartPeriod == 0 {
+		// The file's start_period gives a copy time to start before its check
+		// counts. Up to the default, Caravana already gives that much.
+		if sp := sc.HealthCheck.StartPeriod; sp != nil {
+			switch d := time.Duration(*sp); {
+			case d > app.MaxStartPeriod:
+				return app.NewFieldError(field+".healthcheck.start_period", "is %v; a copy may take at most %v to start", d, app.MaxStartPeriod)
+			case d > app.DefaultStartPeriod:
+				svc.Health.StartPeriod = d
+			}
+		}
 	}
 
 	svc.Secrets, svc.Backup, svc.Identities = ov.Secrets, ov.Backup, ov.Identities

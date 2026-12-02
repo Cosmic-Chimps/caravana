@@ -150,9 +150,21 @@ type Result struct {
 // allocations never stopped serving.
 const (
 	minHealthyTime   = 10 * time.Second
-	HealthyDeadline  = 3 * time.Minute
+	HealthyDeadline  = app.DefaultStartPeriod
 	progressDeadline = 10 * time.Minute
 )
+
+// startPeriodMargin is what a rollout's progress deadline allows beyond a
+// service's start period.
+const startPeriodMargin = 5 * time.Minute
+
+// startPeriod is the service's own start period, 0 when it has none.
+func startPeriod(svc app.Service) time.Duration {
+	if svc.Health == nil {
+		return 0
+	}
+	return svc.Health.StartPeriod
+}
 
 // shutdownDelay gives Traefik time to drop a route before its container stops.
 const shutdownDelay = 5 * time.Second
@@ -429,6 +441,16 @@ func taskGroup(a app.App, svc app.Service, image, deploymentID string, s Setting
 	}
 	if stopThenStart(svc) {
 		tg.Update = &api.UpdateStrategy{Canary: new(0), AutoPromote: new(false)}
+	}
+	if sp := startPeriod(svc); sp != 0 {
+		// A slow first start: the copy has sp to pass its check, and the
+		// rollout as a whole sp plus the usual margin. Only a service that
+		// asks gets this, so every other group stays as it was.
+		if tg.Update == nil {
+			tg.Update = &api.UpdateStrategy{}
+		}
+		tg.Update.HealthyDeadline = new(sp)
+		tg.Update.ProgressDeadline = new(max(progressDeadline, sp+startPeriodMargin))
 	}
 	if reg := registration(a, svc, s); reg != nil {
 		tg.Services = []*api.Service{reg}

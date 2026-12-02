@@ -68,6 +68,34 @@ func TestServicesKeptFileHealthForm(t *testing.T) {
 		t.Errorf("API_KEY = %q, want the stored value", v)
 	}
 
+	t.Run("a start period is written into the overlay and drawn again", func(t *testing.T) {
+		resp, body := e.postForm(t, "/apps/shop/services/web/settings", e.healthForm(t, url.Values{
+			"svc.web.healthPath": {"/ready"}, "svc.web.healthStartPeriod": {"6"}}))
+		if resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("save = %d:\n%s", resp.StatusCode, text(body))
+		}
+		e.waitDeploy(t, e.deployments(t, "shop")[0].Deployment.ID)
+		got, _ := e.Store.GetApp(context.Background(), "shop")
+		if h := got.Compose.Services["web"].Health; h == nil || h.StartPeriod != 6*time.Minute {
+			t.Errorf("overlay health = %+v, want a start period of 6 minutes", h)
+		}
+		for _, svc := range got.App.Services {
+			if svc.Name == "web" && (svc.Health == nil || svc.Health.StartPeriod != 6*time.Minute) {
+				t.Errorf("app health = %+v, want a start period of 6 minutes", svc.Health)
+			}
+		}
+		page := e.pageOf(t, "/apps/shop/configure/services")
+		if v := formWith(t, page, keptServiceAction).Values.Get("svc.web.healthStartPeriod"); v != "6" {
+			t.Errorf("Services draws the start period %q, want 6", v)
+		}
+		if !strings.Contains(text(page), "Allow up to minutes before the first check") {
+			t.Errorf("Services lacks the start period's label:\n%s", text(page))
+		}
+		if o := text(e.pageOf(t, "/apps/shop/configure")); !strings.Contains(o, "6 min to start") {
+			t.Errorf("Overview lacks the start period:\n%s", o)
+		}
+	})
+
 	t.Run("empty is the TCP check", func(t *testing.T) {
 		resp, body := e.postForm(t, "/apps/shop/services/web/settings", e.healthForm(t, url.Values{
 			"svc.web.healthPath": {""}, "svc.web.healthInterval": {""}, "svc.web.healthTimeout": {""}}))
@@ -90,6 +118,8 @@ func TestServicesKeptFileHealthForm(t *testing.T) {
 		}{
 			{"a path with no slash", url.Values{"svc.web.healthPath": {"ready"}}, http.StatusUnprocessableEntity, "svc-web-healthPath-error"},
 			{"seconds that aren't a number", url.Values{"svc.web.healthInterval": {"often"}}, http.StatusUnprocessableEntity, "svc-web-healthInterval-error"},
+			{"minutes over thirty", url.Values{"svc.web.healthStartPeriod": {"45"}}, http.StatusUnprocessableEntity, "svc-web-healthStartPeriod-error"},
+			{"minutes that aren't a number", url.Values{"svc.web.healthStartPeriod": {"a while"}}, http.StatusUnprocessableEntity, "svc-web-healthStartPeriod-error"},
 		} {
 			n := e.deployCount(t, "shop")
 			resp, body := e.postForm(t, "/apps/shop/services/web/settings", e.healthForm(t, tc.set))
@@ -136,15 +166,15 @@ func TestHealthRouteOfADefinitionApp(t *testing.T) {
 	e.deploy(t, duoApp())
 	n := e.deployCount(t, "duo")
 	resp, body := e.postForm(t, "/apps/duo/services/web/settings", url.Values{"revision": {e.revisionOf(t, "duo")},
-		"svc.web.healthPath": {"/up"}, "svc.web.healthInterval": {"7"}})
+		"svc.web.healthPath": {"/up"}, "svc.web.healthInterval": {"7"}, "svc.web.healthStartPeriod": {"12"}})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("save = %d:\n%s", resp.StatusCode, text(body))
 	}
 	if e.deployCount(t, "duo") != n+1 {
 		t.Error("saving the health check didn't deploy")
 	}
-	if h := e.storedApp(t, "duo").Services[0].Health; h == nil || h.Path != "/up" || h.Interval != 7*time.Second {
-		t.Errorf("health = %+v, want /up every 7 s", h)
+	if h := e.storedApp(t, "duo").Services[0].Health; h == nil || h.Path != "/up" || h.Interval != 7*time.Second || h.StartPeriod != 12*time.Minute {
+		t.Errorf("health = %+v, want /up every 7 s with 12 minutes to start", h)
 	}
 
 }

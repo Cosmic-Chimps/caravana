@@ -149,7 +149,7 @@ func TestSourceAndServicesHoldTheirOwnForms(t *testing.T) {
 			t.Errorf("Source lacks the input %s", name)
 		}
 	}
-	for _, name := range []string{"copies", "cpu", "memory", "memoryMax", "healthPath", "healthInterval", "healthTimeout"} {
+	for _, name := range []string{"copies", "cpu", "memory", "memoryMax", "healthPath", "healthInterval", "healthTimeout", "healthStartPeriod"} {
 		if strings.Contains(source, `name="svc.web.`+name+`"`) {
 			t.Errorf("Source has the Services input %s", name)
 		}
@@ -167,7 +167,7 @@ func TestSourceAndServicesHoldTheirOwnForms(t *testing.T) {
 	}
 
 	_, services := e.get(t, "/apps/shop/configure/services")
-	for _, name := range []string{"svc.web.copies", "svc.web.cpu", "svc.web.memory", "svc.web.memoryMax", "svc.web.healthPath", "svc.web.healthInterval", "svc.web.healthTimeout", "svc.web.form"} {
+	for _, name := range []string{"svc.web.copies", "svc.web.cpu", "svc.web.memory", "svc.web.memoryMax", "svc.web.healthPath", "svc.web.healthInterval", "svc.web.healthTimeout", "svc.web.healthStartPeriod", "svc.web.form"} {
 		if !strings.Contains(services, `name="`+name+`"`) {
 			t.Errorf("Services lacks the input %s", name)
 		}

@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
-
-	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 )
 
 // CopyStatus is how one copy of a service is doing, in Caravana's words.
@@ -326,13 +324,15 @@ const (
 // The checks of an unhealthy copy are read too, for Refused only: its status stays.
 func (d *Deployer) settle(ctx context.Context, copies []Copy, stubs []*api.AllocationListStub, active rollouts) {
 	var todo []int
+	deadlines := map[int]time.Duration{}
 	for i, c := range copies {
 		key := jobVersion{stubs[i].JobID, c.Version}
 		if c.Status != CopyUnhealthy && (c.Status != CopyHealthy || active[key]) {
 			continue
 		}
-		if has, err := d.groupHasChecks(ctx, key, c.Service); err == nil && has {
+		if g, err := d.groupChecksOf(ctx, key, c.Service); err == nil && g.has {
 			todo = append(todo, i)
+			deadlines[i] = g.deadline
 		}
 	}
 	if len(todo) == 0 {
@@ -354,7 +354,7 @@ func (d *Deployer) settle(ctx context.Context, copies []Copy, stubs []*api.Alloc
 				return // keep today's rule for this copy
 			}
 			if copies[i].Status == CopyHealthy { // only the copies outside a rollout are healthy here
-				copies[i].Status = statusByChecks(copies[i], checks, now)
+				copies[i].Status = statusByChecks(copies[i], checks, now, deadlines[i])
 			}
 			copies[i].Refused = copies[i].Status == CopyUnhealthy && checksRefused(checks)
 		}()
@@ -365,9 +365,10 @@ func (d *Deployer) settle(ctx context.Context, copies []Copy, stubs []*api.Alloc
 // statusByChecks is the status of a copy running outside a rollout, from its
 // service checks (Nomad's "success", "failure" and "pending"): all passing is
 // healthy; any other result is starting while the copy's last start or restart is
-// within the healthy deadline a deploy allows (nomadjob.HealthyDeadline), and
-// unhealthy after it. A copy with no checks keeps its status. It is pure.
-func statusByChecks(c Copy, checks api.AllocCheckStatuses, now time.Time) CopyStatus {
+// within deadline, the healthy deadline of the copy's group (the default a
+// deploy allows is nomadjob.HealthyDeadline; a service's start period sets its
+// own), and unhealthy after it. A copy with no checks keeps its status. It is pure.
+func statusByChecks(c Copy, checks api.AllocCheckStatuses, now time.Time, deadline time.Duration) CopyStatus {
 	passing := true
 	for _, ch := range checks {
 		if ch.Status != "success" {
@@ -383,7 +384,7 @@ func statusByChecks(c Copy, checks api.AllocCheckStatuses, now time.Time) CopySt
 			last = t
 		}
 	}
-	if last == nil || now.Sub(*last) < nomadjob.HealthyDeadline {
+	if last == nil || now.Sub(*last) < deadline {
 		return CopyStarting
 	}
 	return CopyUnhealthy

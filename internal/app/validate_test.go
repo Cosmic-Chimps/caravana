@@ -1084,6 +1084,9 @@ func TestValidate(t *testing.T) {
 		}, "services[0].health.port"},
 		{"health interval negative", func(a *App, d *Deployment) { a.Services[0].Health.Interval = -time.Second }, "services[0].health.interval"},
 		{"health timeout negative", func(a *App, d *Deployment) { a.Services[0].Health.Timeout = -time.Second }, "services[0].health.timeout"},
+		{"health start period negative", func(a *App, d *Deployment) { a.Services[0].Health.StartPeriod = -time.Minute }, "services[0].health.startPeriod"},
+		{"health start period too short", func(a *App, d *Deployment) { a.Services[0].Health.StartPeriod = 29 * time.Second }, "services[0].health.startPeriod"},
+		{"health start period too long", func(a *App, d *Deployment) { a.Services[0].Health.StartPeriod = 30*time.Minute + time.Second }, "services[0].health.startPeriod"},
 
 		// Deployment.
 		{"deployment id empty", func(a *App, d *Deployment) { d.ID = "" }, "deployment.id"},
@@ -1426,6 +1429,16 @@ func TestFileInsideAFileMessages(t *testing.T) {
 		var fe *FieldError
 		if !errors.As(err, &fe) || fe.Field != "services[0].files[1].path" || !strings.Contains(fe.Message, tc.want) {
 			t.Errorf("%s: %v, want a field error on services[0].files[1].path saying %q", name, err, tc.want)
+		}
+	}
+}
+
+func TestHealthStartPeriodBounds(t *testing.T) {
+	for _, sp := range []time.Duration{0, MinStartPeriod, 3 * time.Minute, 7*time.Minute + 30*time.Second, MaxStartPeriod} {
+		a := validApp()
+		a.Services[0].Health.StartPeriod = sp
+		if err := Validate(a, validDeployment()); err != nil {
+			t.Errorf("start period %v: %v", sp, err)
 		}
 	}
 }

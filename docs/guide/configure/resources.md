@@ -31,7 +31,7 @@ save keeps it.
 | Memory ceiling | **Services** › **Ceiling** (MB) | `resources.memoryMaxMB` | The larger of the reservation and 1024 MB (`CARAVANA_DEFAULT_MEMORY_MAX_MB`). Not below the reservation. |
 | Image | **Source** › **Image** | `image` | Required. |
 | Container port | **Source** › **Container port** (shown for a service with one port) | `ports[].containerPort` | 1 to 65535. |
-| Health check | **Services** › **Health check**: **Path** (after `GET`), **Every**, **Timeout** | `health.path`, `health.interval`, `health.timeout` | Empty path: a TCP check. Every 10 s, timeout 2 s. |
+| Health check | **Services** › **Health check**: **Path** (after `GET`), **Every**, **Timeout**, **Allow up to … minutes before the first check** | `health.path`, `health.interval`, `health.timeout`, `health.startPeriod` | Empty path: a TCP check. Every 10 s, timeout 2 s. A copy has 3 minutes to pass its first check; set `startPeriod` (30 s to 30 min) for an app that starts slowly. See [A slow first start](../host/troubleshooting.md#a-slow-first-start-database-migrations). |
 | Entrypoint | **Services** › **Also set** › **Entrypoint**, read-only | `entrypoint` | Empty keeps the image's. |
 | Command and arguments | **Services** › **Also set** › **Command**, **Arguments**, read-only | `command`, `args` | Empty keeps the image's. |
 | Time to stop | **Services** › **Also set** › **Stop timeout**, read-only | `stopTimeout` | 1 to 30 seconds. Unset: 30 for a service with a volume, Nomad's 5 otherwise. |
