@@ -62,8 +62,9 @@ through the scan job's own Nomad Variable, which is deleted with the job; no pag
   day against a new database.", then a panel for each service of the live version: the counts by severity, when it was
   scanned and the database's date, the findings with a fix first (advisory with its link, package, the installed
   version, the version that fixes it, "known exploited" when the advisory is on CISA's KEV list), then every finding in
-  a table behind a button, **All 3 findings** and so on (**1 finding** for one). A clean image says "no known vulnerabilities"; an image the scanner hasn't
-  read yet says "Not scanned yet", and one being read says "Scanning now" or "Queued to scan". **Scan now**, for owners
+  a table behind a button, **All 3 findings** and so on (**1 finding** for one). A clean image says "no known
+  vulnerabilities"; an image the scanner hasn't read yet says "Not scanned yet", and one being read says "Scanning now"
+  or "Queued to scan". **Scan now**, for owners
   and admins, is at the end, with **Check now** for people who can deploy (not on a static site). Under a service's image, a newer image that fixes
   its findings is offered with **Update**, a quiet line says when a newer version of a pinned version tag is out while its newer
   versions are off, and below the services the **Image updates** section holds the app's automatic
