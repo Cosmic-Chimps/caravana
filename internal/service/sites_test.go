@@ -79,6 +79,7 @@ func (l *siteLab) upload(t *testing.T, ctx context.Context, appID string, data [
 	if final.Status != store.StatusHealthy {
 		t.Fatalf("site deployment = %s (%s), want healthy", final.Status, final.Error)
 	}
+	waitIdle(t, l.svc, appID)
 	return final
 }
 

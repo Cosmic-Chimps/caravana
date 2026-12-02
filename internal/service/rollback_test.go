@@ -91,6 +91,7 @@ func composeHealthy(t *testing.T, e *env, req compose.Request) store.DeploymentR
 	if final.Status != store.StatusHealthy {
 		t.Fatalf("deployment = %s (%s), want healthy", final.Status, final.Error)
 	}
+	waitIdle(t, e.svc, "whoami")
 	return final
 }
 

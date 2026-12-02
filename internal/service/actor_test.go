@@ -34,6 +34,7 @@ func TestActorIsRecorded(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitFinal(t, e.store, rec.Deployment.ID)
+		waitIdle(t, e.svc, "whoami") // the next subtest stops the app
 		if got, _ := e.store.GetDeployment(ctx, rec.Deployment.ID); got.Deployment.Actor != "" {
 			t.Errorf("a webhook deployment has actor %q, want none", got.Deployment.Actor)
 		}

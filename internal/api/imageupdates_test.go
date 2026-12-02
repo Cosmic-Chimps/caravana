@@ -277,16 +277,9 @@ func TestUpdateImages(t *testing.T) {
 		e := newTestEnv(t, "")
 		deployHealthy(t, e)
 		updateCandidate(t, e)
-		// The deploy's lock may be held a moment after it ends: Stop is refused as busy until it isn't.
-		var stopped bool
-		waitUntil(t, func() bool {
-			status, _, raw := call(t, http.MethodPost, e.URL+"/v1/apps/whoami/stop", "", "")
-			if status != http.StatusOK && status != http.StatusAccepted && status != http.StatusNoContent && !strings.Contains(string(raw), "app_busy") {
-				t.Fatalf("stop = %d %s", status, raw)
-			}
-			stopped = status != http.StatusConflict
-			return stopped
-		})
+		if status, _, raw := call(t, http.MethodPost, e.URL+"/v1/apps/whoami/stop", "", ""); status != http.StatusOK {
+			t.Fatalf("stop = %d %s", status, raw)
+		}
 		status, _, raw := post(e, "")
 		if code, _ := scanErr(t, raw); status != http.StatusConflict || code != "app_stopped" {
 			t.Errorf("update of a stopped app = %d %s, want 409 app_stopped", status, raw)

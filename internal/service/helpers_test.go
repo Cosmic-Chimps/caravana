@@ -221,6 +221,19 @@ func waitFinal(t *testing.T, st *store.Store, id string) store.DeploymentRecord 
 	}
 }
 
+// waitIdle waits until the app's rollout watchers have ended and its lock is
+// free (WaitAppIdleForTests). A deploy's helper calls it once the deployment is
+// final, so the test's next stop, start, restart, pin or unpin, which take the
+// lock with TryLock, isn't told the app is busy.
+func waitIdle(t *testing.T, s *Service, appID string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.WaitAppIdleForTests(ctx, appID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // waitFor polls cond until it's true, for up to 5 seconds.
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()

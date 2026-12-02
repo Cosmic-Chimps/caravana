@@ -39,6 +39,11 @@ type appState struct {
 
 	latest string // the most recently requested deployment
 
+	// following counts the app's rollout watchers that are running (follow), under
+	// Service.mu. A watcher writes the outcome, then still settles the app's
+	// secrets under mu: WaitAppIdleForTests waits for it to reach zero.
+	following int
+
 	// watch is the context of the app's rollout watchers: a child of the
 	// process context, created with the first watcher. stopWatchers ends it,
 	// which is how DeleteApp stops them all (research R16).
@@ -787,6 +792,15 @@ func (s *Service) startWatcher(appID, deploymentID string, version *uint64, runn
 // the rollout to end and records the outcome. If ctx ends first (shutdown),
 // the record stays running and the next start resumes it.
 func (s *Service) follow(ctx context.Context, appID, deploymentID string, version *uint64, running store.DeploymentUpdate) {
+	s.mu.Lock()
+	state := s.stateLocked(appID)
+	state.following++
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		state.following--
+		s.mu.Unlock()
+	}()
 	if version == nil {
 		v, found := s.findVersion(ctx, appID, deploymentID)
 		if !found && ctx.Err() == nil {

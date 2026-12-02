@@ -80,7 +80,9 @@ func healthyWhoami(t *testing.T, e *env) store.DeploymentRecord {
 	if err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	return waitFinal(t, e.store, rec.Deployment.ID)
+	final := waitFinal(t, e.store, rec.Deployment.ID)
+	waitIdle(t, e.svc, "whoami")
+	return final
 }
 
 func deploymentCount(t *testing.T, e *env) int {

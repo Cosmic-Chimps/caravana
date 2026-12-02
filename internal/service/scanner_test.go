@@ -238,6 +238,7 @@ func deployApp(t *testing.T, e *env, a app.App) store.DeploymentRecord {
 	if rec.Status != store.StatusHealthy {
 		t.Fatalf("deployment of %s ended %s: %s", a.ID, rec.Status, rec.Error)
 	}
+	waitIdle(t, e.svc, a.ID)
 	return rec
 }
 
