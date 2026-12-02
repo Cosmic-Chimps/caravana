@@ -121,8 +121,8 @@ A service can restore its pinned backup on a schedule, for example a public demo
 
 ## What is not backed up
 
-- **Caravana itself.** The backups above cover the apps' databases and volumes. Caravana does not back up its own data, and nothing in the product does it for you. Its data is one SQLite file in `/var/lib/caravana` on the first server: your apps' definitions and history, the people, tokens and settings. The installer copies that folder to `/var/lib/caravana.pre-<version>` only while it upgrades, to roll back, and replaces that copy on the next upgrade; it is not a backup. If you want one, copy the folder yourself while Caravana is stopped (`sudo systemctl stop caravana`).
-- **Secret values.** They live in Nomad's secret store on the server, not in Caravana's database, and not in any backup. See [Variables and secrets](../configure/variables.md).
+- **Caravana itself.** The backups on this page hold your apps' data (databases and volumes). Caravana's own records, its apps' definitions, history, people, tokens, settings and secret values, are backed up separately, daily and encrypted: see [Backing up Caravana itself](../../self-backup.md). The installer's copy of `/var/lib/caravana` at `/var/lib/caravana.pre-<version>` exists only while it upgrades, to roll back, and is not a backup.
+- **Secret values, in your apps' backups.** They live in Nomad's secret store on the server, not in Caravana's database, and not in these backups. Caravana's own backup holds them, encrypted. See [Variables and secrets](../configure/variables.md).
 - **Anything without a backup policy.** The Backups tab lists each service with a database image or a volume and no policy as "has no backup".
 
 ## Failures reach you
@@ -133,5 +133,6 @@ A failed backup, a failed restore, a failed copy to a second destination, and "B
 
 - [Database backups](../../database-backups.md)
 - [Backup destinations and copies](../../backup-destinations.md)
+- [Backing up Caravana itself, and restoring it](../../self-backup.md)
 - [Volumes](../configure/volumes.md)
 - [Schedules](schedules.md): each backup also shows there as a read-only built-in schedule.
