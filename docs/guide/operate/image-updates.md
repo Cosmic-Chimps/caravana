@@ -15,7 +15,9 @@ Caravana looks at each service of an app's live version and finds one of two kin
 - **The tag moved.** Your image is `ghcr.io/acme/web:1.8`, `postgres:17-alpine` or `latest`, and the registry now answers a
   different digest for that tag than the one you run. This is on for every service.
 - **A newer version.** Your tag is a version, such as `2.4.0`, and the registry has `2.4.1`. This is off until you turn it on
-  for a service (see [Automatic updates](#automatic-updates-and-settings)). It wins over a moved tag.
+  for a service (see [Automatic updates](#automatic-updates-and-settings)). It wins over a moved tag. While it is off,
+  Caravana still tells you that a newer version is out (see
+  [A newer version while newer versions are off](#a-newer-version-while-newer-versions-are-off)).
 
 A tag is a version when it is `MAJOR`, `MAJOR.MINOR` or `MAJOR.MINOR.PATCH`, with an optional `v` in front and an optional suffix
 after a dash (`8.3.2-trixie`, `v26.9.4`). `latest`, `main`, a date written as one number (`20261130`) and a tag with four numbers
@@ -79,6 +81,36 @@ and wasn't an image update (deploy the app healthy first). If the app keeps a
 [Refuse to deploy an image with a fixable critical finding](../../image-scanning.md#refuse-to-deploy-a-fixable-critical) on, an
 update is refused when any image of the app, not only the updated one, has a fixable critical finding.
 
+## A newer version while newer versions are off
+
+A tag such as `2.17.0` never moves, so with **Newer versions of** `2.17.0` set to **Off** there is no newer image to offer, however
+old the image gets. So that you still hear about it, every check also reads the tag list of each such service and notes the
+newest patch of your version and the newest higher minor version of the same major. When there is one, the **Security** tab
+says so in one quiet line under the service's image, after any line about a newer image and its **Update** button. For a `search`
+service that runs `opensearchproject/opensearch:2.17.0`:
+
+> `opensearch` `2.17.1` is out, a newer patch of `2.17.0`, but it isn't scanned or offered while newer versions are off. Turn on patch versions.
+
+When only a higher minor version is out, the line reads "`opensearch` `2.18.0` is out, a newer minor version than `2.17.0`,
+but it isn't scanned or offered while newer versions are off. Turn on minor versions." When both are out, it names both:
+"`opensearch` `2.17.1` is out, a newer patch of `2.17.0`, and `2.18.0`, a newer minor version; neither is scanned or offered
+while newer versions are off. Turn on patch versions."
+
+**Turn on patch versions** (or **Turn on minor versions**) jumps to that service's **Newer versions of** row in the
+**Image updates** section of the same tab, where you choose **Patch versions** or **Minor versions** and press **Save**. The
+link is there for people who maintain the app; everyone else reads the line without it. The line goes as soon as the
+versions are on, and the next check scans the newer version and judges it like any newer image.
+
+The line is only a hint. The newer version is not scanned, so Caravana doesn't know whether it fixes anything, and it is
+not offered: there is no **Update** button, no mark on the Apps page or on the tab, no needs-you item and no notification.
+
+The rules for what counts are those of [What counts as a newer image](#what-counts-as-a-newer-image): the newer tag keeps
+your tag's shape, and it is never a new major version or a pre-release. A tag with two numbers (`16.4`) can only get the
+minor line. There is no line for a tag with one number (`17`), for a tag that isn't a version (`latest`, `main`), for an image
+pinned by a digest, for an image built from Git or by your CI, for one of Caravana's own images, or for an app that is
+stopped or has no healthy version. The line goes away when you change the service's image or tag, and a check removes it
+once you run the newest version.
+
 ## Automatic updates and settings
 
 Below the services, the **Image updates** section holds the app's choices. People who maintain the app change them; others see
@@ -104,6 +136,8 @@ The options combine like this:
   service.
 - A tag with two numbers (`16.4`) has no **Patch versions** choice. A tag with one number (`17`) has only **Off** and **Minor
   versions**, which finds nothing. A pre-release tag has no row.
+- A service left on **Off** is still watched for a newer version, which the tab tells you about without scanning or offering
+  it (see [A newer version while newer versions are off](#a-newer-version-while-newer-versions-are-off)).
 
 Caravana updates on its own only an offered image, in an app that isn't stopped and has no other deployment in the way (one
 pending or running, or a failed deploy that wasn't an image update), one app at a time and at most once an hour per app. With
@@ -118,7 +152,8 @@ one, and you may press **Update** to try the failed one again.
 An image with a fix is raised on the [needs-you list](monitoring.md#image-findings) only when you can act on it: an update is offered
 for the service, or a finding in the package is known to be exploited. Every other finding stays counted on the **Security** tab
 and on **Operator › Security**, and in the tag under the app's status, which then has no mark; it opens no item and no
-notification.
+notification. Neither does a
+[newer version found while newer versions are off](#a-newer-version-while-newer-versions-are-off).
 
 - ■ "`api` has an update that fixes 2 critical packages." (or "3 apps have updates that fix 14 critical and 2 high packages."),
   with **See the update**. It is ◆ when the update fixes only high packages.
@@ -211,7 +246,8 @@ shouldn't, and a scheduled rebuild covers the need.
 ## What it doesn't do
 
 It never changes a major version, never deploys an image that wasn't scanned, never starts your CI, and does nothing while the
-scanner isn't installed. A newer release that fixes none of your findings isn't offered. The API is listed in
+scanner isn't installed. A newer release that fixes none of your findings isn't offered, and a newer version found while a
+service's newer versions are off is only told, never scanned or offered. The API is listed in
 [Image scanning](../../image-scanning.md#keeping-images-current).
 
 ## See also
