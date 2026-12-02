@@ -74,6 +74,20 @@ turns each `<picture>` into two images in a `<div class="cv-shot">`: `cv-shot-li
 read. A `<picture>` that is not exactly one dark `<source>` and one `<img>` with `alt`, `src` and a
 `width`, both under `docs/images/`, fails the build.
 
+## Callouts
+
+A warning or a note is written as a GitHub alert, which is what GitHub draws as a callout:
+
+```markdown
+> [!WARNING]
+> The text, on quoted lines.
+```
+
+`collect.mjs` turns it into a Starlight aside, so the site draws a callout too: `NOTE` and `TIP` as
+they are, `IMPORTANT` as a note titled "Important", `WARNING` as a caution and `CAUTION` as a danger.
+Any other word in the brackets fails the build. Keep them rare: one for a thing that loses data or
+gives access.
+
 ## The link preview
 
 A chat or social app that shows a link to the site draws a picture (`og:image`) and an icon. It does

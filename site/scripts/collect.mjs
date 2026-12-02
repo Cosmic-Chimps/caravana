@@ -444,12 +444,44 @@ function rewritePicture(src, page, from, block) {
   return [`${m[1]}<div class="cv-shot">`, `${m[1]}${tag('light', light)}`, `${m[1]}${tag('dark', dark)}`, `${m[1]}</div>`].join('\n');
 }
 
+// A GitHub alert, which GitHub draws as a callout:
+//
+//   > [!WARNING]
+//   > The text, on quoted lines.
+//
+// becomes a Starlight aside (:::caution … :::), so the site draws a callout too and never the
+// words "[!WARNING]". An unknown kind is an error, not a plain quote.
+const ALERT_START = /^> \[!([A-Za-z]+)\]\s*$/;
+const ALERT_KINDS = new Map([
+  ['NOTE', ':::note'],
+  ['TIP', ':::tip'],
+  ['IMPORTANT', ':::note[Important]'],
+  ['WARNING', ':::caution'],
+  ['CAUTION', ':::danger'],
+]);
+
 function renderBody(page) {
   const out = [];
   for (const seg of page.segments) {
     const body = [];
+    let alert = false;
     for (let i = 0; i < seg.lines.length; i++) {
       const line = seg.lines[i];
+      if (alert && (line.code || !line.raw.startsWith('>'))) {
+        body.push(':::');
+        alert = false;
+      }
+      const start = !line.code && !alert ? ALERT_START.exec(line.raw) : null;
+      if (start) {
+        const open = ALERT_KINDS.get(start[1].toUpperCase());
+        if (!open) {
+          fail(`${seg.src.rel}:${line.n}`, `[!${start[1]}] is not an alert GitHub draws: use NOTE, TIP, IMPORTANT, WARNING or CAUTION`);
+        } else {
+          body.push(open);
+          alert = true;
+        }
+        continue;
+      }
       if (!line.code && PICTURE_START.test(line.blanked)) {
         let j = i;
         while (j < seg.lines.length && !PICTURE_END.test(seg.lines[j].blanked)) j++;
@@ -473,8 +505,9 @@ function renderBody(page) {
           }
         }
       }
-      body.push(text);
+      body.push(alert ? text.replace(/^> ?/, '') : text);
     }
+    if (alert) body.push(':::');
     out.push(body.join('\n').replace(/^\n+|\n+$/g, ''));
   }
   return out.join('\n\n');
