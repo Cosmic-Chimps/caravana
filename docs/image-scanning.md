@@ -65,7 +65,8 @@ through the scan job's own Nomad Variable, which is deleted with the job; no pag
   a table, **All 3 findings** and so on. A clean image says "no known vulnerabilities"; an image the scanner hasn't
   read yet says "Not scanned yet", and one being read says "Scanning now" or "Queued to scan". **Scan now**, for owners
   and admins, is at the end, with **Check now** for people who can deploy (not on a static site). Under a service's image, a newer image that fixes
-  its findings is offered with **Update**, and below the services the **Image updates** section holds the app's automatic
+  its findings is offered with **Update**, a quiet line says when a newer version of a pinned version tag is out while its newer
+  versions are off, and below the services the **Image updates** section holds the app's automatic
   updates: see [Keeping images current](#keeping-images-current). Without the scanner the tab is not there, and its address
   answers "Not found". The tab carries the same count as the tag below, with its mark (■ for critical, ◆ for high) only when there is
   something to act on. Medium and low findings add nothing to it, and neither do findings in
@@ -144,6 +145,9 @@ the settings and the recipe for rebuilding in CI.
 The API:
 
 - `GET /v1/apps/{id}/image-updates` (`getImageUpdates`): the app's settings and the newer image of each service. View level.
+  A service whose newer versions are off (no `versions` entry) and whose tag is a version has `newerVersion` when a newer one
+  is out: `patch`, `minor` or both. It is a hint, never scanned and never an `update`; `GET /v1/apps/{id}/scan` (`getAppScan`)
+  has the same field on each service.
 - `PUT /v1/apps/{id}/image-updates/settings` (`putImageUpdateSettings`): `auto`, `hour` and `versions`. Maintain level.
 - `POST /v1/apps/{id}/image-updates/check` (`checkAppImageUpdates`, 202): look for newer images of one app. Deploy level.
 - `POST /v1/image-updates/check` (`checkImageUpdates`, 202): the same for every app. Admin.
