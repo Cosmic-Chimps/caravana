@@ -21,9 +21,10 @@ import (
 // only the apps the viewer may see), so every place counts the same packages and the API is unchanged.
 //
 // The words always tell the count; the mark only says "act now" (task w9vf, the designer's ruling). The tag
-// counts every fixable finding of the app's live images (Attention.Findings), and is marked only when the app
-// has something the owner can act on: an update that fixes something, or a known exploited finding
-// (feature 066, R3). The needs-you list and its Security group hold only those (Attention.Items).
+// counts every package with a fixable critical or high finding in the app's live images (Attention.Findings),
+// whatever the notify level, and is marked only when the app has a package on the needs-you list (Raised):
+// one an update fixes, or a known exploited one, at the notify level (feature 066, R3). The needs-you list
+// and its Security group hold only those (Attention.Items).
 
 // findings counts one app's packages with a fixable finding: Critical and High by their worst advisory,
 // KEV the packages with a known exploited advisory. These are the packages the items it was made from name:
@@ -36,10 +37,6 @@ type findings struct {
 	// Update says the app has a service with an update that fixes something.
 	Update bool
 }
-
-// actionable says the app has something the owner can act on: an update that fixes something, or a known
-// exploited finding with no update.
-func (f findings) actionable() bool { return f.Update || f.Exploited > 0 }
 
 // findingsOf counts the image_vulnerable items by app. The packages an update fixes are, per service,
 // at most as many as the findings its verdict says it fixes: an update that fixes one critical finding never
@@ -184,8 +181,9 @@ type findingsTag struct {
 	Words string // what a screen reader hears
 }
 
-// tagOf is the tag of an app's findings; nil when there are none.
-func tagOf(id string, f findings) *findingsTag {
+// tagOf is the tag of an app's findings; nil when there are none. marked says the app has a finding on the
+// needs-you list: the tag then has the worst level's mark.
+func tagOf(id string, f findings, marked bool) *findingsTag {
 	level := f.worst()
 	if level == "" {
 		return nil
@@ -195,7 +193,7 @@ func tagOf(id string, f findings) *findingsTag {
 	if level == "critical" {
 		t.Count, fixes, other, otherLevel = f.Critical, f.UpCritical, f.UpHigh, "high"
 	}
-	if f.actionable() {
+	if marked {
 		t.Mark = "warning"
 		if level == "critical" {
 			t.Mark = "failed"
@@ -226,14 +224,22 @@ func (s *server) securityTagOf(ctx context.Context, id string) (installed bool, 
 	if !installed {
 		return false, nil
 	}
-	return true, tagOf(id, findingsOf(items)[id])
+	return true, tagsOf(items)[id]
 }
 
-// tagsOf is every app's tag by app ID.
-func tagsOf(found map[string]findings) map[string]*findingsTag {
+// tagsOf is every app's tag by app ID, from Attention.Findings (or AppScanItems): the count from every item,
+// the mark for an app with a raised one.
+func tagsOf(items []service.AttentionItem) map[string]*findingsTag {
+	marked := map[string]bool{}
+	for _, it := range items {
+		if it.Raised {
+			marked[it.AppID] = true
+		}
+	}
+	found := findingsOf(items)
 	out := make(map[string]*findingsTag, len(found))
 	for id, f := range found {
-		if t := tagOf(id, f); t != nil {
+		if t := tagOf(id, f, marked[id]); t != nil {
 			out[id] = t
 		}
 	}

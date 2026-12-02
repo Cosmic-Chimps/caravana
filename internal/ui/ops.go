@@ -331,7 +331,7 @@ func (s *server) loadOps(r *http.Request) (opsData, attentionRegion, error) {
 	down := copiesErr != nil || nomadUnread(host)
 	now := s.now()
 
-	rows := s.opsRows(ctx, now, pl, host, sums, listedApps(items), tagsOf(findingsOf(found)), copies, copiesErr)
+	rows := s.opsRows(ctx, now, pl, host, sums, listedApps(items), tagsOf(found), copies, copiesErr)
 
 	d := opsData{
 		Head:   opsHead{Headline: headlineOf(sums, items), Stats: opsStats(host, len(sums), copies, copiesErr, needs.Count())},

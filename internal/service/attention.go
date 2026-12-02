@@ -207,6 +207,9 @@ type AttentionItem struct {
 	// update that is better than what it runs: the item is then listed for a known exploited finding.
 	UpdateRef, UpdateKind                string
 	UpdateFixesCritical, UpdateFixesHigh int
+	// Raised is set on an item of Attention.Findings whose package is on the needs-you list too: actionable, at
+	// the notify level (task w9vf). The findings tag is marked only for a raised one. Not in the API.
+	Raised bool
 	// The facts of caravana_image_vulnerable (feature 065), beside Image and the worst package's
 	// Package, PackageVersion, Advisory, Severity and FixedIn above: the console's name of the image,
 	// how many fixable packages it has at or above the notify level and how many apps run it.
@@ -231,9 +234,10 @@ type AttentionItem struct {
 // Attention is the needs-you list.
 type Attention struct {
 	Items []AttentionItem // newest first
-	// Findings is every image_vulnerable item of the apps the viewer may see, actionable or not, in the
-	// scanner's order: Items lists only the actionable ones (feature 066), and an app's findings tag counts
-	// them all (task w9vf). It isn't part of the API's needs-you list.
+	// Findings is an image_vulnerable item for every package with a fixable critical or high finding in the
+	// apps the viewer may see, whatever the notify level, in the scanner's order; Raised marks the packages
+	// Items lists too (actionable, at the notify level: feature 066). An app's findings tag counts them all
+	// and is marked only for a raised one (task w9vf). It isn't part of the API's needs-you list.
 	Findings      []AttentionItem
 	CopiesUnknown bool // Nomad couldn't be read: the copy kinds are missing
 	// DisksUnknown says the host wasn't sampled in the last 5 minutes (or
@@ -347,17 +351,13 @@ func (s *Service) Attention(ctx context.Context) (Attention, error) {
 		return Attention{}, fmt.Errorf("attention: %w", err)
 	}
 	out.Items = append(out.Items, copyItems...)
-	scanItems, caravanaItems, scansOff, err := s.scanItems(ctx, apps)
+	scanItems, allFindings, caravanaItems, scansOff, err := s.scanItems(ctx, apps)
 	if err != nil {
 		return Attention{}, fmt.Errorf("attention: %w", err)
 	}
 	out.ScansOff = scansOff
-	out.Findings = scanItems
-	for _, it := range scanItems {
-		if it.Actionable() {
-			out.Items = append(out.Items, it)
-		}
-	}
+	out.Findings = allFindings
+	out.Items = append(out.Items, scanItems...)
 	out.Items = append(out.Items, caravanaItems...)
 	certItems, err := s.certificateItems(ctx)
 	if err != nil {
