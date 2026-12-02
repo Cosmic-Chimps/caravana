@@ -1,0 +1,27 @@
+{
+  "hook": {
+    "enabled": true,
+    "limits": {
+      "maxFindings": 5,
+      "maxChars": 8000
+    }
+  },
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font",
+        "value": "plex mono\",monospace",
+        "createdAt": "2026-11-26T09:44:41.306Z",
+        "reason": "designer session: IBM Plex Mono is DESIGN.md's mono font; the detector misreads the quoted family name in the Configure mockup"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "plex sans\",sans-serif",
+        "createdAt": "2026-11-26T09:44:41.442Z",
+        "reason": "designer session: IBM Plex Sans is DESIGN.md's sans font; the detector misreads the quoted family name in the Configure mockup"
+      }
+    ]
+  }
+}
