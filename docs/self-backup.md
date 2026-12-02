@@ -85,7 +85,6 @@ On a server where Caravana is already installed, for example after its database 
 > [!WARNING]
 > On a live server the restore writes the backup's variables **over what Nomad holds now**: every secret, registry password and key changed since the backup goes back to the backup's value.
 
-
 ```sh
 sudo systemctl stop caravana
 sudo caravana admin restore --latest --replace \
@@ -103,14 +102,14 @@ The command downloads the backup, checks that it is made for your key (naming bo
 
 ### After Caravana starts
 
-Caravana redeploys every app that isn't stopped and has a healthy deployment, **one at a time**, each with the digests it ran before. **Each app comes back as its last healthy version.** A newer definition you had saved that never went healthy is replaced by it; its entry stays in the history, where you can read it. An app with no healthy deployment is skipped and keeps its stored definition. The redeploys notify you as ordinary deploys do.
+Caravana redeploys every app that isn't stopped and has a healthy deployment, **one at a time**, each with the digests it ran before. **Each app comes back as its last healthy version.** A newer definition you had saved that never went healthy is replaced by it; its entry stays in the history, where you can read it. An app with no healthy deployment is skipped and keeps its stored definition. The redeploys notify you as ordinary deploys do; each message ends "started after a restore".
 
 **Operator › Caravana backup** draws a **Restore** panel while the restore runs and for 30 days after it ends. Its pill says **Restoring**, then **Restored**, or **Restored, with problems** when an app failed. Under the line "This installation was restored from the backup made … by Caravana …" it counts the apps handled, and each app has a row:
 
 - `web redeployed.`
-- `docs redeploying`
-- `web waiting`
-- `hollo failed:` and the reason, such as the image having been deleted from its registry (the registry's own words) or no healthy rollout within 15 minutes.
+- `api redeploying`
+- `db waiting`
+- `search failed:` and the reason, such as the image having been deleted from its registry (the registry's own words) or no healthy rollout within 15 minutes.
 - `blog skipped:` and the reason. For an app that was stopped when the backup was made: "it was stopped when the backup was made. Start deploys its last version." Others: "it has no definition yet, so there is nothing to deploy.", "it has no healthy deployment to bring back." and "its last deployment has no recorded definition."
 
 Each app's name links to the app. Your people, roles, tokens, settings and secrets are as they were.
