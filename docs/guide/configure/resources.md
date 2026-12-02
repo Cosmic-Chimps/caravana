@@ -7,7 +7,7 @@ are on the app's **Configure** tab. **Configure › Services** has one panel per
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/app-configure-services-dark.png">
-  <img alt="Configure › Services for the web app: a panel for the service with Copies, CPU, Memory and Ceiling, the health check path, interval and timeout, and its placement and scaling." src="../../images/app-configure-services-light.png" width="760">
+  <img alt="Configure › Services for the web app: a panel for the service with Copies, CPU, Memory and Ceiling, the health check path, interval, timeout and the minutes allowed before the first check, and its placement and scaling." src="../../images/app-configure-services-light.png" width="760">
 </picture>
 
 Every save on **Configure** is a deploy, and each section saves on its own. On Services the button reads **Save and
