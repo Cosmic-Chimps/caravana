@@ -12284,6 +12284,9 @@ components:
             there is none, and on a deployment that isn't the live one.
         newerVersion:
           $ref: "#/components/schemas/ImageHint"
+          description: |
+            A newer version tag found while the service's version line is off, as `getImageUpdates` has
+            it. Absent when there is none, and on a deployment that isn't the live one.
         rebuild:
           type: string
           enum: [git, ci]

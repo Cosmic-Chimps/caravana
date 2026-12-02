@@ -133,6 +133,11 @@ func TestGetImageUpdates(t *testing.T) {
 		if strings.Contains(string(raw), "newerVersion") {
 			t.Errorf("image-updates = %s, want no newerVersion for a stale hint", raw)
 		}
+		_, _, raw = call(t, http.MethodGet, e.URL+"/v1/apps/whoami/scan", "", "")
+		checkSchema(t, doc, raw, "AppScan")
+		if strings.Contains(string(raw), "newerVersion") {
+			t.Errorf("scan = %s, want no newerVersion for a stale hint", raw)
+		}
 	})
 
 	t.Run("an image CI built has a rebuild, not an update", func(t *testing.T) {
