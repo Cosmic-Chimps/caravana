@@ -6,3 +6,8 @@
   environment, and you write the port the container listens on. An app with no service that
   declares a port now claims its own name too, when it has a single service. An app gets this at its next
   deploy, which replaces the copies of its services that declare no port once.
+
+### Upgrade
+- The first deploy of each app after upgrading replaces, once, the copies of its services that declare
+  no port (workers, a database without `expose`), even when nothing else changed. A port-less service
+  with a volume stops and starts again then, so deploy such apps at a quiet moment.
