@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.81.1
+  version: 0.82.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -9581,6 +9581,12 @@ components:
               $ref: "#/components/schemas/Duration"
             timeout:
               $ref: "#/components/schemas/Duration"
+            startPeriod:
+              $ref: "#/components/schemas/Duration"
+              description: |
+                How long a copy has to pass its first health check, from 30s to 30m. Unset means 3
+                minutes. A slow first start (database migrations) needs more: the rollout's progress
+                deadline grows with it, to the longer of 10 minutes and the start period plus 5 minutes.
 
     Volume:
       type: object
@@ -9671,6 +9677,12 @@ components:
               $ref: "#/components/schemas/Duration"
             timeout:
               $ref: "#/components/schemas/Duration"
+            startPeriod:
+              $ref: "#/components/schemas/Duration"
+              description: |
+                How long a copy has to pass its first health check, from 30s to 30m. Unset means 3
+                minutes. A slow first start (database migrations) needs more: the rollout's progress
+                deadline grows with it, to the longer of 10 minutes and the start period plus 5 minutes.
         secrets:
           type: array
           description: The service's secrets, with the meaning `Service.secrets` has.

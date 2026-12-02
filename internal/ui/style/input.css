@@ -694,6 +694,8 @@
   .cv-gpanel-wide { gap: 22px; padding: 22px; }
   .cv-fields4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }
   .cv-fields3 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 13px; align-items: start; }
+  /* A field on the next row, under the second column (the health check's start-up time under Every). */
+  .cv-fields3 > .cv-fields3-under { grid-column: 2; }
   /* The registry notice: the handoff's InlinePrereq, a warning mark, why, and the one way out. */
   .cv-prereq { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px dashed var(--color-warn-line); border-radius: 4px; }
   .cv-prereq-title { display: flex; align-items: center; gap: 10px; font: 500 14px/1.35 var(--font-sans); color: var(--color-fg-1); }
@@ -821,6 +823,7 @@
   .cv-fields4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cv-fields3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cv-fields3 > :first-child { grid-column: 1 / -1; }
+  .cv-fields3 > .cv-fields3-under { grid-column: 1; }
 }
 
 /* The variables table stacks its cells when it is narrow: the name and Remove, then the value, then Used by. */

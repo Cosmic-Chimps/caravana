@@ -87,8 +87,9 @@ type hostCache struct {
 	nodes map[string]cachedNode    // by node ID
 	tasks map[jobVersion]taskHooks // by job ID and version
 	// checked says, by job ID and version, then group, whether the group has a
-	// service with checks (filled with tasks).
-	checked map[jobVersion]map[string]bool
+	// service with checks and how long its copies have to pass them (filled
+	// with tasks).
+	checked map[jobVersion]map[string]groupChecks
 	// traefik is the traefik job's image (TraefikImage).
 	traefik cachedImage
 }

@@ -1439,6 +1439,7 @@
             {{if not .Served}}{{template "field" (.F "healthPath")}}{{end}}
             {{template "field" (.F "healthInterval")}}
             {{template "field" (.F "healthTimeout")}}
+            {{if not .Served}}<div class="cv-fields3-under">{{template "field" (.F "healthStartPeriod")}}</div>{{end}}
           </div>
           <p class="cv-note">New copies must pass this check before they take traffic; if they don't, the deploy is reverted.</p>
         </div>

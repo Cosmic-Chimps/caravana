@@ -759,6 +759,9 @@ func validateHealth(field string, svc Service, ports map[string]bool) error {
 	if h.Timeout < 0 {
 		return NewFieldError(f+".timeout", "must not be negative")
 	}
+	if sp := h.StartPeriod; sp != 0 && (sp < MinStartPeriod || sp > MaxStartPeriod) {
+		return NewFieldError(f+".startPeriod", "must be 0 (the default, %v) or between %v and %v, got %v", DefaultStartPeriod, MinStartPeriod, MaxStartPeriod, sp)
+	}
 	return nil
 }
 

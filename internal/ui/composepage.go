@@ -354,7 +354,7 @@ func composeChanges(stored, previewed app.App) []sentence {
 // policy.
 func removedWith(svc app.Service) []string {
 	var goes []string
-	if h := svc.Health; h != nil && (h.Path != "" || h.Interval > 0 || h.Timeout > 0) {
+	if h := svc.Health; h != nil && (h.Path != "" || h.Interval > 0 || h.Timeout > 0 || h.StartPeriod > 0) {
 		goes = append(goes, "health check")
 	}
 	if len(svc.Secrets) > 0 {

@@ -46,6 +46,7 @@ func TestApplyEditOneField(t *testing.T) {
 		{"health TCP", "web.healthPath", "", func(a *app.App) { a.Services[0].Health.Path = "" }},
 		{"health interval", "web.healthInterval", "20", func(a *app.App) { a.Services[0].Health.Interval = 20 * time.Second }},
 		{"health timeout", "web.healthTimeout", "3", func(a *app.App) { a.Services[0].Health.Timeout = 3 * time.Second }},
+		{"health start period", "web.healthStartPeriod", "10", func(a *app.App) { a.Services[0].Health.StartPeriod = 10 * time.Minute }},
 		{"cpu", "web.cpu", "500", func(a *app.App) { a.Services[0].Resources.CPUMHz = 500 }},
 		{"memory", "web.memory", "512", func(a *app.App) { a.Services[0].Resources.MemoryMB = 512 }},
 		{"ceiling", "web.memoryMax", "", func(a *app.App) { a.Services[0].Resources.MemoryMaxMB = 0 }},
@@ -157,6 +158,7 @@ func TestFieldFor(t *testing.T) {
 		{"services[0].health.path", "svc.web.healthPath"},
 		{"services[0].health.interval", "svc.web.healthInterval"},
 		{"services[1].health.timeout", "svc.db.healthTimeout"},
+		{"services[0].health.startPeriod", "svc.web.healthStartPeriod"},
 		{"services[0].resources.cpuMHz", "svc.web.cpu"},
 		{"services[0].resources.memoryMB", "svc.web.memory"},
 		{"services[0].resources.memoryMaxMB", "svc.web.memoryMax"},
@@ -165,6 +167,7 @@ func TestFieldFor(t *testing.T) {
 		{"services[0].ports[1].containerPort", ""}, // web has two ports: no port input
 		{"services[0].health.port", ""},
 		{"services[2].health.path", ""}, // worker has no ports
+		{"services[2].health.startPeriod", ""},
 		{"services[2].domains[0].host", ""},
 		{"services[0].env[1].name", ""},     // the Variables page has these
 		{"services[0].domains[1].host", ""}, // and the Domains page these

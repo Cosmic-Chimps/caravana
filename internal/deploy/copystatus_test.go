@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/hashicorp/nomad/api"
 )
 
@@ -112,10 +113,42 @@ func TestStatusByChecks(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := statusByChecks(tc.copy, tc.checks, now); got != tc.want {
+			if got := statusByChecks(tc.copy, tc.checks, now, nomadjob.HealthyDeadline); got != tc.want {
 				t.Errorf("status = %s, want %s", got, tc.want)
 			}
 		})
+	}
+}
+
+// A service's start period is its group's healthy deadline, and a copy gets that long.
+func TestStatusByChecksUsesTheGroupsDeadline(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	ago := func(d time.Duration) *time.Time { t := now.Add(-d); return &t }
+	pending := api.AllocCheckStatuses{"a": {Status: "pending"}}
+	for _, tc := range []struct {
+		age  time.Duration
+		want CopyStatus
+	}{{5 * time.Minute, CopyStarting}, {9*time.Minute + 59*time.Second, CopyStarting}, {10 * time.Minute, CopyUnhealthy}} {
+		c := Copy{Status: CopyHealthy, StartedAt: ago(tc.age)}
+		if got := statusByChecks(c, pending, now, 10*time.Minute); got != tc.want {
+			t.Errorf("started %v ago, 10 min deadline: %s, want %s", tc.age, got, tc.want)
+		}
+	}
+}
+
+func TestHealthyDeadlineOfAGroup(t *testing.T) {
+	five := 5 * time.Minute
+	for name, tc := range map[string]struct {
+		g    *api.TaskGroup
+		want time.Duration
+	}{
+		"no update block":    {&api.TaskGroup{}, nomadjob.HealthyDeadline},
+		"update without one": {&api.TaskGroup{Update: &api.UpdateStrategy{Canary: new(1)}}, nomadjob.HealthyDeadline},
+		"its own":            {&api.TaskGroup{Update: &api.UpdateStrategy{HealthyDeadline: &five}}, five},
+	} {
+		if got := healthyDeadline(tc.g); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
 	}
 }
 

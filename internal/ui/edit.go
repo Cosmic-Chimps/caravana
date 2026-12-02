@@ -58,6 +58,7 @@ type editService struct {
 	Image, Port, Copies                       formField
 	DomainPort                                formField
 	HealthPath, HealthInterval, HealthTimeout formField
+	HealthStartPeriod                         formField
 	CPU, Memory, MemoryMax                    formField
 }
 
@@ -71,10 +72,12 @@ type serviceEdit struct {
 	HealthPath     string // empty: a TCP check
 	HealthInterval time.Duration
 	HealthTimeout  time.Duration
-	DomainPort     string // the name of the port every domain goes to; only meaningful when ShowDomainPort
-	CPUMHz         int    // zero: the default
-	MemoryMB       int
-	MemoryMaxMB    int
+	// HealthStartPeriod is how long a copy has to pass its first check; zero is the default, 3 minutes.
+	HealthStartPeriod time.Duration
+	DomainPort        string // the name of the port every domain goes to; only meaningful when ShowDomainPort
+	CPUMHz            int    // zero: the default
+	MemoryMB          int
+	MemoryMaxMB       int
 }
 
 // inputName is the name a service's input has in the posted form, and so in
@@ -99,6 +102,7 @@ func (s *editService) fields() []struct {
 		{"copies", &s.Copies}, {"cpu", &s.CPU}, {"memory", &s.Memory}, {"memoryMax", &s.MemoryMax},
 		{"image", &s.Image}, {"port", &s.Port}, {"domainPort", &s.DomainPort},
 		{"healthPath", &s.HealthPath}, {"healthInterval", &s.HealthInterval}, {"healthTimeout", &s.HealthTimeout},
+		{"healthStartPeriod", &s.HealthStartPeriod},
 	}
 }
 
@@ -130,6 +134,8 @@ var inputSpecs = []inputSpec{
 	{Name: "healthPath", Label: "Path", Prefix: "GET", Placeholder: "empty: TCP check", Hint: "Empty checks the TCP port."},
 	{Name: "healthInterval", Numeric: true, Label: "Every", Suffix: "s", Placeholder: "10"},
 	{Name: "healthTimeout", Numeric: true, Label: "Timeout", Suffix: "s", Placeholder: "2"},
+	{Name: "healthStartPeriod", Numeric: true, Label: "Start-up time", Suffix: "min", Placeholder: "3",
+		Hint: "How long a new copy has before its checks count. The default is 3 minutes; an app that migrates its database on start may need longer."},
 }
 
 // inputLabel is the label the named input is drawn with ("Memory", "Ceiling"), the name itself when
@@ -150,7 +156,7 @@ func (s editService) shows(field string) bool {
 		return s.ShowPort
 	case "domainPort":
 		return s.ShowDomainPort
-	case "healthPath", "healthInterval", "healthTimeout":
+	case "healthPath", "healthInterval", "healthTimeout", "healthStartPeriod":
 		return s.ShowHealth
 	}
 	return true
@@ -302,6 +308,7 @@ func formOf(stored app.App, revision string) editForm {
 		}
 		if s.ShowHealth && svc.Health != nil {
 			e.HealthPath, e.HealthInterval, e.HealthTimeout = svc.Health.Path, svc.Health.Interval, svc.Health.Timeout
+			e.HealthStartPeriod = svc.Health.StartPeriod
 		}
 		e.CPUMHz, e.MemoryMB, e.MemoryMaxMB = svc.Resources.CPUMHz, svc.Resources.MemoryMB, svc.Resources.MemoryMaxMB
 
@@ -314,6 +321,7 @@ func formOf(stored app.App, revision string) editForm {
 		}
 		s.HealthPath.Value = e.HealthPath
 		s.HealthInterval.Value, s.HealthTimeout.Value = secondsText(e.HealthInterval), secondsText(e.HealthTimeout)
+		s.HealthStartPeriod.Value = minutesText(e.HealthStartPeriod)
 		s.CPU.Value, s.Memory.Value, s.MemoryMax.Value = numberText(e.CPUMHz), numberText(e.MemoryMB), numberText(e.MemoryMaxMB)
 		f.Services = append(f.Services, s)
 	}
@@ -347,6 +355,15 @@ func secondsText(d time.Duration) string {
 		return ""
 	}
 	return strconv.FormatFloat(d.Seconds(), 'f', -1, 64)
+}
+
+// minutesText is a duration in whole minutes as an input shows it, rounded up (a stored 90 s shows
+// 2); nothing for zero, which means "the default".
+func minutesText(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+	return strconv.Itoa(int((d + time.Minute - 1) / time.Minute))
 }
 
 // formMarker is the hidden input every service form carries: its presence says the post is about this
@@ -465,6 +482,22 @@ func (s *editService) parse(post url.Values) bool {
 		if has("healthTimeout") {
 			s.HealthTimeout.Value = text("healthTimeout")
 			e.HealthTimeout = seconds(&s.HealthTimeout)
+		}
+		if has("healthStartPeriod") {
+			typed := text("healthStartPeriod")
+			s.HealthStartPeriod.Value = typed
+			// The input shows whole minutes: left as drawn it keeps a stored value that isn't one.
+			if typed != minutesText(e.HealthStartPeriod) {
+				e.HealthStartPeriod = 0
+				if typed != "" {
+					n, err := strconv.Atoi(typed)
+					if err != nil || n < 1 || n > 30 {
+						refuse(&s.HealthStartPeriod, "Enter a whole number of minutes from 1 to 30, or leave it empty for the default of 3.")
+					} else {
+						e.HealthStartPeriod = time.Duration(n) * time.Minute
+					}
+				}
+			}
 		}
 	}
 

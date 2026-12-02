@@ -248,12 +248,31 @@ func applyOverlay(field string, svc *app.Service, sc types.ServiceConfig, ov Ove
 
 	composeCheck := sc.HealthCheck != nil && !sc.HealthCheck.Disable &&
 		!(len(sc.HealthCheck.Test) > 0 && sc.HealthCheck.Test[0] == "NONE")
+	// The file's start_period gives a copy time to start before its check
+	// counts. It is kept when the service gets a check whose start period the
+	// overlay doesn't set, and only above the default: up to it, Caravana
+	// already gives that much. kept is what the .healthcheck warning adds.
+	var fileStart time.Duration
+	kept := ""
+	if composeCheck && sc.HealthCheck.StartPeriod != nil && len(svc.Ports) > 0 &&
+		(ov.Health == nil || ov.Health.StartPeriod == 0) {
+		switch d := time.Duration(*sc.HealthCheck.StartPeriod); {
+		case d > app.MaxStartPeriod:
+			return app.NewFieldError(field+".healthcheck.start_period", "is %v; a copy may take at most %v to start", d, app.MaxStartPeriod)
+		case d > app.DefaultStartPeriod:
+			fileStart = d
+			kept = "; its start_period is kept (" + startWords(d) + ")"
+		}
+	}
 	switch {
 	case ov.Health != nil:
 		if len(svc.Ports) == 0 {
 			return app.NewFieldError(field+".health", "the service has no ports to check")
 		}
-		h := &app.HealthCheck{Path: ov.Health.Path, Interval: ov.Health.Interval, Timeout: ov.Health.Timeout}
+		h := &app.HealthCheck{Path: ov.Health.Path, Interval: ov.Health.Interval, Timeout: ov.Health.Timeout, StartPeriod: ov.Health.StartPeriod}
+		if sp := h.StartPeriod; sp != 0 && (sp < app.MinStartPeriod || sp > app.MaxStartPeriod) {
+			return app.NewFieldError(field+".health.startPeriod", "must be 0 (the default, %v) or between %v and %v, got %v", app.DefaultStartPeriod, app.MinStartPeriod, app.MaxStartPeriod, sp)
+		}
 		if ov.Health.Port != 0 {
 			name, err := portName(field+".health.port", ov.Health.Port)
 			if err != nil {
@@ -263,15 +282,18 @@ func applyOverlay(field string, svc *app.Service, sc types.ServiceConfig, ov Ove
 		}
 		svc.Health = h
 		if composeCheck {
-			warn(".healthcheck", "is replaced by the request's health check: Nomad's checks are HTTP or TCP and can't run commands")
+			warn(".healthcheck", "is replaced by the request's health check: Nomad's checks are HTTP or TCP and can't run commands%s", kept)
 		}
 	case len(svc.Ports) > 0:
 		svc.Health = &app.HealthCheck{} // TCP on the domains' port or the first port
 		if composeCheck {
-			warn(".healthcheck", "is replaced by a TCP check on port %d: Nomad's checks are HTTP or TCP and can't run commands; send health in the request for an HTTP check", svc.Ports[0].ContainerPort)
+			warn(".healthcheck", "is replaced by a TCP check on port %d: Nomad's checks are HTTP or TCP and can't run commands; send health in the request for an HTTP check%s", svc.Ports[0].ContainerPort, kept)
 		}
 	case composeCheck:
 		warn(".healthcheck", "isn't run: Nomad's checks are HTTP or TCP and need a port; Nomad restarts the service when it exits")
+	}
+	if svc.Health != nil && svc.Health.StartPeriod == 0 && fileStart > 0 {
+		svc.Health.StartPeriod = fileStart
 	}
 
 	svc.Secrets, svc.Backup, svc.Identities = ov.Secrets, ov.Backup, ov.Identities
@@ -329,3 +351,12 @@ func stopTimeout(field string, d time.Duration) (int, error) {
 
 // megabytes is a byte count in whole MB, rounded up.
 func megabytes(b int64) int { return int(math.Ceil(float64(b) / (1 << 20))) }
+
+// startWords is a start period as a warning says it: "20 min", or Go's form
+// ("4m30s") when it isn't whole minutes.
+func startWords(d time.Duration) string {
+	if d%time.Minute == 0 {
+		return fmt.Sprintf("%d min", d/time.Minute)
+	}
+	return d.String()
+}

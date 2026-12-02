@@ -139,6 +139,10 @@ type Health struct {
 	Port     int           `json:"port,omitzero"`
 	Interval time.Duration `json:"interval,omitzero"`
 	Timeout  time.Duration `json:"timeout,omitzero"`
+	// StartPeriod is how long a copy has to pass its first check: 30s to 30m,
+	// zero for the default (3 minutes), or what the file's start_period asks
+	// when that is more. A slow first start (migrations) needs it.
+	StartPeriod time.Duration `json:"startPeriod,omitzero"`
 }
 
 // quiet sends compose-go's log lines (it logs warnings with logrus) nowhere,

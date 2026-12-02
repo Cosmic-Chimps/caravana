@@ -47,7 +47,7 @@ func applyEdit(stored app.App, f editForm) app.App {
 			if svc.Health != nil {
 				health = *svc.Health // keeps its port
 			}
-			health.Path, health.Interval, health.Timeout = e.HealthPath, e.HealthInterval, e.HealthTimeout
+			health.Path, health.Interval, health.Timeout, health.StartPeriod = e.HealthPath, e.HealthInterval, e.HealthTimeout, e.HealthStartPeriod
 			svc.Health = &health
 		}
 		svc.Resources = app.Resources{CPUMHz: e.CPUMHz, MemoryMB: e.MemoryMB, MemoryMaxMB: e.MemoryMaxMB}
@@ -93,6 +93,8 @@ func fieldFor(path string, a app.App) (name string, ok bool) {
 		field = "healthInterval"
 	case rest == "health.timeout" && s.ShowHealth:
 		field = "healthTimeout"
+	case rest == "health.startPeriod" && s.ShowHealth:
+		field = "healthStartPeriod"
 	case rest == "resources.cpuMHz":
 		field = "cpu"
 	case rest == "resources.memoryMB":

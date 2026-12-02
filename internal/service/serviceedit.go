@@ -21,10 +21,11 @@ type ServiceSettings struct {
 }
 
 // HealthSettings is a service's health check as Configure sets it. An empty Path with no Interval
-// and no Timeout is Caravana's default check, a TCP connection to the service's port.
+// and no Timeout is Caravana's default check, a TCP connection to the service's port. StartPeriod
+// is how long a copy has to pass its first check; zero is the default (app.DefaultStartPeriod).
 type HealthSettings struct {
-	Path              string
-	Interval, Timeout time.Duration
+	Path                           string
+	Interval, Timeout, StartPeriod time.Duration
 }
 
 // Size is a service's copies and memory, in MB. Zero memory is Caravana's default.
@@ -75,7 +76,7 @@ func (s *Service) SetServiceIf(ctx context.Context, appID, service string, set S
 			if svc.Health != nil {
 				health = *svc.Health // keeps its port
 			}
-			health.Path, health.Interval, health.Timeout = h.Path, h.Interval, h.Timeout
+			health.Path, health.Interval, health.Timeout, health.StartPeriod = h.Path, h.Interval, h.Timeout, h.StartPeriod
 			svc.Health = &health
 		}
 		if n := set.Size.Replicas; n != nil {
@@ -92,7 +93,7 @@ func (s *Service) SetServiceIf(ctx context.Context, appID, service string, set S
 
 	file := rec.Compose.WithoutSecretValues()
 	if h := set.Health; h != nil {
-		file = withHealth(file, service, h.Path, h.Interval, h.Timeout)
+		file = withHealth(file, service, *h)
 	}
 	size, err := sizeChange(rec.App.Services[i], set.Size)
 	if err != nil {
@@ -160,17 +161,17 @@ func sizeChange(stored app.Service, size Size) (compose.Resources, error) {
 }
 
 // withHealth returns a copy of file whose overlay for service has the health
-// check path, interval and timeout, with the port the overlay named. All three
+// check path, interval, timeout and start period, with the port the overlay named. All four
 // empty means no check settings: the overlay keeps only its port, or has no
 // health at all. A service left with an empty overlay has no entry, as
 // withDomains leaves it. file is not changed, and the copy has no secret value.
-func withHealth(file compose.Request, service, path string, interval, timeout time.Duration) compose.Request {
+func withHealth(file compose.Request, service string, set HealthSettings) compose.Request {
 	file = file.WithoutSecretValues() // its own Services map
 	services := make(map[string]compose.Overlay, len(file.Services)+1)
 	maps.Copy(services, file.Services)
 	overlay := services[service]
 
-	h := compose.Health{Path: path, Interval: interval, Timeout: timeout}
+	h := compose.Health{Path: set.Path, Interval: set.Interval, Timeout: set.Timeout, StartPeriod: set.StartPeriod}
 	if overlay.Health != nil {
 		h.Port = overlay.Health.Port
 	}

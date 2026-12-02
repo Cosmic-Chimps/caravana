@@ -49,6 +49,7 @@ var hclCovers = []string{
 	"Update.ProgressDeadline", "Update.Canary", "Update.AutoRevert", "Update.AutoPromote",
 	"TaskGroups[].Name", "TaskGroups[].Count", "TaskGroups[].ShutdownDelay", "TaskGroups[].Meta",
 	"TaskGroups[].Update.Canary", "TaskGroups[].Update.AutoPromote",
+	"TaskGroups[].Update.HealthyDeadline", "TaskGroups[].Update.ProgressDeadline",
 	"TaskGroups[].Spreads[].Attribute", "TaskGroups[].Spreads[].Weight",
 	"TaskGroups[].Constraints[].LTarget", "TaskGroups[].Constraints[].RTarget", "TaskGroups[].Constraints[].Operand",
 	"TaskGroups[].Affinities[].LTarget", "TaskGroups[].Affinities[].RTarget", "TaskGroups[].Affinities[].Operand",
