@@ -49,6 +49,10 @@ Caravana 0.x.y is installed.
 
 It exits with 0 when done, 1 when a step failed and 2 when it refused before changing anything.
 
+Every release is signed. The installer installs nothing unless the release's checksums carry the
+signature of Caravana's release key, and you can check a release yourself before running it: see
+[Signed releases](host/upgrade.md#signed-releases).
+
 ## Options
 
 | Option | Default | Meaning |
@@ -63,6 +67,8 @@ It exits with 0 when done, 1 when a step failed and 2 when it refused before cha
 | `--restore-region`, `--restore-prefix` | the destination's defaults | With `--restore`, optional. |
 | `--first` | the default | This is the first server, the one that runs Caravana and Traefik. |
 | `--from DIR` | download | Use a release's files from a folder instead of downloading them. |
+| `--manual-updates` | | Caravana is updated only by running the installer on this server: the console, the API and the automatic patch updates can't start an update. For the first server; a joining server refuses it. See [Updates only by hand](host/upgrade.md#updates-only-by-hand). |
+| `--console-updates` | the default | Undo `--manual-updates`: the console may start updates again. |
 | `--uninstall` | | Remove Caravana from the first server and keep Nomad, Traefik and every app. See [Upgrade and uninstall](host/upgrade.md). |
 | `--purge` | | With `--uninstall`, delete Caravana's data too. |
 | `--join`, `--url`, `--insecure`, `--leave` | | For the other servers of a cluster: see [Servers](host/servers.md). |
@@ -85,7 +91,8 @@ sudo caravana admin init --email ana@example.com
 The installer sets up, in this order of importance to you:
 
 - **Docker**, from the system's `docker.io` package, and the other packages it needs (`ufw`,
-  `iptables`, `wireguard-tools` and a few more).
+  `iptables`, `wireguard-tools` and a few more; `openssl` too if the system lacks it, to check each
+  release's signature).
 - **Nomad**, at a version the installer pins, with ACLs on from the start and the CNI network
   plugins. Nomad's HTTP API listens on loopback only; its server-to-server ports are on the
   private network between servers.

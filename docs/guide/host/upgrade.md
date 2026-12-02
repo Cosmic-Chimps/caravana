@@ -2,6 +2,8 @@
 
 Three things get old: Caravana, the host's operating system, and the pieces Caravana installs for you (Nomad and Traefik). Caravana updates itself and those two pieces when you ask. The operating system is yours to update: Caravana reads its state and tells you, but never applies anything to it.
 
+Every release is signed, and nothing is installed unless the signature checks: see [Signed releases](#signed-releases). If you want Caravana updated only by someone with root on the server, never from the console, see [Updates only by hand](#updates-only-by-hand).
+
 ## The Updates page
 
 Switch to the Operator view and open **Updates** (`/ops/updates`). The page says what is waiting for Caravana and for the server's OS.
@@ -37,7 +39,7 @@ Caravana can update itself without ever getting root.
 
 1. On **Updates**, choose **Update to X…** on the caravana row. A page says what will happen: the console stops for about a minute while the new version starts, your apps keep running and answering, and which of Nomad and Traefik change. Choose **Update to X** to confirm.
 2. The console writes a small request (a version and nothing else). A root-owned timer on the server, `caravana-update.timer`, looks for it every minute and starts the updater.
-3. The updater, which runs as root, checks the request is plain and valid, refuses any version that isn't newer than the one running, downloads that release's `SHA256SUMS`, `install.sh` and tarball, and refuses to continue unless the installer and the tarball match the checksums. Then it runs that installer.
+3. The updater, which runs as root, checks the request is plain and valid, refuses any version that isn't newer than the one running, and downloads that release's `SHA256SUMS`, its signature `SHA256SUMS.sig`, `install.sh` and tarball. It refuses to continue unless `SHA256SUMS` is signed by Caravana's release key and the installer and the tarball match the checksums (see [Signed releases](#signed-releases)). Then it runs that installer.
 4. The installer copies Caravana's data aside, installs the new version, and waits up to a minute for it to answer its health check. If it doesn't, the installer puts the previous version and its data back.
 5. A panel on the page follows the run: updated, rolled back, failed or refused. You can reload the page while Caravana restarts; it picks the run up again.
 
@@ -57,6 +59,8 @@ A host installed before the updater existed doesn't have it. The row then says t
 
 Turn on **Install patch releases by themselves** and choose an hour. At that hour (UTC) Caravana asks for the newest patch release of the version it runs (for example `0.17.1` when `0.17.0` runs), the same way as a button press, and never a version that already had a run. Minor and major releases always wait for you. It is off by default.
 
+On a server whose [updates are only by hand](#updates-only-by-hand), the box and the hour are disabled and nothing is installed by itself.
+
 ## Or rerun the installer
 
 The installer is the same command you installed with, run again as root over SSH. The Updates page shows the exact command for the new release:
@@ -74,6 +78,66 @@ curl -fsSL https://github.com/Cosmic-Chimps/caravana/releases/download/vX.Y.Z/in
 ### When the installer needs to run
 
 Updating from the console runs the installer for you, so it also brings the host's own pieces up to date. When you update by hand, or a release note says **Upgrade**, run it. Some releases add a host piece or a permission that only the installer can apply: for example, a new permission for Caravana's Nomad token, a new setting in Traefik's job (Traefik then restarts once, for a few seconds without HTTP) or the Nomad configuration for a new feature. Until you run it, the console shows a clear message (for instance that Nomad refused something and to run the installer again), and everything else keeps working. Read the **Upgrade** part of each release in [Release notes](../../../CHANGELOG.md) before updating.
+
+## Updates only by hand
+
+By default an owner can start an update from the console. If you would rather have Caravana updated only by someone with root on the server, give the installer `--manual-updates`:
+
+```bash
+curl -fsSL https://github.com/Cosmic-Chimps/caravana/releases/latest/download/install.sh |
+  sudo bash -s -- --email ana@example.com --domain caravana.example.com --manual-updates
+```
+
+On a server that already runs Caravana, add the option to the installer's command the next time you run it; the other options are remembered.
+
+From then on, only the installer run on the server updates Caravana:
+
+- On **Operator › Updates**, the caravana row has no **Update to X…** button. It says "Updates are manual on this server: run the installer of X on the server (How to apply)", and **How to apply** gives the command, without the line about caravana updating itself from here.
+- Under **How this server updates**, **Install patch releases by themselves** and its hour are disabled, with "Updates are manual on this server: the installer was run with --manual-updates. Run it with --console-updates to update from here."
+- The API refuses to start an update: `POST /v1/updates/runs` answers `409` with the code `update_unavailable`, and `GET /v1/updates` says `updater.manual` is `true`.
+- The updater on the server refuses any request it finds, whoever wrote it.
+
+Caravana still checks GitHub for new releases, shows them on the page and tells your notification channels, so you know when to run the installer.
+
+The choice is recorded as `CARAVANA_UPDATES=manual` in the installer's own file, `/var/lib/caravana-host/install.env`, which only root can read or change. The updater reads it from there, so nothing in the console or the API, and nobody without root, can turn it off. Like every option, it is kept on later runs of the installer.
+
+To let the console start updates again, run the installer once with `--console-updates`. That is the default.
+
+Both options are for the first server, which runs the console and the updater. On a server that joins a cluster the installer refuses them.
+
+## Signed releases
+
+Every release has a file of checksums, `SHA256SUMS`, and `SHA256SUMS.sig`, the signature of that file by Caravana's release key (an Ed25519 key). The installer and the updater carry the key's public half. Before they install anything they check that the signature is the key's and that what they downloaded matches the checksums. A release that fails either check is refused, with the reason, and nothing is installed.
+
+They check with `openssl` (OpenSSL 3, which every supported system has). The installer adds the `openssl` package if it is missing.
+
+A server that runs a version from before signed releases still updates from the console to a signed one: its updater doesn't check signatures, but the installer it runs for the new release fetches the signature and checks it. The updater that release installs checks every later one.
+
+### Check a release yourself
+
+You can check a release before you run its installer. Save the release key, [`release-key.pub`](https://github.com/Cosmic-Chimps/caravana/blob/main/deploy/install/release-key.pub) in Caravana's repository, next to the files you download:
+
+```bash
+v=X.Y.Z
+for f in install.sh SHA256SUMS SHA256SUMS.sig; do
+  curl -fsSLO "https://github.com/Cosmic-Chimps/caravana/releases/download/v$v/$f"
+done
+openssl pkeyutl -verify -pubin -inkey release-key.pub -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+sha256sum --check --ignore-missing SHA256SUMS
+sudo bash install.sh --email ana@example.com   # the checked installer
+```
+
+`openssl` prints `Signature Verified Successfully` and `sha256sum` prints `install.sh: OK`.
+
+Every file of a release also has a GitHub build provenance attestation, which says that the release workflow of Caravana's repository built it. With GitHub's `gh` tool:
+
+```bash
+gh attestation verify install.sh -R Cosmic-Chimps/caravana
+```
+
+The installer and the updater don't read the attestations: they check the signature.
+
+A server installed from a build of your own, not a published release, trusts only the key that build was signed with. To move it to a release, run the release's installer on it once.
 
 ## The operating system
 

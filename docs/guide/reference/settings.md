@@ -22,6 +22,7 @@ CARAVANA_ACME=production
 CARAVANA_ACME_EMAIL=ana@example.com
 CARAVANA_EDGE_ADDRESS=127.0.0.1:443
 CARAVANA_DOCKER_ROOT=/var/lib/docker
+CARAVANA_UPDATES=console
 NOMAD_ADDR=http://127.0.0.1:4646
 NOMAD_TOKEN=…
 ```
@@ -132,6 +133,18 @@ The channels themselves are set in **Settings › Notifications**: see
 | --- | --- | --- | --- |
 | `CARAVANA_TRAEFIK_METRICS_URL` | `-traefik-metrics-url` | `http://127.0.0.1:8081/metrics` | Where Traefik serves its Prometheus numbers, an `http://` URL on this machine's loopback. Monitoring reads request counts and latencies from it. Turn the request numbers off by giving the flag an empty value, `-traefik-metrics-url=`; an empty environment variable gives the default. |
 | `CARAVANA_DOCKER_ROOT` | `-docker-root` | `/var/lib/docker` | The directory Docker keeps its images and layers in, as `docker info` says, an absolute path. Monitoring watches the disk it is on. The installer writes it. |
+
+## Updates
+
+| Variable | Flag | Default | What it does |
+| --- | --- | --- | --- |
+| `CARAVANA_UPDATES` | `-updates` | `console` | Who starts updates of Caravana. `console` lets the console, the API and the automatic patch updates start one. `manual` means updates are made only by running the installer on the server: Caravana starts none and the Updates page shows the command. Any other value stops Caravana at start. |
+
+Set it with the installer's `--manual-updates` and `--console-updates`, not by editing the file. The
+installer records the choice in its own file, `/var/lib/caravana-host/install.env`, as the same
+`CARAVANA_UPDATES` line. The server's updater reads it from there, a file only root can change, so a
+`manual` you turn into `console` in `caravana.env` starts no update: the updater still refuses. See
+[Updates only by hand](../host/upgrade.md#updates-only-by-hand).
 
 ## For development and tests
 
