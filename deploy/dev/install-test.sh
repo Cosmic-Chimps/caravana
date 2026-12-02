@@ -93,6 +93,15 @@ traefik_exec() {
 # no secret.
 traefik_conf() { traefik_exec cat /secrets/traefik.yml; }
 
+# conf_has KEY PATTERN TEXT: whether a line of TEXT that matches KEY, or the line after it, matches PATTERN
+# (both grep patterns). The lines are read into a variable before grep -q reads them: under pipefail, a
+# grep -q that leaves early can fail the pipeline through SIGPIPE although it found its match.
+conf_has() {
+  local lines
+  lines="$(grep -A1 -- "$1" <<<"$3")" || return 1
+  grep -q -- "$2" <<<"$lines"
+}
+
 # check_domains_host: Caravana's env file has the three lines feature 023 added, and Traefik's job
 # reads a directory with the Team only template, whose file exists in the running allocation.
 check_domains_host() {
@@ -104,7 +113,7 @@ check_domains_host() {
   spec="$(vm sudo caravana-nomad job inspect traefik)"
   grep -q 'secrets/dynamic/team.yml' <<<"$spec" || die "Traefik's job has no team.yml template"
   conf="$(traefik_conf)"
-  grep -A1 '^  file:' <<<"$conf" | grep -q 'directory: /secrets/dynamic' || die "Traefik doesn't read /secrets/dynamic:\n$conf"
+  conf_has '^  file:' 'directory: /secrets/dynamic' "$conf" || die "Traefik doesn't read /secrets/dynamic:\n$conf"
   traefik_exec test -f /secrets/dynamic/team.yml || die "team.yml isn't in Traefik's allocation"
 }
 
@@ -121,7 +130,7 @@ check_monitoring_host() {
   policy="$(vm sudo caravana-nomad acl policy info caravana | tr -d '\n')"
   grep -Eq 'node \{ *policy = "write" *\}' <<<"$policy" || die "Caravana's Nomad policy has no node { policy = \"write\" }"
   conf="$(traefik_conf)"
-  grep -A1 '^  prometheus:' <<<"$conf" | grep -q 'buckets: \[0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10\]' ||
+  conf_has '^  prometheus:' 'buckets: \[0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10\]' "$conf" ||
     die "Traefik doesn't turn on its metrics with the finer buckets:\n$conf"
   local end=$((SECONDS + 60))
   until code="$(vm curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/metrics 2>/dev/null)" && [ "$code" = 200 ]; do
@@ -137,9 +146,9 @@ check_monitoring_host() {
 check_requests_host() {
   local conf body
   conf="$(traefik_conf)"
-  grep -A1 '^accessLog:' <<<"$conf" | grep -q 'format: json' || die "Traefik doesn't write its access log as JSON:\n$conf"
-  grep -A1 '^    headers:' <<<"$conf" | grep -q 'defaultMode: drop' || die "Traefik's access log doesn't drop the headers"
-  grep -A1 '^    queryParameters:' <<<"$conf" | grep -q 'defaultMode: drop' || die "Traefik's access log doesn't drop the query string"
+  conf_has '^accessLog:' 'format: json' "$conf" || die "Traefik doesn't write its access log as JSON:\n$conf"
+  conf_has '^    headers:' 'defaultMode: drop' "$conf" || die "Traefik's access log doesn't drop the headers"
+  conf_has '^    queryParameters:' 'defaultMode: drop' "$conf" || die "Traefik's access log doesn't drop the query string"
   local end=$((SECONDS + 60))
   until body="$(api -fsS "https://$DOMAIN/v1/requests?app=whoami" 2>/dev/null)" &&
     grep -q '"accessLog":true' <<<"$body" && grep -q '"path":"/"' <<<"$body"; do
@@ -1394,7 +1403,7 @@ restore_wait_status() {
 # command's environment. The same API token works afterwards (the database came back), whoami is deployed
 # again by the restore with its secret rendered, and the destination's key is in Nomad again.
 check_restore_host() {
-  local v="$1" key out end log status att code
+  local v="$1" key out end log status att code renv
   say "a bucket for Caravana's backup: rclone's S3 server on the VM"
   vm sudo mkdir -p /var/lib/restore-s3/backups
   vm sudo docker rm -f restore-s3 >/dev/null 2>&1 || true
@@ -1486,10 +1495,11 @@ check_restore_host() {
     sleep 3
   done
   # traefik/whoami is built from scratch (no printenv, no shell), so the secret is read from the environment
-  # Nomad gave the container: the template renders it as env when the task starts.
+  # Nomad gave the container: the template renders it as env when the task starts. It is read into a variable
+  # first: under pipefail, a grep -q that leaves early can fail a pipeline through SIGPIPE.
   # shellcheck disable=SC2016 # $(...) runs inside the VM
-  vm sudo sh -c 'docker inspect --format "{{range .Config.Env}}{{println .}}{{end}}" $(docker ps -q --filter name=web-)' 2>/dev/null |
-    grep -qxF -- "GREETING=$RESTORE_GREETING" || die "whoami's secret wasn't rendered after the restore"
+  renv="$(vm sudo sh -c 'docker inspect --format "{{range .Config.Env}}{{println .}}{{end}}" $(docker ps -q --filter name=web-)' 2>/dev/null)" || renv=""
+  grep -qxF -- "GREETING=$RESTORE_GREETING" <<<"$renv" || die "whoami's secret wasn't rendered after the restore"
   [ "$(vm sudo caravana-nomad var get -item secretAccessKey caravana/backup-destinations/main 2>/dev/null)" = "$RESTORE_SECRET_KEY" ] ||
     die "the destination's secret key wasn't written back to Nomad"
   att="$(api -fsS "https://$DOMAIN/v1/attention")"
