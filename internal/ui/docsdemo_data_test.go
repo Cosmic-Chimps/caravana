@@ -804,7 +804,10 @@ func (d *docsDemo) seedDocsScanner(t *testing.T) {
 // the 03:00 UTC hour, and a look for newer patch versions of api. The candidate is a patch, which "tag" never
 // applies on its own, so the demo's automatic pass (it runs once, a minute after the start) deploys nothing.
 // web in production keeps its known exploited finding and has no newer image, so the needs-you list shows both
-// of its sentences. It must run after the scans are stored and before the service starts.
+// of its sentences. search in production runs 2.19.1 with newer versions off (it has no image-update
+// settings), so it gets the quiet line that tells of a newer patch, 2.19.2, found yesterday: a hint opens no
+// needs-you item and changes no count, so only search's Security tab shows it. It must run after the scans
+// are stored and before the service starts.
 func (d *docsDemo) seedDocsImageUpdate(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
@@ -826,5 +829,9 @@ func (d *docsDemo) seedDocsImageUpdate(t *testing.T) {
 	if err := d.Store.SaveImageUpdateSettings(ctx, store.ImageUpdateSettings{AppID: id, Auto: store.ImageAutoTag, Hour: &hour,
 		Versions: map[string]string{"api": store.ImageKindPatch}}); err != nil {
 		t.Fatalf("SaveImageUpdateSettings: %v", err)
+	}
+	if err := d.Store.UpsertImageHint(ctx, store.ImageHint{AppID: shopID("production", "search"), Service: "search",
+		Ref: "opensearchproject/opensearch:2.19.1", Patch: "2.19.2", CheckedAt: d.ago(20 * time.Hour)}); err != nil {
+		t.Fatalf("UpsertImageHint: %v", err)
 	}
 }
