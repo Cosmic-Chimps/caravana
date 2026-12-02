@@ -138,7 +138,7 @@
   {{end}}
   {{if .All}}
   <details class="cv-secall">
-    <summary class="cv-btn cv-btn-secondary cv-btn-sm">All {{.AllN}} findings</summary>
+    <summary class="cv-btn cv-btn-secondary cv-btn-sm">{{if eq .AllN 1}}1 finding{{else}}All {{.AllN}} findings{{end}}</summary>
     <table class="cv-sectable">
       <thead><tr><th scope="col">Advisory</th><th scope="col">Severity</th><th scope="col">Package</th><th scope="col">Version</th><th scope="col">Type</th><th scope="col">Fixed in</th><th scope="col">EPSS</th></tr></thead>
       <tbody>{{range .All}}{{template "sec-finding-row" .}}{{end}}</tbody>
