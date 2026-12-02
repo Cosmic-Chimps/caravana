@@ -242,14 +242,14 @@ func (s *server) loadApps(r *http.Request) (appsRegion, error) {
 	if err != nil {
 		return appsRegion{}, err
 	}
-	attention, items, err := s.loadAttention(r, pl, sums)
+	attention, items, found, err := s.loadAttention(r, pl, sums)
 	if err != nil {
 		return appsRegion{}, err
 	}
 	now := s.now()
 	// The apps the headline names as needing the user: the state filter's "Needs you". Findings aren't
-	// trouble; they are the tag under an app's status.
-	listed, tags := listedApps(items), tagsOf(findingsOf(items))
+	// trouble; they are the tag under an app's status, which counts every one (found).
+	listed, tags := listedApps(items), tagsOf(findingsOf(found))
 	needs := map[string]bool{}
 	for _, sum := range sums {
 		needs[sum.App.ID] = needsYouOf(sum, listed[sum.App.ID])

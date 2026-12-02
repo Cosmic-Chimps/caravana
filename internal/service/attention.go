@@ -230,8 +230,12 @@ type AttentionItem struct {
 
 // Attention is the needs-you list.
 type Attention struct {
-	Items         []AttentionItem // newest first
-	CopiesUnknown bool            // Nomad couldn't be read: the copy kinds are missing
+	Items []AttentionItem // newest first
+	// Findings is every image_vulnerable item of the apps the viewer may see, actionable or not, in the
+	// scanner's order: Items lists only the actionable ones (feature 066), and an app's findings tag counts
+	// them all (task w9vf). It isn't part of the API's needs-you list.
+	Findings      []AttentionItem
+	CopiesUnknown bool // Nomad couldn't be read: the copy kinds are missing
 	// DisksUnknown says the host wasn't sampled in the last 5 minutes (or
 	// ever): the disk kind is missing because it couldn't be judged, not
 	// because the disks are fine, so the notifier sends no "resolved" for it.
@@ -348,7 +352,12 @@ func (s *Service) Attention(ctx context.Context) (Attention, error) {
 		return Attention{}, fmt.Errorf("attention: %w", err)
 	}
 	out.ScansOff = scansOff
-	out.Items = append(out.Items, scanItems...)
+	out.Findings = scanItems
+	for _, it := range scanItems {
+		if it.Actionable() {
+			out.Items = append(out.Items, it)
+		}
+	}
 	out.Items = append(out.Items, caravanaItems...)
 	certItems, err := s.certificateItems(ctx)
 	if err != nil {
@@ -368,6 +377,7 @@ func (s *Service) Attention(ctx context.Context) (Attention, error) {
 	// backup destination) are for owners and admins (feature 053).
 	if v := s.visible(ctx); !v.all {
 		out.Items = slices.DeleteFunc(out.Items, func(it AttentionItem) bool { return !v.attentionItem(it) })
+		out.Findings = slices.DeleteFunc(out.Findings, func(it AttentionItem) bool { return !v.attentionItem(it) })
 	}
 	sortAttention(out.Items)
 	return out, nil

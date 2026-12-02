@@ -26,14 +26,14 @@ import (
 // tab's mark go with it, and one caravana_image_vulnerable item per image tells the admins instead. Its key is
 // caravana_image_vulnerable|||<image>.
 
-// An item is listed only when it can be acted on (feature 066, plan D11): its service has an update that
-// fixes something (a candidate that is Better) or one of the package's findings is known exploited. The
-// other fixable findings stay on the Security tab and Operator › Security, counted and never hidden, and
-// open no item and no notification.
+// The needs-you list holds an item only when it can be acted on (feature 066, plan D11, Actionable): its
+// service has an update that fixes something (a candidate that is Better) or one of the package's findings is
+// known exploited. scanItems makes the items of every fixable finding all the same, since an app's findings
+// tag counts them all (task w9vf); Attention lists the actionable ones and keeps the whole set in Findings.
 //
-// scanItems is the kind's items for the stored apps, and the caravana_image_vulnerable items for the images of
-// Caravana's own that they run. off is true while the image scanner isn't installed: neither kind is judged
-// then, so the notifier sends no "resolved" for them (judged.Scans).
+// scanItems is the kind's items for the stored apps, actionable or not, and the caravana_image_vulnerable items
+// for the images of Caravana's own that they run. off is true while the image scanner isn't installed: neither
+// kind is judged then, so the notifier sends no "resolved" for them (judged.Scans).
 func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items, caravana []AttentionItem, off bool, err error) {
 	installed, err := s.scannerInstalled(ctx)
 	if err != nil || !installed {
@@ -115,13 +115,7 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items,
 			if rec, ok := places[u.App]; ok {
 				it.Project, it.Environment, it.AppName = rec.Place.Project, rec.Place.Environment, rec.Place.Name
 			}
-			update, hasUpdate := better[updateKey{u.App, u.Service}]
-			// Listed for an update that fixes something or a known exploited finding; every other
-			// fixable finding stays on the Security tab, counted and never raised.
-			if !hasUpdate && !it.KEV {
-				continue
-			}
-			if hasUpdate {
+			if update, hasUpdate := better[updateKey{u.App, u.Service}]; hasUpdate {
 				it.UpdateRef, it.UpdateKind = update.Ref, update.Kind
 				it.UpdateFixesCritical, it.UpdateFixesHigh = update.Verdict.Fixes.Critical, update.Verdict.Fixes.High
 			}
@@ -153,8 +147,8 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items,
 }
 
 // AppScanItems is one app's image_vulnerable items, the same ones Attention
-// lists for it, and whether the image scanner is installed (the items exist only
-// then). It reads the app's record and its stored findings, never Nomad, so a
+// keeps in Findings for it (actionable or not), and whether the image scanner is
+// installed (the items exist only then). It reads the app's record and its stored findings, never Nomad, so a
 // page header can ask it on every render. An unknown app is store.ErrNotFound.
 func (s *Service) AppScanItems(ctx context.Context, appID string) (items []AttentionItem, installed bool, err error) {
 	rec, err := s.store.GetApp(ctx, appID)
@@ -167,6 +161,10 @@ func (s *Service) AppScanItems(ctx context.Context, appID string) (items []Atten
 	}
 	return items, !off, nil
 }
+
+// Actionable says an image_vulnerable item is something the owner can act on: an update fixes its package, or
+// one of its findings is known exploited (feature 066, D11). Only these are on the needs-you list.
+func (it AttentionItem) Actionable() bool { return it.UpdateKind != "" || it.KEV }
 
 // advisoryOf is the ID the owner searches for: the CVE when the finding has one.
 func advisoryOf(f vulns.Finding) string {

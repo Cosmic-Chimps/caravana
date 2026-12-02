@@ -363,9 +363,14 @@ func TestImageVulnerableIsListedOnlyForAnUpdateOrKnownExploited(t *testing.T) {
 		if items := vulnerableItems(t, e); len(items) != 0 {
 			t.Errorf("items = %+v, want none: nothing can be done about it", items)
 		}
+		// It is still counted (task w9vf): in Attention's Findings and in the app's own read, not actionable.
+		att, err := e.svc.Attention(context.Background())
+		if err != nil || len(att.Findings) != 1 || att.Findings[0].Package != "zlib" || att.Findings[0].Actionable() {
+			t.Errorf("Attention.Findings = %+v, %v; want zlib, not actionable", att.Findings, err)
+		}
 		got, installed, err := e.svc.AppScanItems(context.Background(), "whoami")
-		if err != nil || !installed || len(got) != 0 {
-			t.Errorf("AppScanItems = %+v, %v, %v; want none", got, installed, err)
+		if err != nil || !installed || !reflect.DeepEqual(got, att.Findings) {
+			t.Errorf("AppScanItems = %+v, %v, %v; want Attention's Findings", got, installed, err)
 		}
 	})
 

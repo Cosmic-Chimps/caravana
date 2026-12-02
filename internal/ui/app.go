@@ -312,13 +312,17 @@ func (s *server) header(ctx context.Context, sum service.AppSummary, current str
 		}
 		if t.Key == "security" {
 			// The tab exists only while the image scanner is installed; its mark and count are the
-			// findings tag's (feature 2npj), so the two never disagree.
+			// findings tag's (feature 2npj), so the two never disagree: the count always, the mark only
+			// when there is something to act on (task w9vf).
 			installed, tag := s.securityTagOf(ctx, sum.App.ID)
 			if !installed {
 				continue
 			}
 			if tag != nil {
-				tab.Mark, tab.Count, tab.MarkText = tag.Mark, strconv.Itoa(tag.Count), tag.Words
+				tab.Mark, tab.Count = tag.Mark, strconv.Itoa(tag.Count)
+				if tag.Mark != "" {
+					tab.MarkText = tag.Words
+				}
 			}
 		}
 		h.Tabs = append(h.Tabs, tab)

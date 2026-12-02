@@ -308,7 +308,7 @@ func (s *server) envTags(r *http.Request, d projectData) (map[string]*findingsTa
 		return nil, fmt.Errorf("read what needs you in %s/%s: %w", d.Project.ID, d.Env, err)
 	}
 	keep := inEnv(d.Project.ID, d.Env)
-	return tagsOf(findingsOf(slices.DeleteFunc(slices.Clone(att.Items), func(it service.AttentionItem) bool { return !keep(it) }))), nil
+	return tagsOf(findingsOf(slices.DeleteFunc(slices.Clone(att.Findings), func(it service.AttentionItem) bool { return !keep(it) }))), nil
 }
 
 // projectRailOf builds the rail: the environment's needs-you items, the Environment
@@ -321,7 +321,7 @@ func (s *server) projectRailOf(r *http.Request, d projectData) (projectRail, map
 	}
 	ctx := r.Context()
 	project, env := d.Project.ID, d.Env
-	region, items, err := s.loadAttentionWhere(r, d.Places, d.InEnv, inEnv(project, env))
+	region, _, found, err := s.loadAttentionWhere(r, d.Places, d.InEnv, inEnv(project, env))
 	if err != nil {
 		return projectRail{}, nil, fmt.Errorf("read what needs you in %s/%s: %w", project, env, err)
 	}
@@ -340,7 +340,7 @@ func (s *server) projectRailOf(r *http.Request, d projectData) (projectRail, map
 	if region.Count() > 0 {
 		rail.Attention = region
 	}
-	tags := tagsOf(findingsOf(items))
+	tags := tagsOf(findingsOf(found))
 
 	if n := addressCount(d.InEnv); n > 0 {
 		rail.Addresses = fmt.Sprintf("%d", n)

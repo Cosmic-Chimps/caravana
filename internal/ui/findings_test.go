@@ -36,17 +36,21 @@ func placed(sum service.AppSummary, project, env, name string) service.AppSummar
 
 func TestFindingsAreCountedByPackage(t *testing.T) {
 	items := []service.AttentionItem{
-		vulnItem("blog", "", "", "", "zlib", true, true),  // known exploited, no update: raised
-		vulnItem("blog", "", "", "", "curl", true, false), // fixable, but nothing can be done: counted nowhere
+		vulnItem("blog", "", "", "", "zlib", true, true),  // known exploited, no update: counted and actionable
+		vulnItem("blog", "", "", "", "curl", true, false), // fixable, nothing to do: counted all the same (task w9vf)
 		vulnItem("blog", "", "", "", "libxml2", false, false),
 		upItem("api", "", "", "", "curl", false, false, 1),
-		vulnItem("quiet", "", "", "", "zlib", true, false), // no update, not exploited: not an item of the page
+		vulnItem("quiet", "", "", "", "zlib", true, false), // no update, not exploited: counted, nothing to act on
 		{Kind: service.AttentionDeployFailed, AppID: "api"},
 		{Kind: service.AttentionNoBackupDestination},
 	}
 	got := findingsOf(items)
-	if len(got) != 2 || got["blog"] != (findings{Critical: 1, KEV: 1, Exploited: 1}) || got["api"] != (findings{High: 1, UpHigh: 1, Update: true}) {
+	if len(got) != 3 || got["blog"] != (findings{Critical: 2, High: 1, KEV: 1, Exploited: 1}) ||
+		got["api"] != (findings{High: 1, UpHigh: 1, Update: true}) || got["quiet"] != (findings{Critical: 1}) {
 		t.Errorf("findingsOf = %+v", got)
+	}
+	if !got["blog"].actionable() || !got["api"].actionable() || got["quiet"].actionable() {
+		t.Error("actionable is wrong: an update or a known exploited finding is, a plain count isn't")
 	}
 	if got["blog"].worst() != "critical" || got["api"].worst() != "high" || (findings{}).worst() != "" {
 		t.Error("worst level is wrong")
@@ -62,19 +66,30 @@ func TestFindingsAreCountedByPackage(t *testing.T) {
 	}
 }
 
+// The words always tell the count; the mark only says "act now" (task w9vf).
 func TestFindingsTag(t *testing.T) {
+	href := "/apps/blog/security"
 	tests := []struct {
 		name string
 		f    findings
 		want *findingsTag // nil: nothing is drawn
 	}{
 		{"none", findings{}, nil},
-		{"critical wins and counts critical packages", findings{Critical: 9, High: 4, KEV: 1},
-			&findingsTag{Mark: "failed", Level: "critical", Count: 9, Href: "/apps/blog/security", Words: "9 critical packages with a fixable vulnerability"}},
-		{"high only", findings{High: 4},
-			&findingsTag{Mark: "warning", Level: "high", Count: 4, Href: "/apps/blog/security", Words: "4 high packages with a fixable vulnerability"}},
-		{"one package", findings{Critical: 1},
-			&findingsTag{Mark: "failed", Level: "critical", Count: 1, Href: "/apps/blog/security", Words: "1 critical package with a fixable vulnerability"}},
+		{"criticals with nothing to act on: the count, no mark", findings{Critical: 191, High: 4},
+			&findingsTag{Level: "critical", Count: 191, Href: href, Words: "191 critical packages with a fixable vulnerability"}},
+		{"highs with nothing to act on", findings{High: 12},
+			&findingsTag{Level: "high", Count: 12, Href: href, Words: "12 high packages with a fixable vulnerability"}},
+		{"an update: what it fixes, and the failed mark", findings{Critical: 191, High: 4, UpCritical: 120, UpHigh: 2, Update: true},
+			&findingsTag{Mark: "failed", Level: "critical", Count: 191, Fixes: "update fixes 120", Href: href,
+				Words: "191 critical packages with a fixable vulnerability; an update fixes 120 of them"}},
+		{"an update of highs: the warning mark", findings{High: 4, UpHigh: 4, Update: true},
+			&findingsTag{Mark: "warning", Level: "high", Count: 4, Fixes: "update fixes 4", Href: href,
+				Words: "4 high packages with a fixable vulnerability; an update fixes 4 of them"}},
+		{"an update that fixes only highs names the level", findings{Critical: 3, High: 2, UpHigh: 2, Update: true},
+			&findingsTag{Mark: "failed", Level: "critical", Count: 3, Fixes: "update fixes 2 high", Href: href,
+				Words: "3 critical packages with a fixable vulnerability; an update fixes 2 high packages"}},
+		{"known exploited with no update: marked, nothing about an update", findings{Critical: 1, KEV: 1, Exploited: 1},
+			&findingsTag{Mark: "failed", Level: "critical", Count: 1, Href: href, Words: "1 critical package with a fixable vulnerability"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

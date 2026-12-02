@@ -185,8 +185,9 @@ func TestFindingsTagUnderTheStatus(t *testing.T) {
 		if p, f := strings.Index(cell, "cv-pill"), strings.Index(cell, "cv-find"); p < 0 || f < p {
 			t.Errorf("the tag (%d) isn't after the pill (%d)", f, p)
 		}
-		if got := text(cell); !strings.Contains(got, "healthy 1 critical") {
-			t.Errorf("the status cell reads %q, want the pill's word and then 1 critical", got)
+		// The app has an update that fixes it: the count, then what the update fixes (task w9vf).
+		if got := text(cell); !strings.Contains(got, "healthy 1 critical · update fixes 1") {
+			t.Errorf("the status cell reads %q, want the pill's word, 1 critical and what the update fixes", got)
 		}
 	})
 
@@ -382,10 +383,10 @@ func TestSecurityTabCarriesTheFindingsTag(t *testing.T) {
 			secFindingFor("f1", "CVE-2024-0001", vulns.Critical, "zlib", "1.2.11-r3", "1.2.12-r0"),
 			secFindingFor("f2", "CVE-2024-0002", vulns.Critical, "openssl", "3.0.1", "3.0.2"),
 			secFindingFor("f3", "CVE-2024-0003", vulns.High, "busybox", "1.35.0", "1.35.1")},
-			[]string{`cv-mark cv-mark-failed cv-tab-mark`, `2 critical packages with a fixable vulnerability: </span>`, `<span class="cv-tab-count">2</span>`}, nil},
+			[]string{`cv-mark cv-mark-failed cv-tab-mark`, `2 critical packages with a fixable vulnerability; an update fixes 2 of them: </span>`, `<span class="cv-tab-count">2</span>`}, nil},
 		{"fixable high only", []vulns.Finding{
 			secFindingFor("f1", "CVE-2024-0001", vulns.High, "zlib", "1.2.11-r3", "1.2.12-r0")},
-			[]string{`cv-mark cv-mark-warning cv-tab-mark`, `1 high package with a fixable vulnerability: </span>`, `<span class="cv-tab-count">1</span>`}, nil},
+			[]string{`cv-mark cv-mark-warning cv-tab-mark`, `1 high package with a fixable vulnerability; an update fixes 1 of them: </span>`, `<span class="cv-tab-count">1</span>`}, nil},
 		{"only medium", []vulns.Finding{
 			secFindingFor("f1", "CVE-2024-0001", vulns.Medium, "zlib", "1.2.11-r3", "1.2.12-r0")},
 			nil, []string{"cv-tab-mark", "cv-tab-count"}},

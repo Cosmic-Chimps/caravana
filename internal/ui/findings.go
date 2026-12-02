@@ -16,18 +16,20 @@ import (
 // Image findings (feature 044) are debt with a known fix, not something happening now. The console
 // therefore draws them quietly: the needs-you list holds one Security group after every other item,
 // the Apps headline keeps them out of "trouble", and an app's row has a small tag under its status.
-// The counts come from the needs-you items the page already reads (one item per app, service and
+// The counts come from the image_vulnerable items the service derives (one per app, service and
 // package, at or above the owner's notify level, none for a stopped app or without the scanner, and
 // only the apps the viewer may see), so every place counts the same packages and the API is unchanged.
 //
-// Only what can be acted on is raised (feature 066, the designer's R3): an update that fixes something, or
-// a known exploited finding. The service lists only those; findingsOf leaves out an item that is neither,
-// so a page never counts a finding nobody can do anything about.
+// The words always tell the count; the mark only says "act now" (task w9vf, the designer's ruling). The tag
+// counts every fixable finding of the app's live images (Attention.Findings), and is marked only when the app
+// has something the owner can act on: an update that fixes something, or a known exploited finding
+// (feature 066, R3). The needs-you list and its Security group hold only those (Attention.Items).
 
 // findings counts one app's packages with a fixable finding: Critical and High by their worst advisory,
-// KEV the packages with a known exploited advisory. These are the packages the app's actionable items name.
-// The rest says what they are for: UpCritical and UpHigh are the packages an update fixes, and Exploited the
-// packages known to be exploited in a service that has no update.
+// KEV the packages with a known exploited advisory. These are the packages the items it was made from name:
+// every fixable one for a tag, the actionable ones for the needs-you group. The rest says what they are for:
+// UpCritical and UpHigh are the packages an update fixes, and Exploited the packages known to be exploited in a
+// service that has no update.
 type findings struct {
 	Critical, High, KEV           int
 	UpCritical, UpHigh, Exploited int
@@ -35,10 +37,11 @@ type findings struct {
 	Update bool
 }
 
-// actionable says an item is something the owner can act on: an update fixes it, or it is known exploited.
-func actionable(it service.AttentionItem) bool { return it.UpdateKind != "" || it.KEV }
+// actionable says the app has something the owner can act on: an update that fixes something, or a known
+// exploited finding with no update.
+func (f findings) actionable() bool { return f.Update || f.Exploited > 0 }
 
-// findingsOf counts the actionable image_vulnerable items by app. The packages an update fixes are, per service,
+// findingsOf counts the image_vulnerable items by app. The packages an update fixes are, per service,
 // at most as many as the findings its verdict says it fixes: an update that fixes one critical finding never
 // fixes two critical packages.
 func findingsOf(items []service.AttentionItem) map[string]findings {
@@ -48,7 +51,7 @@ func findingsOf(items []service.AttentionItem) map[string]findings {
 	ups := map[svcKey]*updated{}
 	var order []svcKey
 	for _, it := range items {
-		if it.Kind != service.AttentionImageVulnerable || it.AppID == "" || !actionable(it) {
+		if it.Kind != service.AttentionImageVulnerable || it.AppID == "" {
 			continue
 		}
 		f := out[it.AppID]
@@ -63,7 +66,9 @@ func findingsOf(items []service.AttentionItem) map[string]findings {
 		}
 		switch {
 		case it.UpdateKind == "":
-			f.Exploited++ // actionable, so it is known exploited
+			if it.KEV {
+				f.Exploited++ // known exploited, and no update fixes it
+			}
 		default:
 			k := svcKey{it.AppID, it.Service}
 			u := ups[k]
@@ -166,12 +171,15 @@ func (f findings) phrases(packages bool) []string {
 	return out
 }
 
-// findingsTag is the line under an app's status pill: the worst level's mark and its count, a link to
-// the app's Security tab. It is nil for an app with no findings.
+// findingsTag is the line under an app's status pill: the count of the worst level's packages, then what an
+// update fixes when there is one ("191 critical · update fixes 120"), a link to the app's Security tab. The mark
+// is drawn only when the app has something to act on (task w9vf); without it the tag is a plain fact in fg-2. It
+// is nil for an app with no findings.
 type findingsTag struct {
-	Mark  string // the status kind of the mark: failed for critical, warning for high
+	Mark  string // the status kind of the mark, "" when there is nothing to act on: failed for critical, warning for high
 	Level string // "critical" or "high"
 	Count int
+	Fixes string // "update fixes 120", or "" without an update
 	Href  string
 	Words string // what a screen reader hears
 }
@@ -182,11 +190,27 @@ func tagOf(id string, f findings) *findingsTag {
 	if level == "" {
 		return nil
 	}
-	t := &findingsTag{Mark: "warning", Level: level, Count: f.High, Href: "/apps/" + url.PathEscape(id) + "/security"}
+	t := &findingsTag{Level: level, Count: f.High, Href: "/apps/" + url.PathEscape(id) + "/security"}
+	fixes, other, otherLevel := f.UpHigh, f.UpCritical, "critical"
 	if level == "critical" {
-		t.Mark, t.Count = "failed", f.Critical
+		t.Count, fixes, other, otherLevel = f.Critical, f.UpCritical, f.UpHigh, "high"
+	}
+	if f.actionable() {
+		t.Mark = "warning"
+		if level == "critical" {
+			t.Mark = "failed"
+		}
 	}
 	t.Words = plural(t.Count, level+" package") + " with a fixable vulnerability"
+	switch {
+	case !f.Update:
+	case fixes > 0: // the same level as the count: "191 critical · update fixes 120"
+		t.Fixes = fmt.Sprintf("update fixes %d", fixes)
+		t.Words += fmt.Sprintf("; an update fixes %d of them", fixes)
+	case other > 0: // the update fixes only the other level's packages: say which
+		t.Fixes = fmt.Sprintf("update fixes %d %s", other, otherLevel)
+		t.Words += "; an update fixes " + plural(other, otherLevel+" package")
+	}
 	return t
 }
 
@@ -321,7 +345,7 @@ func securityGroupOf(items []service.AttentionItem, pl places, admin bool) *secu
 	first := map[string]service.AttentionItem{} // each app's first item: where the app is
 	order := make([]string, 0, len(found))
 	for _, it := range items {
-		if _, ok := found[it.AppID]; ok && it.Kind == service.AttentionImageVulnerable && actionable(it) {
+		if _, ok := found[it.AppID]; ok && it.Kind == service.AttentionImageVulnerable && it.Actionable() {
 			if _, seen := first[it.AppID]; !seen {
 				first[it.AppID] = it
 				order = append(order, it.AppID)
