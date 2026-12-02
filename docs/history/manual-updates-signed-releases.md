@@ -23,8 +23,10 @@ test key (`~/.cache/caravana/release-test.key`), so a host installed from a dev 
 running the release's installer once. `tools/release.sh sign DIR` re-signs a release a test changed. Key rotation isn't built: the
 updater trusts the key of the version installed, so a new key must ship in a release signed with the old one.
 
-The installer test (`deploy/dev/install-test.sh`) proves the installer and the updater refuse an unsigned `SHA256SUMS`, and that
+The installer test (`deploy/dev/install-test.sh`, passed 2026-12-02 on ubuntu-24.04 and debian-12, the oldest OpenSSL 3 of the
+supported systems, then on ubuntu-24.04 again with the earlier-updater step) proves the installer and the updater refuse an unsigned `SHA256SUMS`, and that
 under `--manual-updates` the API answers 409 and the updater refuses a request Caravana didn't make. An updater from before this
 change downloads no signature and runs the new installer with `--from`: `fetch_release` then downloads `SHA256SUMS.sig`
-from the release itself and checks it as always (review finding: without that fallback every console update to this
-release failed).
+from where that updater downloads (GitHub, or root's `/etc/caravana/update.env` in the test) and checks it as always
+(review finding: without that fallback every console update to this release failed). The test runs `v0.25.2`'s updater
+(`EARLIER_UPDATER`) to a signed release and expects the update and the new updater in place.
