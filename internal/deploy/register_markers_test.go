@@ -108,12 +108,13 @@ func TestRegisterRollsOnlyWhatChanged(t *testing.T) {
 		}
 	})
 
-	t.Run("a service with a port added and removed", func(t *testing.T) {
+	t.Run("a service added and removed", func(t *testing.T) {
 		// Task zk3k: the names sidecars read the app's own names from its
-		// variable, so a new service changes no other group.
+		// variable, so a new service changes no other group. Every service has
+		// a name, the worker too.
 		d, f := deployFirst(t)
 		namesPath := nomadjob.NamesVariablePath("whoami")
-		if got, want := f.nomad.Variable(namesPath), map[string]string{"web": "whoami-web-internal", "db": "whoami-db-internal"}; !maps.Equal(got, want) {
+		if got, want := f.nomad.Variable(namesPath), map[string]string{"web": "whoami-web-internal", "db": "whoami-db-internal", "worker": "whoami-worker-internal"}; !maps.Equal(got, want) {
 			t.Errorf("names after the first deploy = %v, want %v", got, want)
 		}
 		a, dep := second(f, func(a *app.App) {
@@ -127,7 +128,7 @@ func TestRegisterRollsOnlyWhatChanged(t *testing.T) {
 			t.Fatalf("Register() = %v", err)
 		}
 		wantMarkers(t, reg.Markers, map[string]string{"web": "d1", "worker": "d1", "db": "d1", "cache": "d2"})
-		if got := f.nomad.Variable(namesPath); got["cache"] != "whoami-cache-internal" || len(got) != 3 {
+		if got := f.nomad.Variable(namesPath); got["cache"] != "whoami-cache-internal" || len(got) != 4 {
 			t.Errorf("names after adding cache = %v", got)
 		}
 		f.nomad.SetStable("whoami", 1)
@@ -144,7 +145,7 @@ func TestRegisterRollsOnlyWhatChanged(t *testing.T) {
 		if _, named := reg.Markers["cache"]; named {
 			t.Errorf("Markers = %v, want cache, which only stops, left out", reg.Markers)
 		}
-		if got := f.nomad.Variable(namesPath); len(got) != 3 {
+		if got := f.nomad.Variable(namesPath); len(got) != 4 {
 			t.Errorf("names right after removing cache = %v, want cache still listed", got)
 		}
 		// Task 423s: cache stays in the job at count 0 for this deploy, so
@@ -157,8 +158,8 @@ func TestRegisterRollsOnlyWhatChanged(t *testing.T) {
 		if _, err := d.Register(ctx, a, dep, ownsIDs("d1", "d2", "d3"), nil, nil); err != nil {
 			t.Fatalf("Register() = %v", err)
 		}
-		if got := f.nomad.Variable(namesPath); len(got) != 2 || got["cache"] != "" {
-			t.Errorf("names a deploy later = %v, want web and db", got)
+		if got := f.nomad.Variable(namesPath); len(got) != 3 || got["cache"] != "" {
+			t.Errorf("names a deploy later = %v, want web, db and worker", got)
 		}
 		if g := findGroup(f.nomad.Job("whoami"), "cache"); g != nil {
 			t.Errorf("cache a deploy later = %+v, want the group gone", g)

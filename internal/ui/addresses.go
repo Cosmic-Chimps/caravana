@@ -14,7 +14,7 @@ import (
 // Running tab and the template's installed notice. The rule is app.Addresses; this file words it.
 
 // addrRow is one service's names, worded. Service is drawn, on a line of its own, only when Many: the
-// app has more than one service with ports. Overview names the service in its own row, so it clears Many.
+// app has more than one service. Overview names the service in its own row, so it clears Many.
 type addrRow struct {
 	Service string
 	Many    bool
@@ -34,7 +34,7 @@ type addrPart struct {
 func aplain(t string) addrPart { return addrPart{Text: t} }
 func amono(t string) addrPart  { return addrPart{Text: t, Mono: true} }
 
-// addrRowsOf words the addresses of the app rec: nil for an app with no service that has ports, or
+// addrRowsOf words the addresses of the app rec: nil for an app with no service, or
 // when the addresses can't be read (they are a nicety: the page draws without them).
 func (s *server) addrRowsOf(ctx context.Context, rec store.AppRecord) []addrRow {
 	addrs, err := s.svc.AppAddresses(ctx, rec)
@@ -55,14 +55,16 @@ func (s *server) addrRowsOf(ctx context.Context, rec store.AppRecord) []addrRow 
 //	The other services of this app reach it at `web:80`.           (a multi-service app)
 //	`b` reaches neither app: it is also the name of <claim>.       (a name another app claims too)
 //
-// and when no name works, one sentence for all of them (see unreachable).
+// and when no name works, one sentence for all of them (see unreachable). A service that declares no
+// port is named without one (`db`): it answers on whatever port its container listens on, which its
+// readers write.
 func addrRowsFrom(addrs []app.Address, place string) []addrRow {
 	var rows []addrRow
 	for _, a := range addrs {
-		if len(a.Ports) == 0 {
-			continue
+		port := ""
+		if len(a.Ports) > 0 {
+			port = ":" + strconv.Itoa(a.Ports[0])
 		}
-		port := ":" + strconv.Itoa(a.Ports[0])
 		row := addrRow{Service: a.Service, Many: len(addrs) > 1}
 		names := slices.Clone(a.Names)
 		slices.SortStableFunc(names, func(x, y string) int { return len(x) - len(y) })

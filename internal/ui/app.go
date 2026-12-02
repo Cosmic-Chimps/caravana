@@ -564,7 +564,7 @@ type copiesRegion struct {
 	Gone            sentence
 	// Scaling is one line per scaled service, above the table: "web 2 copies · scales 1–3" (feature 043).
 	Scaling []scaleLine
-	// Addresses are the names each service with ports answers to (task 2xg2), above the table.
+	// Addresses are the names each service answers to (task 2xg2), above the table.
 	Addresses []addrRow
 	// Hints say why a service's copies refused their health check (service.RefusedHintParts), under the table.
 	Hints []sentence

@@ -62,9 +62,11 @@ func TestGetAppAddresses(t *testing.T) {
 		t.Errorf("environment read addresses = %+v, want %+v", got, want)
 	}
 
-	// An app with two services: only the one with ports has an address, with its own name.
+	// An app with two services: each has an address with its own name; the worker, which declares
+	// no port, has empty ports and "shop" stays with web, the only service with ports.
 	_, got = read(e.URL + "/v1/apps/shop")
-	want = []address{{Service: "web", Ports: []int{8080}, Names: []string{"shop-web", "shop"}, OwnName: "web"}}
+	want = []address{{Service: "web", Ports: []int{8080}, Names: []string{"shop-web", "shop"}, OwnName: "web"},
+		{Service: "worker", Ports: []int{}, Names: []string{"shop-worker"}, OwnName: "worker"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("shop addresses = %+v, want %+v", got, want)
 	}

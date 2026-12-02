@@ -9,12 +9,13 @@ import "sort"
 // what; nomadjob writes it into the job (tags and the sidecar's template) and
 // the console reads it to say where a service answers.
 //
-//   - Inside an app, each service with ports answers to its bare name, as in
-//     Docker Compose. That stays the app's own business: other apps never
-//     see it.
-//   - Across the place, each service with ports claims "<app>-<service>",
-//     and an app with one service that has ports also claims "<app>", so a
-//     Postgres installed as "postgres" is reached at "postgres".
+//   - Inside an app, every service answers to its bare name, as in Docker
+//     Compose, whether or not it declares a port. That stays the app's own
+//     business: other apps never see it.
+//   - Across the place, every service claims "<app>-<service>". The app's
+//     only service with ports also claims "<app>", so a Postgres installed
+//     as "postgres" is reached at "postgres"; an app with no service that
+//     has ports gives "<app>" to its only service, if it has just one.
 //   - A name two services of the place claim resolves to neither of them, for
 //     every app, so a new app can't quietly take a name another app uses.
 //   - In an app's own copies its bare names win: another app's claim on one of
@@ -48,8 +49,7 @@ func HostPlace(id string) string {
 	return p.Project + "/" + p.Environment
 }
 
-// servicesWithPorts counts the services that answer on a port: only they have
-// a name worth resolving.
+// servicesWithPorts counts the services that declare a port.
 func (a App) servicesWithPorts() int {
 	n := 0
 	for _, svc := range a.Services {
@@ -60,16 +60,23 @@ func (a App) servicesWithPorts() int {
 	return n
 }
 
-// ClaimedNames are the names a service claims across its place, most
-// specific first: "<app>-<service>", then "<app>" when it is the app's only
-// service with ports. A service without ports claims nothing.
-func (a App) ClaimedNames(svc Service) []string {
-	if len(svc.Ports) == 0 {
-		return nil
+// claimsAppName says whether svc is the service that claims the app's own
+// name: the only one with ports, or, when none has ports, the only service.
+// An app that gains a service with ports keeps "<app>" on that one, so the
+// name of a web and worker app doesn't move.
+func (a App) claimsAppName(svc Service) bool {
+	if n := a.servicesWithPorts(); n > 0 {
+		return n == 1 && len(svc.Ports) > 0
 	}
+	return len(a.Services) == 1
+}
+
+// ClaimedNames are the names a service claims across its place, most
+// specific first: "<app>-<service>", then "<app>" when claimsAppName.
+func (a App) ClaimedNames(svc Service) []string {
 	name := HostAppName(a.ID)
 	names := []string{name + "-" + svc.Name}
-	if a.servicesWithPorts() == 1 {
+	if a.claimsAppName(svc) {
 		names = append(names, name)
 	}
 	return names
@@ -78,7 +85,9 @@ func (a App) ClaimedNames(svc Service) []string {
 // Address is where a service of an app answers by name.
 type Address struct {
 	// Service is the service's name; Ports are its container ports, the
-	// first being the one its registration names.
+	// first being the one its registration names. A service that declares
+	// none has no Ports: its names lead to whatever port the container
+	// listens on.
 	Service string
 	Ports   []int
 	// Names are what the other apps of the place reach it at: the names it
@@ -101,7 +110,7 @@ type NameConflict struct {
 	Service string
 }
 
-// Addresses says where each service with ports of a answers, given the other
+// Addresses says where each service of a answers, given the other
 // apps of its place (any app of others with a's ID is skipped, as is any app
 // that isn't in a's place). The caller decides which apps claim names: the
 // console passes the stored apps that are defined and not stopped, which is
@@ -123,12 +132,9 @@ func Addresses(a App, others []App) []Address {
 		}
 	}
 	// An app's own claims never collide with each other: "<app>-<service>"
-	// differs per service, and "<app>" is claimed only by a lone service.
+	// differs per service, and "<app>" is claimed by one service only.
 	var out []Address
 	for _, svc := range a.Services {
-		if len(svc.Ports) == 0 {
-			continue
-		}
 		addr := Address{Service: svc.Name}
 		for _, p := range svc.Ports {
 			addr.Ports = append(addr.Ports, p.ContainerPort)

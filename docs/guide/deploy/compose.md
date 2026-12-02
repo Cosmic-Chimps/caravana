@@ -162,10 +162,11 @@ value in place.
 ### Services reach each other by name
 
 Every service of an app reaches the others by its service name, whatever networks the file declares, and also across
-servers once you have added more. If the file has `db` and `web`, `web` connects to `db:5432`. Caravana does this by
+servers once you have added more. If the file has `db` and `web`, `web` connects to `db:5432`, even when `db` declares
+no `ports` or `expose`: you write the port the container listens on. Caravana does this by
 keeping each copy's hosts file up to date with the addresses of the app's other services, so a service added to the file
 is reachable by name from the others without replacing them. Other apps of the same
-project and environment reach a service with a port as `<app>-<service>` (for example `blog-db:5432`): see
+project and environment reach every service as `<app>-<service>` (for example `blog-db:5432`): see
 [Connect apps to each other](../configure/connect-apps.md).
 
 ### Volumes

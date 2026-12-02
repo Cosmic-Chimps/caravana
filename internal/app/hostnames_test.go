@@ -23,13 +23,32 @@ func TestClaimedNames(t *testing.T) {
 	if got := blog.ClaimedNames(blog.Services[0]); !slices.Equal(got, []string{"blog-web"}) {
 		t.Errorf("two services with ports = %v", got)
 	}
-	if got := blog.ClaimedNames(blog.Services[2]); got != nil {
+	// A service without ports claims its "<app>-<service>" too.
+	if got := blog.ClaimedNames(blog.Services[2]); !slices.Equal(got, []string{"blog-worker"}) {
 		t.Errorf("no ports = %v", got)
 	}
 	// One service with ports beside a worker still answers to the app's name.
 	api := App{ID: "api", Services: []Service{svcWith("web", 8080), svcWith("worker")}}
 	if got := api.ClaimedNames(api.Services[0]); !slices.Equal(got, []string{"api-web", "api"}) {
 		t.Errorf("web beside a worker = %v", got)
+	}
+	// Services without ports (issue #51): "<app>" goes to the only service
+	// when no service has ports, and to nobody when several have none.
+	lone := App{ID: "cron", Services: []Service{svcWith("worker")}}
+	if got := lone.ClaimedNames(lone.Services[0]); !slices.Equal(got, []string{"cron-worker", "cron"}) {
+		t.Errorf("one worker alone = %v", got)
+	}
+	two := App{ID: "jobs", Services: []Service{svcWith("a"), svcWith("b")}}
+	if got := two.ClaimedNames(two.Services[1]); !slices.Equal(got, []string{"jobs-b"}) {
+		t.Errorf("two workers = %v", got)
+	}
+	// A database with no port beside a server with one: the server keeps "<app>".
+	gen := App{ID: "gen", Services: []Service{svcWith("server", 8080), svcWith("db")}}
+	if got := gen.ClaimedNames(gen.Services[0]); !slices.Equal(got, []string{"gen-server", "gen"}) {
+		t.Errorf("server = %v", got)
+	}
+	if got := gen.ClaimedNames(gen.Services[1]); !slices.Equal(got, []string{"gen-db"}) {
+		t.Errorf("db = %v", got)
 	}
 	// An ID from before 019 that PlaceOf refuses is its own name.
 	old := App{ID: "my--old--app--x", Services: []Service{svcWith("web", 80)}}
@@ -54,7 +73,10 @@ func TestAddresses(t *testing.T) {
 	}
 
 	got = Addresses(web, []App{pg, web})
-	want = []Address{{Service: "web", Ports: []int{8080, 9090}, Names: []string{"web-web", "web"}, Own: "web"}}
+	want = []Address{
+		{Service: "web", Ports: []int{8080, 9090}, Names: []string{"web-web", "web"}, Own: "web"},
+		{Service: "worker", Names: []string{"web-worker"}, Own: "worker"},
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("web = %+v, want %+v", got, want)
 	}

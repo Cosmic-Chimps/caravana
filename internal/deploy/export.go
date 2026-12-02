@@ -169,7 +169,7 @@ func exportHeader(a app.App, dep app.Deployment, deployed time.Time, s nomadjob.
 			items = append(items, name+"="+names[name])
 		}
 		path := nomadjob.NamesVariablePath(a.ID)
-		fmt.Fprintf(&b, "- Nomad Variable %s with one item per service with ports, its name = its internal registration,\n"+
+		fmt.Fprintf(&b, "- Nomad Variable %s with one item per service, its name = its internal registration,\n"+
 			"  which the names tasks read so the services find each other by name. Without it they don't.\n"+
 			"  Create it before running the job, e.g. nomad var put %s %s\n", path, path, strings.Join(items, " "))
 	}

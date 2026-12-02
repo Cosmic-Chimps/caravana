@@ -474,9 +474,39 @@
         ],
         "Meta": {
           "caravana.deployment": "d1",
-          "caravana.spec": "af01c8876be8e324"
+          "caravana.spec": "5d34efaea5e28dad"
         },
-        "Services": null,
+        "Services": [
+          {
+            "Name": "shop-tool-internal",
+            "Tags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-tool"
+            ],
+            "CanaryTags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-tool",
+              "caravana.canary=true"
+            ],
+            "EnableTagOverride": false,
+            "PortLabel": "",
+            "AddressMode": "alloc",
+            "Address": "",
+            "Checks": null,
+            "CheckRestart": null,
+            "Connect": null,
+            "Meta": null,
+            "CanaryMeta": null,
+            "TaggedAddresses": null,
+            "TaskName": "",
+            "OnUpdate": "",
+            "Identity": null,
+            "Weights": null,
+            "Provider": "nomad",
+            "Cluster": "",
+            "Kind": ""
+          }
+        ],
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
         "StopAfterClientDisconnect": null,

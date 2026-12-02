@@ -162,12 +162,12 @@ func (d *Deployer) Register(ctx context.Context, a app.App, dep app.Deployment,
 }
 
 // ensureNamesVariable writes the app's own names (nomadjob.NamesVariablePath),
-// the services with ports of a and of the live job: a service the deploy
-// removes stays listed until the next deploy, so the copies of a rollout that
-// fails and is reverted still find it. A name listed for a service that is
-// gone resolves to nothing. An app with no service with ports has no variable
-// (Nomad refuses one without items), and the sidecars then render no own
-// names. A list that is already right is not written.
+// the services of a and of the live job: a service the deploy removes stays
+// listed until the next deploy, so the copies of a rollout that fails and is
+// reverted still find it. A name listed for a service that is gone resolves
+// to nothing. An app with no service has no variable (Nomad refuses one
+// without items), and the sidecars then render no own names. A list that is
+// already right is not written.
 func (d *Deployer) ensureNamesVariable(ctx context.Context, a app.App, live *api.Job) error {
 	want := nomadjob.OwnNames(a)
 	for name, reg := range nomadjob.JobOwnNames(live) {

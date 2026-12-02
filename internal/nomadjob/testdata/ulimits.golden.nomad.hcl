@@ -22,7 +22,7 @@ job "shop" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "d1"
-      "caravana.spec" = "2973c6a62faebf4f"
+      "caravana.spec" = "7f190923f9d174e7"
     }
     update {
       canary = 1
@@ -34,6 +34,13 @@ job "shop" {
     }
     network {
       mode = "bridge"
+    }
+    service {
+      name = "shop-indexer-internal"
+      provider = "nomad"
+      address_mode = "alloc"
+      tags = ["caravana-place=default/production", "caravana-name=shop-indexer"]
+      canary_tags = ["caravana-place=default/production", "caravana-name=shop-indexer", "caravana.canary=true"]
     }
     task "indexer" {
       driver = "docker"
@@ -88,7 +95,7 @@ job "shop" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "d1"
-      "caravana.spec" = "3a1e13ff06049929"
+      "caravana.spec" = "c96bd7f25008774e"
     }
     update {
       canary = 1
@@ -100,6 +107,13 @@ job "shop" {
     }
     network {
       mode = "bridge"
+    }
+    service {
+      name = "shop-plain-internal"
+      provider = "nomad"
+      address_mode = "alloc"
+      tags = ["caravana-place=default/production", "caravana-name=shop-plain"]
+      canary_tags = ["caravana-place=default/production", "caravana-name=shop-plain", "caravana.canary=true"]
     }
     task "plain" {
       driver = "docker"

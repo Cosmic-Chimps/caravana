@@ -475,9 +475,39 @@
         ],
         "Meta": {
           "caravana.deployment": "d1",
-          "caravana.spec": "9a8ed439905492e2"
+          "caravana.spec": "0a4ad314cfc0ef3b"
         },
-        "Services": null,
+        "Services": [
+          {
+            "Name": "blog-worker-internal",
+            "Tags": [
+              "caravana-place=default/production",
+              "caravana-name=blog-worker"
+            ],
+            "CanaryTags": [
+              "caravana-place=default/production",
+              "caravana-name=blog-worker",
+              "caravana.canary=true"
+            ],
+            "EnableTagOverride": false,
+            "PortLabel": "",
+            "AddressMode": "alloc",
+            "Address": "",
+            "Checks": null,
+            "CheckRestart": null,
+            "Connect": null,
+            "Meta": null,
+            "CanaryMeta": null,
+            "TaggedAddresses": null,
+            "TaskName": "",
+            "OnUpdate": "",
+            "Identity": null,
+            "Weights": null,
+            "Provider": "nomad",
+            "Cluster": "",
+            "Kind": ""
+          }
+        ],
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
         "StopAfterClientDisconnect": null,

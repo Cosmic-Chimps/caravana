@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.81.0
+  version: 0.81.1
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -13375,7 +13375,7 @@ components:
         addresses:
           type: array
           description: |
-            Where each service with ports answers by name, in the app's order. Only `getApp` and
+            Where each service answers by name, with or without ports, in the app's order. Only `getApp` and
             `getEnvironmentApp` say it. Absent for an app with no services. An address counts the
             stored apps of the same project and environment that are defined and not stopped.
           items:
@@ -13388,7 +13388,8 @@ components:
       description: |
         The names a service answers to. Apps of one project and environment reach each other's
         services by name: `<app>-<service>`, and `<app>` too when the service is the app's only one
-        with ports. A name that two services of the place claim answers to neither of them.
+        with ports (or, in an app with no service that has ports, the app's only service). A name
+        that two services of the place claim answers to neither of them.
       properties:
         service:
           type: string
@@ -13396,7 +13397,10 @@ components:
           examples: ["postgres"]
         ports:
           type: array
-          description: The service's container ports; the first is the one a name points at in the console.
+          description: |
+            The service's container ports; the first is the one a name points at in the console.
+            Empty for a service that declares none: its names then lead to whatever port the
+            container listens on.
           items: {type: integer}
           examples: [[5432]]
         names:

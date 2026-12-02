@@ -22,7 +22,7 @@ job "shop" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "d1"
-      "caravana.spec" = "7a56c34fa38e29b8"
+      "caravana.spec" = "2ffd0c4b29867cc2"
     }
     update {
       canary = 1
@@ -39,6 +39,13 @@ job "shop" {
         searches = ["corp.example.com"]
         options = ["ndots:2", "edns0"]
       }
+    }
+    service {
+      name = "shop-api-internal"
+      provider = "nomad"
+      address_mode = "alloc"
+      tags = ["caravana-place=default/production", "caravana-name=shop-api"]
+      canary_tags = ["caravana-place=default/production", "caravana-name=shop-api", "caravana.canary=true"]
     }
     task "api" {
       driver = "docker"
@@ -85,7 +92,7 @@ job "shop" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "d1"
-      "caravana.spec" = "f0746e7d572d2e39"
+      "caravana.spec" = "c8334733ec302370"
     }
     update {
       canary = 1
@@ -100,6 +107,13 @@ job "shop" {
       dns {
         servers = ["10.0.0.2"]
       }
+    }
+    service {
+      name = "shop-worker-internal"
+      provider = "nomad"
+      address_mode = "alloc"
+      tags = ["caravana-place=default/production", "caravana-name=shop-worker"]
+      canary_tags = ["caravana-place=default/production", "caravana-name=shop-worker", "caravana.canary=true"]
     }
     task "worker" {
       driver = "docker"
@@ -146,7 +160,7 @@ job "shop" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "d1"
-      "caravana.spec" = "3a1e13ff06049929"
+      "caravana.spec" = "c96bd7f25008774e"
     }
     update {
       canary = 1
@@ -158,6 +172,13 @@ job "shop" {
     }
     network {
       mode = "bridge"
+    }
+    service {
+      name = "shop-plain-internal"
+      provider = "nomad"
+      address_mode = "alloc"
+      tags = ["caravana-place=default/production", "caravana-name=shop-plain"]
+      canary_tags = ["caravana-place=default/production", "caravana-name=shop-plain", "caravana.canary=true"]
     }
     task "plain" {
       driver = "docker"

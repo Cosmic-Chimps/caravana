@@ -63,11 +63,17 @@ func TestConfigureOverviewSaysWhereServicesAnswer(t *testing.T) {
 				t.Errorf("the web row lacks %q:\n%s", want, web)
 			}
 		}
-		if strings.Contains(worker, "reach it") || strings.Contains(rows[1], "cv-ovsvc-addr") {
-			t.Errorf("a service without ports has names:\n%s", worker)
+		// worker declares no port: its names carry none, since it answers on whatever port it listens on.
+		for _, want := range []string{"Other apps in this environment reach it at shop-worker.", "The other services of this app reach it at worker."} {
+			if !strings.Contains(worker, want) {
+				t.Errorf("the worker row lacks %q:\n%s", want, worker)
+			}
+		}
+		if strings.Contains(worker, "at worker:") || strings.Contains(worker, "at shop-worker:") {
+			t.Errorf("a service without a port is named with one:\n%s", worker)
 		}
 		// The row names the service, so the sentences carry no name of their own, and nothing is drawn outside the rows.
-		if strings.Contains(rows[0], "cv-addr-svc") || strings.Count(body, `class="cv-addr"`) != 1 {
+		if strings.Contains(rows[0], "cv-addr-svc") || strings.Count(body, `class="cv-addr"`) != 2 {
 			t.Errorf("a service named twice, or a block outside its row:\n%s", body)
 		}
 		if !strings.Contains(rows[0], `<code class="cv-inline-mono cv-addr-name">shop:8080</code>`) ||
@@ -147,9 +153,9 @@ func TestRunningTabSaysWhereServicesAnswer(t *testing.T) {
 				t.Errorf("%s lacks %q:\n%s", path, want, page)
 			}
 		}
-		// The block follows the table, in the live part, and shop has one service with ports: no name line.
-		if strings.Index(body, `class="cv-copies-addr"`) < strings.Index(body, `aria-label="Copies"`) || strings.Contains(body, "cv-addr-svc") {
-			t.Errorf("%s: the block isn't below the table, or names the only service:\n%s", path, body)
+		// The block follows the table, in the live part, and shop has two services: each is named on its own line.
+		if strings.Index(body, `class="cv-copies-addr"`) < strings.Index(body, `aria-label="Copies"`) || strings.Count(body, "cv-addr-svc") != 2 {
+			t.Errorf("%s: the block isn't below the table, or doesn't name both services:\n%s", path, body)
 		}
 	}
 }
@@ -160,10 +166,14 @@ func TestAddrRowsFrom(t *testing.T) {
 		rows := addrRowsFrom([]app.Address{
 			{Service: "web", Ports: []int{8080, 9090}, Names: []string{"shop-web", "shop"}, Own: "web"},
 			{Service: "db", Ports: []int{5432}, Names: []string{"shop-db"}, Own: "db"},
-			{Service: "worker"}, // no ports: left out
+			{Service: "worker", Names: []string{"shop-worker"}, Own: "worker"}, // no port: named without one
 		}, place)
-		if len(rows) != 2 || !rows[0].Many || !rows[1].Many {
+		if len(rows) != 3 || !rows[0].Many || !rows[2].Many {
 			t.Fatalf("rows = %+v", rows)
+		}
+		wantWorker := []string{"Other apps in Shop › production reach it at shop-worker.", "The other services of this app reach it at worker."}
+		if got := rowText(rows[2]); !slices.Equal(got, wantWorker) {
+			t.Errorf("worker = %q, want %q", got, wantWorker)
 		}
 		got := rowText(rows[0])
 		want := []string{"Other apps in Shop › production reach it at shop:8080 or shop-web:8080.", "The other services of this app reach it at web:8080."}
