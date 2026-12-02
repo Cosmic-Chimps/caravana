@@ -166,6 +166,7 @@ func run(ctx context.Context, args []string, getenv func(string) string,
 	svc.SetReleaseURL(cfg.ReleaseURL)
 	svc.SetTemplatesURL(cfg.TemplatesURL) // the template catalog check (feature 035); empty keeps the catalog repository's release
 	svc.SetUpdaterDir(cfg.UpdaterDir)
+	svc.SetManualUpdates(cfg.ManualUpdates)
 	svc.SetUpdateRequestPath(filepath.Join(cfg.DataDir, "update-request"))
 	// Package names come from the host's own pro command, on demand; pro keeps its
 	// cache under HOME, which is the data directory (the service's own home isn't writable).

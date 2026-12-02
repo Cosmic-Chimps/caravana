@@ -74,6 +74,7 @@ type caravanaUpdateJSON struct {
 // updaterJSON is schema UpdaterState.
 type updaterJSON struct {
 	Installed   bool   `json:"installed"`
+	Manual      bool   `json:"manual"`
 	Unavailable string `json:"unavailable"`
 }
 
@@ -191,7 +192,7 @@ func toCaravanaUpdateJSON(c service.CaravanaUpdate) caravanaUpdateJSON {
 		Current: c.Current, Latest: c.Latest, ReleasedAt: timePtr(c.ReleasedAt), URL: c.URL, Notes: []string{},
 		PinsText: c.PinsText, Install: c.Install, CheckEnabled: c.CheckEnabled, CheckedAt: timePtr(c.CheckedAt),
 		CheckedOKAt: timePtr(c.CheckedOKAt), CheckError: c.CheckError,
-		Updater:    updaterJSON{Installed: c.Updater.Installed, Unavailable: c.Updater.Unavailable},
+		Updater:    updaterJSON{Installed: c.Updater.Installed, Manual: c.Updater.Manual, Unavailable: c.Updater.Unavailable},
 		AutoUpdate: autoUpdateJSON{Enabled: c.Auto.Enabled, Hour: c.Auto.Hour, Next: timePtr(c.Auto.Next)},
 	}
 	if c.Run != nil {

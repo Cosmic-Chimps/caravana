@@ -100,6 +100,35 @@ func TestUpdatesViewUpdater(t *testing.T) {
 		}
 	})
 
+	t.Run("manual updates", func(t *testing.T) {
+		r := newUpdRig(t)
+		r.svc.SetManualUpdates(true)
+		c := r.view(t).Caravana
+		wantCmd := "curl -fsSL " + defaultReleaseDownloadURL + "/v0.17.0/install.sh | sudo bash"
+		if !c.Updater.Manual || c.Updater.Unavailable != "Updates are manual on this server. Run the installer of 0.17.0 on the server: "+wantCmd {
+			t.Errorf("updater = %+v", c.Updater)
+		}
+		if c.Install != wantCmd {
+			t.Errorf("install = %q, want the command the refusal names", c.Install)
+		}
+		if c.Auto.Blocked != reasonAutoManual {
+			t.Errorf("auto blocked = %q", c.Auto.Blocked)
+		}
+		// Turned on, the setting still never has a next time.
+		if err := r.svc.SetAutoUpdate(ctx, true, 5); err != nil {
+			t.Fatal(err)
+		}
+		if a := r.view(t).Caravana.Auto; !a.Next.IsZero() {
+			t.Errorf("next = %v on a manual server", a.Next)
+		}
+	})
+
+	t.Run("the updater isn't manual by default", func(t *testing.T) {
+		if r := newUpdRig(t); r.view(t).Caravana.Updater.Manual {
+			t.Error("updater is manual without being set")
+		}
+	})
+
 	t.Run("a development build", func(t *testing.T) {
 		r := newUpdRig(t)
 		r.svc.SetVersion("dev")

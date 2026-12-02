@@ -108,6 +108,7 @@ type updOpts struct {
 	version   string // the running version; "" is 0.15.0
 	kernel    string // the node's kernel; "" is 6.8.0-147-generic
 	updater   bool   // the server's updater is installed (feature 030)
+	manual    bool   // updates are manual on this server (CARAVANA_UPDATES=manual)
 	tag       string // the latest release's tag; "" is v0.16.0
 }
 
@@ -144,6 +145,7 @@ func updEnv(t *testing.T, o updOpts) (*consoleEnv, *fakeRelease) {
 		svc.SetReleaseURL(gh.URL + "/repos/x/releases/latest")
 		svc.SetReleasePinURLs(gh.URL+"/download", gh.URL+"/raw")
 		svc.SetReleaseCheckGap(time.Hour)
+		svc.SetManualUpdates(o.manual)
 		if o.updater {
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "updater"), []byte("installed\n"), 0o644); err != nil {

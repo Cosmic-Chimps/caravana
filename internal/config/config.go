@@ -90,6 +90,10 @@ type Config struct {
 	// UpdaterDir is the directory the root updater writes its marker, status and logs in (feature
 	// 030); Caravana only reads it. /var/lib/caravana-update unless said.
 	UpdaterDir string
+	// ManualUpdates is true when CARAVANA_UPDATES is "manual": Caravana never starts an update
+	// (console, API or automatic) and shows the command to run on the server instead. The installer
+	// writes it with --manual-updates.
+	ManualUpdates bool
 }
 
 // DefaultUpdaterDir is where the installer makes the root updater's directory (feature 030).
@@ -150,6 +154,7 @@ var (
 	releaseURLSetting    = setting{"CARAVANA_RELEASE_URL", "release-url"}
 	templatesURLSetting  = setting{"CARAVANA_TEMPLATES_URL", "templates-url"}
 	updaterDirSetting    = setting{"CARAVANA_UPDATER_DIR", "updater-dir"}
+	updatesSetting       = setting{"CARAVANA_UPDATES", "updates"}
 	// Nomad's own variable names, the ones `deploy/dev/lab.sh env` prints.
 	webhookListenSetting  = setting{"CARAVANA_WEBHOOK_LISTEN", "webhook-listen"}
 	nomadAddrSetting      = setting{"NOMAD_ADDR", "nomad-addr"}
@@ -212,6 +217,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	templatesURL := fs.String(templatesURLSetting.flag, envOr(templatesURLSetting, ""), "for development and tests: the directory the template catalog check reads SHA256SUMS and catalog.json from, https:// or http:// on this machine's loopback; empty means the catalog repository's latest release")
 	releaseURL := fs.String(releaseURLSetting.flag, envOr(releaseURLSetting, ""), "for development and tests: the address of the latest-release answer the release check asks, https:// or http:// on this machine's loopback; empty means GitHub's")
 	updaterDir := fs.String(updaterDirSetting.flag, envOr(updaterDirSetting, DefaultUpdaterDir), "the directory the server's updater keeps its marker, status and logs in, an absolute path; Caravana only reads it")
+	updates := fs.String(updatesSetting.flag, envOr(updatesSetting, ""), "who starts updates of Caravana: console (the default, an empty value is the same) lets the console, the API and the automatic setting start them; manual means they are made by running the installer on the server")
 	webhookListen := fs.String(webhookListenSetting.flag, envOr(webhookListenSetting, ""), "optional webhook-only listener, host:port; empty means off")
 	trustedProxies := fs.String(trustedProxiesSetting.flag, envOr(trustedProxiesSetting, ""), "comma-separated IPs or CIDRs of proxies whose X-Forwarded-* headers are trusted; empty means none")
 	nomadAddr := fs.String(nomadAddrSetting.flag, envOr(nomadAddrSetting, "http://127.0.0.1:4646"), "Nomad HTTP API address; the token comes from "+nomadTokenEnv)
@@ -282,6 +288,13 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("%s: %q must be an absolute path, such as %s", updaterDirSetting, *updaterDir, DefaultUpdaterDir)
 	}
 	c.UpdaterDir = *updaterDir
+	switch *updates {
+	case "", "console":
+	case "manual":
+		c.ManualUpdates = true
+	default:
+		return Config{}, fmt.Errorf("%s: %q must be console or manual", updatesSetting, *updates)
+	}
 	if err := checkListen(c.Listen); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", listenSetting, err)
 	}

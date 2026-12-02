@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.82.0
+  version: 0.83.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -3006,8 +3006,9 @@ paths:
         `getUpdates` (`caravana.run`) and `listUpdateRuns`. Only a full token or a session may
         ask; deploy tokens are refused, and the MCP server doesn't offer it.
 
-        409 `update_unavailable` (`field` `version`): this is a development build, or the server's
-        updater isn't installed (run the newer installer once on the server, which adds it).
+        409 `update_unavailable` (`field` `version`): this is a development build, updates are
+        manual on this server (`updater.manual`), or the server's updater isn't installed (run the
+        newer installer once on the server, which adds it).
         409 `update_running`: a run is `requested` or `running`. 409 `update_not_offered` (`field`
         `version`): the version isn't the newest release Caravana has seen (`checkUpdates` first),
         or isn't newer than the running one. 422 `invalid_field` (`field` `version`): it is
@@ -14715,17 +14716,25 @@ components:
     UpdaterState:
       type: object
       additionalProperties: false
-      required: [installed, unavailable]
+      required: [installed, manual, unavailable]
       description: The server's updater, the root timer that runs an update `requestUpdate` asked for.
       properties:
         installed:
           type: boolean
           description: The installer's marker file is there (the installer of a release with updates from the console has run once).
+        manual:
+          type: boolean
+          description: |
+            Updates are manual on this server (the installer was run with `--manual-updates`, which
+            sets `CARAVANA_UPDATES=manual`): Caravana never starts one, from the console, the API or
+            the automatic setting, and `requestUpdate` answers `update_unavailable`. The update is
+            made by running the installer on the server (`install`).
         unavailable:
           type: string
           description: |
             Why `requestUpdate` would answer `update_unavailable` right now, in words ("This is a
-            development build, which has no release to compare with.", "This server's updater isn't
+            development build, which has no release to compare with.", "Updates are manual on this
+            server: run the installer of 0.17.0 on the server: curl ...", "This server's updater isn't
             installed. Run the installer of 0.17.0 once on the server; it adds the updater, and
             later updates can start here."); empty when it wouldn't.
 

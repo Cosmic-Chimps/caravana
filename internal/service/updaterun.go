@@ -53,6 +53,7 @@ const (
 	reasonAutoNeedsCheck   = "It needs the release check: turn on Check GitHub for new releases."
 	reasonAutoNeedsUpdater = "It needs the server's updater: run the installer once on the server."
 	reasonAutoDevBuild     = "This is a development build."
+	reasonAutoManual       = "Updates are manual on this server: the installer was run with --manual-updates."
 )
 
 // The refusals of RequestUpdate. A caller tests them with errors.Is.
@@ -102,6 +103,7 @@ type updaterState struct {
 	requestPath string        // where the request file is written; empty means none can be
 	gap         time.Duration // between two reads of the updater's status
 	lastAuto    time.Time     // the minute the automatic check last ran for
+	manual      bool          // updates are made on the server, never started from here
 }
 
 // SetUpdaterDir sets the updater's directory (CARAVANA_UPDATER_DIR,
@@ -111,6 +113,22 @@ func (s *Service) SetUpdaterDir(dir string) {
 	s.updater.mu.Lock()
 	defer s.updater.mu.Unlock()
 	s.updater.dir = dir
+}
+
+// SetManualUpdates says updates are manual on this server (CARAVANA_UPDATES=manual): Caravana
+// never starts one, from the console, the API or the automatic setting, and shows the command to
+// run on the server instead. Call it before Start.
+func (s *Service) SetManualUpdates(on bool) {
+	s.updater.mu.Lock()
+	defer s.updater.mu.Unlock()
+	s.updater.manual = on
+}
+
+// manualUpdates says updates are manual on this server.
+func (s *Service) manualUpdates() bool {
+	s.updater.mu.Lock()
+	defer s.updater.mu.Unlock()
+	return s.updater.manual
 }
 
 // SetUpdateRequestPath sets where the request file is written: <data dir>/update-request, the
@@ -166,7 +184,7 @@ func newUpdateRunID() (string, error) {
 // dropped.
 //
 // It refuses (see the typed errors) a version that isn't X.Y.Z[-suffix] (an *app.FieldError on
-// `version`), a development build or a host without the updater (ErrUpdateUnavailable), a second
+// `version`), a development build, manual updates or a host without the updater (ErrUpdateUnavailable), a second
 // request while one run is open (ErrUpdateRunning), and a version that isn't newer than the running
 // one or isn't the newest release the check has seen (ErrUpdateNotOffered). The row is written
 // first and the file second; when the file can't be written the row is removed again and the error
@@ -216,7 +234,7 @@ func (s *Service) RequestUpdate(ctx context.Context, version, trigger, tokenName
 }
 
 // offerLocked is what RequestUpdate checks before it writes anything, in its order: a development
-// build or a host without the updater (ErrUpdateUnavailable), a run that is open
+// build, manual updates or a host without the updater (ErrUpdateUnavailable), a run that is open
 // (ErrUpdateRunning), and a version that isn't the newest release seen or isn't newer than the
 // running one (ErrUpdateNotOffered). The caller holds updater.mu and has checked that version is
 // release-shaped. It returns the running version.
@@ -228,6 +246,9 @@ func (s *Service) offerLocked(ctx context.Context, version string) (string, erro
 	}
 	if !hostos.IsReleaseVersion(current) {
 		return "", &UpdateUnavailableError{reasonDevBuild}
+	}
+	if s.updater.manual {
+		return "", &UpdateUnavailableError{updatesManual(s.installCommand(rc.LatestTag), rc.LatestTag, current)}
 	}
 	if !s.updaterInstalledLocked() {
 		return "", &UpdateUnavailableError{updaterMissing(rc.LatestTag)}
@@ -284,6 +305,17 @@ func updaterMissing(latest string) string {
 	}
 	return "This server's updater isn't installed. Run the installer of " + what +
 		" once on the server; it adds the updater, and later updates can start here."
+}
+
+// updatesManual is the sentence for a server whose updates are manual: install is the command that
+// installs the release latest (see installCommand). When latest isn't newer than the running
+// version, or none has been seen, it says "the newest release" and gives no command.
+func updatesManual(install, latest, running string) string {
+	if !hostos.ReleaseNewer(latest, running) {
+		return "Updates are manual on this server. Run the installer of the newest release on the server."
+	}
+	return "Updates are manual on this server. Run the installer of " + strings.TrimPrefix(latest, "v") +
+		" on the server: " + install
 }
 
 // writeUpdateRequest writes the request file atomically with mode 0600: a temporary file beside
@@ -529,6 +561,7 @@ type autoUpdateInput struct {
 	Installed    bool      // the updater is installed
 	Open         bool      // a run is requested or running
 	Ran          bool      // a run was ever made for Latest, in any state
+	Manual       bool      // updates are manual on this server: none is ever requested
 }
 
 // plainVersion matches an X.Y.Z with no suffix and captures its major.minor.
@@ -546,7 +579,7 @@ func isPatchOf(latest, running string) bool {
 func autoStanding(in autoUpdateInput) (version string, ok bool) {
 	latest := strings.TrimPrefix(in.Latest, "v")
 	running := strings.TrimPrefix(in.Running, "v")
-	if !in.Enabled || !in.CheckEnabled || !in.Installed || in.Open || in.Ran ||
+	if in.Manual || !in.Enabled || !in.CheckEnabled || !in.Installed || in.Open || in.Ran ||
 		!hostos.IsReleaseVersion(running) || !isPatchOf(latest, running) {
 		return "", false
 	}
@@ -554,7 +587,7 @@ func autoStanding(in autoUpdateInput) (version string, ok bool) {
 }
 
 // autoUpdateDue says whether the automatic request is due now (FR-008): the setting is on, the
-// clock is in the set UTC hour, the release check is on, the updater is installed, no run is open,
+// clock is in the set UTC hour, updates aren't manual, the release check is on, the updater is installed, no run is open,
 // no run was ever made for that version, and the newest release is a patch release of the running
 // one. It returns the version to request.
 func autoUpdateDue(in autoUpdateInput) (version string, ok bool) {
@@ -586,6 +619,7 @@ func (s *Service) autoInput(ctx context.Context, rc store.ReleaseCheck, now time
 	in := autoUpdateInput{
 		Now: now, Enabled: rc.AutoUpdate, Hour: rc.AutoUpdateHour, CheckEnabled: rc.Enabled,
 		Running: s.runningVersion, Latest: rc.LatestTag, Installed: s.UpdaterInstalled(),
+		Manual: s.manualUpdates(),
 	}
 	_, open, err := s.store.OpenUpdateRun(ctx)
 	if err != nil {

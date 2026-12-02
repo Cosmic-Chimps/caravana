@@ -88,7 +88,7 @@ func TestRequestUpdateAccepted(t *testing.T) {
 	if got["id"] != run["id"] || got["state"] != "requested" {
 		t.Errorf("caravana.run = %v", got)
 	}
-	if upd := obj(t, c["updater"], "updater"); upd["installed"] != true || upd["unavailable"] != "" {
+	if upd := obj(t, c["updater"], "updater"); upd["installed"] != true || upd["manual"] != false || upd["unavailable"] != "" {
 		t.Errorf("caravana.updater = %v", upd)
 	}
 	if a := obj(t, c["autoUpdate"], "autoUpdate"); a["enabled"] != false || a["hour"] != float64(3) || a["next"] != nil {
@@ -170,6 +170,32 @@ func TestRequestUpdateRefusals(t *testing.T) {
 				t.Errorf("a refused request left rows: %v", runs)
 			}
 		})
+	}
+}
+
+// A server whose updates are manual (CARAVANA_UPDATES=manual) turns every request down, whoever
+// asks, and says so in getUpdates.
+func TestRequestUpdateWhenUpdatesAreManual(t *testing.T) {
+	u := newUpdaterEnv(t, "0.16.0", true)
+	u.Service.SetManualUpdates(true)
+
+	status, raw := u.post(t, `{"version":"0.17.0"}`)
+	eb := decodeAs[errorBody](t, raw)
+	wantText := "Updates are manual on this server. Run the installer of 0.17.0 on the server: curl -fsSL "
+	if status != http.StatusConflict || eb.Error.Code != "update_unavailable" || eb.Error.Field != "version" || !strings.HasPrefix(eb.Error.Message, wantText) {
+		t.Errorf("POST = %d %s, want 409 update_unavailable saying %q", status, raw, wantText)
+	}
+	if _, err := os.Lstat(u.request); err == nil {
+		t.Error("a refused request left a file")
+	}
+	if runs, _ := u.Store.UpdateRuns(context.Background(), 5); len(runs) != 0 {
+		t.Errorf("a refused request left rows: %v", runs)
+	}
+
+	c := obj(t, getJSON(t, u.testEnv, "/v1/updates", "Updates")["caravana"], "caravana")
+	upd := obj(t, c["updater"], "updater")
+	if upd["manual"] != true || upd["installed"] != true || !strings.HasPrefix(upd["unavailable"].(string), wantText) {
+		t.Errorf("caravana.updater = %v, want manual with the sentence", upd)
 	}
 }
 

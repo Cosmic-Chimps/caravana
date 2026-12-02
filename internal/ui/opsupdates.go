@@ -100,7 +100,7 @@ type upRun struct {
 }
 
 // upAutoUpdate is the Automatic caravana updates row. Disabled turns the checkbox and the hour off (no
-// updater: a disabled control isn't posted, so the form carries no marker then). Blocked is why it
+// updater, or updates are manual: a disabled control isn't posted, so the form carries no marker then). Blocked is why it
 // can't run, in the service's words; else Next is when the next one is due, Enabled says "on", and
 // "off" is the rest.
 type upAutoUpdate struct {
@@ -121,11 +121,14 @@ type upHour struct {
 }
 
 // upUpdate is the action of the caravana row: the link to the confirmation page, or (Missing) the
-// sentence that says to run the installer once.
+// sentence that says to run the installer once, or (Manual) the installer's command to run on the
+// server, because updates are manual there.
 type upUpdate struct {
 	Version string
 	Href    string
 	Missing bool
+	Manual  bool
+	Command string
 }
 
 // navMark is the little mark after the sidebar's Updates item: ■ a reboot is needed, ◆ security
@@ -691,12 +694,15 @@ func releaseRow(now time.Time, v service.UpdatesView) upRow {
 
 // updateAction is what the caravana row offers (feature 030): the link to the confirmation page when the
 // updater is installed and no run is open; the sentence that says to run the installer once when the
-// updater isn't there; nothing for a development build, which has no release to compare with, or
-// while a run is open (the run panel says what happens).
+// updater isn't there; the installer's command in place of the link when updates are manual on this
+// server; nothing for a development build, which has no release to compare with, or while a run is
+// open (the run panel says what happens).
 func updateAction(c service.CaravanaUpdate) *upUpdate {
 	switch {
 	case !hostos.IsReleaseVersion(c.Current):
 		return nil
+	case c.Updater.Manual:
+		return &upUpdate{Version: c.Latest, Manual: true, Command: c.Install}
 	case c.Run != nil && !store.UpdateRunFinal(c.Run.State):
 		return nil
 	case c.Run != nil && c.Run.State != store.UpdateUpdated && c.Run.Version == c.Latest && c.Updater.Unavailable == "":
@@ -892,10 +898,13 @@ func upApplyOf(v service.UpdatesView) upApply {
 		add(upStep{ID: "up-cmd-os", CopyLabel: "Copy the install command", Title: plainS("Install the waiting updates:"), Command: upOSCommand})
 	}
 	if c := v.Caravana; c.Latest != "" && c.CheckError == "" && c.Install != "" {
-		title := sentence{plain("Run the installer of "), mono(c.Latest),
-			plain(". It upgrades caravana, and Nomad and Traefik when their versions change; your apps keep running, and it puts "),
+		upgrades := sentence{plain("It upgrades caravana, and Nomad and Traefik when their versions change; your apps keep running, and it puts "),
 			mono(c.Current), plain(" back if "), mono(c.Latest), plain(" fails its health check.")}
-		if c.Run != nil && !store.UpdateRunFinal(c.Run.State) {
+		title := append(sentence{plain("Run the installer of "), mono(c.Latest), plain(". ")}, upgrades...)
+		if c.Updater.Manual {
+			// Updates are manual here: the installer is the only way, with nothing about the updater.
+			title = append(sentence{plain("Run the installer of "), mono(c.Latest), plain(" on the server. ")}, upgrades...)
+		} else if c.Run != nil && !store.UpdateRunFinal(c.Run.State) {
 			// An update is under way (the run panel): the row has no button now.
 			title = sentence{plain("Run the installer of "), mono(c.Latest), plain(" on the server:")}
 		} else if c.Updater.Installed {
@@ -1114,7 +1123,7 @@ var patchSeries = regexp.MustCompile(`^(\d+\.\d+)\.\d+`)
 
 // upAutoUpdateOf builds the Automatic caravana updates row.
 func upAutoUpdateOf(now time.Time, c service.CaravanaUpdate) upAutoUpdate {
-	a := upAutoUpdate{Enabled: c.Auto.Enabled, Disabled: !c.Updater.Installed, Hour: c.Auto.Hour, Blocked: c.Auto.Blocked}
+	a := upAutoUpdate{Enabled: c.Auto.Enabled, Disabled: !c.Updater.Installed || c.Updater.Manual, Hour: c.Auto.Hour, Blocked: c.Auto.Blocked}
 	a.Hint = sentence{plain("Only patch releases")}
 	if m := patchSeries.FindStringSubmatch(c.Current); m != nil {
 		a.Hint = append(a.Hint, plain(" ("), part{Text: m[1] + ".x", Mono: true}, plain(")"))

@@ -219,6 +219,24 @@ func TestRequestUpdate(t *testing.T) {
 				version: "0.17.0", is: ErrUpdateUnavailable, text: "development build"},
 			{name: "a dev release build", setup: func(t *testing.T, e *updEnv) { e.svc.SetVersion("0.0.0-dev.20261106") },
 				version: "0.17.0", is: ErrUpdateUnavailable, text: "development build"},
+			{name: "manual updates", setup: func(t *testing.T, e *updEnv) { e.svc.SetManualUpdates(true) },
+				version: "0.17.0", is: ErrUpdateUnavailable,
+				text: "Updates are manual on this server. Run the installer of 0.17.0 on the server: curl -fsSL " + defaultReleaseDownloadURL + "/v0.17.0/install.sh | sudo bash"},
+			{name: "manual updates win over a missing updater", setup: func(t *testing.T, e *updEnv) {
+				e.svc.SetManualUpdates(true)
+				if err := os.Remove(filepath.Join(e.dir, "updater")); err != nil {
+					t.Fatal(err)
+				}
+			}, version: "0.17.0", is: ErrUpdateUnavailable, text: "Updates are manual on this server"},
+			{name: "manual updates with no release seen", setup: func(t *testing.T, e *updEnv) {
+				e.svc.SetManualUpdates(true)
+				e.seen(t, "")
+			}, version: "0.17.0", is: ErrUpdateUnavailable,
+				text: "Updates are manual on this server. Run the installer of the newest release on the server."},
+			{name: "development build wins over manual updates", setup: func(t *testing.T, e *updEnv) {
+				e.svc.SetManualUpdates(true)
+				e.svc.SetVersion("dev")
+			}, version: "0.17.0", is: ErrUpdateUnavailable, text: "development build"},
 			{name: "updater not installed", setup: func(t *testing.T, e *updEnv) {
 				if err := os.Remove(filepath.Join(e.dir, "updater")); err != nil {
 					t.Fatal(err)
@@ -663,6 +681,7 @@ func TestAutoUpdateDue(t *testing.T) {
 		{name: "a run is open", mod: func(in *autoUpdateInput) { in.Open = true }},
 		{name: "a run was made for that version", mod: func(in *autoUpdateInput) { in.Ran = true }},
 		{name: "a development build", mod: func(in *autoUpdateInput) { in.Running = "dev" }},
+		{name: "updates are manual", mod: func(in *autoUpdateInput) { in.Manual = true }},
 		{name: "a dev release build", mod: func(in *autoUpdateInput) { in.Running = "0.0.0-dev.20261106" }},
 		{name: "no release seen", mod: func(in *autoUpdateInput) { in.Latest = "" }},
 		{name: "ten is newer than nine", mod: func(in *autoUpdateInput) { in.Running, in.Latest = "0.16.9", "v0.16.10" }, want: "0.16.10", wantOK: true},
@@ -698,6 +717,7 @@ func TestAutoUpdateNext(t *testing.T) {
 		{"a month end", time.Date(2026, 11, 30, 14, 0, 0, 0, time.UTC), nil, time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC), true},
 		{"nothing due: a minor release", time.Date(2026, 11, 6, 14, 0, 0, 0, time.UTC), func(in *autoUpdateInput) { in.Latest = "v0.17.0" }, time.Time{}, false},
 		{"nothing due: off", time.Date(2026, 11, 6, 14, 0, 0, 0, time.UTC), func(in *autoUpdateInput) { in.Enabled = false }, time.Time{}, false},
+		{"nothing due: manual updates", time.Date(2026, 11, 6, 14, 0, 0, 0, time.UTC), func(in *autoUpdateInput) { in.Manual = true }, time.Time{}, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -754,6 +774,23 @@ func TestAutoUpdateRequests(t *testing.T) {
 	}
 	if runs, _ := e.store.UpdateRuns(ctx, 5); len(runs) != 1 {
 		t.Errorf("a failed version was requested again: %d runs", len(runs))
+	}
+}
+
+func TestAutoUpdateIsNotRequestedWhenUpdatesAreManual(t *testing.T) {
+	ctx := context.Background()
+	e := newUpdEnv(t)
+	e.svc.SetManualUpdates(true)
+	e.seen(t, "v0.16.3")
+	e.svc.clock.(*fakeClock).Set(time.Date(2026, 11, 7, 3, 5, 0, 0, time.UTC))
+	if err := e.svc.SetAutoUpdate(ctx, true, 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.autoUpdate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if runs, _ := e.store.UpdateRuns(ctx, 5); len(runs) != 0 || e.requestExists() {
+		t.Errorf("an automatic pass on a manual server made %v (request file: %v)", runs, e.requestExists())
 	}
 }
 

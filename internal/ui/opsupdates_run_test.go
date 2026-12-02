@@ -326,6 +326,61 @@ func TestCaravanaRowAction(t *testing.T) {
 	}
 }
 
+// Updates are manual on this server (CARAVANA_UPDATES=manual): the caravana row shows the installer's
+// command in place of the Update button, the automatic setting is blocked, How to apply says to run the
+// installer, and a request for the confirmation page or a post is refused with the sentence.
+func TestManualUpdatesPage(t *testing.T) {
+	e, _ := updEnv(t, updOpts{fixture: "ubuntu-clean", updater: true, manual: true})
+	releaseFound(t, e)
+	_, body := e.get(t, "/ops/updates")
+	command := "curl -fsSL " + "https://github.com/Cosmic-Chimps/caravana/releases/download" + "/v0.16.0/install.sh | sudo bash"
+
+	row := regionBetween(t, body, `data-up="release"`, `id="apply"`)
+	if strings.Contains(body, "/ops/updates/caravana?version=") || strings.Contains(row, "Update to 0.16.0") {
+		t.Errorf("the page offers an update on a manual server:\n%s", text(row))
+	}
+	if !strings.Contains(text(row), "Updates are manual on this server. Run on the server:") {
+		t.Errorf("the caravana row lacks the manual line and the command:\n%s", text(row))
+	}
+	if !strings.Contains(row, `<code class="cv-cmd cv-upcmd" id="up-cmd-row">`+command+`</code>`) ||
+		!strings.Contains(row, `data-copy="up-cmd-row"`) {
+		t.Errorf("the row's command isn't the copyable command component:\n%s", row)
+	}
+
+	apply := text(regionBetween(t, body, `id="apply"`, `id="how"`))
+	if !strings.Contains(apply, "Run the installer of 0.16.0 on the server. It upgrades caravana, and Nomad and Traefik when their versions change;") ||
+		strings.Contains(apply, "caravana row above") || strings.Contains(apply, "adds the updater") {
+		t.Errorf("How to apply's caravana step on a manual server:\n%s", apply)
+	}
+
+	auto := regionBetween(t, body, "Automatic caravana updates", `aria-labelledby="up-past-title"`)
+	if strings.Count(auto, " disabled") != 2 || strings.Contains(body, `name="autoForm"`) ||
+		!strings.Contains(text(auto), "Updates are manual on this server: the installer was run with --manual-updates.") {
+		t.Errorf("the automatic row on a manual server:\n%s", auto)
+	}
+
+	// The confirmation page and a post say why, and ask for nothing.
+	resp, page := e.get(t, "/ops/updates/caravana?version=0.16.0")
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(text(page), "Updates are manual on this server. Run the installer of 0.16.0 on the server: "+command) ||
+		strings.Contains(page, `<button type="submit" class="cv-btn cv-btn-primary">`) {
+		t.Errorf("GET confirmation = %d:\n%s", resp.StatusCode, text(page))
+	}
+	resp, page = e.postForm(t, "/ops/updates/caravana", url.Values{"version": {"0.16.0"}})
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(text(page), "Updates are manual on this server") {
+		t.Errorf("POST = %d:\n%s", resp.StatusCode, text(page))
+	}
+	if runs, _ := e.Store.UpdateRuns(context.Background(), 5); len(runs) != 0 {
+		t.Errorf("a refused request left runs: %+v", runs)
+	}
+
+	// A run that ended without the update doesn't offer Try again…: it would only be refused.
+	putRun(t, e, store.UpdateRolledBack, nil)
+	_, body = e.get(t, "/ops/updates")
+	if panel, _ := runPanel(t, body); panel == "" || strings.Contains(panel, "Try again") {
+		t.Errorf("the run panel on a manual server:\n%s", panel)
+	}
+}
+
 func TestUpdateConfirmPage(t *testing.T) {
 	e, _ := updEnv(t, updOpts{fixture: "ubuntu-clean", updater: true})
 	releaseFound(t, e)

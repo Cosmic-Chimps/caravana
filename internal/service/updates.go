@@ -256,6 +256,9 @@ type CaravanaUpdate struct {
 type UpdaterView struct {
 	// Installed is true when the installer's marker is there.
 	Installed bool
+	// Manual is true when updates are manual on this server (CARAVANA_UPDATES=manual): Caravana
+	// never starts one, and the page shows the command to run on the server instead.
+	Manual bool
 	// Unavailable is why RequestUpdate would answer ErrUpdateUnavailable right now, in Caravana's
 	// words; empty when it wouldn't.
 	Unavailable string
@@ -407,12 +410,17 @@ func (s *Service) caravanaUpdate(rc store.ReleaseCheck, node *HostNode) Caravana
 	c.Latest = strings.TrimPrefix(rc.LatestTag, "v")
 	c.ReleasedAt, c.URL = rc.PublishedAt, rc.URL
 	c.Notes = ParseReleaseNotes(rc.Body, notesCut(rc.Body))
-	c.Install = "curl -fsSL " + s.downloadBase() + "/" + rc.LatestTag + "/install.sh | sudo bash"
+	c.Install = s.installCommand(rc.LatestTag)
 	if node != nil {
 		c.Pins = pinsOf(node, rc)
 	}
 	c.PinsText = pinsText(c.Pins)
 	return c
+}
+
+// installCommand is the command that installs the release tag (with its v) on the server.
+func (s *Service) installCommand(tag string) string {
+	return "curl -fsSL " + s.downloadBase() + "/" + tag + "/install.sh | sudo bash"
 }
 
 // downloadBase is the address a release's files are under, for the install
@@ -478,9 +486,12 @@ func (s *Service) osUpdates(state hostos.State, node *HostNode, now time.Time) O
 // run to show and the automatic setting. runs are the newest runs, newest first.
 func (s *Service) fillUpdater(ctx context.Context, c *CaravanaUpdate, rc store.ReleaseCheck, runs []store.UpdateRun, now time.Time) error {
 	c.Updater.Installed = s.UpdaterInstalled()
+	c.Updater.Manual = s.manualUpdates()
 	switch {
 	case !hostos.IsReleaseVersion(s.runningVersion):
 		c.Updater.Unavailable = reasonDevBuild
+	case c.Updater.Manual:
+		c.Updater.Unavailable = updatesManual(s.installCommand(rc.LatestTag), rc.LatestTag, strings.TrimPrefix(s.runningVersion, "v"))
 	case !c.Updater.Installed:
 		c.Updater.Unavailable = updaterMissing(rc.LatestTag)
 	}
@@ -508,6 +519,8 @@ func (s *Service) fillUpdater(ctx context.Context, c *CaravanaUpdate, rc store.R
 	switch {
 	case !hostos.IsReleaseVersion(s.runningVersion):
 		c.Auto.Blocked = reasonAutoDevBuild
+	case c.Updater.Manual:
+		c.Auto.Blocked = reasonAutoManual
 	case !rc.Enabled:
 		c.Auto.Blocked = reasonAutoNeedsCheck
 	case !c.Updater.Installed:
