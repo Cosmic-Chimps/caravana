@@ -25,4 +25,6 @@ updater trusts the key of the version installed, so a new key must ship in a rel
 
 The installer test (`deploy/dev/install-test.sh`) proves the installer and the updater refuse an unsigned `SHA256SUMS`, and that
 under `--manual-updates` the API answers 409 and the updater refuses a request Caravana didn't make. An updater from before this
-change doesn't check signatures; the first update to this release is checked only by checksum.
+change downloads no signature and runs the new installer with `--from`: `fetch_release` then downloads `SHA256SUMS.sig`
+from the release itself and checks it as always (review finding: without that fallback every console update to this
+release failed).

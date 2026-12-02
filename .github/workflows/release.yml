@@ -38,9 +38,7 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write # commit the changelog, push the tag, create the release
-  id-token: write # sign the attestations
-  attestations: write
+  contents: read
 
 # Two releases never run at once: both would commit to main.
 concurrency:
@@ -86,6 +84,10 @@ jobs:
   release:
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # commit the changelog, push the tag, create the release
+      id-token: write # sign the attestations
+      attestations: write
     steps:
       - uses: actions/checkout@v7
         with:

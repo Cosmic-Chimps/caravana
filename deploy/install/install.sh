@@ -553,8 +553,14 @@ fetch_release() {
   command -v openssl >/dev/null || { apt-get update -qq && apt-get install -y -qq openssl >/dev/null; }
   tmp="$(mktemp -d)"
   if [ -n "$from" ]; then
-    cp "$from/SHA256SUMS" "$from/SHA256SUMS.sig" "$from/$name.tar.gz" "$tmp/" ||
-      fail "$from has no SHA256SUMS, SHA256SUMS.sig or $name.tar.gz"
+    cp "$from/SHA256SUMS" "$from/$name.tar.gz" "$tmp/" || fail "$from has no SHA256SUMS or $name.tar.gz"
+    # An updater from before signed releases downloads no signature and runs this installer on what it
+    # downloaded: the signature is fetched here then, and checked all the same.
+    if [ -f "$from/SHA256SUMS.sig" ]; then
+      cp "$from/SHA256SUMS.sig" "$tmp/"
+    elif ! curl -fsSL -o "$tmp/SHA256SUMS.sig" "$RELEASES/v$CARAVANA_VERSION/SHA256SUMS.sig"; then
+      fail "$from has no SHA256SUMS.sig and it can't be downloaded from $RELEASES"
+    fi
   else
     if ! curl -fsSL -o "$tmp/SHA256SUMS" "$RELEASES/v$CARAVANA_VERSION/SHA256SUMS" ||
       ! curl -fsSL -o "$tmp/SHA256SUMS.sig" "$RELEASES/v$CARAVANA_VERSION/SHA256SUMS.sig" ||

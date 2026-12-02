@@ -213,6 +213,10 @@ main() {
     return 0
   fi
   case "$base" in https://*) proto_redir="=https" ;; esac
+  if ! command -v openssl >/dev/null; then
+    refuse_run "The server has no openssl to check caravana $version's signature with. Run the installer of caravana $version on the server."
+    return 0
+  fi
   arch="$(dpkg --print-architecture)"
   tarball="caravana_${version}_linux_${arch}.tar.gz"
   work="$(mktemp -d)"

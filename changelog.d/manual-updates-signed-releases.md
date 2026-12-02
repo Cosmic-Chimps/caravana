@@ -11,6 +11,7 @@
   release by hand.
 
 ### Upgrade
-- The updater of an earlier version doesn't check signatures; the one this release installs does. A
-  server installed from a build of your own (not a published release) trusts only that build's key: run
-  the release's installer on it once.
+- The updater of an earlier version doesn't check signatures itself; the installer it runs for this
+  release fetches the signature and checks it, and the updater this release installs checks every later
+  one. A server installed from a build of your own (not a published release) trusts only that build's
+  key: run the release's installer on it once.
