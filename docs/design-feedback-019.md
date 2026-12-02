@@ -6,8 +6,8 @@ v2, Compose file editing, volume backups, private registries, notifications, pro
 environments). The handoff being answered is still "caravana console", Handoff 2 (2026-10-04);
 the first report was `docs/design-feedback-007.md`, and nothing was written back between the
 two. The built result is described in `DESIGN.md` (which records 006 and 007; the pages since
-follow its rules but are not written up there yet) and in the "Where we are" notes of
-`CLAUDE.md`. This file is the difference between the handoff and the build as of feature 019,
+follow its rules but are not written up there yet) and in the feature histories
+(`specs/*/history.md`, indexed in `CLAUDE.md`). This file is the difference between the handoff and the build as of feature 019,
 and what we need drawn for feature 020 (build from source) and the features after it.
 
 All examples use `whoami`, `blog` and `example.com`. No sample data from the handoff is in the
