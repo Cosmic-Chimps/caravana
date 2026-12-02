@@ -11,9 +11,9 @@ Every service has names, whether or not it declares a port, as in Docker Compose
 
 - **Inside an app**, a service answers to its own name, as in Compose. In an app with services `web` and `db`,
   `web` connects to `db:5432`. See [From a Compose file](../deploy/compose.md#services-reach-each-other-by-name).
-- **From other apps of the environment**, a service answers to `<app>-<service>`. When it is the only service of
-  its app that has a port, it also answers to `<app>`. When no service of the app has a port, the app's only
-  service answers to `<app>`.
+- **From other apps of the environment**, a service answers to `<app>-<service>`. The app's only service with a
+  port also answers to `<app>`. In an app where no service has a port, `<app>` goes to its only service; with
+  several such services, to none.
 
 `<app>` is the app's name in its environment (`db`), not its long ID (`shop--production--db`). In the **Default**
 project's **production** environment the ID and the name are the same. Names are lowercase letters, digits and
@@ -24,7 +24,7 @@ dashes, at most 63 characters, so a name is always a valid host name.
 | `web` | `web` on 8080 | `web`, `web-web` |
 | `db` | `db` on 5432 | `db`, `db-db` |
 | `blog` (a Compose file) | `web` on 8080, `cache` on 6379 | `blog-web`, `blog-cache` |
-| `gen` (a Compose file) | `server` on 8080, `db` with no port | `gen-server` and `gen`, `gen-db` |
+| `gen` (a Compose file) | `server` on 8080, `db` with no port | `gen` and `gen-server` for `server`, `gen-db` for `db` |
 | `cron` | `worker` with no port | `cron`, `cron-worker` |
 
 `blog` has no bare `blog` name because two of its services have ports: `blog` could mean either. Its own services
@@ -32,19 +32,18 @@ still reach each other as `web` and `cache`. In `gen` the `server` keeps `gen`, 
 port, and `db` answers to `gen-db`.
 
 A name carries no port: you write the port yourself, as the container listens on it (`db:5432`), whether or not
-the service declares it. The connection goes straight to the container, not through the proxy, so any TCP protocol works
-(Postgres, Redis, a message broker), and there is no HTTPS on it.
+the service declares it. The connection goes straight to the container, not through the proxy, so any TCP protocol
+works (Postgres, Redis, a message broker), and there is no HTTPS on it.
 
 ## Example: an api that uses a database
 
-1. Know the database's port. The name `db` exists whether or not the service declares a port, and the connection
-   string carries the port Postgres listens on, `5432`. In this example `db` is a Postgres app whose service
-   declares it (the **Container port** field of **New app › Image**, or `expose: ["5432"]` in a Compose file), so the
-   console shows the port in the address, and leaving **Health check path** empty makes a TCP check, which suits a
-   database.
+1. Declare the database's port. The name `db` works without it, but a declared port gives the service a health
+   check and puts the port in the address the console shows. Here `db` is a Postgres app whose service has the
+   port `5432` (the **Container port** field of **New app › Image**, or `expose: ["5432"]` in a Compose file).
+   Leaving **Health check path** empty makes a TCP check, which suits a database.
 2. Open the `db` app and choose **Configure**. On **Overview**, the **Services** panel says where it answers:
    "Other apps in Shop › production reach it at `db:5432` or `db-db:5432`." A service that declares no port is
-   named without one (`db`).
+   named without one (`db`), and you add the port its container listens on.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/app-configure-address-dark.png">
@@ -63,12 +62,14 @@ server, `api` needs nothing: see "The names follow the copy" below.
 - **Configure › Overview**, in the **Services** panel, in each service's row.
 - The **Running** tab, below the table of copies. It is drawn only while the app has copies.
 - The **Deployments** tab you land on after installing a template, under the title of the *Installed from the … template* notice.
-- The API: `getApp` (`GET /v1/apps/{id}`) answers `addresses`, one entry per service, with its `ports` (empty for a service that declares none),
-  the `names` other apps use, its `ownName` and any `conflicts`. The MCP tool `get_app` returns the same answer.
+- The API: `getApp` (`GET /v1/apps/{id}`) answers `addresses`, one entry per service, with its `ports` (empty for
+  a service that declares none), the `names` other apps use, its `ownName` and any `conflicts`. The MCP tool
+  `get_app` returns the same answer.
 
-The names are listed shortest first, each with the first port of the service when it declares one. An app with several services names
-the service on each block and adds "The other services of this app reach it at `web:8080`." With a single project
-and environment, the sentence says "this environment" instead of `Shop › production`.
+The names are listed shortest first, each with the first port of the service when it declares one. An app with
+several services names the service on each block and adds "The other services of this app reach it at
+`web:8080`." With a single project and environment, the sentence says "this environment" instead of
+`Shop › production`.
 
 Installed from the PostgreSQL template, the app is called `postgres` and has two services with a port, Postgres
 and Adminer. Other apps reach the database at `postgres-postgres:5432`, not at `postgres`.
@@ -118,8 +119,8 @@ and the one that calls, before they reach each other by name.
 
 ## How it works
 
-Every service registers its address in Nomad under its names, with a port or without one. Every group of every app has a small
-helper task, `names`, that rewrites the group's `/etc/hosts` from that list and keeps it up to date. It reserves
+Every service registers its address in Nomad under its names, with a port or without one. Every group of every
+app has a small helper task, `names`, that rewrites the group's `/etc/hosts` from that list and keeps it up to date. It reserves
 16 MB of memory and 20 MHz of CPU per group, in apps with one service too. You can see it as a task in an app's
 exported jobspec. A service you add to an app answers to its name for the app's other services at once; they need no
 deploy.
