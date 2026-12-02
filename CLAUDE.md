@@ -305,6 +305,9 @@ After your last commit on the task branch, run the review workflow:
   you fixed, and what is left (`nice`, `notMine`, decisions for the user). Say whether it is ready to merge.
   If SendMessage is missing or the send fails (the lead may be gone), append the same report under `## Report`
   to the task's file in `.alta/tasks/` before ending, and say so in your final answer.
+- Every work item ends with that report, also one with nothing to review (an investigation, a go-live, a question)
+  and one that stops to wait for the user: then report what is done and what you are waiting for. When the work item
+  has its own Report section, it says what goes in the report; the report still goes to the lead.
 - If the change affects templates (a Docker Compose key Caravana now manages, ignores or rewrites, or the template
   format: `internal/compose/**`, `internal/templates/**`), say so in the report under **Templates impact:** which key,
   and what a template should now do.
@@ -316,7 +319,7 @@ After your last commit on the task branch, run the review workflow:
 
 Review roles and checks are in `.alta/review-roles.json` (the lab checks there are manual and take the `lab` lock);
 the role briefs are `.claude/agents/caravana-reviewer.md` and `.claude/agents/caravana-designer.md`. The docs are
-written by the `caravana_docs` session, not reviewed by the workflow.
+written by `docs-task` (see "Docs"), not reviewed by the workflow.
 
 ## Work items (the lead)
 
@@ -325,6 +328,8 @@ written by the `caravana_docs` session, not reviewed by the workflow.
   propose a short lowercase name (e.g. `cluster`) and its one-line description. Add a new epic to `.alta/tags.yaml`
   only after the user agrees.
 - Status tags such as `later` are not epics; an item can have both.
+- The work item's text says what its report must hold, never where it goes: no "report in your final answer".
+  The task session sends it to you (see "When a task is done").
 - Title: `<number> · <what>`. The epic and number name the Clockify entry: `[epic|number] what`.
 - Design rulings before a build (wording, layout, which component): ask the `caravana-designer` subagent (Agent tool,
   `subagent_type: caravana-designer`) with the task file and the question. It answers with numbered rulings and their

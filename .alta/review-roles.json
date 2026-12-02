@@ -129,7 +129,7 @@
   ],
   "docs": {
     "agent": "caravana-docs",
-    "model": "claude-code:fable",
+    "model": "claude-code:claude-fable-5-2[1m]",
     "timeout": "01:00:00"
   }
 }
