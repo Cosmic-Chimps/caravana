@@ -42,20 +42,23 @@ func (r attentionRegion) Count() int {
 }
 
 // loadAttention reads the needs-you list and turns it into the region. The
-// items come back too, for the Apps headline, which counts the apps in them.
-func (s *server) loadAttention(r *http.Request, pl places, sums []service.AppSummary) (attentionRegion, []service.AttentionItem, error) {
+// items come back too, for the Apps headline, which counts the apps in them, and
+// every image finding of the apps (Attention.Findings), for their findings tags.
+func (s *server) loadAttention(r *http.Request, pl places, sums []service.AppSummary) (attentionRegion, []service.AttentionItem, []service.AttentionItem, error) {
 	return s.loadAttentionWhere(r, pl, sums, nil)
 }
 
 // loadAttentionWhere is loadAttention for the items keep accepts (nil keeps them
 // all): the project page's rail lists the items of one environment.
-func (s *server) loadAttentionWhere(r *http.Request, pl places, sums []service.AppSummary, keep func(service.AttentionItem) bool) (attentionRegion, []service.AttentionItem, error) {
+func (s *server) loadAttentionWhere(r *http.Request, pl places, sums []service.AppSummary, keep func(service.AttentionItem) bool) (attentionRegion, []service.AttentionItem, []service.AttentionItem, error) {
 	att, err := s.svc.Attention(r.Context())
 	if err != nil {
-		return attentionRegion{}, nil, err
+		return attentionRegion{}, nil, nil, err
 	}
 	if keep != nil {
-		att.Items = slices.DeleteFunc(slices.Clone(att.Items), func(it service.AttentionItem) bool { return !keep(it) })
+		drop := func(it service.AttentionItem) bool { return !keep(it) }
+		att.Items = slices.DeleteFunc(slices.Clone(att.Items), drop)
+		att.Findings = slices.DeleteFunc(slices.Clone(att.Findings), drop)
 	}
 	now := s.now()
 	byID := make(map[string]service.AppSummary, len(sums))
@@ -78,7 +81,7 @@ func (s *server) loadAttentionWhere(r *http.Request, pl places, sums []service.A
 	// Findings are debt with a fix, not something happening now: one group after every other item.
 	who, signedIn := service.PrincipalFrom(r.Context())
 	region.Security = securityGroupOf(att.Items, pl, !signedIn || who.Admin())
-	return region, att.Items, nil
+	return region, att.Items, att.Findings, nil
 }
 
 // attentionRow says one item in the console's words. The API sends facts; the sentence's words are the
@@ -318,7 +321,7 @@ func (s *server) partAttention(w http.ResponseWriter, r *http.Request, session s
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	region, _, err := s.loadAttention(r, pl, sums)
+	region, _, _, err := s.loadAttention(r, pl, sums)
 	if err != nil {
 		s.log.Error("read what needs you", "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)

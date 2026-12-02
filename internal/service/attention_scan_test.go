@@ -319,8 +319,19 @@ func TestAppScanItemsAreAttentionsItemsForTheApp(t *testing.T) {
 	if err != nil || !installed {
 		t.Fatalf("AppScanItems = %v, installed %v", err, installed)
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("AppScanItems = %+v\nAttention  = %+v", got, want)
+	att, err := e.svc.Attention(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, att.Findings) {
+		t.Errorf("AppScanItems = %+v\nFindings   = %+v", got, att.Findings)
+	}
+	// Both packages are raised (an update fixes them, at the notify level): the same as Attention's items.
+	for i, it := range got {
+		it.Raised = false
+		if i >= len(want) || !reflect.DeepEqual(it, want[i]) || !got[i].Raised {
+			t.Errorf("AppScanItems[%d] = %+v, want Attention's item %d, raised", i, got[i], i)
+		}
 	}
 
 	// An app nobody has is store.ErrNotFound, for the page's 404.
@@ -363,9 +374,14 @@ func TestImageVulnerableIsListedOnlyForAnUpdateOrKnownExploited(t *testing.T) {
 		if items := vulnerableItems(t, e); len(items) != 0 {
 			t.Errorf("items = %+v, want none: nothing can be done about it", items)
 		}
+		// It is still counted (task w9vf): in Attention's Findings and in the app's own read, not actionable.
+		att, err := e.svc.Attention(context.Background())
+		if err != nil || len(att.Findings) != 1 || att.Findings[0].Package != "zlib" || att.Findings[0].Actionable() {
+			t.Errorf("Attention.Findings = %+v, %v; want zlib, not actionable", att.Findings, err)
+		}
 		got, installed, err := e.svc.AppScanItems(context.Background(), "whoami")
-		if err != nil || !installed || len(got) != 0 {
-			t.Errorf("AppScanItems = %+v, %v, %v; want none", got, installed, err)
+		if err != nil || !installed || !reflect.DeepEqual(got, att.Findings) {
+			t.Errorf("AppScanItems = %+v, %v, %v; want Attention's Findings", got, installed, err)
 		}
 	})
 
@@ -384,8 +400,28 @@ func TestImageVulnerableIsListedOnlyForAnUpdateOrKnownExploited(t *testing.T) {
 			t.Errorf("update fields = %q %q %d %d, want the tag candidate fixing 1 critical", it.UpdateRef, it.UpdateKind, it.UpdateFixesCritical, it.UpdateFixesHigh)
 		}
 		got, _, err := e.svc.AppScanItems(context.Background(), "whoami")
-		if err != nil || !reflect.DeepEqual(got, items) {
-			t.Errorf("AppScanItems = %+v, %v; want Attention's %+v", got, err, items)
+		if err != nil || len(got) != 1 || !got[0].Raised {
+			t.Fatalf("AppScanItems = %+v, %v; want zlib, raised", got, err)
+		}
+		got[0].Raised = false
+		if !reflect.DeepEqual(got, items) {
+			t.Errorf("AppScanItems = %+v; want Attention's %+v", got, items)
+		}
+	})
+
+	t.Run("a high below the notify level is counted, never raised", func(t *testing.T) {
+		e, _ := newScanEnv(t)
+		var text atomic.Value
+		curl := kevLine("CVE-2023-0001", "High", "8.1", "curl", "8.0") // known exploited, but high
+		text.Store(resultText(curl))
+		image := scannedWhoami(t, e, &text)
+		offerFixingUpdate(t, e, "whoami", "web", image) // and an update fixes it: still below the level
+		if items := vulnerableItems(t, e); len(items) != 0 {
+			t.Errorf("items = %+v, want none at the critical notify level", items)
+		}
+		att, err := e.svc.Attention(context.Background())
+		if err != nil || len(att.Findings) != 1 || att.Findings[0].Package != "curl" || att.Findings[0].Raised {
+			t.Errorf("Findings = %+v, %v; want curl, counted and not raised", att.Findings, err)
 		}
 	})
 

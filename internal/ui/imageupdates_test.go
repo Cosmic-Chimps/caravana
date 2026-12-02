@@ -527,16 +527,23 @@ func TestFindingsWithNoUpdateAreNeverRaised(t *testing.T) {
 	e.copies("app-a", "web", 7, 2, 0) // no candidate: nothing to update to
 
 	_, page := e.get(t, "/apps")
-	if strings.Contains(page, `id="needs-security"`) || strings.Contains(page, "cv-find ") || strings.Contains(text(page), "vulnerabilit") {
+	if strings.Contains(page, `id="needs-security"`) || strings.Contains(text(needsRegion(t, page)), "vulnerabilit") {
 		t.Errorf("the Apps page raises a finding nothing can fix:\n%s", text(needsRegion(t, page)))
+	}
+	// The row still tells the count, as a plain fact: no mark, nothing about an update (task w9vf).
+	row := e.rowOf(t, "app-a")
+	tag := row[strings.Index(row, "cv-find"):]
+	tag = tag[:strings.Index(tag, "</a>")]
+	if !strings.Contains(text(tag), "1 critical") || strings.Contains(tag, "cv-mark") || strings.Contains(tag, "update fixes") {
+		t.Errorf("the row's tag isn't the plain count:\n%s", tag)
 	}
 	if got, want := h1Text(t, page), "1 app healthy."; got != want {
 		t.Errorf("headline = %q, want %q", got, want)
 	}
 	_, tab := e.get(t, "/apps/app-a/security")
 	head := securityTabOf(t, tab)
-	if strings.Contains(head, "cv-tab-mark") || strings.Contains(head, "cv-tab-count") {
-		t.Errorf("the tab has a mark: %s", head)
+	if strings.Contains(head, "cv-tab-mark") || !strings.Contains(head, `<span class="cv-tab-count">1</span>`) {
+		t.Errorf("the tab should count the finding with no mark: %s", head)
 	}
 	// The findings are there, counted.
 	if !strings.Contains(text(tab), "1 critical") || !strings.Contains(text(tab), "zlib") {
@@ -562,6 +569,13 @@ func TestFindingsWithNoUpdateAreNeverRaised(t *testing.T) {
 	region := needsRegion(t, page)
 	if !strings.Contains(text(region), "app-a has a known exploited vulnerability and no update.") || !strings.Contains(region, ">Open findings</a>") || strings.Contains(region, "See the update") {
 		t.Errorf("a known exploited finding with no update isn't raised as R3 says:\n%s", text(region))
+	}
+	// Its tag is marked, with nothing about an update.
+	row = e2.rowOf(t, "app-a")
+	tag = row[strings.Index(row, "cv-find"):]
+	tag = tag[:strings.Index(tag, "</a>")]
+	if !strings.Contains(tag, "cv-mark cv-mark-warning") || !strings.Contains(text(tag), "1 high") || strings.Contains(tag, "update fixes") {
+		t.Errorf("a known exploited finding's tag isn't marked:\n%s", tag)
 	}
 	if got, want := h1Text(t, page), "1 app healthy. A known exploited vulnerability in 1 app."; got != want {
 		t.Errorf("headline = %q, want %q", got, want)

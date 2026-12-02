@@ -750,6 +750,11 @@ func (d *docsDemo) seedDocsScanner(t *testing.T) {
 			secFindingFor("d40618bac2e53749", "CVE-2022-0778", vulns.High, "openssl", "3.0.1-r0", "3.0.2-r0"),
 			secFindingFor("e51729cbd3f6485a", "CVE-2022-40303", vulns.High, "libxml2", "2.9.14-r0", "2.10.3-r0"),
 		},
+		// search has a fixable critical finding that nothing can be done about yet: no newer image is offered and
+		// it isn't known exploited. Its tag is a plain count with no mark, and it opens no needs-you item.
+		shopID("production", "search"): {
+			secFindingFor("18405cf106c97b8d", "CVE-2023-38545", vulns.Critical, "curl", "8.3.0-r0", "8.4.0-r0"),
+		},
 		// The static site's Caddy is Caravana's own image. Its findings are medium, below the demo's notify
 		// level, so the admin's needs-you item for a Caravana image never opens in a picture of another screen;
 		// the Security tab's note about whose image it is shows either way.

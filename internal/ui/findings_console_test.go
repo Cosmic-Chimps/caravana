@@ -185,8 +185,9 @@ func TestFindingsTagUnderTheStatus(t *testing.T) {
 		if p, f := strings.Index(cell, "cv-pill"), strings.Index(cell, "cv-find"); p < 0 || f < p {
 			t.Errorf("the tag (%d) isn't after the pill (%d)", f, p)
 		}
-		if got := text(cell); !strings.Contains(got, "healthy 1 critical") {
-			t.Errorf("the status cell reads %q, want the pill's word and then 1 critical", got)
+		// The app has an update that fixes it: the count, then what the update fixes (task w9vf).
+		if got := text(cell); !strings.Contains(got, "healthy 1 critical · update fixes 1") {
+			t.Errorf("the status cell reads %q, want the pill's word, 1 critical and what the update fixes", got)
 		}
 	})
 
@@ -382,10 +383,10 @@ func TestSecurityTabCarriesTheFindingsTag(t *testing.T) {
 			secFindingFor("f1", "CVE-2024-0001", vulns.Critical, "zlib", "1.2.11-r3", "1.2.12-r0"),
 			secFindingFor("f2", "CVE-2024-0002", vulns.Critical, "openssl", "3.0.1", "3.0.2"),
 			secFindingFor("f3", "CVE-2024-0003", vulns.High, "busybox", "1.35.0", "1.35.1")},
-			[]string{`cv-mark cv-mark-failed cv-tab-mark`, `2 critical packages with a fixable vulnerability: </span>`, `<span class="cv-tab-count">2</span>`}, nil},
+			[]string{`cv-mark cv-mark-failed cv-tab-mark`, `2 critical packages with a fixable vulnerability; an update fixes 2 of them: </span>`, `<span class="cv-tab-count">2</span>`}, nil},
 		{"fixable high only", []vulns.Finding{
 			secFindingFor("f1", "CVE-2024-0001", vulns.High, "zlib", "1.2.11-r3", "1.2.12-r0")},
-			[]string{`cv-mark cv-mark-warning cv-tab-mark`, `1 high package with a fixable vulnerability: </span>`, `<span class="cv-tab-count">1</span>`}, nil},
+			[]string{`cv-mark cv-mark-warning cv-tab-mark`, `1 high package with a fixable vulnerability; an update fixes 1 of them: </span>`, `<span class="cv-tab-count">1</span>`}, nil},
 		{"only medium", []vulns.Finding{
 			secFindingFor("f1", "CVE-2024-0001", vulns.Medium, "zlib", "1.2.11-r3", "1.2.12-r0")},
 			nil, []string{"cv-tab-mark", "cv-tab-count"}},
@@ -424,5 +425,32 @@ func TestSecurityTabCarriesTheFindingsTag(t *testing.T) {
 				t.Errorf("the Apps row's tag and the tab's mark disagree:\n%s", text(row))
 			}
 		})
+	}
+}
+
+// Highs count in the tag whatever the notify level, which decides only what is marked and raised (task w9vf): at
+// the default (critical) an app with a fixable high and an update that fixes it reads "1 high · update fixes 1",
+// with no mark, no needs-you row, and the Security tab's count without a mark.
+func TestHighsAreCountedBelowTheNotifyLevel(t *testing.T) {
+	e := newConsoleEnv(t)
+	e.setAddon(t, store.AddonInstalled, "")
+	kev := secFindingFor("f1", "CVE-2024-0001", vulns.High, "zlib", "1.2.11-r3", "1.2.12-r0")
+	kev.KEV = true // known exploited, but below the notify level: still not raised
+	e.scanWith(t, secImageRef, kev)
+	e.flagged(t, "app-a")
+
+	row := e.rowOf(t, "app-a")
+	tag := row[strings.Index(row, "cv-find"):]
+	tag = tag[:strings.Index(tag, "</a>")]
+	if got := text(tag); !strings.Contains(got, "1 high · update fixes 1") || strings.Contains(tag, "cv-mark") {
+		t.Errorf("the tag = %q (%s), want the plain count and what the update fixes", got, tag)
+	}
+	_, page := e.get(t, "/apps")
+	if strings.Contains(page, `id="needs-security"`) {
+		t.Errorf("a high is raised at the critical notify level:\n%s", text(needsRegion(t, page)))
+	}
+	_, tab := e.get(t, "/apps/app-a/security")
+	if head := securityTabOf(t, tab); strings.Contains(head, "cv-tab-mark") || !strings.Contains(head, `<span class="cv-tab-count">1</span>`) {
+		t.Errorf("the tab should count the high with no mark: %s", head)
 	}
 }
