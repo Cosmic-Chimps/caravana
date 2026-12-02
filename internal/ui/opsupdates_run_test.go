@@ -349,7 +349,8 @@ func TestManualUpdatesPage(t *testing.T) {
 
 	apply := text(regionBetween(t, body, `id="apply"`, `id="how"`))
 	if !strings.Contains(apply, "Run the installer of 0.16.0 on the server. It upgrades caravana, and Nomad and Traefik when their versions change;") ||
-		strings.Contains(apply, "caravana row above") || strings.Contains(apply, "adds the updater") {
+		strings.Contains(apply, "caravana row above") || strings.Contains(apply, "adds the updater") ||
+		strings.Contains(apply, "updates only itself from here") {
 		t.Errorf("How to apply's caravana step on a manual server:\n%s", apply)
 	}
 
@@ -368,6 +369,12 @@ func TestManualUpdatesPage(t *testing.T) {
 		strings.Count(page, command) != 1 ||
 		strings.Contains(page, `<button type="submit" class="cv-btn cv-btn-primary">`) {
 		t.Errorf("GET confirmation = %d:\n%s", resp.StatusCode, text(page))
+	}
+	// A link that names another version still gets the newest release's command, named as such.
+	resp, page = e.get(t, "/ops/updates/caravana?version=0.15.5")
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(text(page), "Run the installer of 0.16.0 on the server:") ||
+		strings.Contains(text(page), "installer of 0.15.5") || !strings.Contains(page, `<code class="cv-cmd">`+command+`</code>`) {
+		t.Errorf("GET confirmation of 0.15.5 = %d:\n%s", resp.StatusCode, text(page))
 	}
 	resp, page = e.postForm(t, "/ops/updates/caravana", url.Values{"version": {"0.16.0"}})
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(text(page), "Updates are manual on this server") {

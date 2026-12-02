@@ -246,6 +246,8 @@ type upNames struct {
 // upApply is the How to apply section: only the steps that apply, in order.
 type upApply struct {
 	Steps []upStep
+	// Manual: updates are manual on this server, so the page doesn't say caravana updates itself from here.
+	Manual bool
 }
 
 // upStep is one step: its number, the sentence that tells what to run, the command, and (reboot) the
@@ -918,7 +920,7 @@ func upApplyOf(v service.UpdatesView) upApply {
 		add(upStep{ID: "up-cmd-reboot", CopyLabel: "Copy the reboot command", Title: plainS("Reboot the server:"), Command: upRebootCommand,
 			Warn: "Every app stops for about a minute. The console comes back when the server does."})
 	}
-	return upApply{Steps: steps}
+	return upApply{Steps: steps, Manual: v.Caravana.Updater.Manual}
 }
 
 // ---- How this server updates ------------------------------------------------------------------
@@ -1247,9 +1249,11 @@ func (s *server) drawOpsUpdateConfirm(w http.ResponseWriter, r *http.Request, ve
 		case errors.Is(refused, service.ErrUpdateUnavailable), errors.Is(refused, service.ErrUpdateRunning), errors.Is(refused, service.ErrUpdateNotOffered):
 			status = http.StatusConflict
 			page.Refusal = versionTokens(refused.Error())
-			if v.Caravana.Updater.Manual && errors.Is(refused, service.ErrUpdateUnavailable) {
-				page.Refusal = sentence{plain("Updates are manual on this server. Run the installer of "), part{Text: version, Mono: true, Nowrap: true}, plain(" on the server:")}
-				page.Install = v.Caravana.Install
+			// On a manual server the command goes in a code block of its own, for the newest release (the one it
+			// installs, whatever version the link asked for); with none newer, the service's sentence stays.
+			if c := v.Caravana; c.Updater.Manual && errors.Is(refused, service.ErrUpdateUnavailable) && hostos.ReleaseNewer(c.Latest, c.Current) {
+				page.Refusal = sentence{plain("Updates are manual on this server. Run the installer of "), part{Text: c.Latest, Mono: true, Nowrap: true}, plain(" on the server:")}
+				page.Install = c.Install
 			}
 		case errors.As(refused, &fe):
 			status = http.StatusUnprocessableEntity

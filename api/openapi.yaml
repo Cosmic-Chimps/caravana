@@ -14734,7 +14734,7 @@ components:
           description: |
             Why `requestUpdate` would answer `update_unavailable` right now, in words ("This is a
             development build, which has no release to compare with.", "Updates are manual on this
-            server: run the installer of 0.17.0 on the server: curl ...", "This server's updater isn't
+            server. Run the installer of 0.17.0 on the server: curl ...", "This server's updater isn't
             installed. Run the installer of 0.17.0 once on the server; it adds the updater, and
             later updates can start here."); empty when it wouldn't.
 

@@ -96,7 +96,7 @@
     </li>
     {{end}}
   </ol>
-  <p class="cv-upfoot">caravana updates only itself from here. The OS's updates and the reboot stay on the server.</p>
+  {{if not .Apply.Manual}}<p class="cv-upfoot">caravana updates only itself from here. The OS's updates and the reboot stay on the server.</p>{{end}}
 </section>
 {{end}}
 {{end}}
