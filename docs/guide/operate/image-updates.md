@@ -135,8 +135,28 @@ is taken even when your commit did not.
 
 ## Rebuild in CI
 
-When your CI builds and pushes the image (see [From CI](../deploy/ci.md)), Caravana can't see its base image move, so rebuild
-it on a schedule. The Security tab says "Built by your CI (`acme/web`). Rebuild it there with a fresh base image:" with a link to
+**What a rebuild is, and why you need one.** An image you build yourself (`ghcr.io/acme/web`) has nobody upstream publishing a
+newer version of it, so there is no newer image for Caravana to offer and no **Update** button. Yet most of what the scanner
+finds in it is not your code. It comes from the image your Dockerfile starts from, the `FROM` line: the operating system's
+packages and the language runtime (.NET, Node, Go). Whoever publishes that base image patches it all the time, but your image
+holds the copy it took on the day it was built. It gets the fixes only when it is built again.
+
+So "rebuild in CI" means: run your build once more, so it starts from today's base image, then deploy the result. Nothing in
+your code has to change. Three things make it work:
+
+- **Pull the base image.** Build with `docker build --pull`, or `pull: true` in `docker/build-push-action`. Without it the
+  runner may reuse a base image it already has, and the rebuild fixes nothing.
+- **Do it on a timer.** A weekly `schedule:` in the workflow rebuilds without anyone having to remember.
+- **Deploy what you built**, by its digest, as the recipe below does.
+
+An example. The `web` app of `shop` shows 4 critical and 11 high findings, all in the operating system's packages. Its
+weekly rebuild runs, takes a fresh base, deploys, and the next scan shows none. The same project's `db` runs the official
+`postgres` image and still shows 2 critical, in a small helper program that ships inside that image. You can't rebuild
+someone else's image: those findings go when its publishers build it again, which is when Caravana finds a newer image and
+offers **Update**. Until then there is no button, and nothing for you to do but wait or choose another tag.
+
+When your CI builds and pushes the image (see [From CI](../deploy/ci.md)), Caravana can't see its base image move, which is why
+the rebuild is yours to schedule. The Security tab says "Built by your CI (`acme/web`). Rebuild it there with a fresh base image:" with a link to
 this section. Caravana knows a service is built by CI when its live deployment came from a CI run that named a repository and
 the image's name ends like the repository's (`ghcr.io/acme/web` for `acme/web`).
 
