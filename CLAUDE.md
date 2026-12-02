@@ -145,6 +145,7 @@ its history file and one line here.
 - Certificate refusals and Try again: history docs/history/certificate-refusals.md
 - A slow first start: history docs/history/slow-first-start.md
 - The documentation site: history docs/history/documentation-site.md
+- Manual-only updates and signed releases: history docs/history/manual-updates-signed-releases.md
 
 ## Current phase: 2.5 — Running real apps day to day (single node)
 

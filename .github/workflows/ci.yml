@@ -75,11 +75,19 @@ jobs:
       - name: changelog script tests
         run: bash tools/changelog-test.sh
 
-      # The release a v* tag would publish still builds (tools/release.sh, release.yml).
+      # The release a v* tag would publish still builds (tools/release.sh, release.yml), signed with a
+      # test key: openssl, as the installer and the updater run it, checks the signature with the key both
+      # of them carry.
       - name: release builds
         run: |
-          tools/release.sh build 0.0.0-ci "$RUNNER_TEMP/release"
-          (cd "$RUNNER_TEMP/release" && sha256sum -c SHA256SUMS)
+          rel="$RUNNER_TEMP/release"
+          tools/release.sh build 0.0.0-ci "$rel"
+          (cd "$rel" && sha256sum -c SHA256SUMS)
+          key="$(sed -n 's/^RELEASE_KEY=//p' "$rel/install.sh")"
+          tar -xzOf "$rel/caravana_0.0.0-ci_linux_amd64.tar.gz" caravana_0.0.0-ci_linux_amd64/caravana-update.sh |
+            grep -qxF "RELEASE_KEY=$key"
+          printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$key" >"$RUNNER_TEMP/key.pub"
+          openssl pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/key.pub" -rawin -in "$rel/SHA256SUMS" -sigfile "$rel/SHA256SUMS.sig"
 
       # The committed stylesheet must match its sources (the pinned Tailwind CLI, checksum-verified).
       - name: stylesheet is up to date

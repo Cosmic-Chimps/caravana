@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Caravana's updater (feature 030). The installer puts it at /usr/local/libexec/caravana-update;
 # caravana-update.timer runs it as root every minute. When the console has asked for an update it
-# checks the request, downloads that release's installer and tarball, checks both against the
-# release's SHA256SUMS, and runs the installer, which upgrades with its own rollback (012).
+# checks the request, downloads that release's installer and tarball, checks that the release's
+# SHA256SUMS is signed by Caravana's release key and that both files match it, and runs the installer,
+# which upgrades with its own rollback (012). On a server installed with --manual-updates it refuses
+# every request: only someone on the server runs the installer.
 #
 # The request is a file that Caravana wrote. Caravana is not root and may be compromised, so the
 # file is treated as hostile text:
@@ -28,11 +30,16 @@ OPT=/opt/caravana
 LOCK=/run/caravana-update.lock
 OVERRIDE=/etc/caravana/update.env # only the installer's own test writes it
 OVERRIDE_UID=0                    # who must own it
+INSTALL_ENV=/var/lib/caravana-host/install.env # the installer's options; only root can read or write it
+# The public half of the key that signs Caravana's releases (deploy/install/release-key.pub), as one
+# line; set by tools/release.sh.
+RELEASE_KEY=dev
 RELEASES=https://github.com/Cosmic-Chimps/caravana/releases/download
 
 version_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
 id_re='^[0-9a-f]{32}$'
 base_re='^(https?|file)://[A-Za-z0-9._:/-]+$'
+key_re='^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$' # an Ed25519 public key in base64
 
 # This run's facts. Only validated values are ever put in them.
 id="" version="" from="" started="" work=""
@@ -87,6 +94,22 @@ reason_of() {
   local line
   line="$(grep -a '^caravana install: ' "$1" 2>/dev/null | tail -n 1)" || true
   printf '%s' "${line#caravana install: }" | printable
+}
+
+# manual_updates: the installer ran with --manual-updates. Read from the installer's own file, which
+# only root can write: Caravana's env file says the same, but Caravana could change that one.
+manual_updates() {
+  [ "$(sed -n '/^CARAVANA_UPDATES=/{s/^CARAVANA_UPDATES=//p;q}' "$INSTALL_ENV" 2>/dev/null)" = manual ]
+}
+
+# signed DIR: DIR/SHA256SUMS.sig is the signature of DIR/SHA256SUMS by the release key this updater
+# carries (openssl, as the installer checks it).
+signed() {
+  local dir="$1"
+  [[ "$RELEASE_KEY" =~ $key_re ]] || return 1
+  printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$RELEASE_KEY" >"$dir/release-key.pub"
+  openssl pkeyutl -verify -pubin -inkey "$dir/release-key.pub" -rawin \
+    -in "$dir/SHA256SUMS" -sigfile "$dir/SHA256SUMS.sig" >/dev/null 2>&1
 }
 
 # release_base prints where the release files are downloaded from: GitHub, or the root-owned test
@@ -162,6 +185,14 @@ main() {
     return 0
   fi
   version="$version_in"
+  if manual_updates; then
+    refuse_run "Updates are manual on this server: the installer was run with --manual-updates. Run the installer of caravana $version on the server."
+    return 0
+  fi
+  if ! [[ "$RELEASE_KEY" =~ $key_re ]]; then
+    refuse_run "The updater carries no release key to check a release with. Run the installer of caravana $version on the server once."
+    return 0
+  fi
   if [ -z "$from" ]; then
     refuse_run "The updater can't tell which caravana runs here (/opt/caravana/current)."
     return 0
@@ -185,7 +216,7 @@ main() {
   arch="$(dpkg --print-architecture)"
   tarball="caravana_${version}_linux_${arch}.tar.gz"
   work="$(mktemp -d)"
-  for file in SHA256SUMS install.sh "$tarball"; do
+  for file in SHA256SUMS SHA256SUMS.sig install.sh "$tarball"; do
     if ! curl -fsSL --max-time 300 --proto '=https,http,file' --proto-redir "$proto_redir" \
       -o "$work/$file" "$base/v$version/$file"; then
       refuse_run "Couldn't download caravana $version's release files: it isn't a published release, or the server can't reach GitHub."
@@ -193,7 +224,12 @@ main() {
     fi
   done
 
-  # 9. Both files must be listed in SHA256SUMS and match it, and the installer must be this version's.
+  # 9. SHA256SUMS must be signed by the release key, both files must be listed in it and match it, and
+  # the installer must be this version's.
+  if ! signed "$work"; then
+    refuse_run "caravana $version's SHA256SUMS isn't signed by Caravana's release key; nothing was installed."
+    return 0
+  fi
   local sums="$work/SHA256SUMS" wanted="$work/wanted.sums" ok=1
   for file in install.sh "$tarball"; do
     awk -v want="$file" '{ n = $2; sub(/^\*/, "", n) } n == want { found = 1; print } END { exit !found }' "$sums" >>"$wanted" || ok=0

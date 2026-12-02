@@ -2,8 +2,9 @@
 # Tests the installer (deploy/install/install.sh) end to end on a throwaway Lima VM: a fresh
 # image of one supported system, nothing else. It installs, reruns, upgrades with an app answering throughout,
 # rolls back a release that doesn't come up, updates from the API through the root updater (a
-# crafted request runs nothing, a release is installed, a broken one is rolled back), refuses an
-# older one, and uninstalls with the app still answering. Feature 038's issuer is checked on the first
+# crafted request runs nothing, a release is installed, a broken one is rolled back), refuses a release
+# whose SHA256SUMS the release key didn't sign (the installer and the updater both), refuses every update
+# but the installer's under --manual-updates, refuses an older one, and uninstalls with the app still answering. Feature 038's issuer is checked on the first
 # server, also as a host from before it takes it. Feature 031's first-server steps are in it:
 # the private network (caravana0, the WireGuard mesh), Nomad's RPC on the mesh address with TLS, the
 # cluster's CA and gossip key in Nomad Variables with no key left on disk, the server registered with
@@ -1017,7 +1018,7 @@ release() { "$ROOT/tools/release.sh" build "$1" "$WORK/$1" >/dev/null; }
 # broken VERSION DONOR: a release that doesn't come up: its installer and its agent work (feature 031
 # runs the release's own binary as the agent before Caravana starts, so a binary that can't run at all
 # would stop the install before anything was replaced), but its Caravana is the binary of DONOR, which
-# answers its health check with DONOR's version, never VERSION's. Checksums made to match.
+# answers its health check with DONOR's version, never VERSION's. Checksums made to match, and signed.
 broken() {
   local v="$1" donor="$2" arch dir
   release "$v"
@@ -1031,6 +1032,14 @@ broken() {
     rm -rf "$dir"
   done
   (cd "$WORK/$v" && shasum -a 256 install.sh "caravana_${v}_linux_amd64.tar.gz" "caravana_${v}_linux_arm64.tar.gz" >SHA256SUMS)
+  "$ROOT/tools/release.sh" sign "$WORK/$v"
+}
+
+# unsigned VERSION DIR: a copy of VERSION's release in DIR whose SHA256SUMS the release key didn't sign:
+# one more line, and the signature of the original.
+unsigned() {
+  rm -rf "$2" && cp -R "$WORK/$1" "$2"
+  echo "0000000000000000000000000000000000000000000000000000000000000000  extra" >>"$2/SHA256SUMS"
 }
 
 # install VERSION [ARGS]: run that release's installer in the VM; prints its output.
@@ -1066,8 +1075,18 @@ RELEASE_URL="http://127.0.0.1:$SERVE_PORT/repos/x/releases/latest"
 serve_release() {
   local v="$1" dir="$WORK/served/download/v$1"
   mkdir -p "$dir"
-  cp "$WORK/$v/install.sh" "$WORK/$v/SHA256SUMS" "$WORK/$v/caravana_${v}_linux_amd64.tar.gz" \
+  cp "$WORK/$v/install.sh" "$WORK/$v/SHA256SUMS" "$WORK/$v/SHA256SUMS.sig" "$WORK/$v/caravana_${v}_linux_amd64.tar.gz" \
     "$WORK/$v/caravana_${v}_linux_arm64.tar.gz" "$dir/"
+}
+
+# crafted_request VERSION: write a request for VERSION as Caravana would, with no run behind it, and
+# print its ID.
+crafted_request() {
+  local id
+  id="$(printf '%032x' "$(( $(date +%s) * 1000 + RANDOM % 1000 ))")"
+  printf 'ID=%s\nVERSION=%s\n' "$id" "$1" >"$WORK/request"
+  vm sudo install -m 0600 -o caravana -g caravana "$WORK/request" /var/lib/caravana/update-request
+  printf '%s' "$id"
 }
 
 # serve_latest VERSION: make the fake "latest release" answer name VERSION.
@@ -1250,6 +1269,17 @@ check_console_update() {
   [ "$(vm sudo stat -c '%a' "/var/lib/caravana-update/logs/$id.log")" = 600 ] || die "the log should be 0600"
   api -fsS -o /dev/null "https://$DOMAIN/v1/tokens" || die "the API token didn't survive the update"
 
+  say "update: a release whose SHA256SUMS the release key didn't sign is refused, and nothing changes"
+  serve_release "$ubad"
+  unsigned "$ubad" "$WORK/unsigned-$ubad"
+  cp "$WORK/unsigned-$ubad/SHA256SUMS" "$WORK/served/download/v$ubad/SHA256SUMS"
+  id="$(crafted_request "$ubad")"
+  wait_status "$id" refused 120
+  grep -q "^REASON=caravana $ubad's SHA256SUMS isn't signed by Caravana's release key; nothing was installed\.$" <<<"$UPDATER_STATUS" ||
+    die "an unsigned release should be refused as not signed:\n$UPDATER_STATUS"
+  [ "$(vm readlink /opt/caravana/current)" = "$u2" ] || die "a refused release changed what runs"
+  vm sudo rm -f /var/lib/caravana/update-request
+
   say "update: a broken $ubad is rolled back to $u2, and the owner is told"
   serve_release "$ubad"
   serve_latest "$ubad"
@@ -1269,6 +1299,27 @@ check_console_update() {
   out="$(api -fsS "https://$DOMAIN/v1/attention")"
   grep -q '"kind":"caravana_update_failed"' <<<"$out" || die "GET /v1/attention should have a caravana_update_failed item:\n$out"
   vm sudo test ! -e /var/lib/caravana/update-request || die "the rolled back run's request is still there"
+
+  say "update: --manual-updates: the API and the updater refuse, and --console-updates undoes it"
+  out="$(install "$u2" --manual-updates)" || { echo "$out"; die "install $u2 --manual-updates"; }
+  vm sudo grep -qx CARAVANA_UPDATES=manual /var/lib/caravana-host/install.env || die "install.env should say CARAVANA_UPDATES=manual"
+  vm sudo grep -qx CARAVANA_UPDATES=manual /etc/caravana/caravana.env || die "caravana.env should say CARAVANA_UPDATES=manual"
+  wait_health "$u2" 60
+  grep -q '"manual":true' < <(api -fsS "https://$DOMAIN/v1/updates") || die "GET /v1/updates should say updates are manual"
+  post_run "$ubad"
+  { [ "$POST_CODE" = 409 ] && grep -q '"code":"update_unavailable"' <<<"$POST_BODY" && grep -q 'Updates are manual' <<<"$POST_BODY"; } ||
+    die "under --manual-updates a request should be 409 update_unavailable saying updates are manual, got $POST_CODE: $POST_BODY"
+  # Caravana could be made to write a request anyway: the updater refuses it on its own side.
+  id="$(crafted_request "$ubad")"
+  wait_status "$id" refused 120
+  grep -q '^REASON=Updates are manual on this server' <<<"$UPDATER_STATUS" ||
+    die "under --manual-updates the updater should refuse, saying updates are manual:\n$UPDATER_STATUS"
+  [ "$(vm readlink /opt/caravana/current)" = "$u2" ] || die "a refused request changed what runs"
+  vm sudo rm -f /var/lib/caravana/update-request
+  out="$(install "$u2" --console-updates)" || { echo "$out"; die "install $u2 --console-updates"; }
+  vm sudo grep -qx CARAVANA_UPDATES=console /var/lib/caravana-host/install.env || die "install.env should say CARAVANA_UPDATES=console"
+  wait_health "$u2" 60
+  grep -q '"manual":false' < <(api -fsS "https://$DOMAIN/v1/updates") || die "GET /v1/updates should say updates aren't manual any more"
 
   say "update: put the test wiring away"
   vm sudo rm -rf /etc/systemd/system/caravana.service.d /etc/caravana/update.env
@@ -1584,6 +1635,8 @@ PY
   refuses "--first with --join" "--first and --join" --first --join "$good_token" --url https://caravana.test
   refuses "--first options with --join" "are for the first server" --join "$good_token" --url https://caravana.test --email "$EMAIL"
   refuses "--leave with --uninstall" "not both" --leave --uninstall
+  refuses "--manual-updates on a joining server" "are for the first server, which runs the console and the updater" --join "$good_token" --url https://caravana.test --manual-updates
+  refuses "both update options" "say opposite things" --email "$EMAIL" --manual-updates --console-updates
   refuses "a stray join token" "looks like a join token" "$good_token"
   say "the installer refuses a system it isn't tested on, naming the supported ones, and changes nothing"
   # /etc/os-release says Rocky 9 for one call (the real file is kept in /tmp and put back; cp writes
@@ -1675,6 +1728,17 @@ PY
   say "unused images, the agent's inventory and a clean-up (feature 045)"
   check_space_host
 
+  say "a release whose SHA256SUMS the release key didn't sign is refused, and nothing changes"
+  unsigned "$v2" "$WORK/unsigned-$v2"
+  set +e
+  out="$(vm sudo bash "$WORK/$v2/install.sh" --from "$WORK/unsigned-$v2" 2>&1)"
+  local code=$?
+  set -e
+  [ "$code" = 1 ] || die "an unsigned release should exit 1, got $code:\n$out"
+  grep -q "SHA256SUMS isn't signed by Caravana's release key" <<<"$out" || die "the installer should say the release isn't signed:\n$out"
+  grep -q "\"version\":\"$v1\"" < <(vm_curl "https://$DOMAIN/v1/health") || die "$v1 should still answer after the refusal"
+  vm test ! -e "/opt/caravana/$v2" || die "an unsigned release was unpacked"
+
   say "upgrade to $v2 with whoami answering throughout"
   local flag="$WORK/watching" fails
   touch "$flag"
@@ -1693,7 +1757,7 @@ PY
   say "a broken $bad is rolled back to $v2"
   set +e
   out="$(install "$bad" 2>&1)"
-  local code=$?
+  code=$?
   set -e
   [ "$code" = 1 ] || die "a failed upgrade should exit 1, got $code:\n$out"
   grep -q "$v2 runs again" <<<"$out" || die "the failed upgrade should say $v2 runs again:\n$out"

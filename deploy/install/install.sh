@@ -35,6 +35,9 @@
 #                          read from CARAVANA_RESTORE_SECRET_KEY and CARAVANA_RECOVERY_KEY, or from the files
 #                          CARAVANA_RESTORE_SECRET_KEY_FILE and CARAVANA_RECOVERY_KEY_FILE name: never an option.
 #   --from DIR             use this release's files from DIR instead of downloading them
+#   --manual-updates       updates only by running the installer on this server: the console, the API
+#                          and the automatic updates can't start one (first server)
+#   --console-updates      undo --manual-updates: the console may start updates again (the default)
 #   --leave                take a joined server out of the cluster (remove it in the console too)
 #   --uninstall [--purge]  remove Caravana from the first server, keep Nomad, Traefik and every app
 #                          (--purge: its data too)
@@ -43,11 +46,15 @@
 #
 # It also installs a small root updater (a systemd timer), so the console's Updates page can ask
 # for an update: deploy/install/caravana-update.sh, which runs this installer from the release it
-# downloads and checks. Every server runs the agent (caravana-node, a copy of the release's binary):
-# it keeps the private network, Nomad's role and Nomad's certificate in line with the console.
+# downloads and checks (it refuses every request under --manual-updates). Every server runs the agent
+# (caravana-node, a copy of the release's binary): it keeps the private network, Nomad's role and
+# Nomad's certificate in line with the console.
 set -euo pipefail
 
 CARAVANA_VERSION=dev # set by tools/release.sh
+# The public half of the key that signs Caravana's releases (deploy/install/release-key.pub), as one
+# line; set by tools/release.sh. A release's SHA256SUMS must carry its signature, SHA256SUMS.sig.
+RELEASE_KEY=dev
 RELEASES=https://github.com/Cosmic-Chimps/caravana/releases/download
 # The same pins as the lab (deploy/dev/setup.sh); a test keeps them equal.
 NOMAD_VERSION=2.0.7
@@ -131,7 +138,7 @@ newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail 
 # ---- options -------------------------------------------------------------------------------
 
 email="" domain="" acme="" acme_email="" from="" uninstall=0 purge=0
-first_flag=0 join_token="" url="" address="" insecure="" leave=0
+first_flag=0 join_token="" url="" address="" insecure="" leave=0 updates=""
 restore="" restore_endpoint="" restore_region="" restore_bucket="" restore_prefix="" restore_key_id=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -160,8 +167,13 @@ while [ $# -gt 0 ]; do
   --leave) leave=1 && shift ;;
   --uninstall) uninstall=1 && shift ;;
   --purge) purge=1 && shift ;;
+  --manual-updates | --console-updates)
+    want="${1#--}" && want="${want%-updates}"
+    [ -z "$updates" ] || [ "$updates" = "$want" ] || refuse "--manual-updates and --console-updates say opposite things: give one"
+    updates="$want" && shift
+    ;;
   -h | --help)
-    sed -n '2,42p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//' || true
+    sed -n '2,/^# Exit codes/p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//' || true
     exit 0
     ;;
   # A join token must never come back in a message: a stray one is named by its shape.
@@ -212,6 +224,7 @@ fi
 if [ "$role" = join ]; then
   { [ -z "$email" ] && [ -z "$domain" ] && [ -z "$acme" ] && [ -z "$acme_email" ]; } ||
     refuse "--email, --domain, --acme and --acme-email are for the first server; this one joins"
+  [ -z "$updates" ] || refuse "--manual-updates and --console-updates are for the first server, which runs the console and the updater; this one joins"
 else
   { [ -z "$url" ] && [ -z "$insecure" ]; } || refuse "--url and --insecure are for --join: the first server has no console to call"
 fi
@@ -224,12 +237,16 @@ if [ -f "$STATE/install.env" ]; then
   acme="${acme:-$(env_value "$STATE/install.env" CARAVANA_ACME)}"
   acme_email="${acme_email:-$(env_value "$STATE/install.env" CARAVANA_ACME_EMAIL)}"
   address="${address:-$(env_value "$STATE/install.env" CARAVANA_ADDRESS)}"
+  updates="${updates:-$(env_value "$STATE/install.env" CARAVANA_UPDATES)}"
   if [ "$role" = join ]; then
     url="${url:-$(env_value "$STATE/install.env" CARAVANA_URL)}"
     insecure="${insecure:-$(env_value "$STATE/install.env" CARAVANA_INSECURE)}"
   fi
 fi
 acme="${acme:-production}"
+# manual: only this installer updates Caravana. The updater reads it from install.env, which only root can
+# write, so Caravana can't turn it off.
+[ "$updates" = manual ] || updates=console
 acme_email="${acme_email:-$email}"
 insecure="${insecure:-0}"
 url="${url%/}"
@@ -517,19 +534,36 @@ preflight_join() {
 
 # ---- the release -----------------------------------------------------------------------------
 
-# fetch_release: put this version's files in $OPT/<version>, after checking their checksums.
+# signed DIR: DIR/SHA256SUMS.sig is the signature of DIR/SHA256SUMS by the release key this installer
+# carries. openssl checks it: Ed25519 needs OpenSSL 3, which every supported system has.
+signed() {
+  local dir="$1"
+  printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$RELEASE_KEY" >"$dir/release-key.pub"
+  openssl pkeyutl -verify -pubin -inkey "$dir/release-key.pub" -rawin \
+    -in "$dir/SHA256SUMS" -sigfile "$dir/SHA256SUMS.sig" >/dev/null 2>&1
+}
+
+# fetch_release: put this version's files in $OPT/<version>, after checking that SHA256SUMS is signed
+# by Caravana's release key and that the tarball matches it.
 fetch_release() {
   local name="caravana_${CARAVANA_VERSION}_linux_${arch}" dir="$OPT/$CARAVANA_VERSION" tmp
   [ -x "$dir/caravana" ] && return 0
+  [[ "$RELEASE_KEY" =~ ^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$ ]] ||
+    fail "this installer carries no release key, so it can't check what it installs: use the install.sh a release publishes"
+  command -v openssl >/dev/null || { apt-get update -qq && apt-get install -y -qq openssl >/dev/null; }
   tmp="$(mktemp -d)"
   if [ -n "$from" ]; then
-    cp "$from/SHA256SUMS" "$from/$name.tar.gz" "$tmp/" || fail "$from has no SHA256SUMS or $name.tar.gz"
+    cp "$from/SHA256SUMS" "$from/SHA256SUMS.sig" "$from/$name.tar.gz" "$tmp/" ||
+      fail "$from has no SHA256SUMS, SHA256SUMS.sig or $name.tar.gz"
   else
     if ! curl -fsSL -o "$tmp/SHA256SUMS" "$RELEASES/v$CARAVANA_VERSION/SHA256SUMS" ||
+      ! curl -fsSL -o "$tmp/SHA256SUMS.sig" "$RELEASES/v$CARAVANA_VERSION/SHA256SUMS.sig" ||
       ! curl -fsSL -o "$tmp/$name.tar.gz" "$RELEASES/v$CARAVANA_VERSION/$name.tar.gz"; then
       fail "can't download Caravana $CARAVANA_VERSION from $RELEASES"
     fi
   fi
+  signed "$tmp" ||
+    fail "Caravana $CARAVANA_VERSION's SHA256SUMS isn't signed by Caravana's release key (SHA256SUMS.sig); nothing was installed"
   (cd "$tmp" && grep " $name.tar.gz\$" SHA256SUMS | sha256sum -c --quiet -) ||
     fail "$name.tar.gz doesn't match its checksum; nothing was installed"
   tar -xzf "$tmp/$name.tar.gz" -C "$tmp"
@@ -994,6 +1028,7 @@ CARAVANA_ACME=$(envq "$acme")
 CARAVANA_ACME_EMAIL=$(envq "$acme_email")
 CARAVANA_EDGE_ADDRESS=127.0.0.1:443
 CARAVANA_DOCKER_ROOT=$(envq "$docker_root")
+CARAVANA_UPDATES=$(envq "$updates")
 NOMAD_ADDR=http://127.0.0.1:4646
 NOMAD_TOKEN=$(envq "$token")
 EOF
@@ -1149,6 +1184,7 @@ CARAVANA_ACME=$(envq "$acme")
 CARAVANA_ACME_EMAIL=$(envq "$acme_email")
 CARAVANA_ROLE=first
 CARAVANA_ADDRESS=$(envq "$address")
+CARAVANA_UPDATES=$(envq "$updates")
 EOF
   fi
 }

@@ -67,17 +67,24 @@ file while it runs). Steps, in order; the first that applies ends the run:
 5. `status` already has this `ID` with a final `STATE`: exit 0 (Caravana hasn't removed the request yet).
 6. From here every refusal writes `STATE=refused` with the reason, and exit 0:
    - `VERSION` doesn't match the pattern: "The request's version isn't a release version."
+   - `/var/lib/caravana-host/install.env` (the installer's options, root's) says `CARAVANA_UPDATES=manual`
+     (the installer ran with `--manual-updates`): "Updates are manual on this server: the installer was
+     run with --manual-updates. Run the installer of caravana <version> on the server." (task 48w3)
+   - its own `RELEASE_KEY` (set by `tools/release.sh`) isn't an Ed25519 public key: "The updater carries no
+     release key to check a release with. Run the installer of caravana <version> on the server once."
    - not newer than `readlink /opt/caravana/current` (`sort -V`, the installer's `newer`):
      "caravana <current> runs here, and <version> isn't newer."
 7. Write `STATE=running` (with `FROM`, `STARTED`).
-8. Download into a new `mktemp -d` (0700): `<base>/v<version>/SHA256SUMS`, then `install.sh`, then
+8. Download into a new `mktemp -d` (0700): `<base>/v<version>/SHA256SUMS`, then `SHA256SUMS.sig`, then `install.sh`, then
    `caravana_<version>_linux_<arch>.tar.gz` (`dpkg --print-architecture`), with `curl -fsSL --max-time
    300 --proto =https,http,file`. `<base>` is `https://github.com/Cosmic-Chimps/caravana/releases/download`,
    or `CARAVANA_UPDATE_RELEASES` from `/etc/caravana/update.env` when that file is owned by root and not
    group- or world-writable (read with `sed`, never sourced; must match `^(https?|file)://[A-Za-z0-9._:/-]+$`).
    A failed download: refused, "Couldn't download caravana <version>'s release files: it isn't a
    published release, or the server can't reach GitHub."
-9. Both `install.sh` and the tarball must have a line in `SHA256SUMS` and match it (`sha256sum -c`), and
+9. `SHA256SUMS.sig` must be the signature of `SHA256SUMS` by `RELEASE_KEY` (`openssl pkeyutl -verify -rawin`);
+   else refused, "caravana <version>'s SHA256SUMS isn't signed by Caravana's release key; nothing was
+   installed." (task 48w3) Both `install.sh` and the tarball must have a line in `SHA256SUMS` and match it (`sha256sum -c`), and
    `install.sh` must have the line `CARAVANA_VERSION=<version>`; else refused, "caravana <version>'s
    release files don't match their checksums; nothing was installed."
 10. Run `bash <dir>/install.sh --from <dir> </dev/null >logs/<ID>.log 2>&1`. Then, by exit code:

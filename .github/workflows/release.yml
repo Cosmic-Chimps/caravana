@@ -3,8 +3,14 @@ name: release
 # "Release v0.6.0" from a pushed tag (the tag's name).
 run-name: Release ${{ inputs.version || github.ref_name }}
 
-# Publishes a release: the installer, one tarball per architecture and their checksums, built by
-# tools/release.sh. deploy/install/README.md says how users install it.
+# Publishes a release: the installer, one tarball per architecture, their checksums and the release
+# key's signature of those (SHA256SUMS.sig), built by tools/release.sh, with a GitHub build provenance
+# attestation of every file. deploy/install/README.md says how users install it and check it.
+#
+# The release key's private half is the repository secret CARAVANA_RELEASE_KEY (a PEM file, made by
+# `go run ./tools/releasekey keygen FILE`); its public half is deploy/install/release-key.pub, which the
+# installer and the updater carry. A run without the secret, or with one that isn't that key's, stops
+# before anything is committed or tagged.
 #
 # Start it from GitHub (Actions › release › Run workflow) or with
 #
@@ -33,6 +39,8 @@ on:
 
 permissions:
   contents: write # commit the changelog, push the tag, create the release
+  id-token: write # sign the attestations
+  attestations: write
 
 # Two releases never run at once: both would commit to main.
 concurrency:
@@ -101,6 +109,23 @@ jobs:
           echo "VERSION=$version" >>"$GITHUB_ENV"
           echo "TAG=v$version" >>"$GITHUB_ENV"
 
+      # The release key, checked against deploy/install/release-key.pub before anything is committed or
+      # tagged. It stays in the runner's temporary directory, which is gone when the job ends.
+      - name: release key
+        env:
+          RELEASE_KEY: ${{ secrets.CARAVANA_RELEASE_KEY }}
+        run: |
+          if [ -z "$RELEASE_KEY" ]; then
+            echo "::error::The repository secret CARAVANA_RELEASE_KEY is missing: it signs the release (tools/release.sh says how)."
+            exit 1
+          fi
+          (umask 077 && printf '%s\n' "$RELEASE_KEY" >"$RUNNER_TEMP/release.key")
+          if [ "$(go run ./tools/releasekey public "$RUNNER_TEMP/release.key")" != "$(sed -n 2p deploy/install/release-key.pub)" ]; then
+            echo "::error::The secret CARAVANA_RELEASE_KEY isn't the private half of deploy/install/release-key.pub."
+            exit 1
+          fi
+          echo "CARAVANA_RELEASE_KEY_FILE=$RUNNER_TEMP/release.key" >>"$GITHUB_ENV"
+
       # A dispatched run refuses a version that is already tagged: a release is never replaced.
       - name: refuse an existing tag
         if: github.event_name == 'workflow_dispatch'
@@ -142,7 +167,22 @@ jobs:
           git push --atomic origin HEAD:main "refs/tags/$TAG"
 
       - name: build
-        run: tools/release.sh build "$VERSION" dist
+        run: |
+          tools/release.sh build "$VERSION" dist
+          rm -f "$CARAVANA_RELEASE_KEY_FILE"
+
+      # What the installer and the updater will check, checked here first: the signature, with the
+      # committed public key, and the checksums.
+      - name: verify
+        run: |
+          openssl pkeyutl -verify -pubin -inkey deploy/install/release-key.pub -rawin -in dist/SHA256SUMS -sigfile dist/SHA256SUMS.sig
+          (cd dist && sha256sum -c SHA256SUMS)
+
+      # Provenance for every file: gh attestation verify FILE -R Cosmic-Chimps/caravana says this
+      # workflow built it from this repository.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
 
       - name: publish
         env:

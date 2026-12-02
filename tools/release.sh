@@ -3,6 +3,7 @@
 # sections, changelog.d/ the notes of the next release, one file per change.
 #
 #   tools/release.sh build VERSION OUT_DIR   the files the installer downloads (below)
+#   tools/release.sh sign DIR                sign DIR/SHA256SUMS again (a test that changed a release's files)
 #   tools/release.sh notes VERSION           print VERSION's section of CHANGELOG.md, without its heading
 #   tools/release.sh unreleased              print what the next release would say, gathered from
 #                                            changelog.d/ (may print nothing)
@@ -14,6 +15,7 @@
 #
 #   CHANGELOG       path of the changelog (default: CHANGELOG.md at the repository root)
 #   CHANGELOG_DIR   the notes directory (default: changelog.d at the repository root)
+#   CARAVANA_RELEASE_KEY_FILE  the private key that signs a build (build, sign); see "Signing" below
 #
 # Notes are not written in CHANGELOG.md. Each change adds one file in changelog.d/ (its README.md says
 # how; the README is never gathered), so two branches never edit the same lines, and a branch merged or
@@ -48,6 +50,17 @@
 #   caravana_<VERSION>_darwin_arm64.tar.gz  `caravana mcp` (docs/mcp.md) or the remote commands (docs/cli.md)
 #   install.sh                              the installer, with CARAVANA_VERSION set
 #   SHA256SUMS                              sha256sum lines for the five files above
+#   SHA256SUMS.sig                          the release key's Ed25519 signature of SHA256SUMS
+#
+# Signing: the installer and the updater carry the public half of the key that signed their build
+# (RELEASE_KEY, set here) and install nothing whose SHA256SUMS that key didn't sign. A release is
+# signed with Caravana's release key: the release workflow gives its private half (the repository
+# secret CARAVANA_RELEASE_KEY) as CARAVANA_RELEASE_KEY_FILE, and deploy/install/release-key.pub is its
+# public half. Any other build is signed with a test key of this computer's, made on first use in
+# ${XDG_CACHE_HOME:-~/.cache}/caravana/release-test.key, unless CARAVANA_RELEASE_KEY_FILE names
+# another: a host installed from such a build only takes builds signed with the same key, so its
+# updater refuses a real release (run that release's installer on it once). tools/releasekey makes keys
+# and signs.
 #
 # The release workflow publishes these on a v* tag; deploy/vm/host.sh and
 # deploy/dev/install-test.sh build dev releases (0.0.0-dev.<time>) the same way.
@@ -63,13 +76,16 @@ fragdir="${CHANGELOG_DIR:-$root/changelog.d}"
 
 kinds="Added Changed Fixed Security Upgrade"
 
+# The public half of Caravana's release key, the line between the PEM's BEGIN and END.
+release_pub="$(sed -n '2p' "$root/deploy/install/release-key.pub")"
+
 # The files every tarball carries next to the binary.
 host_files=(nomad.service caravana-mesh.service caravana-node.service caravana-node.timer
   traefik.nomad.hcl caravana-policy.hcl traefik-policy.hcl caravana.service
   caravana-update.sh caravana-update.service caravana-update.timer)
 
 usage() {
-  echo "usage: tools/release.sh build VERSION OUT_DIR | notes VERSION | unreleased | prepare VERSION | commit VERSION | check" >&2
+  echo "usage: tools/release.sh build VERSION OUT_DIR | sign DIR | notes VERSION | unreleased | prepare VERSION | commit VERSION | check" >&2
   exit 2
 }
 
@@ -87,13 +103,56 @@ sha256() {
   fi
 }
 
+# signing_key: the path of the private key that signs this build: CARAVANA_RELEASE_KEY_FILE, else
+# this computer's test key, made on first use. Says so when it isn't Caravana's release key.
+signing_key() {
+  local key="${CARAVANA_RELEASE_KEY_FILE:-}" dir
+  if [ -z "$key" ]; then
+    dir="${XDG_CACHE_HOME:-$HOME/.cache}/caravana"
+    key="$dir/release-test.key"
+    if [ ! -f "$key" ]; then
+      mkdir -p "$dir" && chmod 700 "$dir"
+      (cd "$root" && go run ./tools/releasekey keygen "$key") >/dev/null
+    fi
+  fi
+  [ -f "$key" ] || { echo "release: the signing key $key doesn't exist" >&2; exit 1; }
+  printf '%s' "$key"
+}
+
+# releasekey ARGS...: tools/releasekey, built once per run into $tmp.
+releasekey() {
+  [ -x "$tmp/releasekey" ] || (cd "$root" && go build -o "$tmp/releasekey" ./tools/releasekey)
+  "$tmp/releasekey" "$@"
+}
+
+# with_key SRC DEST PUB: copy the script SRC to DEST (0755) with RELEASE_KEY set to PUB.
+with_key() {
+  sed "s|^RELEASE_KEY=.*|RELEASE_KEY=$3|" "$1" >"$2"
+  chmod 0755 "$2"
+  grep -qxF "RELEASE_KEY=$3" "$2" || { echo "release: $1 has no RELEASE_KEY= line to set" >&2; exit 1; }
+}
+
+# sign DIR: write DIR/SHA256SUMS.sig with the signing key.
+sign() {
+  local dir="$1" key tmp
+  [ -f "$dir/SHA256SUMS" ] || { echo "release: $dir has no SHA256SUMS" >&2; exit 1; }
+  key="$(signing_key)"
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' RETURN
+  releasekey sign "$key" "$dir/SHA256SUMS"
+}
+
 build() {
-  local version="$1" out="$2" arch tmp
+  local version="$1" out="$2" arch tmp key pub
   check_version "$version"
   mkdir -p "$out"
   out="$(cd "$out" && pwd)"
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' RETURN
+  key="$(signing_key)"
+  pub="$(releasekey public "$key")"
+  [ "$pub" = "$release_pub" ] ||
+    echo "release: signed with a key that isn't Caravana's release key ($key): for tests" >&2
 
   for arch in amd64 arm64; do
     local name="caravana_${version}_linux_${arch}" dir="$tmp/caravana_${version}_linux_${arch}"
@@ -101,6 +160,7 @@ build() {
     (cd "$root" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
       go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$dir/caravana" ./cmd/caravana)
     for f in "${host_files[@]}"; do cp "$root/deploy/install/$f" "$dir/"; done
+    with_key "$root/deploy/install/caravana-update.sh" "$dir/caravana-update.sh" "$pub"
     # Owned by root in the tarball: GNU tar (CI, Linux) says so with --owner, macOS's bsdtar
     # with --uid, and without the Mac's extended attributes, which GNU tar warns about.
     if grep -q GNU < <(tar --version 2>/dev/null); then
@@ -125,10 +185,11 @@ build() {
     fi
   done
 
-  sed "s|^CARAVANA_VERSION=.*|CARAVANA_VERSION=$version|" "$root/deploy/install/install.sh" >"$out/install.sh"
-  chmod 0755 "$out/install.sh"
+  sed "s|^CARAVANA_VERSION=.*|CARAVANA_VERSION=$version|" "$root/deploy/install/install.sh" >"$tmp/install.sh"
+  with_key "$tmp/install.sh" "$out/install.sh" "$pub"
   (cd "$out" && sha256 install.sh "caravana_${version}_linux_amd64.tar.gz" "caravana_${version}_linux_arm64.tar.gz" \
     "caravana_${version}_darwin_amd64.tar.gz" "caravana_${version}_darwin_arm64.tar.gz" >SHA256SUMS)
+  releasekey sign "$key" "$out/SHA256SUMS"
   echo "release $version in $out"
 }
 
@@ -303,6 +364,10 @@ case "${1:-}" in
 build)
   [ $# -eq 3 ] || usage
   build "$2" "$3"
+  ;;
+sign)
+  [ $# -eq 2 ] || usage
+  sign "$2"
   ;;
 notes)
   [ $# -eq 2 ] || usage

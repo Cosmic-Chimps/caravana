@@ -168,9 +168,10 @@ for it every minute and starts the updater, which:
 
 1. ignores anything that isn't a plain, small file with a valid request ID and a version it can
    read as `X.Y.Z`, and refuses a version that isn't newer than the one running;
-2. downloads that release's `SHA256SUMS`, `install.sh` and tarball from the release's address
-   on GitHub, and refuses to go on unless the installer and the tarball match `SHA256SUMS` and the
-   installer is for that version;
+2. downloads that release's `SHA256SUMS`, its signature `SHA256SUMS.sig`, `install.sh` and tarball from
+   the release's address on GitHub, and refuses to go on unless `SHA256SUMS` is signed by Caravana's
+   release key (see Releases), the installer and the tarball match it, and the installer is for that
+   version;
 3. runs that installer, which does the upgrade above, with its rollback.
 
 The console is down for about a minute while the new version starts, and comes back on it. The
@@ -194,6 +195,13 @@ hand once (below), and later updates can start from the console.
 
 **By hand.** Rerun the installer of the newer release over SSH, as under Upgrade. The Updates page
 shows the exact command.
+
+**Only by hand.** Install with `--manual-updates` (or add it to a later run) and nothing but the
+installer run on the server updates Caravana: the console shows the command instead of the **Update**
+button, the API answers `409 update_unavailable`, the automatic patch updates don't run, and the updater
+refuses any request it finds. The setting is kept in the installer's own file,
+`/var/lib/caravana-host/install.env`, which only root can change, so nobody can turn it off from the
+console. `--console-updates` turns it off again.
 
 The updater reads one optional file, `/etc/caravana/update.env`, only when root owns it and nobody
 else can write it. Its `CARAVANA_UPDATE_RELEASES=<address>` line replaces GitHub's download address.
@@ -231,8 +239,41 @@ sudo apt-get purge docker.io
 - `install.sh`, with its version set
 - one tarball per architecture, with the binary and the host files from this folder (the updater and
   its two systemd units, and the units of Nomad, the private network and the server agent, are among them)
-- `SHA256SUMS`
+- `SHA256SUMS`, and `SHA256SUMS.sig`, the release key's signature of it
 
-The installer checks the tarball against `SHA256SUMS` before using it. Pushing a `v<version>` tag
-publishes a release (`.github/workflows/release.yml`). The command above downloads from GitHub,
-so it works for others only once the repository is public.
+Each release is signed with Caravana's release key, an Ed25519 key whose public half is
+`release-key.pub` in this folder:
+
+```text
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAGj/24R5/f7aB/5Y7FLj1cJdHruEwEQvVI/KmXf/6tx8=
+-----END PUBLIC KEY-----
+```
+
+The installer and the updater carry that key. They check that `SHA256SUMS.sig` is its signature of
+`SHA256SUMS`, and that the tarball (and, for the updater, the installer) matches `SHA256SUMS`, before
+they install anything; a release that fails either is refused with the reason. They check with `openssl`
+(OpenSSL 3, which every supported system has; the installer adds the package if it is missing).
+
+To check a release by hand before running its installer, with that key saved as `release-key.pub`:
+
+```bash
+v=X.Y.Z
+for f in install.sh SHA256SUMS SHA256SUMS.sig; do
+  curl -fsSLO "https://github.com/Cosmic-Chimps/caravana/releases/download/v$v/$f"
+done
+openssl pkeyutl -verify -pubin -inkey release-key.pub -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+sha256sum --check --ignore-missing SHA256SUMS
+sudo bash install.sh --email you@example.com   # the checked installer
+```
+
+`openssl` prints `Signature Verified Successfully`, and `sha256sum` `install.sh: OK`. Every file of a
+release also has a GitHub build provenance attestation, which says the release workflow of this
+repository built it: `gh attestation verify install.sh -R Cosmic-Chimps/caravana`.
+
+Pushing a `v<version>` tag publishes a release (`.github/workflows/release.yml`), signed with the
+repository secret `CARAVANA_RELEASE_KEY`. A build made anywhere else (`deploy/vm/host.sh`,
+`deploy/dev/install-test.sh`) is signed with a test key of that computer's: a host installed from one
+takes only builds signed with the same key, so to move it to a release, run the release's installer
+on it once. The command above downloads from GitHub, so it works for others only once the repository
+is public.
