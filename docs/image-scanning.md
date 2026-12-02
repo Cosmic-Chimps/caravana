@@ -67,9 +67,9 @@ through the scan job's own Nomad Variable, which is deleted with the job; no pag
   and admins, is at the end, with **Check now** for people who can deploy. Under a service's image, a newer image that fixes
   its findings is offered with **Update**, and below the services the **Image updates** section holds the app's automatic
   updates: see [Keeping images current](#keeping-images-current). Without the scanner the tab is not there, and its address
-  answers "Not found". The tab carries the same mark and count as the tag below (■ for critical, ◆ for high), which count only
-  what the needs-you list raises (below): medium, low, and findings in a service with no offered update that aren't known exploited add nothing to
-  it, and neither do findings in [Caravana's own images](#caravanas-own-images). On the **Deployments** tab, each history entry says "1 critical · 9 high" for its
+  answers "Not found". The tab carries the same count as the tag below, with its mark (■ for critical, ◆ for high) only when there is
+  something to act on. Medium and low findings add nothing to it, and neither do findings in
+  [Caravana's own images](#caravanas-own-images). On the **Deployments** tab, each history entry says "1 critical · 9 high" for its
   images, and that line is a link to the Security tab.
 - **Operator › Security** lists every image the installation runs, with who runs it (each app is a link to its Security tab), the apps a
   **Newer image** is offered to, its counts and its last scan, and the recent scan runs. **Check for newer images** (admin) is beside
@@ -86,9 +86,13 @@ through the scan job's own Nomad Variable, which is deleted with the job; no pag
   Security. The row is on the Apps home, the Operator Overview and the side panel of a project's page. It goes when a deploy brings an image without the findings, and also, with a "resolved" message, when the update stops being offered while the finding is still there (the tag points back, or a rescan changes the verdict). Findings in [Caravana's own images](#caravanas-own-images) aren't in this row's counts;
   admins get them as a last line of the row.
 - **A tag under an app's status** in the apps table of the Apps home, the project's page and the Operator
-  Overview: "■ 9 critical" or "◆ 4 high", the number of packages the needs-you list raises for the app, at its worst level.
-  An app with none has no tag, even when its findings are listed on the Security tab. The tag links to the Security tab, except on the project's page, where the whole
-  row is a link.
+  Overview. It counts the packages with a fixable finding in the app's live images, at the worst level: "191 critical", or
+  "12 high" when none is critical. When a scanned update exists it adds what the update fixes: "191 critical · update fixes
+  120". The mark (■ critical, ◆ high) is drawn only when there is something to act on, an update or a known exploited
+  finding; without either the tag is a plain count, and nothing is raised for it. The count stops at the notify level set on
+  **Operator › Security**: with the default, critical, an app whose fixable findings are all high has no tag; with critical
+  and high, it reads "12 high". The tag links to the Security tab, except on the project's page, where the whole row is a
+  link.
 - **The Apps page's top sentence** counts outages, not findings: an app whose only items are findings counts as
   healthy. A last sentence says how many apps have updates that fix them, judging each app by its worst level: "Updates fix
   critical vulnerabilities in 3 apps.", or, when the apps differ, "Updates fix vulnerabilities in 6 apps: critical in 5, high in

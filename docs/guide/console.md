@@ -47,7 +47,7 @@ The entries, in order:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/apps-home-dark.png">
-  <img alt="The Apps page: a headline that ends with the apps whose findings an update fixes and the app with a known exploited vulnerability, a needs-you list with one failed schedule run and one closed row for image findings, and the apps grouped by project and environment, two of them with a 2 critical tag and a 1 high tag under their status." src="../images/apps-home-light.png" width="760">
+  <img alt="The Apps page: a headline that ends with the apps whose findings an update fixes and the app with a known exploited vulnerability, a needs-you list with one failed schedule run and one closed row for image findings, and the apps grouped by project and environment, three of them with a tag under their status: 2 critical with what its update fixes, a plain 1 critical with no mark, and 3 high." src="../images/apps-home-light.png" width="760">
 </picture>
 
 The first thing on the page is the sentence that sums everything up, followed by the needs-you
@@ -64,8 +64,8 @@ whose only items are image findings counts as healthy. If you installed the [ima
 scanner](../image-scanning.md), a last sentence says in how many apps an update fixes vulnerabilities, for
 example "Updates fix vulnerabilities in 2 apps: critical in 1, high in 1.", and in how many a known exploited vulnerability has no
 update. Those findings are not a row each in the list: they are one closed row at its end, and an app that has some shows a
-small tag such as "■ 2 critical" under its status in the table. Only what you can act on is raised: an update, or a known
-exploited finding. [Monitoring](operate/monitoring.md#image-findings) and [Image
+small tag such as "■ 2 critical · update fixes 2" under its status in the table. The tag counts every fixable finding;
+its mark, and the row in the list, are only for what you can act on: an update, or a known exploited finding. [Monitoring](operate/monitoring.md#image-findings) and [Image
 scanning](../image-scanning.md#what-you-see) say more.
 
 Below it, **Deploying now** shows rollouts in progress. Then come the apps, grouped by project and
@@ -88,7 +88,7 @@ Click an app to open it. Its header shows its name, status, addresses and a summ
 | **Logs** | The Logs page, filtered to this app. |
 | **Requests** | The Requests page, filtered to this app. |
 | **Backups** | Backups and restores of the app's databases and volumes. [Backups and restore](operate/backups.md) |
-| **Security** | The known vulnerabilities of the images the live version runs, for each service, with **Scan now** for owners and admins, **Check now**, and **Update** when a newer image fixes them. The tab is there only while the [image scanner](../image-scanning.md) is installed, and it carries the same mark and count as the tag under the app's status: ■ with the number of packages the needs-you list raises at the worst level, or ◆ for high. [Image scanning](../image-scanning.md#what-you-see), [Keep images current](operate/image-updates.md) |
+| **Security** | The known vulnerabilities of the images the live version runs, for each service, with **Scan now** for owners and admins, **Check now**, and **Update** when a newer image fixes them. The tab is there only while the [image scanner](../image-scanning.md) is installed, and it carries the same count as the tag under the app's status, the packages with a fixable finding at the worst level, with ■ (critical) or ◆ (high) only when there is something to act on: an update, or a known exploited finding. [Image scanning](../image-scanning.md#what-you-see), [Keep images current](operate/image-updates.md) |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/app-running-dark.png">
@@ -142,7 +142,7 @@ The Operator sidebar has two groups:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/ops-overview-dark.png">
-  <img alt="The Operator Overview page: a headline, the needs-you list with its closed row for image findings, three servers with their memory, CPU and disk, and the apps table with a 2 critical tag under the status of one app." src="../images/ops-overview-light.png" width="760">
+  <img alt="The Operator Overview page: a headline, the needs-you list with its closed row for image findings, three servers with their memory, CPU and disk, and the apps table with a findings tag under the status of some apps." src="../images/ops-overview-light.png" width="760">
 </picture>
 
 ## It updates by itself

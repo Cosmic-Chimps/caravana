@@ -34,13 +34,13 @@ once there is more than one environment, a **Project and environment** select ch
 
 What needs you is only about the apps of the environment you have open. If you installed the [image
 scanner](../../image-scanning.md), its findings are one closed row at the end of that list, and an app that
-has some shows a tag such as "■ 2 critical" under its status in the table (the row is already a link,
+has fixable findings shows a tag such as "■ 2 critical · update fixes 2" under its status in the table (the row is already a link,
 so the tag is plain text here; open the app's **Security** tab for the findings). See
 [Monitoring](monitoring.md#image-findings).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/project-page-dark.png">
-  <img alt="The page of the shop project: tabs for its environments, the apps of the open environment as a table with a 2 critical and a 1 high tag under two statuses, and a side panel with what needs you (a failed schedule run and a closed row for image findings), the Promote to buttons and the latest deploys." src="../../images/project-page-light.png" width="760">
+  <img alt="The page of the shop project: tabs for its environments, the apps of the open environment as a table with a tag under three statuses (2 critical with what its update fixes, a plain 1 critical with no mark, and 3 high), and a side panel with what needs you (a failed schedule run and a closed row for image findings), the Promote to buttons and the latest deploys." src="../../images/project-page-light.png" width="760">
 </picture>
 
 ## App IDs

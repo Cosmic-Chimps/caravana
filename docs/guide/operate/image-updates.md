@@ -116,7 +116,8 @@ deploy. Until another deploy of the app ends healthy, Caravana neither looks for
 
 An image with a fix is raised on the [needs-you list](monitoring.md#image-findings) only when you can act on it: an update is offered
 for the service, or a finding in the package is known to be exploited. Every other finding stays counted on the **Security** tab
-and on **Operator › Security**, and opens no item, no notification and no tag under the app.
+and on **Operator › Security**, and in the tag under the app's status, which then has no mark; it opens no item and no
+notification.
 
 - ■ "`api` has an update that fixes 2 critical packages." (or "3 apps have updates that fix 14 critical and 2 high packages."),
   with **See the update**. It is ◆ when the update fixes only high packages.
