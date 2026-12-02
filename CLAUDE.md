@@ -276,9 +276,10 @@ Task sessions report to the lead session `caravana`, which judges from the repor
 branches, rebuilding `internal/ui/static/app.css` (`tools/ui-css.sh build`), and the test runs the merge affects. Only
 the lead merges.
 
-`caravana_docs` writes and updates the documentation: the guide in `docs/guide/`, the operator docs and screenshots.
-When a change alters what a user sees or does, the task session sends it the docs request itself when it is done (see
-"When a task is done: review"); the lead only steps in when `caravana_docs` was not running.
+The documentation (the guide in `docs/guide/`, the operator docs and screenshots) is written by the `docs-task` workflow:
+a fresh session on Fable whose knowledge is `.claude/agents/caravana-docs.md`. The task session runs it when a change
+alters what a user sees or does (see "When a task is done: review"); it returns a `docs-<task>` branch that the lead
+merges after the feature.
 
 ## Lab runs
 
@@ -306,12 +307,11 @@ After your last commit on the task branch, run the review workflow:
 - If the change affects templates (a Docker Compose key Caravana now manages, ignores or rewrites, or the template
   format: `internal/compose/**`, `internal/templates/**`), say so in the report under **Templates impact:** which key,
   and what a template should now do.
-- If the change alters what a user sees or does (the console, the API, the CLI, the installer, settings, errors), send
-  `caravana_docs` a docs request with SendMessage, after the review passes: the task id, the branch and its last commit,
-  what changed for the user, which files and pages to read, and which screenshots are now out of date. It cuts its
-  `docs-*` branch from yours and merges after your feature. Say in your report to the lead that you sent it, under
-  **Docs:**. If `caravana_docs` is not running or the send fails, put the same request under **Docs:** in the report so
-  the lead forwards it. Changes with nothing for a user to see (tests, refactors) need no docs request: say "Docs: none".
+- If the change alters what a user sees or does (the console, the API, the CLI, the installer, settings, errors), run
+  `workflow("docs-task", { path: "<this worktree's folder>", task: "<one line>", notes: "<what changed for the user,
+  which files and pages to read, which screenshots are now out of date>" })` after the review passes. Put its result
+  (the `docs-<task>` branch, pages, screenshots, `notDone`) under **Docs:** in your report to the lead. If it fails,
+  put the same notes under **Docs:** so the lead can run it. Nothing for a user to see (tests, refactors): "Docs: none".
 
 Review roles and checks are in `.alta/review-roles.json` (the lab checks there are manual and take the `lab` lock);
 the role briefs are `.claude/agents/caravana-reviewer.md` and `.claude/agents/caravana-designer.md`. The docs are
@@ -325,6 +325,8 @@ written by the `caravana_docs` session, not reviewed by the workflow.
   only after the user agrees.
 - Status tags such as `later` are not epics; an item can have both.
 - Title: `<number> · <what>`. The epic and number name the Clockify entry: `[epic|number] what`.
+- Docs branches: merge each `docs-<task>` after its feature. When two docs branches retook the same screen, their PNGs
+  conflict: merge the text, then retake those screens once from `main` after both features are in.
 - Templates live in the caravana-templates repo and its session `caravana_templates`. A new one-click app (for example
   WordPress) is asked of it. When a task's report has a **Templates impact**, tell `caravana_templates` with
   SendMessage, or tell the user if it isn't running.

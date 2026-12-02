@@ -15,6 +15,10 @@
         "internal/ui/**",
         "DESIGN.md",
         "PRODUCT.md"
+      ],
+      "exclude": [
+        "**/*_test.go",
+        "**/testdata/**"
       ]
     }
   ],
@@ -23,7 +27,9 @@
       "title": "gofmt prints nothing",
       "command": "test -z \"$(gofmt -l .)\" || { echo 'Run gofmt on:'; gofmt -l .; exit 1; }",
       "timeout": "00:02:00",
-      "when": ["**/*.go"]
+      "when": [
+        "**/*.go"
+      ]
     },
     {
       "title": "Release notes in changelog.d are well formed, no Unreleased section",
@@ -34,43 +40,75 @@
       "title": "go mod tidy, go vet, staticcheck, linux amd64 and arm64 builds",
       "command": "go mod tidy -diff && go vet ./... && go tool staticcheck ./... && GOOS=linux GOARCH=amd64 go build ./... && GOOS=linux GOARCH=arm64 go build ./...",
       "timeout": "00:10:00",
-      "when": ["**/*.go", "go.mod", "go.sum"]
+      "when": [
+        "**/*.go",
+        "go.mod",
+        "go.sum"
+      ]
     },
     {
       "title": "Go tests, every package but internal/ui",
       "command": "go test -timeout 30m $(go list ./... | grep -v -E '/internal/ui$')",
       "timeout": "00:30:00",
-      "when": ["**/*.go", "go.mod", "go.sum", "api/**", "**/testdata/**", "internal/store/migrations/**"]
+      "when": [
+        "**/*.go",
+        "go.mod",
+        "go.sum",
+        "api/**",
+        "**/testdata/**",
+        "internal/store/migrations/**"
+      ]
     },
     {
       "title": "Go tests of internal/ui (the console)",
       "command": "go test -timeout 40m ./internal/ui",
       "timeout": "00:40:00",
-      "when": ["internal/ui/**", "internal/service/**", "internal/store/**", "internal/app/**", "go.mod", "go.sum"]
+      "when": [
+        "internal/ui/**",
+        "internal/service/**",
+        "internal/store/**",
+        "internal/app/**",
+        "go.mod",
+        "go.sum"
+      ]
     },
     {
       "title": "app.css matches internal/ui/style and the templates",
       "command": "tools/ui-css.sh check",
       "timeout": "00:05:00",
-      "when": ["internal/ui/**", "tools/ui-css.sh"]
+      "when": [
+        "internal/ui/**",
+        "tools/ui-css.sh"
+      ]
     },
     {
       "title": "Vendored and our own scripts match their pinned checksums",
       "command": "tools/ui-vendor.sh check",
       "timeout": "00:02:00",
-      "when": ["internal/ui/static/js/**", "tools/ui-vendor.versions", "tools/ui-vendor.sh"]
+      "when": [
+        "internal/ui/static/js/**",
+        "tools/ui-vendor.versions",
+        "tools/ui-vendor.sh"
+      ]
     },
     {
       "title": "Changelog script tests",
       "command": "bash tools/changelog-test.sh",
       "timeout": "00:05:00",
-      "when": ["tools/release.sh", "tools/changelog-test.sh", "changelog.d/**", "CHANGELOG.md"]
+      "when": [
+        "tools/release.sh",
+        "tools/changelog-test.sh",
+        "changelog.d/**",
+        "CHANGELOG.md"
+      ]
     },
     {
       "title": "shellcheck (through Docker: shellcheck is not installed on the Mac)",
       "command": "docker run --rm -v \"$PWD:/mnt\" -w /mnt koalaman/shellcheck:stable deploy/dev/*.sh deploy/vm/*.sh deploy/install/*.sh deploy/examples/*/*.sh tools/*.sh",
       "timeout": "00:05:00",
-      "when": ["**/*.sh"]
+      "when": [
+        "**/*.sh"
+      ]
     },
     {
       "id": "console-lab",
@@ -88,5 +126,10 @@
       "manual": true,
       "lock": "lab"
     }
-  ]
+  ],
+  "docs": {
+    "agent": "caravana-docs",
+    "model": "claude-code:fable",
+    "timeout": "01:00:00"
+  }
 }
