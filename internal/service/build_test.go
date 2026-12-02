@@ -418,14 +418,7 @@ func TestARollbackAndAPinnedRedeployNeverBuild(t *testing.T) {
 	if final := waitFinal(t, l.store, rec.Deployment.ID); final.Status != store.StatusHealthy {
 		t.Fatalf("deployment = %s %q", final.Status, final.Error)
 	}
-	waitFor(t, "the lock", func() bool {
-		st := l.svc.stateOf("shop")
-		if !st.mu.TryLock() {
-			return false
-		}
-		st.mu.Unlock()
-		return true
-	})
+	waitIdle(t, l.svc, "shop")
 	again, err := l.svc.RedeployVersion(ctx, "shop", rec.Deployment.ID, app.TriggerManual)
 	if err != nil {
 		t.Fatal(err)
@@ -755,14 +748,7 @@ func TestAPromotionIntoABuiltTargetBuildsNothingAndNeedsNoGitAccess(t *testing.T
 	if final := waitFinal(t, l.store, rec.Deployment.ID); final.Status != store.StatusHealthy {
 		t.Fatalf("deployment = %s %q", final.Status, final.Error)
 	}
-	waitFor(t, "the lock", func() bool {
-		st := l.svc.stateOf("shop")
-		if !st.mu.TryLock() {
-			return false
-		}
-		st.mu.Unlock()
-		return true
-	})
+	waitIdle(t, l.svc, "shop")
 	target := builtApp()
 	target.ID, target.Name = "default--staging--shop", "shop"
 	target.Services[0].Domains = nil

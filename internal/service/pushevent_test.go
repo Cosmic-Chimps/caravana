@@ -94,14 +94,7 @@ func builtWebhookLab(t *testing.T, play func(deploytest.PlayedBuild) deploytest.
 	if final.Status != store.StatusHealthy {
 		t.Fatalf("first deployment = %s %q", final.Status, final.Error)
 	}
-	waitFor(t, "the deploy's lock", func() bool {
-		st := l.svc.stateOf("shop")
-		if !st.mu.TryLock() {
-			return false
-		}
-		st.mu.Unlock()
-		return true
-	})
+	waitIdle(t, l.svc, "shop")
 	return l, final
 }
 
@@ -175,14 +168,7 @@ func TestAnAppWithoutABuiltServiceIgnoresThePushBody(t *testing.T) {
 	l.registry.AddIndex("traefik/whoami", "latest", whoamiDigest)
 	rec := l.deploy(t, whoami())
 	waitFinal(t, l.store, rec.Deployment.ID)
-	waitFor(t, "the lock", func() bool {
-		st := l.svc.stateOf("whoami")
-		if !st.mu.TryLock() {
-			return false
-		}
-		st.mu.Unlock()
-		return true
-	})
+	waitIdle(t, l.svc, "whoami")
 	// A ping would be skipped for a built app; here the body is ignored: nothing changed, nothing skipped.
 	res, err := l.svc.WebhookPush(ctx, "whoami", headerOf("X-GitHub-Event", "ping"), []byte(githubPing))
 	if err != nil || res.Changed || res.Skipped != "" || res.Deployment.Deployment.ID != rec.Deployment.ID {

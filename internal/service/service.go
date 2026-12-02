@@ -465,10 +465,14 @@ func (s *Service) SetScheduleStartDeadline(d time.Duration) {
 func (s *Service) WaitAppIdleForTests(ctx context.Context, appID string) error {
 	for {
 		s.mu.Lock()
-		state := s.stateLocked(appID)
-		following := state.following
+		// Not stateLocked: waiting must not bring back the state of a deleted app.
+		state := s.apps[appID]
+		watched := state != nil && state.following > 0
 		s.mu.Unlock()
-		if following == 0 && state.mu.TryLock() {
+		if state == nil {
+			return nil // no state: no watcher and no lock
+		}
+		if !watched && state.mu.TryLock() {
 			state.mu.Unlock()
 			return nil
 		}
