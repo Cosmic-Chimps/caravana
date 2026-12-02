@@ -2809,6 +2809,7 @@
   .cv-sechead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; overflow-wrap: anywhere; }
   .cv-secchips { display: flex; flex-wrap: wrap; gap: 6px; }
   .cv-secmeta { font: 400 13px/1.45 var(--font-sans); color: var(--color-fg-3); text-wrap: pretty; overflow-wrap: anywhere; }
+  .cv-secmeta a { color: var(--color-fg-1); text-decoration: underline; text-decoration-color: var(--color-line-3); text-underline-offset: 3px; }
   .cv-secstatus { margin: 0; }
   .cv-secfix { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; width: 100%; }
   .cv-secfix > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; font: 400 13px/1.45 var(--font-sans); color: var(--color-fg-1); }

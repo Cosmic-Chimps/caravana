@@ -11,7 +11,6 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/audit"
 	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
-	"github.com/cosmic-chimps/caravana/internal/registry"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
@@ -260,12 +259,8 @@ func (s *Service) attachUpdates(ctx context.Context, rec store.AppRecord, live s
 		if svc < 0 || e.Rebuild != "" || set.Versions[e.Service] != "" {
 			continue
 		}
-		ref, err := registry.Parse(rec.App.Services[svc].Image)
-		if err != nil {
-			continue
-		}
 		for _, h := range hints {
-			if h.Service == e.Service && h.Tag == ref.Tag && (h.Patch != "" || h.Minor != "") {
+			if h.Service == e.Service && h.Ref == rec.App.Services[svc].Image && (h.Patch != "" || h.Minor != "") {
 				e.Hint = &ImageHintView{Patch: h.Patch, Minor: h.Minor}
 			}
 		}

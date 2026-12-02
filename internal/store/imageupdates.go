@@ -219,8 +219,9 @@ func (s *Store) UpsertImageCandidate(ctx context.Context, c ImageCandidate) erro
 // off: a hint to the owner, never scanned and never a candidate.
 type ImageHint struct {
 	AppID, Service string
-	// Tag is the stored tag the hint was found for.
-	Tag string
+	// Ref is the image reference the service named when the hint was found
+	// (louislam/uptime-kuma:2.5.12): a hint is for that image and that tag only.
+	Ref string
 	// Patch is the newest tag of the same minor, Minor the newest tag of a higher
 	// minor in the same major; each "" when there is none.
 	Patch, Minor string
@@ -232,7 +233,7 @@ type ImageHint struct {
 // ListImageHints returns the hints of one app, or of every app when appID is "",
 // ordered by app and service.
 func (s *Store) ListImageHints(ctx context.Context, appID string) ([]ImageHint, error) {
-	q := `SELECT app_id, service, tag, patch, minor, checked_at FROM image_hints`
+	q := `SELECT app_id, service, ref, patch, minor, checked_at FROM image_hints`
 	var args []any
 	if appID != "" {
 		q += ` WHERE app_id = ?`
@@ -247,7 +248,7 @@ func (s *Store) ListImageHints(ctx context.Context, appID string) ([]ImageHint, 
 	for rows.Next() {
 		var h ImageHint
 		var checked string
-		if err := rows.Scan(&h.AppID, &h.Service, &h.Tag, &h.Patch, &h.Minor, &checked); err != nil {
+		if err := rows.Scan(&h.AppID, &h.Service, &h.Ref, &h.Patch, &h.Minor, &checked); err != nil {
 			return nil, fmt.Errorf("list image hints: %w", err)
 		}
 		if h.CheckedAt, err = parseTime(checked); err != nil {
@@ -264,11 +265,11 @@ func (s *Store) UpsertImageHint(ctx context.Context, h ImageHint) error {
 	if h.CheckedAt.IsZero() {
 		h.CheckedAt = s.now()
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO image_hints (app_id, service, tag, patch, minor, checked_at)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO image_hints (app_id, service, ref, patch, minor, checked_at)
 		VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT (app_id, service) DO UPDATE SET
-			tag = excluded.tag, patch = excluded.patch, minor = excluded.minor, checked_at = excluded.checked_at`,
-		h.AppID, h.Service, h.Tag, h.Patch, h.Minor, formatTime(h.CheckedAt))
+			ref = excluded.ref, patch = excluded.patch, minor = excluded.minor, checked_at = excluded.checked_at`,
+		h.AppID, h.Service, h.Ref, h.Patch, h.Minor, formatTime(h.CheckedAt))
 	if isForeignKey(err) {
 		return fmt.Errorf("upsert image hint %s/%s: %w", h.AppID, h.Service, ErrNotFound)
 	}

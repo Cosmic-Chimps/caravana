@@ -240,9 +240,9 @@ func TestImageHints(t *testing.T) {
 	t1 := time.Date(2026, 12, 2, 4, 0, 0, 123456789, time.UTC)
 
 	for _, h := range []ImageHint{
-		{AppID: "shop", Service: "web", Tag: "2.5.12", Patch: "2.5.13", Minor: "2.6.1", CheckedAt: t1},
-		{AppID: "blog", Service: "web", Tag: "1.0.0", Minor: "1.1.0", CheckedAt: t1},
-		{AppID: "shop", Service: "db", Tag: "16.1.0", Patch: "16.1.2"},
+		{AppID: "shop", Service: "web", Ref: "acme/web:2.5.12", Patch: "2.5.13", Minor: "2.6.1", CheckedAt: t1},
+		{AppID: "blog", Service: "web", Ref: "acme/web:1.0.0", Minor: "1.1.0", CheckedAt: t1},
+		{AppID: "shop", Service: "db", Ref: "acme/web:16.1.0", Patch: "16.1.2"},
 	} {
 		if err := s.UpsertImageHint(ctx, h); err != nil {
 			t.Fatal(err)
@@ -259,7 +259,7 @@ func TestImageHints(t *testing.T) {
 			t.Fatalf("ListImageHints(shop) = %+v, %v", list, err)
 		}
 		got := list[1]
-		want := ImageHint{AppID: "shop", Service: "web", Tag: "2.5.12", Patch: "2.5.13", Minor: "2.6.1", CheckedAt: t1}
+		want := ImageHint{AppID: "shop", Service: "web", Ref: "acme/web:2.5.12", Patch: "2.5.13", Minor: "2.6.1", CheckedAt: t1}
 		if !got.CheckedAt.Equal(t1) {
 			t.Errorf("CheckedAt = %v, want %v", got.CheckedAt, t1)
 		}
@@ -273,17 +273,17 @@ func TestImageHints(t *testing.T) {
 	})
 
 	t.Run("upsert replaces the hint of a service", func(t *testing.T) {
-		if err := s.UpsertImageHint(ctx, ImageHint{AppID: "shop", Service: "web", Tag: "2.5.13", Minor: "2.6.1", CheckedAt: t1}); err != nil {
+		if err := s.UpsertImageHint(ctx, ImageHint{AppID: "shop", Service: "web", Ref: "acme/web:2.5.13", Minor: "2.6.1", CheckedAt: t1}); err != nil {
 			t.Fatal(err)
 		}
 		list, _ := s.ListImageHints(ctx, "shop")
-		if len(list) != 2 || list[1].Tag != "2.5.13" || list[1].Patch != "" || list[1].Minor != "2.6.1" {
+		if len(list) != 2 || list[1].Ref != "acme/web:2.5.13" || list[1].Patch != "" || list[1].Minor != "2.6.1" {
 			t.Errorf("hints = %+v, want web replaced", list)
 		}
 	})
 
 	t.Run("an app that doesn't exist is ErrNotFound", func(t *testing.T) {
-		if err := s.UpsertImageHint(ctx, ImageHint{AppID: "ghost", Service: "web", Tag: "1.0.0", Patch: "1.0.1"}); !errors.Is(err, ErrNotFound) {
+		if err := s.UpsertImageHint(ctx, ImageHint{AppID: "ghost", Service: "web", Ref: "acme/web:1.0.0", Patch: "1.0.1"}); !errors.Is(err, ErrNotFound) {
 			t.Errorf("UpsertImageHint(ghost) = %v, want ErrNotFound", err)
 		}
 	})

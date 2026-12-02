@@ -327,7 +327,7 @@ func (s *Service) checkAppHints(ctx context.Context, a app.App, live store.Deplo
 		}
 		kept[svc.Name] = true
 		h.AppID, h.Service = a.ID, svc.Name
-		if prior, had := have[svc.Name]; !had || prior.Tag != h.Tag || prior.Patch != h.Patch || prior.Minor != h.Minor {
+		if prior, had := have[svc.Name]; !had || prior.Ref != h.Ref || prior.Patch != h.Patch || prior.Minor != h.Minor {
 			changed = true
 		}
 		if err := s.store.UpsertImageHint(ctx, h); err != nil {
@@ -436,14 +436,15 @@ func (s *Service) findHint(ctx context.Context, svc app.Service, live store.Depl
 		return store.ImageHint{}, false, nil
 	}
 	v, ok := imagetags.ParseVersion(ref.Tag)
-	if !ok || v.IsPre() {
+	// A tag with one number ("17") has no line to look in: it moves instead, and is a "tag" candidate.
+	if !ok || v.IsPre() || v.Parts < 2 {
 		return store.ImageHint{}, false, nil
 	}
 	tags, err := s.deployer.ListTags(ctx, svc.Image)
 	if err != nil {
 		return store.ImageHint{}, false, err
 	}
-	h := store.ImageHint{Tag: ref.Tag}
+	h := store.ImageHint{Ref: svc.Image}
 	h.Patch, _ = imagetags.Newest(v, tags, imagetags.LinePatch)
 	// The newest of the minor line is also the newest patch when no higher minor exists: say it once.
 	if newest, ok := imagetags.Newest(v, tags, imagetags.LineMinor); ok {

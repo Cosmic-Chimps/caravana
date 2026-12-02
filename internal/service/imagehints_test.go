@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
@@ -41,8 +42,8 @@ func TestCheckRecordsAHintWhileTheVersionLineIsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	h, ok := hintOf(t, e, "hint", "web")
-	if !ok || h.Tag != "2.5.12" || h.Patch != "2.5.13" || h.Minor != "2.6.1" {
-		t.Fatalf("hint = %+v, %v; want tag 2.5.12, patch 2.5.13, minor 2.6.1", h, ok)
+	if !ok || h.Ref != "acme/web:2.5.12" || h.Patch != "2.5.13" || h.Minor != "2.6.1" {
+		t.Fatalf("hint = %+v, %v; want ref acme/web:2.5.12, patch 2.5.13, minor 2.6.1", h, ok)
 	}
 	if c, ok := candidateOf(t, e, "hint", "web"); ok {
 		t.Errorf("candidate = %+v for a hint; want none", c)
@@ -126,9 +127,53 @@ func TestCheckRecordsNoHintForWhatHasNoVersion(t *testing.T) {
 		}
 	})
 
+	t.Run("a tag with one number: no tags are read", func(t *testing.T) {
+		e := hintEnv(t, "one", "17", "17", "18")
+		if err := e.svc.CheckImageUpdates(ctx, "one"); err != nil {
+			t.Fatal(err)
+		}
+		if h, ok := hintOf(t, e, "one", "web"); ok {
+			t.Errorf("hint = %+v for a one-number tag; want none", h)
+		}
+		if n := e.registry.TagsRequests(); n != 0 {
+			t.Errorf("tag lists read = %d for a one-number tag; want none", n)
+		}
+	})
+
+	// What has no newer image to look for has no hint either: the owner's builds (git, CI) and Caravana's own image.
+	live := func(origin *app.Origin) store.DeploymentRecord {
+		return store.DeploymentRecord{Deployment: app.Deployment{Digests: map[string]string{"web": "acme/web@" + scanWebDigest}, Origin: origin}}
+	}
+	for _, tc := range []struct {
+		name string
+		svc  app.Service
+		live store.DeploymentRecord
+		own  bool
+	}{
+		{"a service built from Git", app.Service{Name: "web", Image: "acme/web:2.5.12", Build: &app.Build{Repository: "https://github.com/acme/web.git"}}, live(nil), false},
+		{"a service CI built", app.Service{Name: "web", Image: "acme/web:2.5.12"}, live(&app.Origin{Commit: "abcdef1", Repository: "Acme/Web"}), false},
+		{"Caravana's own image of a static site", app.Service{Name: "web", Image: "acme/web:2.5.12", Site: &app.Site{Archive: "a"}}, live(nil), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, _, _ := updateSetup(t, nil)
+			e.registry.AddTags("acme/web", "2.5.12", "2.5.13")
+			if tc.own {
+				e.svc.ownImage = func(string) (nomadjob.OwnImage, bool) {
+					return nomadjob.OwnImage{Role: nomadjob.OwnRoleStatic, Name: "Caddy for static sites"}, true
+				}
+			}
+			if h, ok, err := e.svc.findHint(ctx, tc.svc, tc.live, store.ImageUpdateSettings{}); ok || err != nil {
+				t.Errorf("findHint = %+v, %v, %v; want none, no error", h, ok, err)
+			}
+			if n := e.registry.TagsRequests(); n != 0 {
+				t.Errorf("tag lists read = %d; want none", n)
+			}
+		})
+	}
+
 	t.Run("already on the newest, and the hint it had", func(t *testing.T) {
 		e := hintEnv(t, "newest", "2.5.12", "2.5.12", "2.5.11", "1.9.0")
-		if err := e.store.UpsertImageHint(ctx, store.ImageHint{AppID: "newest", Service: "web", Tag: "2.5.12", Patch: "2.5.13"}); err != nil {
+		if err := e.store.UpsertImageHint(ctx, store.ImageHint{AppID: "newest", Service: "web", Ref: "acme/web:2.5.12", Patch: "2.5.13"}); err != nil {
 			t.Fatal(err)
 		}
 		if err := e.svc.CheckImageUpdates(ctx, "newest"); err != nil {
@@ -158,7 +203,7 @@ func TestCheckKeepsTheHintWhenTheRegistryFails(t *testing.T) {
 		t.Fatalf("a registry error fails the service, not the check: %v", err)
 	}
 	after, ok := hintOf(t, e, "keep", "web")
-	if !ok || after.Tag != before.Tag || after.Patch != before.Patch || after.Minor != before.Minor {
+	if !ok || after.Ref != before.Ref || after.Patch != before.Patch || after.Minor != before.Minor {
 		t.Errorf("hint = %+v, %v after a registry error; want %+v untouched", after, ok, before)
 	}
 	if log := logs.String(); !strings.Contains(log, "look for a newer version") || !strings.Contains(log, "image=acme/web:2.5.12") {
@@ -202,7 +247,7 @@ func TestAppScanLeavesOutAStaleHint(t *testing.T) {
 	ctx := context.Background()
 	e := hintEnv(t, "stale", "2.5.12", "2.5.12")
 	// A hint found when the service named another tag (a deploy changed it since).
-	if err := e.store.UpsertImageHint(ctx, store.ImageHint{AppID: "stale", Service: "web", Tag: "2.5.11", Patch: "2.5.12"}); err != nil {
+	if err := e.store.UpsertImageHint(ctx, store.ImageHint{AppID: "stale", Service: "web", Ref: "acme/web:2.5.11", Patch: "2.5.12"}); err != nil {
 		t.Fatal(err)
 	}
 	view, err := e.svc.AppScan(ctx, "stale")

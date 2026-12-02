@@ -30,8 +30,8 @@ the designer's rulings R1–R6 and Review in `contracts/console.md`; guide page 
 - Why: uptime-kuma pinned to `2.5.12` had 191 critical findings, and `2.5.13` was out, but nothing said so. The tag never
   moves, and versions were off, so there was no candidate, and D11 keeps the Apps home and needs-you quiet.
 - The check now records a hint (`image_hints`, migration 0055) for each service whose tag is a release version and whose
-  version line is off. The hint holds the newest patch and the newest higher minor, and the tag they were found for. A hint
-  is never scanned and never a candidate. A read drops a stale hint: a moved tag, a line turned on, or a built service.
+  version line is off. The hint holds the newest patch and the newest higher minor, and the image reference they were found for. A hint
+  is never scanned and never a candidate. A read drops a stale hint: another image or tag, a line turned on, or a built service.
   `lookupImage` holds the eligibility checks shared with `findCandidate`. API 0.84.0: `newerVersion` on `getImageUpdates`
   and `getAppScan`.
 - Console: one quiet line in the newer-image slot, with a link to the service's row of Image updates (`#iu-ver-<service>`).

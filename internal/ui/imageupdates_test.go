@@ -669,7 +669,7 @@ func TestSecurityTabNewerVersionHint(t *testing.T) {
 		if _, err := e.Store.SaveApp(context.Background(), a, nil); err != nil {
 			t.Fatal(err)
 		}
-		if err := e.Store.UpsertImageHint(context.Background(), store.ImageHint{AppID: "whoami", Service: "web", Tag: tag, Patch: patch, Minor: minor}); err != nil {
+		if err := e.Store.UpsertImageHint(context.Background(), store.ImageHint{AppID: "whoami", Service: "web", Ref: "louislam/uptime-kuma:" + tag, Patch: patch, Minor: minor}); err != nil {
 			t.Fatalf("UpsertImageHint: %v", err)
 		}
 		return e

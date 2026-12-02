@@ -98,8 +98,8 @@ func TestGetImageUpdates(t *testing.T) {
 		e := newTestEnv(t, "")
 		deployHealthy(t, e)
 		installScannerRecord(t, e)
-		// The read only compares the hint's tag with the tag the app names (latest here).
-		hint := store.ImageHint{AppID: "whoami", Service: "web", Tag: "latest", Patch: "2.5.13", Minor: "2.6.1"}
+		// The read only compares the hint's reference with the image the app names.
+		hint := store.ImageHint{AppID: "whoami", Service: "web", Ref: "traefik/whoami:latest", Patch: "2.5.13", Minor: "2.6.1"}
 		if err := e.Store.UpsertImageHint(context.Background(), hint); err != nil {
 			t.Fatal(err)
 		}
@@ -123,8 +123,8 @@ func TestGetImageUpdates(t *testing.T) {
 			t.Errorf("scan = %s, want newerVersion", raw)
 		}
 
-		// A hint found for another tag isn't shown, and the answer then has no newerVersion at all.
-		hint.Tag = "1.0.0"
+		// A hint found for another image or tag isn't shown, and the answer then has no newerVersion at all.
+		hint.Ref = "traefik/whoami:1.0.0"
 		if err := e.Store.UpsertImageHint(context.Background(), hint); err != nil {
 			t.Fatal(err)
 		}
