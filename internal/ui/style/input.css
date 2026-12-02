@@ -1266,6 +1266,8 @@
   /* The form: Settings' setting rows in one panel, 1180px at most. */
   .cv-sform-wrap { container-type: inline-size; display: flex; flex-direction: column; gap: 22px; width: 100%; max-width: 1180px; }
   .cv-sform { overflow: visible; }
+  /* A notice at the top of a settings form ("Saved.") sits inside the panel, on the rows' 20px inset. */
+  .cv-sform > .cv-notice { margin: 16px 20px 0; }
   .cv-sform .cv-setrow-ctl > .cv-select { width: 100%; max-width: 360px; }
   /* The text controls (Name, Command, When) are 560px; the selects stay 360, so the right edge of the
      text controls, the preview and Limits is one line. */
