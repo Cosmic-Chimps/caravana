@@ -61,6 +61,8 @@ const (
 // The demo is one console, and one screen shows a server installed with --manual-updates. A request
 // that carries this cookie with this value is served as that server; every other request is served
 // as the default one. The capture (site/scripts/screenshots/capture.mjs) sets it for that screen only.
+// The switch sets the service's state for every request after it, so it holds only while the capture
+// takes one screen at a time (capture.mjs does).
 const (
 	docsDemoCookie        = "caravana_docs_demo"
 	docsDemoManualUpdates = "manual-updates"
