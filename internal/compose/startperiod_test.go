@@ -3,6 +3,7 @@ package compose
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,6 +55,48 @@ func TestHealthStartPeriod(t *testing.T) {
 			}
 			if got := a.Services[0].Health.StartPeriod; got != tt.want {
 				t.Errorf("start period = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// The .healthcheck warning says when the file's start_period is kept, and adds
+// nothing when the default already covers it or the overlay sets its own.
+func TestHealthStartPeriodWarning(t *testing.T) {
+	file := func(period string) string {
+		return "services:\n  api:\n    image: traefik/whoami:latest\n    ports:\n      - 80\n    healthcheck:\n      test: [\"CMD\", \"true\"]\n" + period
+	}
+	for _, tt := range []struct {
+		name   string
+		file   string
+		health *Health
+		want   string // in the .healthcheck warning; "" means "start_period" is not mentioned
+	}{
+		{"kept with the TCP check", file("      start_period: 20m\n"), nil, "its start_period is kept (20 min)"},
+		{"kept with the overlay's check", file("      start_period: 4m30s\n"), &Health{Path: "/up"}, "its start_period is kept (4m30s)"},
+		{"covered by the default", file("      start_period: 2m\n"), nil, ""},
+		{"overlay sets its own", file("      start_period: 20m\n"), &Health{Path: "/up", StartPeriod: 5 * time.Minute}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := Request{Compose: tt.file}
+			if tt.health != nil {
+				req.Services = map[string]Overlay{"api": {Health: tt.health}}
+			}
+			_, warnings, err := Translate("shop", req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var msg string
+			for _, w := range warnings {
+				if w.Field == "services.api.healthcheck" {
+					msg = w.Message
+				}
+			}
+			if msg == "" {
+				t.Fatalf("no .healthcheck warning in %+v", warnings)
+			}
+			if tt.want == "" && strings.Contains(msg, "start_period") || tt.want != "" && !strings.Contains(msg, tt.want) {
+				t.Errorf("warning %q, want %q", msg, tt.want)
 			}
 		})
 	}

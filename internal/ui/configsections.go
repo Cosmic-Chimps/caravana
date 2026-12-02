@@ -167,7 +167,7 @@ func overviewServiceOf(svc app.Service) overviewService {
 		row.Check = "TCP check"
 	}
 	if h := svc.Health; h != nil && h.StartPeriod > 0 && len(svc.Ports) > 0 {
-		row.Check += ", " + minutesText(h.StartPeriod) + " min to start"
+		row.Check += ", " + minutesText(h.StartPeriod) + " min start-up"
 	}
 	var volumes []string
 	for _, v := range svc.Volumes {

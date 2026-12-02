@@ -134,8 +134,8 @@ var inputSpecs = []inputSpec{
 	{Name: "healthPath", Label: "Path", Prefix: "GET", Placeholder: "empty: TCP check", Hint: "Empty checks the TCP port."},
 	{Name: "healthInterval", Numeric: true, Label: "Every", Suffix: "s", Placeholder: "10"},
 	{Name: "healthTimeout", Numeric: true, Label: "Timeout", Suffix: "s", Placeholder: "2"},
-	{Name: "healthStartPeriod", Numeric: true, Label: "Allow up to", Suffix: "minutes before the first check", Placeholder: "3",
-		Hint: "An app that migrates its database on start may need longer than the default 3 minutes."},
+	{Name: "healthStartPeriod", Numeric: true, Label: "Start-up time", Suffix: "min", Placeholder: "3",
+		Hint: "How long a new copy has before its checks count. The default is 3 minutes; an app that migrates its database on start may need longer."},
 }
 
 // inputLabel is the label the named input is drawn with ("Memory", "Ceiling"), the name itself when
