@@ -69,7 +69,7 @@
     <ul class="text-sm text-fg-2">{{range .Data}}<li>{{template "sentence" .Text}}</li>{{end}}</ul>
     <div class="cv-actions"><form method="post" action="{{.PostHref}}"><button type="submit" class="cv-btn cv-btn-secondary">Restore every service's newest backup</button></form></div>
     {{end}}
-    {{else}}<p class="text-base text-fg-1">No service has a backup policy, so there is no data to bring back.</p>{{end}}
+    {{else}}<p class="text-base text-fg-1">No service has a backup to restore, so there is no data to bring back.</p>{{end}}
   </div>
 </section>
 {{end}}{{end}}

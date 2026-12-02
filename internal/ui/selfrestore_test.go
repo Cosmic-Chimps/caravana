@@ -112,7 +112,7 @@ func TestSelfRestorePanelOnThePage(t *testing.T) {
 	if resp.StatusCode != 286 || !strings.Contains(text(part), "web redeployed.") {
 		t.Errorf("the part when done = %d\n%s", resp.StatusCode, text(part))
 	}
-	if got := text(e.page(t)); !strings.Contains(got, "Restored") || !strings.Contains(got, "No service has a backup policy, so there is no data to bring back.") {
+	if got := text(e.page(t)); !strings.Contains(got, "Restored") || !strings.Contains(got, "No service has a backup to restore, so there is no data to bring back.") {
 		t.Errorf("the finished panel:\n%s", got)
 	}
 
@@ -181,7 +181,7 @@ func TestSelfRestorePanelLayoutAndEmptyData(t *testing.T) {
 		t.Error("the restore panel's rows lack the full-width class")
 	}
 	got := text(body)
-	if !strings.Contains(got, "No service has a backup policy, so there is no data to bring back.") || strings.Contains(got, "Volumes come up empty") || strings.Contains(body, "Restore every service") {
+	if !strings.Contains(got, "No service has a backup to restore, so there is no data to bring back.") || strings.Contains(got, "Volumes come up empty") || strings.Contains(body, "Restore every service") {
 		t.Errorf("with nothing to restore the panel says:\n%s", got)
 	}
 }
