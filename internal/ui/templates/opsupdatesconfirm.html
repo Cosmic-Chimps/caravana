@@ -10,6 +10,7 @@
 
   {{if .Refusal}}
   <div role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .Refusal}}</span></div>
+  {{with .Install}}<code class="cv-cmd">{{.}}</code>{{end}}
   <div class="cv-actions">
     <a href="/ops/updates" class="cv-btn cv-btn-secondary">Back to Updates</a>
   </div>

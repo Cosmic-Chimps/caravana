@@ -109,7 +109,7 @@ type upAutoUpdate struct {
 	Hour     int
 	Hours    []upHour
 	Hint     sentence
-	Blocked  string
+	Blocked  sentence
 	Next     when
 }
 
@@ -121,14 +121,13 @@ type upHour struct {
 }
 
 // upUpdate is the action of the caravana row: the link to the confirmation page, or (Missing) the
-// sentence that says to run the installer once, or (Manual) the installer's command to run on the
+// sentence that says to run the installer once, or (Manual) the sentence that says to run it on the
 // server, because updates are manual there.
 type upUpdate struct {
 	Version string
 	Href    string
 	Missing bool
 	Manual  bool
-	Command string
 }
 
 // navMark is the little mark after the sidebar's Updates item: ■ a reboot is needed, ◆ security
@@ -694,15 +693,15 @@ func releaseRow(now time.Time, v service.UpdatesView) upRow {
 
 // updateAction is what the caravana row offers (feature 030): the link to the confirmation page when the
 // updater is installed and no run is open; the sentence that says to run the installer once when the
-// updater isn't there; the installer's command in place of the link when updates are manual on this
-// server; nothing for a development build, which has no release to compare with, or while a run is
+// updater isn't there; the sentence that says to run the installer on the server in place of the link
+// when updates are manual; nothing for a development build, which has no release to compare with, or while a run is
 // open (the run panel says what happens).
 func updateAction(c service.CaravanaUpdate) *upUpdate {
 	switch {
 	case !hostos.IsReleaseVersion(c.Current):
 		return nil
 	case c.Updater.Manual:
-		return &upUpdate{Version: c.Latest, Manual: true, Command: c.Install}
+		return &upUpdate{Version: c.Latest, Manual: true}
 	case c.Run != nil && !store.UpdateRunFinal(c.Run.State):
 		return nil
 	case c.Run != nil && c.Run.State != store.UpdateUpdated && c.Run.Version == c.Latest && c.Updater.Unavailable == "":
@@ -1121,9 +1120,33 @@ func runClock(now, t time.Time) string {
 // patchSeries is "0.16" of "0.16.2": the release line the automatic setting stays on.
 var patchSeries = regexp.MustCompile(`^(\d+\.\d+)\.\d+`)
 
+// installFlag is a command-line flag of the installer inside a sentence: "--manual-updates".
+var installFlag = regexp.MustCompile(`--[a-z-]+`)
+
+// flagTokens draws the service's words with each installer flag as one mono token that never
+// breaks at its hyphens. Empty text is a nil sentence, which a template reads as false.
+func flagTokens(text string) sentence {
+	if text == "" {
+		return nil
+	}
+	var out sentence
+	last := 0
+	for _, m := range installFlag.FindAllStringIndex(text, -1) {
+		if m[0] > last {
+			out = append(out, plain(text[last:m[0]]))
+		}
+		out = append(out, part{Text: text[m[0]:m[1]], Mono: true, Nowrap: true})
+		last = m[1]
+	}
+	if last < len(text) {
+		out = append(out, plain(text[last:]))
+	}
+	return out
+}
+
 // upAutoUpdateOf builds the Automatic caravana updates row.
 func upAutoUpdateOf(now time.Time, c service.CaravanaUpdate) upAutoUpdate {
-	a := upAutoUpdate{Enabled: c.Auto.Enabled, Disabled: !c.Updater.Installed || c.Updater.Manual, Hour: c.Auto.Hour, Blocked: c.Auto.Blocked}
+	a := upAutoUpdate{Enabled: c.Auto.Enabled, Disabled: !c.Updater.Installed || c.Updater.Manual, Hour: c.Auto.Hour, Blocked: flagTokens(c.Auto.Blocked)}
 	a.Hint = sentence{plain("Only patch releases")}
 	if m := patchSeries.FindStringSubmatch(c.Current); m != nil {
 		a.Hint = append(a.Hint, plain(" ("), part{Text: m[1] + ".x", Mono: true}, plain(")"))
@@ -1132,7 +1155,7 @@ func upAutoUpdateOf(now time.Time, c service.CaravanaUpdate) upAutoUpdate {
 	for h := range 24 {
 		a.Hours = append(a.Hours, upHour{Value: h, Label: fmt.Sprintf("%02d:00 UTC", h), Selected: h == c.Auto.Hour})
 	}
-	if !c.Auto.Next.IsZero() && a.Blocked == "" {
+	if !c.Auto.Next.IsZero() && a.Blocked == nil {
 		t := c.Auto.Next.UTC()
 		a.Next = when{Text: shortDate(now, t) + ", " + t.Format("15:04") + " UTC", Exact: t.Format("2006-01-02 15:04:05 UTC"), ISO: t.Format(time.RFC3339)}
 	}
@@ -1150,6 +1173,8 @@ type upConfirmPage struct {
 	Paras    []sentence
 	Note     string
 	Refusal  sentence
+	// Install is the installer's command, drawn under the refusal on a server whose updates are manual.
+	Install string
 }
 
 // upConfirmOf builds the panel's sentences for an update from current to version, with the pins the
@@ -1222,6 +1247,10 @@ func (s *server) drawOpsUpdateConfirm(w http.ResponseWriter, r *http.Request, ve
 		case errors.Is(refused, service.ErrUpdateUnavailable), errors.Is(refused, service.ErrUpdateRunning), errors.Is(refused, service.ErrUpdateNotOffered):
 			status = http.StatusConflict
 			page.Refusal = versionTokens(refused.Error())
+			if v.Caravana.Updater.Manual && errors.Is(refused, service.ErrUpdateUnavailable) {
+				page.Refusal = sentence{plain("Updates are manual on this server. Run the installer of "), part{Text: version, Mono: true, Nowrap: true}, plain(" on the server:")}
+				page.Install = v.Caravana.Install
+			}
 		case errors.As(refused, &fe):
 			status = http.StatusUnprocessableEntity
 			page.Refusal = plainS(refusalWords(errors.New(fe.Message)))

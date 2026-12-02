@@ -53,7 +53,7 @@ const (
 	reasonAutoNeedsCheck   = "It needs the release check: turn on Check GitHub for new releases."
 	reasonAutoNeedsUpdater = "It needs the server's updater: run the installer once on the server."
 	reasonAutoDevBuild     = "This is a development build."
-	reasonAutoManual       = "Updates are manual on this server: the installer was run with --manual-updates."
+	reasonAutoManual       = "Updates are manual on this server: the installer was run with --manual-updates. Run it with --console-updates to update from here."
 )
 
 // The refusals of RequestUpdate. A caller tests them with errors.Is.
