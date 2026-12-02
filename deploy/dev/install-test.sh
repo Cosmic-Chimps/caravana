@@ -1487,6 +1487,7 @@ check_restore_host() {
   done
   # traefik/whoami is built from scratch (no printenv, no shell), so the secret is read from the environment
   # Nomad gave the container: the template renders it as env when the task starts.
+  # shellcheck disable=SC2016 # $(...) runs inside the VM
   vm sudo sh -c 'docker inspect --format "{{range .Config.Env}}{{println .}}{{end}}" $(docker ps -q --filter name=web-)' 2>/dev/null |
     grep -qxF -- "GREETING=$RESTORE_GREETING" || die "whoami's secret wasn't rendered after the restore"
   [ "$(vm sudo caravana-nomad var get -item secretAccessKey caravana/backup-destinations/main 2>/dev/null)" = "$RESTORE_SECRET_KEY" ] ||
