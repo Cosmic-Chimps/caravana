@@ -10,6 +10,32 @@ released sections only. `tools/release.sh unreleased` shows what the next releas
 Each section has the changes that matter to a user, in this order and only as needed: Added,
 Changed, Fixed, Security, then **Upgrade** when an upgrade needs more than rerunning the installer.
 
+## 0.25.2 - 2026-12-02
+
+### Added
+- **A service can have longer than 3 minutes to pass its first health check** (GitHub issue #53). An app that runs
+  database migrations when it starts used to be marked unhealthy after 3 minutes and its first deploy failed. A service
+  now has a start period, from 30 seconds to 30 minutes: **Configure › Services** has **Start-up time** in its health
+  check, the API has `health.startPeriod`, and a Compose file's `healthcheck.start_period` is used when it
+  is more than 3 minutes. The rollout's progress deadline grows with it. A service that doesn't set one is deployed
+  exactly as before.
+
+### Fixed
+- **A service reaches any other service of its app by name, even one that declares no port**
+  (GitHub issue #51). A Compose file whose `db` or `redis` has no `ports` or `expose` used to leave
+  that service without a name, so `db:5432` didn't resolve, unlike in Docker Compose. Every service
+  now answers to its name inside its app and to `<app>-<service>` across its project and
+  environment, and you write the port the container listens on. An app with no service that
+  declares a port now claims its own name too, when it has a single service. An app gets this at its next
+  deploy, which replaces the copies of its services that declare no port once.
+- **"Saved." sits inside its settings form.** The notice at the top of a settings form (an app's Image updates, Operator ›
+  Security, Caravana backup) had its mark against the panel's left edge; it now has the rows' inset.
+
+### Upgrade
+- The first deploy of each app after upgrading replaces, once, the copies of its services that declare
+  no port (workers, a database without `expose`), even when nothing else changed. A port-less service
+  with a volume stops and starts again then, so deploy such apps at a quiet moment.
+
 ## 0.25.1 - 2026-12-02
 
 ### Added
