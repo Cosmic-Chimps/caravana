@@ -43,6 +43,11 @@ At 03:00 UTC by default (the hour is a setting), Caravana copies its database, r
 - A Caravana that was down at the hour backs up when it starts: its first check comes a minute after it starts, and runs the day's backup if it hasn't run yet.
 - With **no default backup destination**, nothing is backed up and no needs-you item is raised: add the destination first (**Settings › Backup storage**). The page and the Overview's line say what is missing.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/ops-self-backup-dark.png">
+  <img alt="Operator, Caravana backup: the last backup (backed up yesterday at 03:01 UTC to main, 2.8 MB, on schedule, with the key's fingerprint) and the Back up now button, the settings (Back up every day, the time 03:00 UTC, keep 14), the recovery key's fingerprint with Make a new key, and the seven past backups." src="images/ops-self-backup-light.png" width="760">
+</picture>
+
 The page shows the last backup and past ones. Three things appear on the needs-you list and reach your [notification channels](guide/operate/notifications.md), once a backup destination exists:
 
 - **No recovery key** is a warning.

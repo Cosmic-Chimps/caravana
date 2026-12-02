@@ -191,6 +191,8 @@ const SCREENS = {
   'ops-servers': { path: '/ops/servers', ready: 'main' },
   'ops-server': { path: '/ops/servers/hel-1', ready: 'main', h: 1100 },
   'ops-updates': { path: '/ops/updates', ready: 'main', h: 1000 },
+  // Caravana's own backup in its normal state: a recovery key made, the last backup and the past ones.
+  'ops-self-backup': { path: '/ops/self-backup', ready: 'main', h: 1490 },
   'ops-security': { path: '/ops/security', ready: 'main', h: 1500 },
 };
 
