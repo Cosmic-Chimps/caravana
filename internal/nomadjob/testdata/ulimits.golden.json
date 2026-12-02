@@ -199,9 +199,39 @@
         ],
         "Meta": {
           "caravana.deployment": "d1",
-          "caravana.spec": "2973c6a62faebf4f"
+          "caravana.spec": "7f190923f9d174e7"
         },
-        "Services": null,
+        "Services": [
+          {
+            "Name": "shop-indexer-internal",
+            "Tags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-indexer"
+            ],
+            "CanaryTags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-indexer",
+              "caravana.canary=true"
+            ],
+            "EnableTagOverride": false,
+            "PortLabel": "",
+            "AddressMode": "alloc",
+            "Address": "",
+            "Checks": null,
+            "CheckRestart": null,
+            "Connect": null,
+            "Meta": null,
+            "CanaryMeta": null,
+            "TaggedAddresses": null,
+            "TaskName": "",
+            "OnUpdate": "",
+            "Identity": null,
+            "Weights": null,
+            "Provider": "nomad",
+            "Cluster": "",
+            "Kind": ""
+          }
+        ],
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
         "StopAfterClientDisconnect": null,
@@ -383,9 +413,39 @@
         ],
         "Meta": {
           "caravana.deployment": "d1",
-          "caravana.spec": "3a1e13ff06049929"
+          "caravana.spec": "c96bd7f25008774e"
         },
-        "Services": null,
+        "Services": [
+          {
+            "Name": "shop-plain-internal",
+            "Tags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-plain"
+            ],
+            "CanaryTags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-plain",
+              "caravana.canary=true"
+            ],
+            "EnableTagOverride": false,
+            "PortLabel": "",
+            "AddressMode": "alloc",
+            "Address": "",
+            "Checks": null,
+            "CheckRestart": null,
+            "Connect": null,
+            "Meta": null,
+            "CanaryMeta": null,
+            "TaggedAddresses": null,
+            "TaskName": "",
+            "OnUpdate": "",
+            "Identity": null,
+            "Weights": null,
+            "Provider": "nomad",
+            "Cluster": "",
+            "Kind": ""
+          }
+        ],
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
         "StopAfterClientDisconnect": null,

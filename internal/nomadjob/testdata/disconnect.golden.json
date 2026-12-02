@@ -1437,9 +1437,39 @@
         ],
         "Meta": {
           "caravana.deployment": "d1",
-          "caravana.spec": "3cfacce64a6e973c"
+          "caravana.spec": "af3b27d8ad02b546"
         },
-        "Services": null,
+        "Services": [
+          {
+            "Name": "shop-worker-internal",
+            "Tags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-worker"
+            ],
+            "CanaryTags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-worker",
+              "caravana.canary=true"
+            ],
+            "EnableTagOverride": false,
+            "PortLabel": "",
+            "AddressMode": "alloc",
+            "Address": "",
+            "Checks": null,
+            "CheckRestart": null,
+            "Connect": null,
+            "Meta": null,
+            "CanaryMeta": null,
+            "TaggedAddresses": null,
+            "TaskName": "",
+            "OnUpdate": "",
+            "Identity": null,
+            "Weights": null,
+            "Provider": "nomad",
+            "Cluster": "",
+            "Kind": ""
+          }
+        ],
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
         "StopAfterClientDisconnect": null,

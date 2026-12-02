@@ -187,9 +187,41 @@
         ],
         "Meta": {
           "caravana.deployment": "d1",
-          "caravana.spec": "9fd8b2a6564c5935"
+          "caravana.spec": "c42f2da9bdbbea15"
         },
-        "Services": null,
+        "Services": [
+          {
+            "Name": "jobs-worker-internal",
+            "Tags": [
+              "caravana-place=default/production",
+              "caravana-name=jobs-worker",
+              "caravana-name=jobs"
+            ],
+            "CanaryTags": [
+              "caravana-place=default/production",
+              "caravana-name=jobs-worker",
+              "caravana-name=jobs",
+              "caravana.canary=true"
+            ],
+            "EnableTagOverride": false,
+            "PortLabel": "",
+            "AddressMode": "alloc",
+            "Address": "",
+            "Checks": null,
+            "CheckRestart": null,
+            "Connect": null,
+            "Meta": null,
+            "CanaryMeta": null,
+            "TaggedAddresses": null,
+            "TaskName": "",
+            "OnUpdate": "",
+            "Identity": null,
+            "Weights": null,
+            "Provider": "nomad",
+            "Cluster": "",
+            "Kind": ""
+          }
+        ],
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
         "StopAfterClientDisconnect": null,

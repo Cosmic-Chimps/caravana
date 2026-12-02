@@ -433,10 +433,8 @@ func taskGroup(a app.App, svc app.Service, image, deploymentID string, s Setting
 	if reg := registration(a, svc, s); reg != nil {
 		tg.Services = []*api.Service{reg}
 	}
-	// Every service with ports is found by name (names.go).
-	if len(svc.Ports) > 0 {
-		tg.Services = append(tg.Services, internalRegistration(a, svc))
-	}
+	// Every service is found by name, with ports or without (names.go).
+	tg.Services = append(tg.Services, internalRegistration(a, svc))
 	if len(svc.Volumes) > 0 {
 		tg.Tasks = append(tg.Tasks, volumeTask(a.ID, svc, s))
 	}

@@ -47,7 +47,7 @@ func TestExport(t *testing.T) {
 			"# Run it with: nomad job run whoami.nomad.hcl",
 			`entrypoint "websecure", Traefik's default certificate`,
 			"#   whoami.localhost -> service web, port http",
-			"# - Nomad Variable nomad/jobs/whoami with one item per service with ports",
+			"# - Nomad Variable nomad/jobs/whoami with one item per service",
 			"e.g. nomad var put nomad/jobs/whoami web=whoami-web-internal",
 		} {
 			if !strings.Contains(string(got), want) {
@@ -204,13 +204,14 @@ func TestExport(t *testing.T) {
 		}
 	})
 
-	t.Run("a worker needs nothing more", func(t *testing.T) {
+	t.Run("a worker needs only the names variable", func(t *testing.T) {
 		wk := caseNamed(t, "worker")
 		got, err := d.Export(wk.App, wk.Deployment, deployed, nil, nil)
 		if err != nil {
 			t.Fatalf("Export() = %v", err)
 		}
-		if !strings.Contains(string(got), "# - Nothing beyond a Nomad client with Docker.") {
+		// Every service has its name, with ports or without, so a worker lists the variable too.
+		if !strings.Contains(string(got), "# - Nomad Variable nomad/jobs/jobs with one item per service") || strings.Contains(string(got), "Nothing beyond") {
 			t.Errorf("header:\n%s", got)
 		}
 	})

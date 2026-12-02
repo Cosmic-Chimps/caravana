@@ -125,7 +125,7 @@ journalctl -u caravana
 ## Apps share the host's network
 
 Apps on one host are not isolated from each other: any app's container can reach another app's port
-directly. Apps of one project and environment reach each other by name: a service with ports answers to
+directly. Apps of one project and environment reach each other by name: every service answers to
 `<app>-<service>`, and to `<app>` when it is the app's only service with ports. Configure's Overview
 says which names a service answers to. See [Connect apps to each other](configure/connect-apps.md); names are a
 convenience, not a barrier.

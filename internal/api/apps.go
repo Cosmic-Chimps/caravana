@@ -36,7 +36,7 @@ type appRecordJSON struct {
 	// Template is the template the app was installed from (feature 035); absent
 	// when it wasn't.
 	Template *templateRefJSON `json:"template,omitempty"`
-	// Addresses say where each service with ports answers by name (task
+	// Addresses say where each service answers by name (task
 	// 2xg2). Only getApp and getEnvironmentApp fill it: it reads the other
 	// apps of the place, which the writers of a record don't need.
 	Addresses []serviceAddressJSON `json:"addresses,omitempty"`

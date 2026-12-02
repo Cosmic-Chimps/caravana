@@ -18,6 +18,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/app/apptest"
+	"github.com/cosmic-chimps/caravana/internal/compose"
 )
 
 // Run `go test ./internal/nomadjob -update` to rewrite the golden files, then
@@ -1064,5 +1065,87 @@ func TestPublishedPortsStopThenStart(t *testing.T) {
 	}
 	if len(web.Networks[0].ReservedPorts) != 0 {
 		t.Errorf("web reserves ports: %+v", web.Networks[0].ReservedPorts)
+	}
+}
+
+// TestServiceWithoutPortsIsFoundByName (GitHub issue #51): in Docker Compose a
+// service resolves by name whatever it declares, so a service with no ports
+// still gets its internal registration, the allocation's address alone.
+func TestServiceWithoutPortsIsFoundByName(t *testing.T) {
+	var multi apptest.Case
+	for _, c := range apptest.Cases() {
+		if c.Name == "multi-service" {
+			multi = c
+		}
+	}
+	a := multi.App
+	a.Services = append(slices.Clone(a.Services), app.Service{Name: "cache", Image: "redis:7"})
+	d := multi.Deployment
+	d.Digests = maps.Clone(d.Digests)
+	d.Digests["cache"] = "redis@sha256:" + strings.Repeat("c", 64)
+	res, err := Translate(a, d, labSettings(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cache *api.TaskGroup
+	for _, tg := range res.Job.TaskGroups {
+		if *tg.Name == "cache" {
+			cache = tg
+		}
+	}
+	if cache == nil || len(cache.Services) != 1 {
+		t.Fatalf("cache group = %+v", cache)
+	}
+	svc := cache.Services[0]
+	if svc.Name != a.ID+"-cache-internal" || svc.PortLabel != "" || svc.Provider != "nomad" || svc.AddressMode != "alloc" || len(svc.Checks) != 0 {
+		t.Errorf("registration = %+v", svc)
+	}
+	place := app.PlaceTagPrefix + app.HostPlace(a.ID)
+	name := app.NameTagPrefix + app.HostAppName(a.ID) + "-cache"
+	if !slices.Equal(svc.Tags, []string{place, name}) || !slices.Equal(svc.CanaryTags, []string{place, name, canaryTag}) {
+		t.Errorf("tags = %v, canary tags = %v", svc.Tags, svc.CanaryTags)
+	}
+	if got := OwnNames(a)["cache"]; got != a.ID+"-cache-internal" {
+		t.Errorf("OwnNames lacks cache: %v", OwnNames(a))
+	}
+	if got := JobOwnNames(res.Job)["cache"]; got != a.ID+"-cache-internal" {
+		t.Errorf("JobOwnNames lacks cache: %v", JobOwnNames(res.Job))
+	}
+}
+
+// TestComposeServiceWithoutPortsIsFoundByName is issue #51 end to end: a
+// Compose file whose db declares no ports or expose still gives db its
+// internal registration, so server reaches db:5432 as in Docker Compose.
+func TestComposeServiceWithoutPortsIsFoundByName(t *testing.T) {
+	a, _, err := compose.Translate("gen", compose.Request{Compose: `
+services:
+  server:
+    image: ghcr.io/example/server:1
+    ports: ["8080:8080"]
+  db:
+    image: postgres:17
+`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := app.Deployment{ID: "d1", Trigger: app.TriggerManual, Digests: map[string]string{
+		"server": "ghcr.io/example/server@sha256:" + strings.Repeat("a", 64),
+		"db":     "postgres@sha256:" + strings.Repeat("b", 64),
+	}}
+	res, err := Translate(a, d, labSettings(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tg := range res.Job.TaskGroups {
+		found := false
+		for _, svc := range tg.Services {
+			found = found || svc.Name == "gen-"+*tg.Name+"-internal"
+		}
+		if !found {
+			t.Errorf("group %s has no internal registration: %+v", *tg.Name, tg.Services)
+		}
+	}
+	if got := OwnNames(a); len(got) != 2 || got["db"] != "gen-db-internal" {
+		t.Errorf("OwnNames = %v", got)
 	}
 }

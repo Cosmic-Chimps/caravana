@@ -1136,27 +1136,33 @@ func (g *gate) volumeBackupRestoreStep(t *testing.T) {
 	}
 }
 
-// composeApp is a two-service Compose file (feature 009). store writes a
+// composeApp is a three-service Compose file (feature 009). store writes a
 // random value into its volume on its first start only and serves it on
-// 8080; web only sleeps. "$$" is Compose's escape for a literal "$".
+// 8080; cache declares no ports or expose and serves a fixed text on 6379, as
+// a Redis would (GitHub issue #51); web only sleeps. "$$" is Compose's escape
+// for a literal "$".
 const composeApp = `services:
   store:
     image: busybox:1.37
     command: ["sh", "-c", "mkdir -p /data/www; [ -f /data/www/index.html ] || cat /proc/sys/kernel/random/uuid > /data/www/index.html; exec httpd -f -p 8080 -h /data/www"]
     ports: ["8080"]
     volumes: ["store-data:/data"]
+  cache:
+    image: busybox:1.37
+    command: ["sh", "-c", "mkdir -p /srv; echo caravana-cache-6379 > /srv/index.html; exec httpd -f -p 6379 -h /srv"]
   web:
     image: busybox:1.37
     command: ["sh", "-c", "trap 'exit 0' TERM; while :; do sleep 3600 & wait $$!; done"]
-    depends_on: [store]
+    depends_on: [store, cache]
 volumes:
   store-data: {}
 `
 
 // composeAppStep: a Compose app deploys (feature 009) with the token Caravana
 // really runs with: web reaches store by its Compose name on its container
-// port, a redeploy keeps store's volume data and web still reaches it by
-// name, and deleting the app deletes the volume. The volume needs the
+// port, and cache, which declares no port, by name too (issue #51); a redeploy
+// keeps store's volume data and web still reaches both by name, and deleting
+// the app deletes the volume. The volume needs the
 // host-volume rules in deploy/install/caravana-policy.hcl, so a policy without
 // them fails here.
 func (g *gate) composeAppStep(t *testing.T) {
@@ -1179,28 +1185,37 @@ func (g *gate) composeAppStep(t *testing.T) {
 		}
 		return d
 	}
-	// readByName fetches store's page from inside web, by name, retrying while
-	// web's names catch up with a new copy of store (within seconds).
-	readByName := func(d gateDeployment) string {
+	// readByName fetches url (a service by name) from inside web, retrying
+	// while web's names catch up with a new copy of that service (within seconds).
+	readByName := func(d gateDeployment, url string) string {
 		t.Helper()
 		var got string
 		var lastErr error
 		if !waitUntil(time.Minute, func() bool {
-			got, lastErr = g.exec(t, appID, "web", d.ID, "wget", "-qO-", "-T", "5", "http://store:8080/")
+			got, lastErr = g.exec(t, appID, "web", d.ID, "wget", "-qO-", "-T", "5", url)
 			return lastErr == nil && got != ""
 		}) {
-			t.Fatalf("web can't reach http://store:8080/ by name: %v", lastErr)
+			t.Fatalf("web can't reach %s by name: %v", url, lastErr)
 		}
 		return got
 	}
+	const storeURL, cacheURL = "http://store:8080/", "http://cache:6379/"
+	checkCache := func(d gateDeployment) {
+		t.Helper()
+		if got := strings.TrimSpace(readByName(d, cacheURL)); got != "caravana-cache-6379" {
+			t.Errorf("web reaches %s and gets %q, want the cache's text: a service with no port is found by name too", cacheURL, got)
+		}
+	}
 
 	first := deploy("/v1/apps/"+appID+"/compose", string(body))
-	before := readByName(first)
+	before := readByName(first, storeURL)
+	checkCache(first)
 
 	again := deploy("/v1/apps/"+appID+"/deployments", "") // stops store, then starts it on the same volume
-	if after := readByName(again); after != before {
+	if after := readByName(again, storeURL); after != before {
 		t.Errorf("after a redeploy store serves %q, want %q: its volume lost its data, or web reaches the old copy", after, before)
 	}
+	checkCache(again)
 	// Feature 011: a multi-service export (volume, names sidecar) is the job Nomad runs.
 	g.exportMatchesLive(t, appID)
 

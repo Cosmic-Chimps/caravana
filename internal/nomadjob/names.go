@@ -17,9 +17,10 @@ import (
 // Services by name (research R3, task 2xg2). Each service reaches the other
 // services of its app by their bare names, as in Docker Compose, and the
 // services of the other apps of its project and environment by the names
-// app.ClaimedNames gives them ("<app>-<service>", and "<app>" for an app with
-// one service that has ports). Nomad without Consul has no DNS for that, so
-// every group of every app gets a small sidecar task that keeps the group's
+// app.ClaimedNames gives them ("<app>-<service>", and "<app>" for the app's
+// only service with ports, or its only service). Every service answers to its
+// name, whether or not it declares a port. Nomad without Consul has no DNS for
+// that, so every group of every app gets a small sidecar task that keeps the group's
 // shared /etc/hosts pointing each name at that service's live allocations.
 // The rule itself is in internal/app (hostnames.go); this file writes it into
 // the job.
@@ -70,8 +71,7 @@ func namesTaskFor(service string) string {
 
 // internalName is the registration other services find a service by:
 // "<app>-<service>-internal". A name Nomad wouldn't take (over 63 characters,
-// possible since every app has one, not only those with two services) keeps
-// as much of it as fits and ends with a hash of the whole, so it stays unique.
+// possible since every service has one) keeps as much of it as fits and ends with a hash of the whole, so it stays unique.
 // Names that fit are unchanged, so no registration made before moved.
 func internalName(appID, service string) string {
 	name := appID + "-" + service + "-internal"
@@ -94,18 +94,23 @@ func internalTags(a app.App, svc app.Service) []string {
 	return tags
 }
 
-// internalRegistration registers a service's first port under its internal
-// name, with the allocation's own address ("alloc" mode: the bridge IP and the
-// container port), so other services of the app can reach it directly. It has
-// no check, since the main registration's check already gates deploys, and its
+// internalRegistration registers a service under its internal name, with the
+// allocation's own address ("alloc" mode: the bridge IP), so other services
+// can reach it directly. With ports it names the first one; without, the
+// registration is the address alone (port 0; lab-checked, Nomad 2.0.7), and a
+// caller writes the port the container listens on. It has no check, since the main registration's check already gates deploys, and its
 // canaries are tagged so the names template can leave them out. Its tags say
 // its place and the names it claims there; a canary keeps them, with the
 // canary tag added (a service's canary tags replace its tags).
 func internalRegistration(a app.App, svc app.Service) *api.Service {
 	tags := internalTags(a, svc)
+	portLabel := ""
+	if len(svc.Ports) > 0 {
+		portLabel = svc.Ports[0].Name
+	}
 	return &api.Service{
 		Name:        internalName(a.ID, svc.Name),
-		PortLabel:   svc.Ports[0].Name,
+		PortLabel:   portLabel,
 		Provider:    "nomad",
 		AddressMode: "alloc",
 		Tags:        tags,
@@ -114,7 +119,7 @@ func internalRegistration(a app.App, svc app.Service) *api.Service {
 }
 
 // NamesVariablePath is the Nomad Variable that lists an app's own names: one
-// item per service with ports, its bare name = its internal registration
+// item per service, its bare name = its internal registration
 // (OwnNames). Every task of the app's job may read nomad/jobs/<app>, so the
 // names sidecar of each group reads the list there instead of carrying it in
 // its template: adding or removing a service then changes no other group's
@@ -123,13 +128,11 @@ func internalRegistration(a app.App, svc app.Service) *api.Service {
 func NamesVariablePath(appID string) string { return "nomad/jobs/" + appID }
 
 // OwnNames are the app's own names, as NamesVariablePath holds them: each
-// service with ports, by its bare name, to its internal registration.
+// service, by its bare name, to its internal registration.
 func OwnNames(a app.App) map[string]string {
 	names := map[string]string{}
 	for _, svc := range a.Services {
-		if len(svc.Ports) > 0 {
-			names[svc.Name] = internalName(a.ID, svc.Name)
-		}
+		names[svc.Name] = internalName(a.ID, svc.Name)
 	}
 	return names
 }
@@ -235,9 +238,6 @@ func namesTemplate(a app.App, own ownNames) string {
 			`{{ .Address }} {{ $s }}` + "\n" + `{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}`)
 	} else {
 		for _, svc := range a.Services {
-			if len(svc.Ports) == 0 {
-				continue
-			}
 			fmt.Fprintf(&b, `{{ scratch.Set %q true }}{{ range nomadService %q }}%s{{ .Address }} %s`+"\n"+`{{ end }}{{ end }}`,
 				"own:"+svc.Name, internalName(a.ID, svc.Name), notCanary, svc.Name)
 		}

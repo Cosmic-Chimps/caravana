@@ -22,7 +22,7 @@ job "jobs" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "d1"
-      "caravana.spec" = "9fd8b2a6564c5935"
+      "caravana.spec" = "c42f2da9bdbbea15"
     }
     update {
       canary = 1
@@ -34,6 +34,13 @@ job "jobs" {
     }
     network {
       mode = "bridge"
+    }
+    service {
+      name = "jobs-worker-internal"
+      provider = "nomad"
+      address_mode = "alloc"
+      tags = ["caravana-place=default/production", "caravana-name=jobs-worker", "caravana-name=jobs"]
+      canary_tags = ["caravana-place=default/production", "caravana-name=jobs-worker", "caravana-name=jobs", "caravana.canary=true"]
     }
     task "worker" {
       driver = "docker"

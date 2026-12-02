@@ -199,9 +199,39 @@
         ],
         "Meta": {
           "caravana.deployment": "d1",
-          "caravana.spec": "7a56c34fa38e29b8"
+          "caravana.spec": "2ffd0c4b29867cc2"
         },
-        "Services": null,
+        "Services": [
+          {
+            "Name": "shop-api-internal",
+            "Tags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-api"
+            ],
+            "CanaryTags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-api",
+              "caravana.canary=true"
+            ],
+            "EnableTagOverride": false,
+            "PortLabel": "",
+            "AddressMode": "alloc",
+            "Address": "",
+            "Checks": null,
+            "CheckRestart": null,
+            "Connect": null,
+            "Meta": null,
+            "CanaryMeta": null,
+            "TaggedAddresses": null,
+            "TaskName": "",
+            "OnUpdate": "",
+            "Identity": null,
+            "Weights": null,
+            "Provider": "nomad",
+            "Cluster": "",
+            "Kind": ""
+          }
+        ],
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
         "StopAfterClientDisconnect": null,
@@ -389,9 +419,39 @@
         ],
         "Meta": {
           "caravana.deployment": "d1",
-          "caravana.spec": "f0746e7d572d2e39"
+          "caravana.spec": "c8334733ec302370"
         },
-        "Services": null,
+        "Services": [
+          {
+            "Name": "shop-worker-internal",
+            "Tags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-worker"
+            ],
+            "CanaryTags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-worker",
+              "caravana.canary=true"
+            ],
+            "EnableTagOverride": false,
+            "PortLabel": "",
+            "AddressMode": "alloc",
+            "Address": "",
+            "Checks": null,
+            "CheckRestart": null,
+            "Connect": null,
+            "Meta": null,
+            "CanaryMeta": null,
+            "TaggedAddresses": null,
+            "TaskName": "",
+            "OnUpdate": "",
+            "Identity": null,
+            "Weights": null,
+            "Provider": "nomad",
+            "Cluster": "",
+            "Kind": ""
+          }
+        ],
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
         "StopAfterClientDisconnect": null,
@@ -573,9 +633,39 @@
         ],
         "Meta": {
           "caravana.deployment": "d1",
-          "caravana.spec": "3a1e13ff06049929"
+          "caravana.spec": "c96bd7f25008774e"
         },
-        "Services": null,
+        "Services": [
+          {
+            "Name": "shop-plain-internal",
+            "Tags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-plain"
+            ],
+            "CanaryTags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-plain",
+              "caravana.canary=true"
+            ],
+            "EnableTagOverride": false,
+            "PortLabel": "",
+            "AddressMode": "alloc",
+            "Address": "",
+            "Checks": null,
+            "CheckRestart": null,
+            "Connect": null,
+            "Meta": null,
+            "CanaryMeta": null,
+            "TaggedAddresses": null,
+            "TaskName": "",
+            "OnUpdate": "",
+            "Identity": null,
+            "Weights": null,
+            "Provider": "nomad",
+            "Cluster": "",
+            "Kind": ""
+          }
+        ],
         "ShutdownDelay": 5000000000,
         "MaxRunDuration": null,
         "StopAfterClientDisconnect": null,
