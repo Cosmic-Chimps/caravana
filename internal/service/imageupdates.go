@@ -194,12 +194,23 @@ func (s *Service) checkImageUpdates(ctx context.Context, appID string) error {
 		}
 		byApp[c.AppID][c.Service] = c
 	}
+	hintRows, err := s.store.ListImageHints(ctx, appID)
+	if err != nil {
+		return err
+	}
+	hintsByApp := map[string]map[string]store.ImageHint{}
+	for _, h := range hintRows {
+		if hintsByApp[h.AppID] == nil {
+			hintsByApp[h.AppID] = map[string]store.ImageHint{}
+		}
+		hintsByApp[h.AppID][h.Service] = h
+	}
 	changed := false
 	for _, rec := range recs {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if s.checkAppImages(ctx, rec, byApp[rec.App.ID]) {
+		if s.checkAppImages(ctx, rec, byApp[rec.App.ID], hintsByApp[rec.App.ID]) {
 			changed = true
 			s.publish(Change{AppID: rec.App.ID, What: ChangeScans})
 		}
@@ -211,10 +222,10 @@ func (s *Service) checkImageUpdates(ctx context.Context, appID string) error {
 	return nil
 }
 
-// checkAppImages checks one app, given its stored candidates by service, and
-// reports whether it changed any. A failure for one service is logged and leaves
-// that service's row as it was.
-func (s *Service) checkAppImages(ctx context.Context, rec store.AppRecord, have map[string]store.ImageCandidate) (changed bool) {
+// checkAppImages checks one app, given its stored candidates and hints by service,
+// and reports whether it changed any. A failure for one service is logged and
+// leaves that service's rows as they were.
+func (s *Service) checkAppImages(ctx context.Context, rec store.AppRecord, have map[string]store.ImageCandidate, hints map[string]store.ImageHint) (changed bool) {
 	id := rec.App.ID
 	dropAll := func() bool {
 		for name := range have {
@@ -222,7 +233,12 @@ func (s *Service) checkAppImages(ctx context.Context, rec store.AppRecord, have 
 				s.log.Warn("image updates: delete a candidate", "app", id, "service", name, "error", err)
 			}
 		}
-		return len(have) > 0
+		for name := range hints {
+			if err := s.store.DeleteImageHint(ctx, id, name); err != nil {
+				s.log.Warn("image updates: delete a hint", "app", id, "service", name, "error", err)
+			}
+		}
+		return len(have) > 0 || len(hints) > 0
 	}
 	if !rec.App.Defined() || rec.StoppedAt != nil {
 		return dropAll()
@@ -286,6 +302,48 @@ func (s *Service) checkAppImages(ctx context.Context, rec store.AppRecord, have 
 		}
 		changed = true
 	}
+	if s.checkAppHints(ctx, rec.App, live, set, hints) {
+		changed = true
+	}
+	return changed
+}
+
+// checkAppHints looks for a newer version of each service whose version line is
+// off (findHint), stores what it finds and drops the hints that no longer apply,
+// and reports whether any hint changed. A hint is never scanned. A registry error
+// leaves that service's hint as it was.
+func (s *Service) checkAppHints(ctx context.Context, a app.App, live store.DeploymentRecord, set store.ImageUpdateSettings, have map[string]store.ImageHint) (changed bool) {
+	kept := map[string]bool{}
+	for _, svc := range a.Services {
+		h, found, err := s.findHint(ctx, svc, live, set)
+		if err != nil {
+			// The registry's error never quotes a body. Name the image only.
+			s.log.Warn("image updates: look for a newer version", "app", a.ID, "service", svc.Name, "image", svc.Image, "error", err)
+			kept[svc.Name] = true
+			continue
+		}
+		if !found {
+			continue
+		}
+		kept[svc.Name] = true
+		h.AppID, h.Service = a.ID, svc.Name
+		if prior, had := have[svc.Name]; !had || prior.Tag != h.Tag || prior.Patch != h.Patch || prior.Minor != h.Minor {
+			changed = true
+		}
+		if err := s.store.UpsertImageHint(ctx, h); err != nil {
+			s.log.Warn("image updates: store a hint", "app", a.ID, "service", svc.Name, "error", err)
+		}
+	}
+	for name := range have {
+		if kept[name] {
+			continue
+		}
+		if err := s.store.DeleteImageHint(ctx, a.ID, name); err != nil {
+			s.log.Warn("image updates: delete a hint", "app", a.ID, "service", name, "error", err)
+			continue
+		}
+		changed = true
+	}
 	return changed
 }
 
@@ -339,27 +397,71 @@ func builtBy(image, repository string) bool {
 	return last(repository) != "" && last(ref.Repository) == last(repository)
 }
 
+// lookupImage says whether a service of the live deployment can have a newer image
+// at all, and returns what the look-up starts from: the live pinned image and the
+// stored image reference, parsed. It can't when the service is built or built in CI,
+// is one of Caravana's own, runs an image that isn't pinned by digest, or names an
+// image the owner pinned by digest.
+func (s *Service) lookupImage(svc app.Service, live store.DeploymentRecord) (liveImage string, ref registry.Reference, ok bool) {
+	if kind, _, _ := rebuildOf(svc, live); kind != "" {
+		return "", registry.Reference{}, false
+	}
+	liveImage = live.Deployment.Digests[svc.Name]
+	if !scannable(liveImage) {
+		return "", registry.Reference{}, false
+	}
+	if _, own := s.ownServiceImage(svc, svc.Image); own {
+		return "", registry.Reference{}, false
+	}
+	if _, own := s.ownServiceImage(svc, liveImage); own {
+		return "", registry.Reference{}, false
+	}
+	ref, err := registry.Parse(svc.Image)
+	if err != nil || ref.Digest != "" {
+		return "", registry.Reference{}, false // unreadable (a deploy would have said) or pinned by the owner
+	}
+	return liveImage, ref, true
+}
+
+// findHint looks for a newer version tag of a service whose version line is off
+// (no versions setting): the newest patch of its tag and the newest tag with a
+// higher minor. It is only a hint for the owner, never scanned and never a
+// candidate. It returns false when the service can't have one, has its line on
+// (findCandidate looks then), names a tag that isn't a release version, or is on
+// the newest. An error is the registry's, and means "unknown": the caller leaves
+// the stored hint.
+func (s *Service) findHint(ctx context.Context, svc app.Service, live store.DeploymentRecord, set store.ImageUpdateSettings) (store.ImageHint, bool, error) {
+	_, ref, ok := s.lookupImage(svc, live)
+	if !ok || set.Versions[svc.Name] != "" {
+		return store.ImageHint{}, false, nil
+	}
+	v, ok := imagetags.ParseVersion(ref.Tag)
+	if !ok || v.IsPre() {
+		return store.ImageHint{}, false, nil
+	}
+	tags, err := s.deployer.ListTags(ctx, svc.Image)
+	if err != nil {
+		return store.ImageHint{}, false, err
+	}
+	h := store.ImageHint{Tag: ref.Tag}
+	h.Patch, _ = imagetags.Newest(v, tags, imagetags.LinePatch)
+	// The newest of the minor line is also the newest patch when no higher minor exists: say it once.
+	if newest, ok := imagetags.Newest(v, tags, imagetags.LineMinor); ok {
+		if nv, ok := imagetags.ParseVersion(newest); ok && nv.Minor > v.Minor {
+			h.Minor = newest
+		}
+	}
+	return h, h.Patch != "" || h.Minor != "", nil
+}
+
 // findCandidate looks for a newer image for one service of the live deployment
 // (plan D1). It returns false when the service can't have one: built or built in
 // CI, pinned by the owner, one of Caravana's own, or already on the newest. An
 // error is the registry's, and means "unknown": the caller leaves the row.
 func (s *Service) findCandidate(ctx context.Context, a app.App, svc app.Service, live store.DeploymentRecord, set store.ImageUpdateSettings) (store.ImageCandidate, bool, error) {
-	if kind, _, _ := rebuildOf(svc, live); kind != "" {
+	liveImage, ref, ok := s.lookupImage(svc, live)
+	if !ok {
 		return store.ImageCandidate{}, false, nil
-	}
-	liveImage := live.Deployment.Digests[svc.Name]
-	if !scannable(liveImage) {
-		return store.ImageCandidate{}, false, nil
-	}
-	if _, own := s.ownServiceImage(svc, svc.Image); own {
-		return store.ImageCandidate{}, false, nil
-	}
-	if _, own := s.ownServiceImage(svc, liveImage); own {
-		return store.ImageCandidate{}, false, nil
-	}
-	ref, err := registry.Parse(svc.Image)
-	if err != nil || ref.Digest != "" {
-		return store.ImageCandidate{}, false, nil // unreadable (a deploy would have said) or pinned by the owner
 	}
 
 	// A newer version in the line the owner chose wins over a moved tag: it usually carries both.

@@ -215,6 +215,78 @@ func (s *Store) UpsertImageCandidate(ctx context.Context, c ImageCandidate) erro
 	return nil
 }
 
+// ImageHint is the newer version tags found for a service whose version line is
+// off: a hint to the owner, never scanned and never a candidate.
+type ImageHint struct {
+	AppID, Service string
+	// Tag is the stored tag the hint was found for.
+	Tag string
+	// Patch is the newest tag of the same minor, Minor the newest tag of a higher
+	// minor in the same major; each "" when there is none.
+	Patch, Minor string
+	// CheckedAt is when the registry was last read for it. A zero value on upsert
+	// is the store's clock.
+	CheckedAt time.Time
+}
+
+// ListImageHints returns the hints of one app, or of every app when appID is "",
+// ordered by app and service.
+func (s *Store) ListImageHints(ctx context.Context, appID string) ([]ImageHint, error) {
+	q := `SELECT app_id, service, tag, patch, minor, checked_at FROM image_hints`
+	var args []any
+	if appID != "" {
+		q += ` WHERE app_id = ?`
+		args = append(args, appID)
+	}
+	rows, err := s.db.QueryContext(ctx, q+` ORDER BY app_id, service`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list image hints: %w", err)
+	}
+	defer rows.Close()
+	var out []ImageHint
+	for rows.Next() {
+		var h ImageHint
+		var checked string
+		if err := rows.Scan(&h.AppID, &h.Service, &h.Tag, &h.Patch, &h.Minor, &checked); err != nil {
+			return nil, fmt.Errorf("list image hints: %w", err)
+		}
+		if h.CheckedAt, err = parseTime(checked); err != nil {
+			return nil, fmt.Errorf("image hint %s/%s: %w", h.AppID, h.Service, err)
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// UpsertImageHint stores the hint of a service of an app that exists
+// (ErrNotFound otherwise), replacing the earlier one.
+func (s *Store) UpsertImageHint(ctx context.Context, h ImageHint) error {
+	if h.CheckedAt.IsZero() {
+		h.CheckedAt = s.now()
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO image_hints (app_id, service, tag, patch, minor, checked_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (app_id, service) DO UPDATE SET
+			tag = excluded.tag, patch = excluded.patch, minor = excluded.minor, checked_at = excluded.checked_at`,
+		h.AppID, h.Service, h.Tag, h.Patch, h.Minor, formatTime(h.CheckedAt))
+	if isForeignKey(err) {
+		return fmt.Errorf("upsert image hint %s/%s: %w", h.AppID, h.Service, ErrNotFound)
+	}
+	if err != nil {
+		return fmt.Errorf("upsert image hint %s/%s: %w", h.AppID, h.Service, err)
+	}
+	return nil
+}
+
+// DeleteImageHint removes the hint of a service. Deleting one that isn't there
+// is not an error.
+func (s *Store) DeleteImageHint(ctx context.Context, appID, service string) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM image_hints WHERE app_id = ? AND service = ?`, appID, service); err != nil {
+		return fmt.Errorf("delete image hint %s/%s: %w", appID, service, err)
+	}
+	return nil
+}
+
 // DeleteImageCandidate removes the candidate of a service. Deleting one that
 // isn't there is not an error.
 func (s *Store) DeleteImageCandidate(ctx context.Context, appID, service string) error {

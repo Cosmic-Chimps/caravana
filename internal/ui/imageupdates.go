@@ -181,6 +181,33 @@ func secUpdateOf(now time.Time, v *service.ImageUpdateView, currentTag string, c
 	return u
 }
 
+// secHintOf is the line of a service whose image has a newer version that isn't looked at, because the service's
+// version line is off (task x3wc, the designer's R1 to R6), or nil for none. name and currentTag are the stored
+// image's ("uptime-kuma", "2.5.12"). canMaintain adds the link to the service's row of the Image updates section:
+// a newer patch asks for patch versions, a newer minor alone for minor versions.
+func secHintOf(h *service.ImageHintView, svc, name, currentTag string, canMaintain bool) sentence {
+	if h == nil || (h.Patch == "" && h.Minor == "") {
+		return nil
+	}
+	const off = " scanned or offered while newer versions are off."
+	var out sentence
+	line := "patch"
+	switch {
+	case h.Patch != "" && h.Minor != "":
+		out = sentence{mono(name), plain(" "), mono(h.Patch), plain(" is out, a newer patch of "), mono(currentTag), plain(", and "),
+			mono(h.Minor), plain(", a newer minor version; neither is" + off)}
+	case h.Patch != "":
+		out = sentence{mono(name), plain(" "), mono(h.Patch), plain(" is out, a newer patch of "), mono(currentTag), plain(", but it isn't" + off)}
+	default:
+		line = "minor"
+		out = sentence{mono(name), plain(" "), mono(h.Minor), plain(" is out, a newer minor version than "), mono(currentTag), plain(", but it isn't" + off)}
+	}
+	if canMaintain {
+		out = append(out, plain(" "), linkPart("Turn on "+line+" versions", "#iu-ver-"+svc), plain("."))
+	}
+	return out
+}
+
 // repoWords is a repository address as the sentence names it: "github.com/acme/web" for
 // "https://github.com/acme/web.git" and for "git@github.com:acme/web.git".
 func repoWords(repository string) string {
@@ -275,19 +302,20 @@ func (f *secUpdateSettings) refresh(versions map[string]string) {
 
 // ---- what the Security tab loads --------------------------------------------------------------
 
-// attachUpdates sets each service's update and rebuild lines and the panel's actions, from what AppScan read
+// attachUpdateLines sets each service's update, rebuild and newer-version lines and the panel's actions, from what AppScan read
 // and the app's stored services. canDeploy and canMaintain say what the viewer may do.
 func (s *server) attachUpdateLines(panel *secPanel, view service.AppScanView, rec store.AppRecord, c caps) {
 	now := s.now().UTC()
 	panel.Revision = rec.Revision
 	for i := range panel.Services {
 		sv := view.Services[i]
-		current := ""
+		name, current := "", ""
 		if j := slices.IndexFunc(rec.App.Services, func(x app.Service) bool { return x.Name == sv.Service }); j >= 0 {
-			_, current = imageNameTag(rec.App.Services[j].Image)
+			name, current = imageNameTag(rec.App.Services[j].Image)
 		}
 		panel.Services[i].Update = secUpdateOf(now, sv.Update, current, c.Deploy)
 		panel.Services[i].Rebuild = secRebuildOf(sv, c.Deploy)
+		panel.Services[i].Hint = secHintOf(sv.Hint, sv.Service, name, current, c.Maintain)
 	}
 	if len(panel.Services) > 0 && c.Deploy && canUpdateImages(rec.App) {
 		panel.CheckAction = "/apps/" + url.PathEscape(rec.App.ID) + "/image-updates/check"

@@ -25,3 +25,15 @@ the designer's rulings R1–R6 and Review in `contracts/console.md`; guide page 
 - Lab: gate step `image-updates` (a tag in the gate's registry moves from alpine 3.14.0 to 3.14.10; Update and the automatic update) and
   console step `console-image-updates`; `image-scan` and `console-security` turn patch candidates on. All passed on 2026-12-01.
   `console-security` once timed out waiting for the scanner's removal, with a dead `_scan-` job left; three reruns passed.
+
+## Follow-up x3wc: a newer version while the version line is off (2026-12-02)
+- Why: uptime-kuma pinned to `2.5.12` had 191 critical findings, and `2.5.13` was out, but nothing said so. The tag never
+  moves, and versions were off, so there was no candidate, and D11 keeps the Apps home and needs-you quiet.
+- The check now records a hint (`image_hints`, migration 0055) for each service whose tag is a release version and whose
+  version line is off. The hint holds the newest patch and the newest higher minor, and the tag they were found for. A hint
+  is never scanned and never a candidate. A read drops a stale hint: a moved tag, a line turned on, or a built service.
+  `lookupImage` holds the eligibility checks shared with `findCandidate`. API 0.84.0: `newerVersion` on `getImageUpdates`
+  and `getAppScan`.
+- Console: one quiet line in the newer-image slot, with a link to the service's row of Image updates (`#iu-ver-<service>`).
+  The designer's rulings R1 to R10 are in task x3wc. There is no Apps home mark, no tab mark, no needs-you entry, and no
+  `-slim` mention.
