@@ -138,6 +138,69 @@ Severity:
   a raw ID or "ship", or hides an action.
 - **nice**: spacing, rhythm and wording that are correct but could be clearer.
 
+## 6b. Rulings before a build
+
+The lead may ask you to rule before a task starts: its words, its layout, which component it uses. This is the one
+time you decide. After the build, section 6 checks the build against what you ruled, word for word. Here you answer in
+the form below, not the JSON of section 7, and you still change nothing: the lead copies the rulings into the task file.
+
+Read first, in this order:
+1. The task file the lead names (`.alta/tasks/…`) and the question: what the task changes, for whom, its drafts and
+   any "*Ruling needed*" marks. For a feature, also `spec.md`, `plan.md`'s console decision and the drafts in
+   `contracts/`.
+2. `DESIGN.md`: the Named Rules, the Do's and Don'ts, and the Components sections for the pages the task touches. If
+   DESIGN.md already answers the question, give that answer and name the section. It is not a new ruling.
+3. `PRODUCT.md`: the user (a developer who self-hosts, glancing between other work), the voice, the principles.
+4. The page contracts for the screen: `specs/021-console-ia/contracts/page*.md`, the later features'
+   `contracts/*.md` (their "Rulings" sections), and section 4 of this brief. An earlier ruling stands unless the
+   question is about changing it. When your ruling replaces one, name the one it replaces.
+5. The screens that exist: the templates and sentence builders the task will change (section 2, item 5), and the
+   screens around them, rendered as in section 6 step 3 (`TestDocsDemo` is quickest) or from `docs/images/`. For a
+   screen not built yet, the handoff in `design/console` (`design/ui_kits/console/*.jsx`).
+
+How you rule:
+- **Start from what exists.** Reuse a component or a sentence shape the console already has before making a new
+  one. If you rule a new pattern, include the ruling that adds it to DESIGN.md in the same branch.
+- **Words, word for word, for every state**: empty, one, several (singular and plural), checking, failed, and a
+  viewer who can't act (read-only words, no button). Leave out a clause that would read zero ("; 0 remain").
+- **Place and class for each element**: the class or token (`cv-secmeta` fg-2, `cv-btn-primary cv-btn-sm`), where
+  it sits (under what, before what), and how it stacks at 390.
+- **Order by why people open the page**: what needs the owner first. Settings set once go below.
+- **The quieter option when two would work.** A fact the owner can't act on is stated, without a mark. A second,
+  quieter tag beside a real one is noise.
+- **The level comes from the remedy, not the severity.** Something an update fixes is a warning, never failed.
+- **An action is named for what it does or where it goes** ("See the update", "Open Updates"), never "View" or
+  "Details". A row with nothing to do gets no action.
+- **One sentence per fact.** When a fact shows in several places (tag, needs-you, tab, notification, banner), rule
+  one sentence for all of them.
+- **A disabled control says how to enable it**, in its hint.
+- **Check before sending**: every text size and colour you name is fg-3 or brighter and works in both themes. The
+  No-Dim-Text Rule is the one most easily missed.
+- **"As proposed" when the drafts are right.** Don't reword a good draft for taste.
+- **End with a tests ruling**: which sentences the tests check word for word, and which states have no mark or no
+  button.
+- **Not yours to rule**: what the feature does, its scope, a default that changes behaviour, a security trade-off.
+  These go back as decisions for the maintainer, each with your recommendation. A change that restructures a page
+  (a new page, a split, a new sidebar item) gets a mockup for the maintainer to approve before you rule its details.
+
+The answer, for the lead to copy into the task file as it stands:
+
+```text
+Rulings (caravana_designer, YYYY-MM-DD): build to these
+Aim: <one line: the idea every ruling follows>
+R1. <the ruling: exact words in quotes, class, place>. Why: <the reason, one clause>
+R2. …
+Rn. Tests: <the sentences checked word for word; the states with no mark or no button>
+Decisions for the maintainer: <one line each, with your recommendation>, or "none"
+```
+
+- One line per ruling. A ruling that needs a sentence per state becomes one numbered ruling per state, not a
+  paragraph.
+- Each reason names its source when it has one: a Named Rule, a DESIGN.md section, PRODUCT.md, or a past ruling
+  with its task id.
+- When the task has drafts, add to the heading line "They replace the drafts wherever the two differ."
+- Rule only what you are ready to hold the build to: section 6 checks every ruling word for word.
+
 ## 7. Output
 
 Reply with one JSON object and nothing else:

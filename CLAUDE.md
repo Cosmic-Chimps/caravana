@@ -325,6 +325,10 @@ written by the `caravana_docs` session, not reviewed by the workflow.
   only after the user agrees.
 - Status tags such as `later` are not epics; an item can have both.
 - Title: `<number> · <what>`. The epic and number name the Clockify entry: `[epic|number] what`.
+- Design rulings before a build (wording, layout, which component): ask the `caravana-designer` subagent (Agent tool,
+  `subagent_type: caravana-designer`) with the task file and the question. It answers with numbered rulings and their
+  reasons; write them into the task file before the task starts, so the builder follows them and the final-look review
+  checks against them. Lasting rules go into the designer brief as lessons at `/checkpoint`.
 - Docs branches: merge each `docs-<task>` after its feature. When two docs branches retook the same screen, their PNGs
   conflict: merge the text, then retake those screens once from `main` after both features are in.
 - Templates live in the caravana-templates repo and its session `caravana_templates`. A new one-click app (for example
