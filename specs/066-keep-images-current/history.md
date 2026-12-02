@@ -35,5 +35,8 @@ the designer's rulings R1–R6 and Review in `contracts/console.md`; guide page 
   `lookupImage` holds the eligibility checks shared with `findCandidate`. API 0.84.0: `newerVersion` on `getImageUpdates`
   and `getAppScan`.
 - Console: one quiet line in the newer-image slot, with a link to the service's row of Image updates (`#iu-ver-<service>`).
-  The designer's rulings R1 to R10 are in task x3wc. There is no Apps home mark, no tab mark, no needs-you entry, and no
+  The designer's rulings: the line sits in the newer-image slot after any 066 line and its button, in `cv-secmeta text-fg-2`.
+  The words are "`uptime-kuma` `2.5.13` is out, a newer patch of `2.5.12`, but it isn't scanned or offered while newer
+  versions are off. Turn on patch versions." There is a minor form, and a form that names both and links to patch. A two-number
+  tag gets the minor form only, and viewers get no link. It is a link, not an inline form, since the form is on the same tab. There is no Apps home mark, no tab mark, no needs-you entry, and no
   `-slim` mention.
