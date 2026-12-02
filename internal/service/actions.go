@@ -52,6 +52,9 @@ const (
 	defaultCommandTimeout = 60 * time.Second
 	// defaultRestartWait is how long a restart waits for one copy to come back.
 	defaultRestartWait = 2 * time.Minute
+	// startWaitMargin is what a wait for a copy to pass its checks allows beyond
+	// the service's start period (startWait).
+	startWaitMargin = 2 * time.Minute
 	// maxProgramBytes shortens the first word kept in the record.
 	maxProgramBytes = 128
 )
@@ -501,6 +504,16 @@ func (s *Service) RestartApp(ctx context.Context, appID string, trigger app.Trig
 	return action, nil
 }
 
+// startWait is how long Caravana waits for one copy to run and pass its checks:
+// base, or the service's start period plus a margin when that is longer, so a
+// slow-starting service isn't called failed while its copy still has time.
+func startWait(base time.Duration, h *app.HealthCheck) time.Duration {
+	if h == nil || h.StartPeriod <= 0 {
+		return base
+	}
+	return max(base, h.StartPeriod+startWaitMargin)
+}
+
 // restartTargets are the copies a restart goes through: those of the live
 // version (the newest version with a healthy copy) that are reachable (they
 // haven't ended, Nomad hasn't told them to stop and their server answers), in
@@ -531,21 +544,22 @@ func restartTargets(copies []Copy) []Copy {
 // start settles it as interrupted (FailRunningActions).
 func (s *Service) runRestart(ctx context.Context, a app.App, actionID string, targets []Copy) {
 	for _, c := range targets {
-		checked := false
+		checked, wait := false, s.restartWait
 		for _, svc := range a.Services {
 			if svc.Name == c.Service {
 				checked = svc.Health != nil
+				wait = startWait(wait, svc.Health)
 			}
 		}
 		// A second before: the events of Nomad's node and our clock needn't agree.
 		since := time.Now().Add(-time.Second)
 		err := s.deployer.RestartCopy(ctx, c.ID)
 		if err == nil {
-			waitCtx, cancel := context.WithTimeout(ctx, s.restartWait)
+			waitCtx, cancel := context.WithTimeout(ctx, wait)
 			err = s.deployer.WaitCopyRestarted(waitCtx, c.ID, c.Service, since, checked)
 			cancel()
 			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-				err = fmt.Errorf("it was not running again after %s", s.restartWait)
+				err = fmt.Errorf("it was not running again after %s", wait)
 			}
 		}
 		if err != nil {

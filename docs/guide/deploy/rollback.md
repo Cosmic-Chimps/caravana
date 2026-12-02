@@ -32,7 +32,7 @@ earlier version.
    old ones. The old version keeps serving every request while the new one starts, and no traffic goes to a new copy until it
    passes its health check. Each new copy has 3 minutes to pass its checks (more if the service sets a start period, see
    [A slow first start](../host/troubleshooting.md#a-slow-first-start-database-migrations)) and has to stay healthy for 10 seconds;
-   a rollout that makes no progress for 10 minutes fails. When the whole new set is healthy, the old copies are stopped (after a few
+   a rollout that makes no progress for 10 minutes (longer with a start period) fails. When the whole new set is healthy, the old copies are stopped (after a few
    seconds, so the proxy drops them first) and the new version is **live**.
 4. **Reverts on failure.** If the new version does not get healthy, it is rolled back automatically to the last good version,
    which never stopped serving. You do not have to do anything, and the history says what happened.

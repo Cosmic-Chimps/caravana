@@ -88,10 +88,10 @@ func TestServicesKeptFileHealthForm(t *testing.T) {
 		if v := formWith(t, page, keptServiceAction).Values.Get("svc.web.healthStartPeriod"); v != "6" {
 			t.Errorf("Services draws the start period %q, want 6", v)
 		}
-		if !strings.Contains(text(page), "Allow up to minutes before the first check") {
+		if !strings.Contains(text(page), "Start-up time") {
 			t.Errorf("Services lacks the start period's label:\n%s", text(page))
 		}
-		if o := text(e.pageOf(t, "/apps/shop/configure")); !strings.Contains(o, "6 min to start") {
+		if o := text(e.pageOf(t, "/apps/shop/configure")); !strings.Contains(o, "6 min start-up") {
 			t.Errorf("Overview lacks the start period:\n%s", o)
 		}
 	})

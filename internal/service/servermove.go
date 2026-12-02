@@ -108,6 +108,8 @@ type moveRun struct {
 type movable struct {
 	AppID, Service, CopyID, Group string
 	Checked                       bool // the service has a health check, so the replacement must pass it
+	// Health is the service's check, for the time its replacement has to pass it (startWait).
+	Health *app.HealthCheck
 }
 
 // moveTarget is a server a copy could land on, for the placement check of classifyCopies.
@@ -173,7 +175,7 @@ func classifyCopies(apps []store.AppRecord, byJob map[string][]deploy.Copy, node
 					addStay(store.MoveStay{App: jobID, Service: c.Service, Reason: "its placement rules allow no other server"})
 				default:
 					movables = append(movables, movable{AppID: jobID, Service: c.Service, CopyID: c.ID, Group: c.Service,
-						Checked: svc.Health != nil})
+						Checked: svc.Health != nil, Health: svc.Health})
 				}
 			case isHelperJob(jobID):
 				addStay(store.MoveStay{App: helperApp(jobID), Reason: "a run that ends on its own"})
@@ -464,7 +466,8 @@ func (s *Service) moveOne(ctx context.Context, node deploy.Node, m movable) bool
 		}
 		return false
 	}
-	wctx, cancel := context.WithTimeout(ctx, s.move.copyWait)
+	// ctx carries the move's deadline, so a long start period never outlasts it.
+	wctx, cancel := context.WithTimeout(ctx, startWait(s.move.copyWait, m.Health))
 	defer cancel()
 	if _, err := s.deployer.WaitCopyMoved(wctx, m.AppID, m.Group, m.CopyID, node.ID, m.Checked); err != nil {
 		if ctx.Err() == nil {

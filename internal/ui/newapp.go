@@ -524,7 +524,7 @@ func fieldMessage(path, message string) string {
 	case strings.HasSuffix(path, ".health.timeout"):
 		subject = "The check timeout"
 	case strings.HasSuffix(path, ".health.startPeriod"):
-		subject = "The time allowed before the first check"
+		subject = "The start-up time"
 	case strings.Contains(path, ".health"):
 		subject = "The health check path"
 	case strings.Contains(path, ".env["):

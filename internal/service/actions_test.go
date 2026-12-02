@@ -878,6 +878,36 @@ func TestRestartApp(t *testing.T) {
 		}
 	})
 
+	t.Run("a service's start period gives each copy longer than the default wait", func(t *testing.T) {
+		l := &actionLab{env: newEnv(t), t: t}
+		a := whoami()
+		a.Services[0].Health.StartPeriod = time.Minute
+		deployHealthy(t, l.env, a)
+		l.copies()
+		l.nomad.SetRestartStop(0)
+		l.svc.restartWait = 100 * time.Millisecond
+		l.nomad.OnRestart(func(copyID string) {
+			stuck := api.AllocationListStub{ID: copyID, TaskGroup: "web", ClientStatus: "running", JobVersion: 0,
+				TaskStates: map[string]*api.TaskState{"web": {State: "pending"}}}
+			l.nomad.SetCopies("whoami", stuck)
+		})
+		act, err := l.svc.RestartApp(ctx, "whoami", app.TriggerManual)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Well past restartWait: the copy still has its start period plus the margin.
+		time.Sleep(500 * time.Millisecond)
+		acts, _ := l.store.ListActions(ctx, "whoami", 5)
+		for _, got := range acts {
+			if got.ID == act.ID && got.Status != store.ActionRunning {
+				t.Errorf("restart ended %s (%s) within the start period, want it still waiting", got.Status, got.Error)
+			}
+		}
+		if rs := l.nomad.Restarts(); len(rs) != 1 {
+			t.Errorf("restarts = %+v, want the second copy left alone while the first is starting", rs)
+		}
+	})
+
 	t.Run("refusals", func(t *testing.T) {
 		l := newActionLab(t)
 		l.nomad.SetCopies("whoami")
@@ -960,5 +990,22 @@ func TestDeleteAppDeletesItsActions(t *testing.T) {
 	}
 	if acts, err := l.store.ListActions(ctx, "whoami", 5); err != nil || len(acts) != 0 {
 		t.Errorf("actions after delete = %+v, %v", acts, err)
+	}
+}
+
+func TestStartWait(t *testing.T) {
+	base := 2 * time.Minute
+	for _, c := range []struct {
+		h    *app.HealthCheck
+		want time.Duration
+	}{
+		{nil, base},
+		{&app.HealthCheck{}, base},
+		{&app.HealthCheck{StartPeriod: 30 * time.Second}, base + 30*time.Second},
+		{&app.HealthCheck{StartPeriod: 8 * time.Minute}, 10 * time.Minute},
+	} {
+		if got := startWait(base, c.h); got != c.want {
+			t.Errorf("startWait(%v, %+v) = %v, want %v", base, c.h, got, c.want)
+		}
 	}
 }
