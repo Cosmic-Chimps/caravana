@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
@@ -312,7 +313,10 @@ func (s *Service) setStopped(ctx context.Context, appID string, trigger app.Trig
 	if err != nil {
 		return store.ActionRecord{}, err
 	}
-	defer state.mu.Unlock()
+	// The lock is let go once, by the first of the deferred call and the fallback below, which deploys.
+	var unlockOnce sync.Once
+	unlock := func() { unlockOnce.Do(state.mu.Unlock) }
+	defer unlock()
 
 	// What was read before the lock may have changed while a deploy held it.
 	rec, err := s.store.GetApp(ctx, appID)
@@ -343,6 +347,7 @@ func (s *Service) setStopped(ctx context.Context, appID string, trigger app.Trig
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.budget)
 	defer cancel()
 	backups := deploy.BackupJobIDs(rec.App)
+	redeployed := false // Start deployed the live version, which also took the stop marker off
 	if stop {
 		// A build going for the app ends with it (feature 050): its deployment would be refused anyway.
 		s.cancelBuild(appID, errBuildStopped)
@@ -354,11 +359,17 @@ func (s *Service) setStopped(ctx context.Context, appID string, trigger app.Trig
 		}
 	} else {
 		err = s.deployer.StartApp(ctx, appID, backups)
+		if errors.Is(err, deploy.ErrJobNotFound) {
+			// Nomad has no job for the app: it was purged by hand, or this is a new cluster after a restore of
+			// Caravana's own backup. Start then deploys the live version again, pinned (feature 063, D11).
+			err = s.startFromLiveVersion(ctx, rec, trigger, unlock)
+			redeployed = true
+		}
 	}
 	if errors.Is(err, deploy.ErrJobNotFound) {
 		err = fmt.Errorf("app %q: %w", appID, ErrNoLiveDeployment)
 	}
-	if err == nil {
+	if err == nil && !redeployed {
 		var at *time.Time
 		if stop {
 			at = new(time.Now().UTC())
@@ -384,6 +395,35 @@ func (s *Service) setStopped(ctx context.Context, appID string, trigger app.Trig
 		action = done[0]
 	}
 	return action, nil
+}
+
+// startFromLiveVersion is StartApp when Nomad has no job for the app: the app's newest healthy deployment is
+// deployed again with its digests pinned (RedeployVersion), as a start with no job to start. The stop marker is
+// taken off first, since a deploy of a stopped app is refused, and put back if the deploy is refused before it
+// starts. unlock lets the app's lock go, which the deploy takes itself. An app that never had a healthy
+// deployment is ErrNoLiveDeployment, as before.
+func (s *Service) startFromLiveVersion(ctx context.Context, rec store.AppRecord, trigger app.Trigger, unlock func()) error {
+	live, err := s.store.LatestHealthyDeployment(ctx, rec.App.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return fmt.Errorf("app %q: %w", rec.App.ID, ErrNoLiveDeployment)
+	}
+	if err != nil {
+		return err
+	}
+	if live.Definition == nil {
+		return fmt.Errorf("app %q: %w", rec.App.ID, ErrDefinitionNotRecorded)
+	}
+	unlock()
+	if err := s.store.SetAppStopped(ctx, rec.App.ID, nil); err != nil {
+		return err
+	}
+	if _, err := s.RedeployVersion(ctx, rec.App.ID, live.Deployment.ID, trigger); err != nil {
+		if perr := s.store.SetAppStopped(ctx, rec.App.ID, rec.StoppedAt); perr != nil {
+			s.log.Warn("start: the stop marker couldn't be put back after a refused deploy", "app", rec.App.ID, "error", perr)
+		}
+		return err
+	}
+	return nil
 }
 
 // beginAction records an action as running and tells open pages.

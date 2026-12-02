@@ -27,9 +27,6 @@ const selfBackupRefreshSeconds = 5
 // selfBackupGuideHref is where the restore guide is published (the site's address of docs/self-backup.md).
 const selfBackupGuideHref = "https://cosmic-chimps.github.io/caravana/host/self-backup/"
 
-// sbLink is a way out of a state: a link with its words.
-type sbLink struct{ Text, Href string }
-
 // sbLine is one line of the state: words, a clock time, and more words.
 type sbLine struct {
 	Lead string
@@ -58,7 +55,6 @@ type sbRunRow struct {
 type sbState struct {
 	Status    statusView
 	Lines     []sbLine
-	Way       *sbLink
 	Warning   string
 	Facts     []sbFact
 	Running   bool
@@ -66,7 +62,13 @@ type sbState struct {
 	IsAdmin   bool
 	Runs      []sbRunRow
 	PartHref  string
+	// Restore is the restore panel, nil when this installation wasn't restored (or long ago).
+	Restore *sbRestore
 }
+
+// Polling says something is going that the page should keep reading: a backup, or a restore's redeploys or
+// data step.
+func (s sbState) Polling() bool { return s.Running || (s.Restore != nil && s.Restore.Poll) }
 
 // sbSettings is the settings form's state: what is stored, and the hours the select offers.
 type sbSettings struct {
@@ -123,16 +125,16 @@ func sbHours(chosen int) []sbHour {
 }
 
 // sbTriggerWords says what started a run, to follow a lead: "on schedule", "by you", "by ana@example.com",
-// "when the recovery key was made".
+// "first backup with this key, by you".
 func sbTriggerWords(trigger, actor, viewer string) string {
 	switch trigger {
 	case store.SelfBackupBySchedule:
 		return "on schedule"
 	case store.SelfBackupByKey:
 		if actor != "" {
-			return "when the recovery key was made, by " + actorWords(actor, viewer)
+			return "first backup with this key, by " + actorWords(actor, viewer)
 		}
-		return "when the recovery key was made"
+		return "first backup with this key"
 	}
 	if actor != "" {
 		return "by " + actorWords(actor, viewer)
@@ -158,12 +160,18 @@ func selfBackupStateOf(now time.Time, viewer string, admin bool, st service.Self
 		v.Lines = []sbLine{{Lead: "Backing up now. It started", When: clock(st.Running.StartedAt), Tail: plainS(".")}}
 	case st.Unavailable == service.SelfBackupNoDestination:
 		v.Status = statusView{Kind: "warning", Word: "Not set up"}
-		v.Lines = []sbLine{{Lead: "Caravana has nowhere to put its backup yet."}}
-		v.Way = &sbLink{Text: "Add a backup destination in Settings › Backup storage", Href: "/settings/backup-storage"}
+		storage := linkPart("Settings › Backup storage", "/settings/backup-storage")
+		if st.KeyFingerprint == "" { // every missing step is named, in the order to do them
+			v.Lines = []sbLine{{Lead: "Caravana has nowhere to put its backup and no recovery key yet.",
+				Tail: sentence{plain(" Add a backup destination in "), storage, plain(", then make a recovery key below.")}}}
+		} else {
+			v.Lines = []sbLine{{Lead: "Caravana has nowhere to put its backup yet.",
+				Tail: sentence{plain(" Add a backup destination in "), storage, plain(".")}}}
+		}
 	case st.Unavailable == service.SelfBackupNoKey:
 		v.Status = statusView{Kind: "warning", Word: "Not set up"}
-		v.Lines = []sbLine{{Lead: "Caravana can't back itself up until you make a recovery key."}}
-		v.Way = &sbLink{Text: "Make a recovery key", Href: "#recovery-key"}
+		v.Lines = []sbLine{{Lead: "Caravana can't back itself up until you make a",
+			Tail: sentence{plain(" "), linkPart("recovery key", "#recovery-key"), plain(".")}}}
 	case st.Last != nil && st.Last.Status == store.SelfBackupFailed:
 		v.Status = statusView{Kind: "failed", Word: "Failed"}
 		reason := strings.TrimSpace(st.Last.Error)
@@ -191,26 +199,29 @@ func selfBackupStateOf(now time.Time, viewer string, admin bool, st service.Self
 		v.Lines = append(v.Lines, sbLine{Lead: "The daily backup is off."})
 	}
 	v.CanBackUp = admin && st.Unavailable == "" && st.Running == nil
+	// The sentence above says when, where and how big; the facts hold what it doesn't.
 	if st.Last != nil {
 		l := *st.Last
-		v.Facts = []sbFact{{Label: "Started", When: clock(l.StartedAt)}, {Label: "How", Text: sbTriggerWords(l.Trigger, l.Actor, viewer)}}
-		if l.Destination != "" {
-			v.Facts = append(v.Facts, sbFact{Label: "Where", Mono: l.Destination})
-		}
-		if l.Status == store.SelfBackupSucceeded {
-			v.Facts = append(v.Facts, sbFact{Label: "Size", Text: humanBytes(l.Bytes)})
-		}
+		v.Facts = []sbFact{{Label: "How", Text: sbTriggerWords(l.Trigger, l.Actor, viewer)}}
 		if l.KeyFingerprint != "" {
 			v.Facts = append(v.Facts, sbFact{Label: "Key", Mono: l.KeyFingerprint})
 		}
-		if l.Version != "" {
-			v.Facts = append(v.Facts, sbFact{Label: "Version", Mono: l.Version})
+		if !l.EndedAt.IsZero() {
+			v.Facts = append(v.Facts, sbFact{Label: "Took", Text: sbTook(l.EndedAt.Sub(l.StartedAt))})
 		}
 	}
 	for _, r := range runs {
-		v.Runs = append(v.Runs, sbRunOf(now, viewer, r))
+		v.Runs = append(v.Runs, sbRunOf(now, viewer, st.KeyFingerprint, r))
 	}
 	return v
+}
+
+// sbTook is how long a run took: "2 seconds", "under a second".
+func sbTook(d time.Duration) string {
+	if secs := int(d.Round(time.Second) / time.Second); secs > 0 {
+		return durationWords(secs)
+	}
+	return "under a second"
 }
 
 // runEnd is when a run ended, or started while it hasn't.
@@ -221,8 +232,10 @@ func runEnd(r store.SelfBackup) time.Time {
 	return r.EndedAt
 }
 
-// sbRunOf is one row of the past runs: when, who started it and what came of it, then the key.
-func sbRunOf(now time.Time, viewer string, r store.SelfBackup) sbRunRow {
+// sbRunOf is one row of the past runs: when, who started it and what came of it. The key is named only on a
+// row made for another key than the current one (current is its fingerprint), since that is the one a
+// restore needs to know about.
+func sbRunOf(now time.Time, viewer, current string, r store.SelfBackup) sbRunRow {
 	how := sbTriggerWords(r.Trigger, r.Actor, viewer)
 	row := sbRunRow{When: clockOf(now, r.StartedAt)}
 	switch r.Status {
@@ -240,11 +253,14 @@ func sbRunOf(now time.Time, viewer string, r store.SelfBackup) sbRunRow {
 		row.Mark = "rolling"
 		row.Text = plainS(capitalize(how) + ": running.")
 	}
-	if r.KeyFingerprint != "" {
-		row.Detail = sentence{plain("key "), mono(r.KeyFingerprint)}
+	if r.KeyFingerprint != "" && r.KeyFingerprint != current {
+		row.Detail = sentence{plain("older key "), mono(r.KeyFingerprint)}
 	}
 	if r.Warning != "" {
-		row.Detail = join(row.Detail, plainS(" · "+r.Warning))
+		if len(row.Detail) > 0 {
+			row.Detail = join(row.Detail, plainS(" · "))
+		}
+		row.Detail = join(row.Detail, plainS(r.Warning))
 	}
 	return row
 }
@@ -263,6 +279,10 @@ func (s *server) loadSelfBackup(r *http.Request) (sbState, sbSettings, sbKey, se
 	now := s.now().UTC()
 	who, _ := service.PrincipalFrom(ctx)
 	state := selfBackupStateOf(now, who.Email, who.Admin(), st, runs)
+	var err2 error
+	if state.Restore, err2 = s.loadSelfRestore(r); err2 != nil {
+		return sbState{}, sbSettings{}, sbKey{}, st, err2
+	}
 	settings := sbSettings{Enabled: st.Settings.Enabled, Hour: st.Settings.Hour, Keep: st.Settings.Keep, Hours: sbHours(st.Settings.Hour)}
 	if st.Settings.Enabled {
 		settings.Summary = fmt.Sprintf("Every day at %02d:00 UTC, keeping the last %d.", st.Settings.Hour, st.Settings.Keep)
@@ -290,8 +310,8 @@ func (s *server) drawSelfBackup(w http.ResponseWriter, r *http.Request, status i
 		return
 	}
 	head.LiveURL = "/live?watch=selfbackup"
-	if state.Running {
-		head.Refresh = selfBackupRefreshSeconds // without script the page reloads itself while a backup runs
+	if state.Polling() {
+		head.Refresh = selfBackupRefreshSeconds // without script the page reloads itself while a backup or a restore goes
 	}
 	s.render(w, status, "opsselfbackup", selfBackupPage{pageData: head, State: state, Settings: settings, Key: key,
 		IsOwner: head.Who.Owner(), Saved: saved, Refusal: refusal, GuideHref: selfBackupGuideHref})
@@ -312,7 +332,7 @@ func (s *server) partSelfBackup(w http.ResponseWriter, r *http.Request, session 
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	if state.Running {
+	if state.Polling() {
 		s.renderPart(w, "opsselfbackup", "sb-part", state)
 		return
 	}

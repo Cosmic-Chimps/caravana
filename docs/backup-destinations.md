@@ -17,6 +17,7 @@ empty to keep it), Test, Make default and Remove, and the page has an Add destin
 `GET /v1/backups/destinations`, `PUT` and `DELETE /v1/backups/destinations/{name}` and `POST …/{name}/test`.
 
 - The **first** destination saved is the default. There is always exactly one default while any destination exists.
+- Caravana's own daily backup (see [Backing up Caravana itself](self-backup.md)) always goes to the **default** destination. Changing the default changes where the next one goes; the earlier ones stay where they were.
   The default can't be removed: make another the default first.
 - A destination something uses can't be removed. The refusal names the users (up to five, then "and N more"): the
   services whose backups go there or are copied there, and the projects whose default it is.

@@ -24,7 +24,8 @@
 {{define "ext"}}<a href="{{.Href}}" class="cv-ext{{with .Class}} {{.}}{{end}}"{{with .Title}} title="{{.}}"{{end}} target="_blank" rel="noopener noreferrer">{{with .Lead}}<span class="cv-ext-lead">{{.}}</span>{{end}}<span class="cv-ext-end">{{.Tail}}{{icon "external-link" 12}}</span><span class="sr-only"> (opens in a new tab)</span></a>{{end}}
 
 {{/* sentence: prose with its names and versions set in mono. Takes a sentence (a list of parts, see view.go). */}}
-{{define "sentence"}}{{range .}}{{if .Clock}}{{template "clock" .Clock}}{{else if .Mono}}<span class="cv-inline-mono {{if .Muted}}text-fg-3{{else}}text-fg-1{{end}}{{if .Nowrap}} cv-nowrap{{end}}">{{.Text}}</span>{{else if .Muted}}<span class="text-fg-3{{if .Nowrap}} cv-nowrap{{end}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
+{{define "sentence"}}{{range .}}{{if .Href}}<a href="{{.Href}}">{{template "sentence-part" .}}</a>{{else}}{{template "sentence-part" .}}{{end}}{{end}}{{end}}
+{{define "sentence-part"}}{{if .Clock}}{{template "clock" .Clock}}{{else if .Mono}}<span class="cv-inline-mono {{if .Muted}}text-fg-3{{else}}text-fg-1{{end}}{{if .Nowrap}} cv-nowrap{{end}}">{{.Text}}</span>{{else if .Muted}}<span class="text-fg-3{{if .Nowrap}} cv-nowrap{{end}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}
 
 {{/* addr-lines: where a service answers by name (task 2xg2), one block per service: the names other apps of
      the place reach it at, its own name for the app's other services, and the names it shares with another

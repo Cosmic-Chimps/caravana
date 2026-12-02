@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.80.0
+  version: 0.81.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -8287,6 +8287,91 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
 
+  /v1/self-restores/latest:
+    get:
+      operationId: getSelfRestore
+      summary: Read the restore of this installation from a backup of Caravana.
+      description: |
+        An installation that `caravana admin restore` (or the installer's `--restore`) restored has a
+        restore: after Caravana starts it redeploys each app that isn't stopped, one at a time, from the
+        version it ran before, and the answer lists each app's item (`waiting`, `running`, `done`,
+        `failed` or `skipped`, with a reason). `data` is what the data step (`restoreSelfRestoreData`)
+        would restore now: each service with a backup policy and its newest backup that isn't gone; it is
+        empty while a data step is going. 404 `self_restore_not_found` for an installation that was never
+        restored. Owners and admins. Answers are `Cache-Control: no-store`.
+      tags: [self-backup]
+      responses:
+        "200":
+          description: The restore.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SelfRestore"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/SelfBackupForbidden"
+        "404":
+          description: "`self_restore_not_found`: this installation was not restored from a backup of Caravana."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /v1/self-restores/{id}/data:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The restore's ID, 32 lowercase hex digits (`getSelfRestore`).
+        schema: {type: string}
+    post:
+      operationId: restoreSelfRestoreData
+      summary: Restore each service's newest backup after a restore of Caravana.
+      description: |
+        After a restore, volumes come up empty and databases fresh. This restores the newest backup of
+        each service that has a backup policy (the ones `getSelfRestore` lists in `data`), one at a time,
+        each once its app's redeploy item is `done`. The backups are chosen now, so a backup made later of
+        the fresh database never takes their place. Answers 202 with the restore, its data items waiting;
+        read it again to follow them. Refused with 409 `self_restore_data_running` while a data step goes
+        and `no_restorable_data` when no service has a backup. Owners and admins.
+      tags: [self-backup]
+      responses:
+        "202":
+          description: The restore, with the data items.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SelfRestore"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/SelfBackupForbidden"
+        "404":
+          description: "`self_restore_not_found`: this installation was not restored, or this is not its restore."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |
+            `self_restore_data_running`: the data step is already going. `no_restorable_data`: no service
+            has a backup to restore.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
+
   /v1/me:
     get:
       operationId: getMe
@@ -15764,6 +15849,68 @@ components:
         lastSucceeded:
           oneOf:
             - {$ref: "#/components/schemas/SelfBackupRun"}
+            - type: "null"
+    SelfRestore:
+      type: object
+      additionalProperties: false
+      description: |
+        The restore of this installation from a backup of Caravana. `status`: `pending` (before Caravana
+        started on the restored database), `running` (it redeploys the apps) or `done` (every app was
+        handled; some may have `failed` or been `skipped`). `items` hold names, states and one sentence,
+        never a value of a secret.
+      required: [id, status, object, backupCreatedAt, backupVersion, restoredAt, endedAt, items, data]
+      properties:
+        id: {type: string, pattern: "^[0-9a-f]{32}$"}
+        status: {type: string, enum: [pending, running, done]}
+        object: {type: string, description: "The backup's key in the bucket."}
+        backupCreatedAt: {type: string, format: date-time}
+        backupVersion: {type: string, description: "The Caravana that made the backup; empty for a development build."}
+        restoredAt: {type: string, format: date-time, description: "When `caravana admin restore` finished."}
+        endedAt:
+          oneOf:
+            - {type: string, format: date-time}
+            - type: "null"
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/SelfRestoreItem"}
+        data:
+          type: array
+          description: What the data step would restore now.
+          items:
+            type: object
+            additionalProperties: false
+            required: [app, service, engine, backupId, backupAt, bytes]
+            properties:
+              app: {type: string}
+              service: {type: string}
+              engine: {type: string}
+              backupId: {type: string}
+              backupAt: {type: string, format: date-time}
+              bytes: {type: integer, minimum: 0}
+    SelfRestoreItem:
+      type: object
+      additionalProperties: false
+      description: |
+        One thing a restore does. `redeploy`: an app is deployed again from its live version, pinned
+        (`ref` is the deployment it made). `data`: a service's backup is restored (`ref` is the backup
+        chosen while the item waits, then the restore record it made). `reason` is one sentence for
+        `failed` and `skipped`.
+      required: [seq, kind, app, service, status, ref, reason, startedAt, endedAt]
+      properties:
+        seq: {type: integer, minimum: 1}
+        kind: {type: string, enum: [redeploy, data]}
+        app: {type: string}
+        service: {type: string, description: "The service, for a data item; empty for a redeploy."}
+        status: {type: string, enum: [waiting, running, done, failed, skipped]}
+        ref: {type: string}
+        reason: {type: string}
+        startedAt:
+          oneOf:
+            - {type: string, format: date-time}
+            - type: "null"
+        endedAt:
+          oneOf:
+            - {type: string, format: date-time}
             - type: "null"
     NodeClean:
       type: object

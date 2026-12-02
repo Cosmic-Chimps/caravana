@@ -42,6 +42,9 @@ commands:
                                              create an API token for a person (printed on standard output)
   revoke-token --name <name> [--email <email>]
                                              revoke the person's active token with that name
+  restore --endpoint URL --bucket NAME --access-key-id ID (--list | --latest | --object KEY)
+                                             restore Caravana's own backup on this host, before it
+                                             starts (caravana admin restore -h)
 
 --email names an active person; without it, the first owner. Every command takes
 -data-dir (CARAVANA_DATA_DIR), default "data"
@@ -60,6 +63,11 @@ func runAdmin(ctx context.Context, args []string, getenv func(string) string,
 	if command == "-h" || command == "-help" || command == "--help" || command == "help" {
 		fmt.Fprint(stdout, adminUsage)
 		return exitOK
+	}
+
+	// restore runs before Caravana exists on this host: it opens no store of its own.
+	if command == "restore" {
+		return runAdminRestore(ctx, args, getenv, stdout, stderr)
 	}
 
 	// passkeys has a second word: list or remove.

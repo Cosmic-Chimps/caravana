@@ -560,6 +560,7 @@ var consoleAccess = map[string]accessRule{
 	"POST /ops/self-backup/settings":                   owner(),
 	"GET /ops/self-backup/key":                         owner(),
 	"POST /ops/self-backup/key":                        owner(),
+	"POST /ops/self-backup/restores/{id}/data":         admin(),
 	"GET /ops/security":                                admin(),
 	"GET /parts/ops/security":                          admin(),
 	"POST /ops/security/install":                       admin(),

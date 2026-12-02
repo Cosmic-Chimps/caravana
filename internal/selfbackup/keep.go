@@ -1,6 +1,9 @@
 package selfbackup
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // Keep says whether the Nomad Variable at path is part of a backup of Caravana (plan D1).
 //
@@ -27,4 +30,19 @@ func Keep(path string) bool {
 	}
 	app, service := parts[0], parts[1]
 	return app != "" && service != "" && !strings.Contains(app, "_") && app != "traefik" && service != "caravana"
+}
+
+// CheckVariables says whether a list of variables read out of a backup is one a restore may write: every path
+// is one Keep keeps (a backup that names Traefik's or the cluster's variables is not one of ours) and every
+// variable has items (Nomad refuses one without). The error names the path, never an item.
+func CheckVariables(vars []Variable) error {
+	for _, v := range vars {
+		if !Keep(v.Path) {
+			return fmt.Errorf("%q is not a variable a backup of Caravana keeps", v.Path)
+		}
+		if len(v.Items) == 0 {
+			return fmt.Errorf("%q has no items", v.Path)
+		}
+	}
+	return nil
 }

@@ -455,6 +455,8 @@ var accessRules = map[string]accessRule{
 	"POST /v1/self-backups/runs":                     admin(),
 	"GET /v1/self-backups/runs":                      admin(),
 	"GET /v1/self-backups/runs/{id}":                 admin(),
+	"GET /v1/self-restores/latest":                   admin(),
+	"POST /v1/self-restores/{id}/data":               admin(),
 	"GET /v1/builds/settings":                        admin(),
 	"PUT /v1/builds/settings":                        admin(),
 }

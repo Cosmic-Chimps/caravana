@@ -58,12 +58,17 @@ It exits with 0 when done, 1 when a step failed and 2 when it refused before cha
 | `--acme` | `production` | `production` and `staging` use Let's Encrypt's production or staging service (staging has no rate limits and its certificates are not trusted by browsers). `none` uses Traefik's own certificate, for private networks, and browsers will warn. |
 | `--acme-email` | the value of `--email` | The address given to Let's Encrypt for expiry notices. |
 | `--address` | the public IP address | The address other servers reach this one at, an IPv4 or IPv6 address. Only needed when the installer cannot find a public IP or you want another address. |
+| `--restore` | | `latest`, or the object key of a backup: restore Caravana's own backup on this new first server instead of making an admin. Needs the `--restore-*` options below; give the same `--domain` as before. See [Backing up Caravana itself, and restoring it](../self-backup.md). |
+| `--restore-endpoint`, `--restore-bucket`, `--restore-access-key-id` | | With `--restore`, required: where the backup is, the old server's default backup destination. |
+| `--restore-region`, `--restore-prefix` | the destination's defaults | With `--restore`, optional. |
 | `--first` | the default | This is the first server, the one that runs Caravana and Traefik. |
 | `--from DIR` | download | Use a release's files from a folder instead of downloading them. |
 | `--uninstall` | | Remove Caravana from the first server and keep Nomad, Traefik and every app. See [Upgrade and uninstall](host/upgrade.md). |
 | `--purge` | | With `--uninstall`, delete Caravana's data too. |
 | `--join`, `--url`, `--insecure`, `--leave` | | For the other servers of a cluster: see [Servers](host/servers.md). |
 | `--help` | | Print the options. |
+
+With `--restore`, the destination's secret access key and the recovery key are never options: the installer asks for them on the terminal without echo, or reads the variables `CARAVANA_RESTORE_SECRET_KEY` and `CARAVANA_RECOVERY_KEY`, or the files that `CARAVANA_RESTORE_SECRET_KEY_FILE` and `CARAVANA_RECOVERY_KEY_FILE` name (readable only by root).
 
 Another ACME issuer than Let's Encrypt, or certificates you bought, are set up later in
 **Settings › Certificates**: see [Certificates](../certificates.md).

@@ -32,6 +32,8 @@ type part struct {
 	// Clock, when set, is a clock time drawn in place of Text (which holds its UTC words, so
 	// String and tests read it): the <time> element the console's script adds the local time to.
 	Clock *clockTime
+	// Href, when set, makes the part a link.
+	Href string
 }
 
 // sentence is text the pages show as one line of prose, with its names and
@@ -42,6 +44,9 @@ type sentence []part
 
 func plain(text string) part { return part{Text: text} }
 func mono(text string) part  { return part{Text: text, Mono: true} }
+
+// linkPart is a part that links to href: "Settings › Backup storage" inside a sentence.
+func linkPart(text, href string) part { return part{Text: text, Href: href} }
 
 // clockPart is a clock time inside a sentence ("refused it at 14:20 UTC · 16:20 local").
 func clockPart(c clockTime) part { return part{Text: c.Text, Clock: &c} }

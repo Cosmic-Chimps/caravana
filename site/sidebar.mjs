@@ -79,6 +79,7 @@ export const sidebar = [
       { label: 'People and roles', slug: 'host/people' },
       { label: 'Sign-in and tokens', slug: 'host/sign-in' },
       { label: 'Audit log', slug: 'host/audit-log' },
+      { label: 'Backing up Caravana', slug: 'host/self-backup' },
       { label: 'Troubleshooting', slug: 'host/troubleshooting' },
     ],
   },
