@@ -98,6 +98,10 @@ const SCREENS = {
   'app-security-image-updates': {
     path: `/apps/${API}/security`, ready: '#image-updates', h: 1300, clip: ['#image-updates'],
   },
+  // A newer version of search's image while its newer versions are off: one quiet line, no Update button.
+  'app-security-newer-version': {
+    path: `/apps/${SEARCH}/security`, ready: '#security a[href="#iu-ver-search"]', h: 900, clip: ['#security .cv-panel[aria-live="polite"]'],
+  },
   'app-configure': { path: `/apps/${WEB}/configure`, ready: 'main', h: 1200 },
   'app-configure-source': { path: `/apps/${WEB}/configure/source`, ready: 'main', h: 900 },
   'app-configure-services': { path: `/apps/${WEB}/configure/services`, ready: 'main', h: 1000 },

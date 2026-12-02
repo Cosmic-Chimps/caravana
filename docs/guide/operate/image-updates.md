@@ -83,18 +83,23 @@ update is refused when any image of the app, not only the updated one, has a fix
 
 ## A newer version while newer versions are off
 
-A tag such as `2.17.0` never moves, so with **Newer versions of** `2.17.0` set to **Off** there is no newer image to offer, however
+A tag such as `2.19.1` never moves, so with **Newer versions of** `2.19.1` set to **Off** there is no newer image to offer, however
 old the image gets. So that you still hear about it, every check also reads the tag list of each such service and notes the
 newest patch of your version and the newest higher minor version of the same major. When there is one, the **Security** tab
 says so in one quiet line under the service's image, after any line about a newer image and its **Update** button. For a `search`
-service that runs `opensearchproject/opensearch:2.17.0`:
+service that runs `opensearchproject/opensearch:2.19.1`:
 
-> `opensearch` `2.17.1` is out, a newer patch of `2.17.0`, but it isn't scanned or offered while newer versions are off. Turn on patch versions.
+> `opensearch` `2.19.2` is out, a newer patch of `2.19.1`, but it isn't scanned or offered while newer versions are off. Turn on patch versions.
 
-When only a higher minor version is out, the line reads "`opensearch` `2.18.0` is out, a newer minor version than `2.17.0`,
-but it isn't scanned or offered while newer versions are off. Turn on minor versions." When both are out, it names both:
-"`opensearch` `2.17.1` is out, a newer patch of `2.17.0`, and `2.18.0`, a newer minor version; neither is scanned or offered
-while newer versions are off. Turn on patch versions."
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/app-security-newer-version-dark.png">
+  <img alt="The Security tab of the search service: under its image, a line saying opensearch 2.19.2 is out, a newer patch of 2.19.1, but it isn't scanned or offered while newer versions are off, with a Turn on patch versions link, then its one critical finding and the Scan now and Check now buttons." src="../../images/app-security-newer-version-light.png" width="760">
+</picture>
+
+When only a higher minor version is out (say a service on `2.17.0` when `2.18.0` is out), the line reads "`opensearch` `2.18.0` is
+out, a newer minor version than `2.17.0`, but it isn't scanned or offered while newer versions are off. Turn on minor
+versions." When both are out, it names both: "`opensearch` `2.17.1` is out, a newer patch of `2.17.0`, and `2.18.0`, a newer
+minor version; neither is scanned or offered while newer versions are off. Turn on patch versions."
 
 **Turn on patch versions** (or **Turn on minor versions**) jumps to that service's **Newer versions of** row in the
 **Image updates** section of the same tab, where you choose **Patch versions** or **Minor versions** and press **Save**. The
