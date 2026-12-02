@@ -534,6 +534,22 @@ preflight_join() {
 
 # ---- the release -----------------------------------------------------------------------------
 
+# updater_releases: where the updater downloads releases from: GitHub, or CARAVANA_UPDATE_RELEASES of
+# /etc/caravana/update.env when root owns that file and nobody else can write it (the installer test's).
+# Whatever the address, the signature fetched from it is checked against RELEASE_KEY.
+updater_releases() {
+  local file=/etc/caravana/update.env info value
+  if info="$(stat -c '%u %a %F' -- "$file" 2>/dev/null)" && [ "${info%% *}" = 0 ] && [[ "$info" == *regular* ]] &&
+    [ "$((8#$(cut -d' ' -f2 <<<"$info") & 022))" = 0 ]; then
+    value="$(sed -n '/^CARAVANA_UPDATE_RELEASES=/{s/^CARAVANA_UPDATE_RELEASES=//p;q}' "$file" 2>/dev/null)" || true
+    if [[ "$value" =~ ^(https?|file)://[A-Za-z0-9._:/-]+$ ]]; then
+      printf '%s' "${value%/}"
+      return 0
+    fi
+  fi
+  printf '%s' "$RELEASES"
+}
+
 # signed DIR: DIR/SHA256SUMS.sig is the signature of DIR/SHA256SUMS by the release key this installer
 # carries. openssl checks it: Ed25519 needs OpenSSL 3, which every supported system has.
 signed() {
@@ -555,11 +571,15 @@ fetch_release() {
   if [ -n "$from" ]; then
     cp "$from/SHA256SUMS" "$from/$name.tar.gz" "$tmp/" || fail "$from has no SHA256SUMS or $name.tar.gz"
     # An updater from before signed releases downloads no signature and runs this installer on what it
-    # downloaded: the signature is fetched here then, and checked all the same.
+    # downloaded: the signature is fetched here then, from where that updater downloads (its root-owned
+    # test file can name another address), and checked all the same.
     if [ -f "$from/SHA256SUMS.sig" ]; then
       cp "$from/SHA256SUMS.sig" "$tmp/"
-    elif ! curl -fsSL -o "$tmp/SHA256SUMS.sig" "$RELEASES/v$CARAVANA_VERSION/SHA256SUMS.sig"; then
-      fail "$from has no SHA256SUMS.sig and it can't be downloaded from $RELEASES"
+    else
+      local base
+      base="$(updater_releases)"
+      curl -fsSL -o "$tmp/SHA256SUMS.sig" "$base/v$CARAVANA_VERSION/SHA256SUMS.sig" ||
+        fail "$from has no SHA256SUMS.sig and it can't be downloaded from $base"
     fi
   else
     if ! curl -fsSL -o "$tmp/SHA256SUMS" "$RELEASES/v$CARAVANA_VERSION/SHA256SUMS" ||

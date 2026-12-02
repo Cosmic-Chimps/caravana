@@ -1069,6 +1069,9 @@ api() { vm_curl -H "Authorization: Bearer $TOKEN" "$@"; }
 # A real release version for each of the three releases the update steps use. Caravana calls a
 # 0.0.0-dev.* build a development build and refuses to update it, so these are plain 0.0.N.
 SERVE_PORT=8099
+# The last release whose updater checks no signature (before task 48w3): the first update of every server
+# that runs it is made by that updater.
+EARLIER_UPDATER=v0.25.2
 RELEASE_URL="http://127.0.0.1:$SERVE_PORT/repos/x/releases/latest"
 
 # serve_release VERSION: lay a release's files out as GitHub serves them: download/v<version>/<file>.
@@ -1238,6 +1241,13 @@ check_console_update() {
   ! grep -q '^root:' <<<"$journal" || die "the updater printed a line of /etc/shadow"
   vm sudo rm -f /var/lib/caravana/update-request
 
+  # The updater every server has before its first signed release downloads no signature: the first
+  # update runs the new installer without one, and the installer must fetch it and check it.
+  say "update: an updater from before signed releases ($EARLIER_UPDATER) updates to a signed $u2"
+  git -C "$ROOT" show "$EARLIER_UPDATER:deploy/install/caravana-update.sh" >"$WORK/earlier-updater"
+  ! grep -q RELEASE_KEY "$WORK/earlier-updater" || die "$EARLIER_UPDATER's updater already checks signatures: pick an earlier tag"
+  vm sudo install -m 0755 -o root -g root "$WORK/earlier-updater" /usr/local/libexec/caravana-update
+
   say "update: from the API to $u2, with whoami answering throughout"
   touch "$flag"
   watch_app "$flag" >"$WORK/fails" &
@@ -1268,6 +1278,8 @@ check_console_update() {
   vm sudo test -s "/var/lib/caravana-update/logs/$id.log" || die "the installer's log of run $id is missing"
   [ "$(vm sudo stat -c '%a' "/var/lib/caravana-update/logs/$id.log")" = 600 ] || die "the log should be 0600"
   api -fsS -o /dev/null "https://$DOMAIN/v1/tokens" || die "the API token didn't survive the update"
+  vm sudo grep -q '^RELEASE_KEY=MCowBQYDK2VwAyEA' /usr/local/libexec/caravana-update ||
+    die "the update to $u2 should have put its own updater, which checks signatures, in place"
 
   say "update: a release whose SHA256SUMS the release key didn't sign is refused, and nothing changes"
   serve_release "$ubad"
