@@ -655,3 +655,117 @@ func TestADeployCheckRefusalIsWorded(t *testing.T) {
 		t.Errorf("on a form with the image field: %d, %v, notice %v, field error %q", status, ok, notice, form.Fields[0].Error)
 	}
 }
+
+// TestSecurityTabNewerVersionHint is task x3wc's line, word for word (the designer's R1 to R7 and R10): a newer
+// version that is out while the service's version line is off is said, quietly, with a link to that line's row.
+func TestSecurityTabNewerVersionHint(t *testing.T) {
+	const quiet = `<p class="cv-secmeta text-fg-2">`
+	// kuma is imgEnv with whoami's web service on uptime-kuma's image of the given tag, and a hint for it.
+	kuma := func(t *testing.T, tag, patch, minor string) *consoleEnv {
+		t.Helper()
+		e := imgEnv(t)
+		a := e.storedApp(t, "whoami")
+		a.Services[0].Image = "louislam/uptime-kuma:" + tag
+		if _, err := e.Store.SaveApp(context.Background(), a, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Store.UpsertImageHint(context.Background(), store.ImageHint{AppID: "whoami", Service: "web", Ref: "louislam/uptime-kuma:" + tag, Patch: patch, Minor: minor}); err != nil {
+			t.Fatalf("UpsertImageHint: %v", err)
+		}
+		return e
+	}
+	link := func(line string) string { return `<a href="#iu-ver-web">Turn on ` + line + ` versions</a>.` }
+	cases := []struct {
+		name, tag, patch, minor, want, link string
+	}{
+		{"a newer patch", "2.5.12", "2.5.13", "",
+			"uptime-kuma 2.5.13 is out, a newer patch of 2.5.12, but it isn't scanned or offered while newer versions are off. Turn on patch versions.", link("patch")},
+		{"a newer minor", "2.5.12", "", "2.6.1",
+			"uptime-kuma 2.6.1 is out, a newer minor version than 2.5.12, but it isn't scanned or offered while newer versions are off. Turn on minor versions.", link("minor")},
+		{"both: the link asks for patch versions", "2.5.12", "2.5.13", "2.6.1",
+			"uptime-kuma 2.5.13 is out, a newer patch of 2.5.12, and 2.6.1, a newer minor version; neither is scanned or offered while newer versions are off. Turn on patch versions.", link("patch")},
+		{"a two-number tag: the minor sentence only", "2.5", "", "2.6",
+			"uptime-kuma 2.6 is out, a newer minor version than 2.5, but it isn't scanned or offered while newer versions are off. Turn on minor versions.", link("minor")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := kuma(t, tc.tag, tc.patch, tc.minor)
+			for _, path := range []string{"/apps/whoami/security", "/parts/apps/whoami/security"} {
+				_, page := e.get(t, path)
+				if line := imgLine(t, page); !strings.Contains(line, tc.want) {
+					t.Errorf("GET %s: the line lacks %q:\n%s", path, tc.want, line)
+				}
+				if !strings.Contains(page, quiet) || !strings.Contains(page, tc.link) {
+					t.Errorf("GET %s: the line isn't quiet with its link %s:\n%s", path, tc.link, page)
+				}
+			}
+			// The link lands on the service's row of the Image updates section.
+			if _, page := e.get(t, "/apps/whoami/security"); !strings.Contains(page, `<div class="cv-setrow" id="iu-ver-web">`) {
+				t.Errorf("the row the link points to has no id:\n%s", page)
+			}
+		})
+	}
+
+	t.Run("a viewer reads the sentence without the link", func(t *testing.T) {
+		e := kuma(t, "2.5.12", "2.5.13", "")
+		cookie := e.memberCookie(t, service.RoleView)
+		_, page := e.do(t, request{path: "/apps/whoami/security", cookies: []*http.Cookie{cookie}})
+		if !strings.Contains(imgLine(t, page), "uptime-kuma 2.5.13 is out, a newer patch of 2.5.12, but it isn't scanned or offered while newer versions are off.") {
+			t.Errorf("a viewer doesn't read the line:\n%s", imgLine(t, page))
+		}
+		if strings.Contains(page, `href="#iu-ver-web"`) || strings.Contains(imgLine(t, page), "Turn on patch versions.") {
+			t.Errorf("a viewer has the link:\n%s", page)
+		}
+	})
+
+	t.Run("after a 066 line and its Update button", func(t *testing.T) {
+		e := kuma(t, "2.5.12", "2.5.13", "")
+		e.offer(t, store.ImageKindTag, "louislam/uptime-kuma:2.5.12", true)
+		_, page := e.get(t, "/apps/whoami/security")
+		better, button, hint := strings.Index(page, "points to a newer image"), strings.Index(page, ">Update</button>"), strings.Index(page, "is out, a newer patch of")
+		if better < 0 || button < better || hint < button {
+			t.Errorf("the hint (at %d) isn't after the better line (at %d) and its button (at %d):\n%s", hint, better, button, page)
+		}
+	})
+
+	t.Run("nothing while the line is on", func(t *testing.T) {
+		e := kuma(t, "2.5.12", "2.5.13", "")
+		if resp, _ := e.postForm(t, "/apps/whoami/image-updates/settings", url.Values{"auto": {"off"}, "version.web": {"patch"}}); resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("save = %d", resp.StatusCode)
+		}
+		if _, page := e.get(t, "/apps/whoami/security"); strings.Contains(page, "is out, a newer patch of") {
+			t.Errorf("a service whose line is on has the hint:\n%s", imgLine(t, page))
+		}
+	})
+
+	t.Run("nothing once the stored tag moved on", func(t *testing.T) {
+		e := kuma(t, "2.5.12", "2.5.13", "")
+		a := e.storedApp(t, "whoami")
+		a.Services[0].Image = "louislam/uptime-kuma:2.5.13"
+		if _, err := e.Store.SaveApp(context.Background(), a, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, page := e.get(t, "/apps/whoami/security"); strings.Contains(page, "is out, a newer patch of") {
+			t.Errorf("a hint for another tag is drawn:\n%s", imgLine(t, page))
+		}
+	})
+
+	t.Run("no Apps home mark, no tab mark and no needs-you from a hint", func(t *testing.T) {
+		e := kuma(t, "2.5.12", "2.5.13", "")
+		_, page := e.get(t, "/apps")
+		if strings.Contains(page, `id="needs-security"`) || strings.Contains(text(needsRegion(t, page)), "vulnerabilit") || strings.Contains(page, "2.5.13") {
+			t.Errorf("the Apps page raises the hint:\n%s", text(needsRegion(t, page)))
+		}
+		row := e.rowOf(t, "whoami")
+		if i := strings.Index(row, "cv-find"); i >= 0 {
+			tag := row[i:]
+			if tag = tag[:strings.Index(tag, "</a>")]; strings.Contains(tag, "cv-mark") || strings.Contains(tag, "2.5.13") {
+				t.Errorf("the row's findings tag is marked or names the hint:\n%s", tag)
+			}
+		}
+		_, tab := e.get(t, "/apps/whoami/security")
+		if strings.Contains(securityTabOf(t, tab), "cv-tab-mark") {
+			t.Errorf("the tab is marked: %s", securityTabOf(t, tab))
+		}
+	})
+}

@@ -184,6 +184,9 @@ type secService struct {
 	// (feature 066); nil for none.
 	Update  *secUpdate
 	Rebuild *secRebuild
+	// Hint says a newer version of the image is out but isn't looked at, since the service's version line is off
+	// (task x3wc); nil for none.
+	Hint sentence
 }
 
 // secPanel is the panel of an app's Security tab.

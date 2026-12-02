@@ -132,11 +132,24 @@ type ServiceScan struct {
 	// known of it; nil when there is none, or when the view isn't of the live
 	// deployment.
 	Update *ImageUpdateView
+	// Hint is the newer version of the service's image found while its version line
+	// is off: only a hint, never scanned and never offered. Nil when there is none,
+	// when the service names another tag than the hint was found for, when its
+	// version line has been turned on since, when its image is the owner's own
+	// build, and when the view isn't of the live deployment.
+	Hint *ImageHintView
 	// Rebuild says the service's image is the owner's own build: "git" (built
 	// from a Git repository here, so Build again takes the newest base) or "ci"
 	// (built by the owner's CI). RebuildFrom is the repository, RebuildBranch the
 	// branch for "git". Such a service has no Update.
 	Rebuild, RebuildFrom, RebuildBranch string
+}
+
+// ImageHintView is the newer version tags of a service's image: Patch the newest
+// of its own minor, Minor the newest with a higher minor. Each is "" when there is
+// none; the view exists only when one is not.
+type ImageHintView struct {
+	Patch, Minor string
 }
 
 // AppScanView is an app's scans: one entry per service of the live deployment.
@@ -178,7 +191,7 @@ func (s *Service) AppScan(ctx context.Context, appID string) (AppScanView, error
 	if view.Services, err = s.serviceScans(ctx, appID, dep.Deployment.Digests, siteServices(rec, dep), true); err != nil {
 		return AppScanView{}, err
 	}
-	err = s.attachUpdates(ctx, rec, dep, view.Services)
+	err = s.attachUpdates(ctx, rec, dep, view.Settings, view.Services)
 	return view, err
 }
 
@@ -209,18 +222,24 @@ func (s *Service) DeploymentScan(ctx context.Context, appID, deploymentID string
 		return AppScanView{}, err
 	}
 	if isLive {
-		if err := s.attachUpdates(ctx, stored, live, view.Services); err != nil {
+		if err := s.attachUpdates(ctx, stored, live, view.Settings, view.Services); err != nil {
 			return AppScanView{}, err
 		}
 	}
 	return view, nil
 }
 
-// attachUpdates sets each entry's Update and Rebuild (feature 066) from the app's
-// stored candidates and its live deployment. A candidate whose Current isn't what
-// the service runs now is stale (a deploy moved it since the check): no Update.
-func (s *Service) attachUpdates(ctx context.Context, rec store.AppRecord, live store.DeploymentRecord, entries []ServiceScan) error {
+// attachUpdates sets each entry's Update, Hint and Rebuild (feature 066) from the
+// app's stored candidates and hints, its settings and its live deployment. A
+// candidate whose Current isn't what the service runs now is stale (a deploy moved
+// it since the check): no Update. A hint found for another tag than the service's
+// now, or for a service whose version line is on, is stale too: no Hint.
+func (s *Service) attachUpdates(ctx context.Context, rec store.AppRecord, live store.DeploymentRecord, set ImageUpdateSettings, entries []ServiceScan) error {
 	cands, err := s.store.ListImageCandidates(ctx, rec.App.ID)
+	if err != nil {
+		return err
+	}
+	hints, err := s.store.ListImageHints(ctx, rec.App.ID)
 	if err != nil {
 		return err
 	}
@@ -236,6 +255,14 @@ func (s *Service) attachUpdates(ctx context.Context, rec store.AppRecord, live s
 		}
 		if v := views[updateKey{rec.App.ID, e.Service}]; v != nil && v.Current == e.Image && e.Rebuild == "" {
 			e.Update = v
+		}
+		if svc < 0 || e.Rebuild != "" || set.Versions[e.Service] != "" {
+			continue
+		}
+		for _, h := range hints {
+			if h.Service == e.Service && h.Ref == rec.App.Services[svc].Image && (h.Patch != "" || h.Minor != "") {
+				e.Hint = &ImageHintView{Patch: h.Patch, Minor: h.Minor}
+			}
 		}
 	}
 	return nil

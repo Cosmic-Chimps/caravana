@@ -85,13 +85,28 @@ func toImageUpdateJSON(v *service.ImageUpdateView) *imageUpdateJSON {
 		Failed: v.Failed}
 }
 
+// imageHintJSON is a newer version tag of a service's image, found while its version
+// line is off (schema ImageHint): never scanned and never offered.
+type imageHintJSON struct {
+	Patch string `json:"patch,omitempty"`
+	Minor string `json:"minor,omitempty"`
+}
+
+func toImageHintJSON(h *service.ImageHintView) *imageHintJSON {
+	if h == nil {
+		return nil
+	}
+	return &imageHintJSON{Patch: h.Patch, Minor: h.Minor}
+}
+
 // imageUpdateServiceJSON is one service of getImageUpdates (schema ImageUpdateService):
 // the newer image found for it, or what built its image when only a rebuild brings a
-// newer base.
+// newer base, and the newer version found while its version line is off.
 type imageUpdateServiceJSON struct {
 	Service       string           `json:"service"`
 	Image         string           `json:"image"`
 	Update        *imageUpdateJSON `json:"update,omitempty"`
+	NewerVersion  *imageHintJSON   `json:"newerVersion,omitempty"`
 	Rebuild       string           `json:"rebuild,omitempty"`
 	RebuildFrom   string           `json:"rebuildFrom,omitempty"`
 	RebuildBranch string           `json:"rebuildBranch,omitempty"`
@@ -122,7 +137,7 @@ func (s *server) getImageUpdates(w http.ResponseWriter, r *http.Request) error {
 	out := imageUpdatesJSON{App: v.App, Installed: v.Installed, Settings: toImageUpdateSettingsJSON(set),
 		Services: make([]imageUpdateServiceJSON, 0, len(v.Services))}
 	for _, sv := range v.Services {
-		out.Services = append(out.Services, imageUpdateServiceJSON{Service: sv.Service, Image: sv.Image, Update: toImageUpdateJSON(sv.Update),
+		out.Services = append(out.Services, imageUpdateServiceJSON{Service: sv.Service, Image: sv.Image, Update: toImageUpdateJSON(sv.Update), NewerVersion: toImageHintJSON(sv.Hint),
 			Rebuild: sv.Rebuild, RebuildFrom: sv.RebuildFrom, RebuildBranch: sv.RebuildBranch})
 	}
 	writeJSON(w, http.StatusOK, out)

@@ -151,10 +151,12 @@ type serviceScanJSON struct {
 	// CaravanaImage is what the image is, in the console's words, when it is one of Caravana's own (feature
 	// 065); absent for an image of the owner's.
 	CaravanaImage string `json:"caravanaImage,omitempty"`
-	// Update is the newer image found for the service (feature 066) and Rebuild what built an image
-	// only a rebuild brings a newer base to ("git" or "ci", from RebuildFrom and, for git, RebuildBranch).
-	// All absent when the service has neither.
+	// Update is the newer image found for the service (feature 066), NewerVersion the newer version tag
+	// found while its version line is off, and Rebuild what built an image only a rebuild brings a newer
+	// base to ("git" or "ci", from RebuildFrom and, for git, RebuildBranch). All absent when the service
+	// has none of them.
 	Update        *imageUpdateJSON `json:"update,omitempty"`
+	NewerVersion  *imageHintJSON   `json:"newerVersion,omitempty"`
 	Rebuild       string           `json:"rebuild,omitempty"`
 	RebuildFrom   string           `json:"rebuildFrom,omitempty"`
 	RebuildBranch string           `json:"rebuildBranch,omitempty"`
@@ -177,7 +179,7 @@ func toAppScanJSON(v service.AppScanView) appScanJSON {
 	}
 	for _, sv := range v.Services {
 		e := serviceScanJSON{Service: sv.Service, Image: sv.Image, Servers: sv.Servers, Run: scanRunPtr(sv.Open), CaravanaImage: sv.Caravana,
-			Update: toImageUpdateJSON(sv.Update), Rebuild: sv.Rebuild, RebuildFrom: sv.RebuildFrom, RebuildBranch: sv.RebuildBranch}
+			Update: toImageUpdateJSON(sv.Update), NewerVersion: toImageHintJSON(sv.Hint), Rebuild: sv.Rebuild, RebuildFrom: sv.RebuildFrom, RebuildBranch: sv.RebuildBranch}
 		if e.Servers == nil {
 			e.Servers = []string{}
 		}

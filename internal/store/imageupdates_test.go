@@ -234,6 +234,82 @@ func candidateOf(t *testing.T, s *Store, appID, service string) ImageCandidate {
 	return ImageCandidate{}
 }
 
+func TestImageHints(t *testing.T) {
+	ctx := context.Background()
+	s := storeWithApps(t)
+	t1 := time.Date(2026, 12, 2, 4, 0, 0, 123456789, time.UTC)
+
+	for _, h := range []ImageHint{
+		{AppID: "shop", Service: "web", Ref: "acme/web:2.5.12", Patch: "2.5.13", Minor: "2.6.1", CheckedAt: t1},
+		{AppID: "blog", Service: "web", Ref: "acme/web:1.0.0", Minor: "1.1.0", CheckedAt: t1},
+		{AppID: "shop", Service: "db", Ref: "acme/web:16.1.0", Patch: "16.1.2"},
+	} {
+		if err := s.UpsertImageHint(ctx, h); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("list one app or all, in order", func(t *testing.T) {
+		all, err := s.ListImageHints(ctx, "")
+		if err != nil || len(all) != 3 || all[0].AppID != "blog" || all[1].Service != "db" || all[2].Service != "web" {
+			t.Fatalf("ListImageHints(all) = %+v, %v", all, err)
+		}
+		list, err := s.ListImageHints(ctx, "shop")
+		if err != nil || len(list) != 2 {
+			t.Fatalf("ListImageHints(shop) = %+v, %v", list, err)
+		}
+		got := list[1]
+		want := ImageHint{AppID: "shop", Service: "web", Ref: "acme/web:2.5.12", Patch: "2.5.13", Minor: "2.6.1", CheckedAt: t1}
+		if !got.CheckedAt.Equal(t1) {
+			t.Errorf("CheckedAt = %v, want %v", got.CheckedAt, t1)
+		}
+		got.CheckedAt, want.CheckedAt = time.Time{}, time.Time{}
+		if got != want {
+			t.Errorf("hint = %+v, want %+v", got, want)
+		}
+		if db := list[0]; db.CheckedAt.IsZero() {
+			t.Errorf("a zero CheckedAt should have become the store's clock, got %v", db.CheckedAt)
+		}
+	})
+
+	t.Run("upsert replaces the hint of a service", func(t *testing.T) {
+		if err := s.UpsertImageHint(ctx, ImageHint{AppID: "shop", Service: "web", Ref: "acme/web:2.5.13", Minor: "2.6.1", CheckedAt: t1}); err != nil {
+			t.Fatal(err)
+		}
+		list, _ := s.ListImageHints(ctx, "shop")
+		if len(list) != 2 || list[1].Ref != "acme/web:2.5.13" || list[1].Patch != "" || list[1].Minor != "2.6.1" {
+			t.Errorf("hints = %+v, want web replaced", list)
+		}
+	})
+
+	t.Run("an app that doesn't exist is ErrNotFound", func(t *testing.T) {
+		if err := s.UpsertImageHint(ctx, ImageHint{AppID: "ghost", Service: "web", Ref: "acme/web:1.0.0", Patch: "1.0.1"}); !errors.Is(err, ErrNotFound) {
+			t.Errorf("UpsertImageHint(ghost) = %v, want ErrNotFound", err)
+		}
+	})
+
+	t.Run("delete, and deleting what isn't there", func(t *testing.T) {
+		if err := s.DeleteImageHint(ctx, "shop", "db"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.DeleteImageHint(ctx, "shop", "db"); err != nil {
+			t.Errorf("second delete = %v, want nil", err)
+		}
+		if list, _ := s.ListImageHints(ctx, "shop"); len(list) != 1 {
+			t.Errorf("hints of shop = %+v, want one", list)
+		}
+	})
+
+	t.Run("deleted with the app", func(t *testing.T) {
+		if err := s.DeleteApp(ctx, "blog"); err != nil {
+			t.Fatal(err)
+		}
+		if list, err := s.ListImageHints(ctx, "blog"); err != nil || len(list) != 0 {
+			t.Errorf("hints after DeleteApp = %+v, %v", list, err)
+		}
+	})
+}
+
 func TestDeploymentImageUpdate(t *testing.T) {
 	ctx := context.Background()
 	s := storeWithApp(t)

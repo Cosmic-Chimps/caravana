@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.83.0
+  version: 0.84.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -5533,8 +5533,11 @@ paths:
         failed before, so it is never applied on its own. A service whose image is the owner's own
         build has no `update` but `rebuild`: `git` (built from a Git repository on this host; Build
         again takes the newest base) or `ci` (built by the owner's CI), with `rebuildFrom` (the
-        repository) and, for `git`, `rebuildBranch`. While the image scanner isn't installed the answer
-        is 200 with `installed: false`, the settings and no services. 404 for an app that doesn't exist.
+        repository) and, for `git`, `rebuildBranch`. A service whose version line is off (no
+        `versions.<service>` setting) but whose tag is a release version has `newerVersion` when the check
+        found a newer one: `patch` (the newest of its minor) and `minor` (the newest of a higher minor in
+        the same major); it is only a hint, never scanned and never offered as an update. While the image
+        scanner isn't installed the answer is 200 with `installed: false`, the settings and no services. 404 for an app that doesn't exist.
       tags: [scans]
       responses:
         "200":
@@ -12279,6 +12282,11 @@ components:
           description: |
             The newer image found for the service (feature 066), as `getImageUpdates` has it. Absent when
             there is none, and on a deployment that isn't the live one.
+        newerVersion:
+          $ref: "#/components/schemas/ImageHint"
+          description: |
+            A newer version tag found while the service's version line is off, as `getImageUpdates` has
+            it. Absent when there is none, and on a deployment that isn't the live one.
         rebuild:
           type: string
           enum: [git, ci]
@@ -12414,6 +12422,20 @@ components:
           type: boolean
           description: An update to this very `image` failed before, so Caravana never applies it on its own.
 
+    ImageHint:
+      type: object
+      additionalProperties: false
+      description: |
+        A newer version tag of the service's image, found while its version line is off: never scanned
+        and never offered. Turn on `versions.<service>` to have it scanned.
+      properties:
+        patch:
+          type: string
+          description: The newest tag of the same minor version (for example `2.5.13` for `2.5.12`). Absent when there is none.
+        minor:
+          type: string
+          description: The newest tag with a higher minor version in the same major (for example `2.6.1`). Absent when there is none.
+
     ImageUpdateService:
       type: object
       additionalProperties: false
@@ -12425,6 +12447,8 @@ components:
           description: The digest the service runs.
         update:
           $ref: "#/components/schemas/ImageUpdate"
+        newerVersion:
+          $ref: "#/components/schemas/ImageHint"
         rebuild:
           type: string
           enum: [git, ci]

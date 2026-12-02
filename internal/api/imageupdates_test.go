@@ -94,6 +94,52 @@ func TestGetImageUpdates(t *testing.T) {
 		}
 	})
 
+	t.Run("a newer version found while the line is off, on both answers", func(t *testing.T) {
+		e := newTestEnv(t, "")
+		deployHealthy(t, e)
+		installScannerRecord(t, e)
+		// The read only compares the hint's reference with the image the app names.
+		hint := store.ImageHint{AppID: "whoami", Service: "web", Ref: "traefik/whoami:latest", Patch: "2.5.13", Minor: "2.6.1"}
+		if err := e.Store.UpsertImageHint(context.Background(), hint); err != nil {
+			t.Fatal(err)
+		}
+		status, _, raw := call(t, http.MethodGet, e.URL+"/v1/apps/whoami/image-updates", "", "")
+		if status != http.StatusOK {
+			t.Fatalf("GET = %d %s", status, raw)
+		}
+		checkSchema(t, doc, raw, "ImageUpdates")
+		v := decodeAs[imageUpdatesJSON](t, raw)
+		if len(v.Services) != 1 || v.Services[0].Update != nil || v.Services[0].NewerVersion == nil ||
+			v.Services[0].NewerVersion.Patch != "2.5.13" || v.Services[0].NewerVersion.Minor != "2.6.1" {
+			t.Errorf("image-updates = %s, want newerVersion patch 2.5.13, minor 2.6.1 and no update", raw)
+		}
+		status, _, raw = call(t, http.MethodGet, e.URL+"/v1/apps/whoami/scan", "", "")
+		if status != http.StatusOK {
+			t.Fatalf("GET scan = %d %s", status, raw)
+		}
+		checkSchema(t, doc, raw, "AppScan")
+		sc := decodeAs[appScanJSON](t, raw)
+		if len(sc.Services) != 1 || sc.Services[0].NewerVersion == nil || sc.Services[0].NewerVersion.Patch != "2.5.13" {
+			t.Errorf("scan = %s, want newerVersion", raw)
+		}
+
+		// A hint found for another image or tag isn't shown, and the answer then has no newerVersion at all.
+		hint.Ref = "traefik/whoami:1.0.0"
+		if err := e.Store.UpsertImageHint(context.Background(), hint); err != nil {
+			t.Fatal(err)
+		}
+		_, _, raw = call(t, http.MethodGet, e.URL+"/v1/apps/whoami/image-updates", "", "")
+		checkSchema(t, doc, raw, "ImageUpdates")
+		if strings.Contains(string(raw), "newerVersion") {
+			t.Errorf("image-updates = %s, want no newerVersion for a stale hint", raw)
+		}
+		_, _, raw = call(t, http.MethodGet, e.URL+"/v1/apps/whoami/scan", "", "")
+		checkSchema(t, doc, raw, "AppScan")
+		if strings.Contains(string(raw), "newerVersion") {
+			t.Errorf("scan = %s, want no newerVersion for a stale hint", raw)
+		}
+	})
+
 	t.Run("an image CI built has a rebuild, not an update", func(t *testing.T) {
 		e := newTestEnv(t, "")
 		status, _, raw := callHeaders(t, http.MethodPost, e.URL+"/v1/apps/whoami/deployments", whoamiBody,
