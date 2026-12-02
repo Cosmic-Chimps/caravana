@@ -39,6 +39,7 @@ func deployHealthy(t *testing.T, e *testEnv) deployment {
 		rec, err := e.Store.GetDeployment(context.Background(), d.ID)
 		return err == nil && rec.Status == "healthy"
 	})
+	waitIdle(t, e, "whoami")
 	return d
 }
 

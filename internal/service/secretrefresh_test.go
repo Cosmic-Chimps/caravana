@@ -34,15 +34,7 @@ func TestRefreshSecretsChanged(t *testing.T) {
 	if got := e.secrets.Live("whoami"); !got.Equal(secrets.Sets{"web": {"DATABASE_URL": "rotated", "TYPED": "t"}}) {
 		t.Errorf("live = %v, want the new value and the typed one kept", got)
 	}
-	waitFor(t, "the secrets to be committed", func() bool { owner, _ := e.secrets.Kept("whoami"); return owner == "" })
-	waitFor(t, "the deploy to let go of the lock", func() bool {
-		st := e.svc.stateOf("whoami")
-		if !st.mu.TryLock() {
-			return false
-		}
-		st.mu.Unlock()
-		return true
-	})
+	waitIdle(t, e.svc, "whoami")
 
 	// Now nothing changed.
 	regs, deploys := e.nomad.Registrations(), deployCount(e, "whoami")

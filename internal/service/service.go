@@ -456,6 +456,34 @@ func (s *Service) SetScheduleStartDeadline(d time.Duration) {
 	}
 }
 
+// WaitAppIdleForTests waits until no rollout watcher of the app is running and
+// the app's lock is free, or ctx ends. A watcher writes a deployment's outcome
+// and then still commits or restores the app's secrets under the lock, so a
+// test that saw a deploy end and then stops, starts, restarts, pins or unpins
+// (all of which take the lock with TryLock) is sometimes told the app is busy.
+// A real caller in that gap is rightly told so; a test waits here first.
+func (s *Service) WaitAppIdleForTests(ctx context.Context, appID string) error {
+	for {
+		s.mu.Lock()
+		// Not stateLocked: waiting must not bring back the state of a deleted app.
+		state := s.apps[appID]
+		watched := state != nil && state.following > 0
+		s.mu.Unlock()
+		if state == nil {
+			return nil // no state: no watcher and no lock
+		}
+		if !watched && state.mu.TryLock() {
+			state.mu.Unlock()
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("app %q still busy: %w", appID, ctx.Err())
+		case <-time.After(time.Millisecond):
+		}
+	}
+}
+
 // SetScheduleLimitForTests makes d every run's stop-after, in place of each
 // schedule's own (300 s at the least), so the lab can see a run stopped at its
 // limit in seconds. Zero gives the schedules theirs back. Call it before Start.

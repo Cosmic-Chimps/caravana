@@ -43,12 +43,20 @@ func backupsEnv(t *testing.T, destination bool) *consoleEnv {
 	return e
 }
 
-// waitDeploy waits until the deployment ends.
+// waitDeploy waits until the deployment ends and its app is idle: the rollout's
+// watcher still commits the app's secrets under the app's lock after the record
+// is final, so a stop, start, restart, pin or unpin posted at once (they take
+// the lock with TryLock) would sometimes be told the app is busy.
 func (e *consoleEnv) waitDeploy(t *testing.T, id string) {
 	t.Helper()
 	for range 500 {
 		rec, err := e.Store.GetDeployment(context.Background(), id)
 		if err == nil && rec.Status != store.StatusPending && rec.Status != store.StatusRunning {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := e.Svc.WaitAppIdleForTests(ctx, rec.AppID); err != nil {
+				t.Fatal(err)
+			}
 			return
 		}
 		sleepMs(10)

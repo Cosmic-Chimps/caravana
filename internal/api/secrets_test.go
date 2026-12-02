@@ -18,7 +18,8 @@ func withSecrets(secretsJSON string) string {
 		`"image": "traefik/whoami:latest", "secrets": `+secretsJSON+`,`, 1)
 }
 
-// waitHealthy polls the deployment until it is healthy.
+// waitHealthy polls the deployment until it is healthy, then waits for the app
+// to be idle (waitIdle).
 func waitHealthy(t *testing.T, e *testEnv, appID, id string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -26,6 +27,7 @@ func waitHealthy(t *testing.T, e *testEnv, appID, id string) {
 		_, _, raw := call(t, http.MethodGet, e.URL+"/v1/apps/"+appID+"/deployments/"+id, "", "")
 		switch decodeAs[deployment](t, raw).Status {
 		case "healthy":
+			waitIdle(t, e, appID)
 			return
 		case "failed", "reverted", "superseded":
 			t.Fatalf("deployment ended %s", raw)
@@ -34,6 +36,19 @@ func waitHealthy(t *testing.T, e *testEnv, appID, id string) {
 			t.Fatalf("deployment %s not healthy after 5s", id)
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// waitIdle waits until the app's rollout watchers have ended and its lock is
+// free. A watcher commits the app's secrets under the lock after the record
+// says healthy, so a stop, start, restart, pin or unpin sent at once (they take
+// the lock with TryLock) would sometimes be answered 409 app_busy.
+func waitIdle(t *testing.T, e *testEnv, appID string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := e.Service.WaitAppIdleForTests(ctx, appID); err != nil {
+		t.Fatal(err)
 	}
 }
 

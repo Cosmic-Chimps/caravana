@@ -112,6 +112,7 @@ func siteWhoamiHealthy(t *testing.T, e *testEnv) {
 		got, err := e.Store.GetDeployment(ctx, rec.Deployment.ID)
 		return err == nil && got.Status == "healthy"
 	})
+	waitIdle(t, e, a.ID)
 }
 
 // The same image under an owner's service (no site) is the owner's: the answers say nothing of Caravana, and the app
