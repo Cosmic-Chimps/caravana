@@ -132,7 +132,7 @@ func TestARestoredInstallationRedeploysItsAppsOneAtATime(t *testing.T) {
 	if it := items["redeploy/beta/"]; it.Status != store.RestoreItemSkipped || !strings.Contains(it.Reason, "stopped") || r.nomad.Job("beta") != nil {
 		t.Errorf("beta = %+v", it)
 	}
-	if it := items["redeploy/gamma/"]; it.Status != store.RestoreItemSkipped || !strings.Contains(it.Reason, "never deployed") {
+	if it := items["redeploy/gamma/"]; it.Status != store.RestoreItemSkipped || !strings.Contains(it.Reason, "no definition yet") {
 		t.Errorf("gamma = %+v", it)
 	}
 	// One at a time: alpha ends before delta starts.
@@ -336,7 +336,7 @@ func TestTheDataStepSkipsAServiceWhoseAppIsNotBackAndAsksForNothingWhenThereIsNo
 		t.Fatal(err)
 	}
 	waitFor(t, "the data item to be skipped", func() bool { return r.items(t)["data/shop/web"].Status == store.RestoreItemSkipped })
-	if it := r.items(t)["data/shop/web"]; !strings.Contains(it.Reason, "the app isn't back") {
+	if it := r.items(t)["data/shop/web"]; !strings.Contains(it.Reason, "its app isn't back") {
 		t.Errorf("item = %+v", it)
 	}
 	if r.nomad.Job("shop_web_restore") != nil {

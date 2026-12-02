@@ -26,7 +26,7 @@
 #   --address IP           the address other servers reach this one at; default: the public IP on
 #                          the first server, the address the console sees on a joined one
 #   --restore latest|OBJECT  restore Caravana's own backup on this new first server instead of making a
-#                          new admin: its database and variables (see docs/self-backup.md). latest is the
+#                          new admin: its database and variables (guide: cosmic-chimps.github.io/caravana/host/self-backup/). latest is the
 #                          newest backup, OBJECT a key `caravana admin restore --list` prints
 #   --restore-endpoint URL, --restore-bucket NAME, --restore-access-key-id ID, --restore-region NAME,
 #   --restore-prefix PATH  where that backup is: the old server's default backup destination
@@ -458,7 +458,7 @@ preflight_first() {
 restore_secret="" recovery_key=""
 preflight_restore() {
   [ -z "$(installed_version)" ] ||
-    refuse "Caravana already runs on this server: --restore is for a new one. To restore onto this one, stop Caravana and run: sudo caravana admin restore --latest --replace ... (see docs/self-backup.md)"
+    refuse "Caravana already runs on this server: --restore is for a new one. To restore onto this one, stop Caravana and run: sudo caravana admin restore --latest --replace ... (guide: https://cosmic-chimps.github.io/caravana/host/self-backup/)"
   [ -n "$restore_endpoint" ] || refuse "--restore needs --restore-endpoint (the backup destination's S3 address, https://s3.example.com)"
   [ -n "$restore_bucket" ] || refuse "--restore needs --restore-bucket"
   [ -n "$restore_key_id" ] || refuse "--restore needs --restore-access-key-id"
@@ -1112,7 +1112,7 @@ restore_backup() {
     NOMAD_ADDR="$(env_value "$ENV_FILE" NOMAD_ADDR)" NOMAD_TOKEN="$(env_value "$ENV_FILE" NOMAD_TOKEN)" \
     CARAVANA_LISTEN="$(env_value "$ENV_FILE" CARAVANA_LISTEN)" \
     "$bin" "${args[@]}" ||
-    fail "the restore didn't finish (the message above says why). Caravana's database wasn't moved into place (Nomad may have taken some of the variables: the message says how many, and a second run writes them again). Run the installer again with --restore once it is fixed, and it finishes the restore"
+    fail "the restore didn't finish: the message above says why. Caravana's database wasn't moved into place, so nothing is half restored; variables already written to Nomad are written again next time. Fix the cause and run the installer again with the same --restore options."
   restore_secret="" recovery_key=""
   changed+=(restored)
 }

@@ -22,11 +22,11 @@ It does **not** hold:
 
 Backups are encrypted so that nobody who gets at the bucket, or at the server, can read the secrets in them. Caravana encrypts with the **public** half of a key pair and keeps only that public half. The private half is the **recovery key**: it starts with `cvrk_`, and it is shown **once**, when you make it. Caravana cannot show it again, because it does not have it.
 
-Until a key exists nothing is backed up, and the needs-you list says so. Make one in **Operator › Caravana backup › Make a recovery key** (owners only). Then:
+Until a key exists nothing is backed up. The **Caravana backup** page says what is missing, and once a backup destination exists the needs-you list says so too. Make one in **Operator › Caravana backup › Make a recovery key** (owners only). Then:
 
 - **Keep it off the server.** In a password manager and, if you like, on paper. A recovery key kept only on the server it protects is lost with the server.
 - **Without it, the backups cannot be read by anyone.** Not by Caravana and not by us.
-- Making a **new** key replaces the public half. Backups made before still need the old key, and each backup lists the fingerprint of the key it was made for (the first 16 hex digits of the public key's hash), so you can tell which key opens which backup. A backup runs at once with the new key.
+- Making a **new** key replaces the public half. Backups made before still need the old key. The list of past backups marks each of those as "older key" with its fingerprint (the first 16 hex digits of the public key's hash), so you can tell which key opens which backup; the rows made for the current key carry no fingerprint, and the last backup's key is shown at the top of the page. A backup runs at once with the new key.
 
 Keep, outside the server, everything you need to start from nothing:
 
@@ -38,7 +38,7 @@ Keep, outside the server, everything you need to start from nothing:
 
 At 03:00 UTC by default (the hour is a setting), Caravana copies its database, reads its variables, writes them into one encrypted file and uploads it to the default backup destination, at `<prefix>/_caravana/<time>/caravana-<time>.cvbackup`. It keeps the newest 14 (a setting from 1 to 90) and deletes older ones. **Back up now** makes one when you ask.
 
-The page shows the last backup and past ones. A failed backup, a missing recovery key and no good backup for 48 hours each appear on the needs-you list and reach your [notification channels](guide/operate/notifications.md).
+The page shows the last backup and past ones. These appear on the needs-you list and reach your [notification channels](guide/operate/notifications.md): a failed backup, a missing recovery key (once a backup destination exists, since before that the page and the Overview's line say what is missing), and no good backup for 48 hours (while the daily backup is on).
 
 ## Restoring on a new server
 
@@ -67,7 +67,7 @@ It installs everything as for a first install, then restores the database and th
 
 ### With `caravana admin restore`
 
-On a server where Caravana is already installed, for example after its database was lost or damaged, stop Caravana and run the command as the installer's `caravana` wrapper does:
+On a server where Caravana is already installed, for example after its database was lost or damaged, stop Caravana and run it with `sudo caravana`, the wrapper the installer puts on the path:
 
 ```sh
 sudo systemctl stop caravana

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -40,16 +41,20 @@ type sbRestore struct {
 	Poll     bool           // something is still going: the page reads this part again
 }
 
-// appWords is an app's ID as the console names an app: its place label when the ID reads as one.
+// appWords is an app's ID as the console names an app: its place label when the ID reads as one, the name
+// linking to the app while the app exists.
 type appWords func(id string) sentence
 
 func (s *server) appWordsOf(r *http.Request) appWords {
 	return func(id string) sentence {
-		place, err := app.PlaceOf(id)
-		if err != nil {
-			return sentence{mono(id)}
+		words := sentence{mono(id)}
+		if place, err := app.PlaceOf(id); err == nil {
+			words = s.appHeading(r.Context(), id, place)
 		}
-		return s.appHeading(r.Context(), id, place)
+		if _, err := s.svc.GetApp(r.Context(), id); err == nil {
+			words[len(words)-1].Href = "/apps/" + url.PathEscape(id) // the app's name is the last part
+		}
+		return words
 	}
 }
 
@@ -66,31 +71,28 @@ func restoreItemMark(status string) string {
 	return "idle"
 }
 
-// restoreItemWords says what happened to an app's redeploy or a service's data.
+// restoreItemWords says what happened to an app's redeploy or a service's data: the app, the verb, and for a
+// failure or a skip its reason as the way out ("blog skipped: it was stopped when the backup was made. Start
+// deploys its last version."). A done or running item has no reason and no full stop to end its words.
 func restoreItemWords(it store.SelfRestoreItem, who sentence) sentence {
 	data := it.Kind == store.RestoreItemData
-	var verb string
-	switch it.Status {
-	case store.RestoreItemDone:
-		verb = map[bool]string{false: "redeployed", true: "restored"}[data]
-	case store.RestoreItemRunning:
-		verb = map[bool]string{false: "redeploying", true: "restoring"}[data]
-	case store.RestoreItemFailed:
-		verb = "failed"
-	case store.RestoreItemSkipped:
-		verb = "skipped"
-	default:
-		verb = "waiting"
-	}
 	out := who
 	if data {
 		out = join(who, sentence{plain(" › "), mono(it.Service)})
 	}
-	out = join(out, plainS(": "+verb))
-	if it.Reason != "" {
-		out = join(out, plainS(": "+it.Reason))
+	switch it.Status {
+	case store.RestoreItemDone:
+		return join(out, plainS(" "+map[bool]string{false: "redeployed", true: "restored"}[data]+"."))
+	case store.RestoreItemRunning:
+		return join(out, plainS(" "+map[bool]string{false: "redeploying", true: "restoring"}[data]))
+	case store.RestoreItemFailed, store.RestoreItemSkipped:
+		verb := map[string]string{store.RestoreItemFailed: "failed", store.RestoreItemSkipped: "skipped"}[it.Status]
+		if it.Reason == "" {
+			return join(out, plainS(" "+verb+"."))
+		}
+		return join(out, plainS(" "+verb+": "+sentenceEnd(it.Reason)))
 	}
-	return out
+	return join(out, plainS(" waiting"))
 }
 
 // selfRestoreStateOf builds the panel; nil when there is none to draw.

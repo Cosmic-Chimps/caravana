@@ -126,13 +126,13 @@ func TestSelfBackupPageWithNothingSetUp(t *testing.T) {
 	e := newSBEnv(t)
 	body := e.page(t)
 	got := text(body)
-	for _, want := range []string{"Caravana backup", "Caravana has nowhere to put its backup yet.", "Add a backup destination in Settings › Backup storage",
+	for _, want := range []string{"Caravana backup", "Caravana has nowhere to put its backup and no recovery key yet. Add a backup destination in Settings › Backup storage, then make a recovery key below.",
 		"There is no recovery key yet.", "Make a recovery key", "Nothing yet.", "How to restore it on a new server"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the page lacks %q:\n%s", want, got)
 		}
 	}
-	if !strings.Contains(body, `href="/settings/backup-storage"`) || strings.Contains(body, `action="/ops/self-backup/runs"`) {
+	if !strings.Contains(body, `<a href="/settings/backup-storage">Settings › Backup storage</a>`) || strings.Contains(body, `action="/ops/self-backup/runs"`) {
 		t.Error("the way out is missing, or Back up now is offered with nowhere to back up to")
 	}
 	if strings.Contains(body, `hx-trigger="every 3s"`) || !strings.Contains(body, `hx-trigger="sse:selfbackup, sse:attention, sse:sync"`) {
@@ -150,7 +150,7 @@ func TestSelfBackupPageWithNothingSetUp(t *testing.T) {
 	// With a destination and no key the way out is the key section.
 	e.addDestination(t)
 	body = e.page(t)
-	if got := text(body); !strings.Contains(got, "Caravana can't back itself up until you make a recovery key.") || !strings.Contains(body, `href="#recovery-key"`) || strings.Contains(body, `action="/ops/self-backup/runs"`) {
+	if got := text(body); !strings.Contains(got, "Caravana can't back itself up until you make a recovery key.") || !strings.Contains(body, `<a href="#recovery-key">recovery key</a>.`) || strings.Contains(body, `action="/ops/self-backup/runs"`) {
 		t.Errorf("with a destination and no key:\n%s", got)
 	}
 }
@@ -163,7 +163,7 @@ func TestSelfBackupPageStates(t *testing.T) {
 	// Backed up: when, where, how big; the facts, the key's fingerprint in mono, Back up now, a row in the past.
 	body := e.page(t)
 	got := text(body)
-	if !strings.Contains(got, "Backed up ") || !strings.Contains(got, " UTC to main, ") || !strings.Contains(got, "when the recovery key was made") {
+	if !strings.Contains(got, "Backed up ") || !strings.Contains(got, " UTC to main, ") || !strings.Contains(got, "first backup with this key") {
 		t.Errorf("a backed-up page:\n%s", got)
 	}
 	runs, _ := e.Svc.SelfBackupRuns(context.Background())
@@ -171,7 +171,7 @@ func TestSelfBackupPageStates(t *testing.T) {
 		t.Fatalf("runs = %+v", runs)
 	}
 	print := runs[0].KeyFingerprint
-	for _, want := range []string{`<span class="cv-inline-mono">` + print + `</span>`, `<span class="cv-inline-mono">main</span>`, `action="/ops/self-backup/runs"`, "Back up now"} {
+	for _, want := range []string{`<span class="cv-inline-mono">` + print + `</span>`, `>main</span>`, `action="/ops/self-backup/runs"`, "Back up now"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %s", want)
 		}
@@ -464,6 +464,145 @@ func TestOverviewHasCaravanaBackupLine(t *testing.T) {
 	if got := line(); got != "failed|Caravana backup: failed" {
 		t.Errorf("after a failed backup: %q", got)
 	}
+}
+
+// The "Not set up" state names every step that is missing, in the order to do them, and none that is done.
+func TestSelfBackupNotSetUpNamesTheMissingSteps(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name string
+		st   service.SelfBackupStatus
+		want string
+		href string
+	}{
+		{"neither", service.SelfBackupStatus{Unavailable: service.SelfBackupNoDestination},
+			"Caravana has nowhere to put its backup and no recovery key yet. Add a backup destination in Settings › Backup storage, then make a recovery key below.", "/settings/backup-storage"},
+		{"a key and no destination", service.SelfBackupStatus{Unavailable: service.SelfBackupNoDestination, KeyFingerprint: "0123456789abcdef"},
+			"Caravana has nowhere to put its backup yet. Add a backup destination in Settings › Backup storage.", "/settings/backup-storage"},
+		{"a destination and no key", service.SelfBackupStatus{Unavailable: service.SelfBackupNoKey, Destination: "main"},
+			"Caravana can't back itself up until you make a recovery key.", "#recovery-key"},
+	} {
+		v := selfBackupStateOf(now, "", true, tc.st, nil)
+		if len(v.Lines) != 1 || v.Status.Word != "Not set up" {
+			t.Fatalf("%s: %+v", tc.name, v)
+		}
+		got := v.Lines[0].Lead + v.Lines[0].Tail.String()
+		var linked string
+		for _, p := range v.Lines[0].Tail {
+			if p.Href != "" {
+				linked = p.Href
+			}
+		}
+		if got != tc.want || linked != tc.href {
+			t.Errorf("%s: %q linking to %q, want %q linking to %q", tc.name, got, linked, tc.want, tc.href)
+		}
+	}
+}
+
+// The facts under the sentence hold only what it doesn't carry, and a past row names the key only when it isn't the current one.
+func TestSelfBackupFactsAndRowsDontRepeatThemselves(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	start := now.Add(-9 * time.Hour)
+	last := store.SelfBackup{Status: store.SelfBackupSucceeded, Trigger: store.SelfBackupByKey, Actor: "ana@example.com", StartedAt: start, EndedAt: start.Add(2 * time.Second),
+		Destination: "main", Bytes: 30_000, KeyFingerprint: "503a000000000000", Version: "0.24.0"}
+	older := last
+	older.KeyFingerprint = "1111111111111111"
+	older.Trigger = store.SelfBackupBySchedule
+	st := service.SelfBackupStatus{Settings: service.SelfBackupSettings{Enabled: true, Hour: 3, Keep: 14}, KeyFingerprint: "503a000000000000", Last: &last, LastSucceeded: &last}
+	v := selfBackupStateOf(now, "ana@example.com", true, st, []store.SelfBackup{last, older})
+	var facts []string
+	for _, f := range v.Facts {
+		facts = append(facts, f.Label+"="+f.Text+f.Mono)
+	}
+	if got := strings.Join(facts, "|"); got != "How=first backup with this key, by you|Key=503a000000000000|Took=2 seconds" {
+		t.Errorf("facts = %s", got)
+	}
+	if got := v.Lines[0].Lead + v.Lines[0].Tail.String(); !strings.HasPrefix(got, "Backed up ") || !strings.HasSuffix(got, " to main, 29 KB.") {
+		t.Errorf("the sentence = %q", got)
+	}
+	if got := v.Runs[0].Text.String(); got != "First backup with this key, by you: 29 KB to main" || len(v.Runs[0].Detail) != 0 {
+		t.Errorf("the current key's row = %q with detail %q", got, v.Runs[0].Detail.String())
+	}
+	if got := v.Runs[1].Detail.String(); got != "older key 1111111111111111" {
+		t.Errorf("an older key's row says %q", got)
+	}
+	// A running backup has no duration.
+	running := store.SelfBackup{Status: store.SelfBackupRunning, Trigger: store.SelfBackupByOwner, StartedAt: start, Destination: "main"}
+	st.Running, st.Last = &running, &running
+	for _, f := range selfBackupStateOf(now, "", true, st, nil).Facts {
+		if f.Label == "Took" {
+			t.Error("a running backup has a duration")
+		}
+	}
+}
+
+// The Overview's "Caravana backup: <when>" line, as drawn, in its good state and in each problem state (the designer
+// reads these words). A time is the clock's own text: "09:12 UTC" for today, "Nov 29 · 09:12 UTC" for another day.
+func TestOverviewCaravanaBackupLineTexts(t *testing.T) {
+	ce, _ := spaceCluster(t)
+	e := sbOn(t, ce)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if err := e.Store.SetSelfBackupSchedule(ctx, true, (now.Hour()+12)%24, 14); err != nil { // an hour the daily pass won't start one in
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`(?s)<p class="cv-node-reclaim"><span class="cv-mark cv-mark-(\w+)" aria-hidden="true"></span> <a href="/ops/self-backup">(Caravana backup: .*?)</a></p>`)
+	line := func() string {
+		t.Helper()
+		_, body := e.get(t, "/ops")
+		all := re.FindAllStringSubmatch(body, -1)
+		if len(all) != 1 {
+			t.Fatalf("the Overview has %d Caravana backup lines, want one", len(all))
+		}
+		return all[0][1] + "|" + strings.Join(strings.Fields(text(all[0][2])), " ")
+	}
+	run := func(id string, started time.Time, status string) {
+		t.Helper()
+		if _, err := e.Store.InsertSelfBackup(ctx, store.SelfBackup{ID: strings.Repeat(id, 32), Trigger: store.SelfBackupByOwner, StartedAt: started, Destination: "main", KeyFingerprint: "0123456789abcdef"}); err != nil {
+			t.Fatal(err)
+		}
+		if status == "" {
+			return // left running
+		}
+		res := store.SelfBackupResult{Destination: "main", Bytes: 31_000, KeyFingerprint: "0123456789abcdef"}
+		if status == store.SelfBackupFailed {
+			res.Error = "The backup destination didn't take the backup."
+		}
+		if err := e.Store.FinishSelfBackup(ctx, strings.Repeat(id, 32), status, started.Add(2*time.Second), res); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := func(at time.Time) {
+		t.Helper()
+		if err := e.Store.SetSelfBackupKey(ctx, make([]byte, 32), "0123456789abcdef", at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(name, want string) { // want is a regexp over "mark|text"
+		t.Helper()
+		got := line()
+		t.Logf("%-34s %s", name, got)
+		if !regexp.MustCompile("^" + want + "$").MatchString(got) {
+			t.Errorf("%s: %q, want %s", name, got, want)
+		}
+	}
+	check("no destination", `idle\|Caravana backup: no backup destination`)
+	e.addDestination(t)
+	check("a destination, no recovery key", `warning\|Caravana backup: no recovery key`)
+	key(now)
+	check("a key, no backup yet", `idle\|Caravana backup: none yet`)
+	key(now.Add(-72 * time.Hour))
+	check("out of date, never backed up", `warning\|Caravana backup: none yet`)
+	run("a", now.Add(-72*time.Hour), store.SelfBackupSucceeded)
+	check("out of date, the last good one", `warning\|Caravana backup: \d+ d ago · \w{3} \d\d:\d\d UTC`)
+	run("b", now.Add(-time.Minute), store.SelfBackupSucceeded)
+	check("good", `healthy\|Caravana backup: \d\d:\d\d UTC`)
+	run("c", now.Add(-30*time.Second), "")
+	check("running", `rolling\|Caravana backup: running`)
+	if err := e.Store.FinishSelfBackup(ctx, strings.Repeat("c", 32), store.SelfBackupFailed, now, store.SelfBackupResult{Error: "The backup destination didn't take the backup."}); err != nil {
+		t.Fatal(err)
+	}
+	check("the latest backup failed", `failed\|Caravana backup: failed`)
 }
 
 // opsBackupOf names the problem the needs-you list has, else the state.

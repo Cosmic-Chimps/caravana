@@ -2318,6 +2318,10 @@
   .cv-uppastrow:first-child { border-top: 0; }
   /* Caravana backup's past backups (feature 063): the clock text is longer than an update's date, so its column is wider. */
   .cv-sbrow { grid-template-columns: 14px 176px minmax(0, 1fr) minmax(0, 1fr); }
+  /* The restore panel's rows have a mark and their words only: the words take the panel's whole width. */
+  .cv-sbitem { grid-template-columns: 14px minmax(0, 1fr); }
+  /* The restore panel's wrapper is a box of its own only while it holds the panel: empty, it must not add a flex gap. */
+  .cv-sbwrap { display: contents; }
   .cv-uppastmark { display: grid; place-items: center; }
   .cv-uppastmark > .cv-mark { width: 8px; height: 8px; margin: 0; }
   .cv-uppastdate { font: 400 12px/1.4 var(--font-mono); color: var(--color-fg-3); white-space: nowrap; }
@@ -2466,7 +2470,7 @@
   .cv-upnotes { margin-top: 6px; }
   .cv-uppastrow { grid-template-columns: 14px 64px minmax(0, 1fr); row-gap: 2px; }
   .cv-uppastdetail { grid-column: 3; }
-  .cv-sbrow { grid-template-columns: 14px minmax(0, 1fr); }
+  .cv-sbrow, .cv-sbitem { grid-template-columns: 14px minmax(0, 1fr); }
   .cv-sbrow .cv-uppastdate, .cv-sbrow .cv-uppasttext, .cv-sbrow .cv-uppastdetail { grid-column: 2; }
 }
 

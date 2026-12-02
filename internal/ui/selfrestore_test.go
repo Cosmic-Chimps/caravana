@@ -42,17 +42,17 @@ func TestSelfRestorePanelWords(t *testing.T) {
 	for _, it := range p.Items {
 		marks = append(marks, it.Mark+":"+it.Text.String())
 	}
-	if got := strings.Join(marks, "|"); got != "healthy:a: redeployed|rolling:b: redeploying|idle:c: waiting" {
+	if got := strings.Join(marks, "|"); got != "healthy:a redeployed.|rolling:b redeploying|idle:c waiting" {
 		t.Errorf("items = %s", got)
 	}
 
 	done := base
 	done.Status, done.EndedAt = store.SelfRestoreDone, now
 	skipped := items(store.RestoreItemDone, store.RestoreItemSkipped)
-	skipped[1].Reason = "stopped: Start redeploys it"
+	skipped[1].Reason = "it was stopped when the backup was made. Start deploys its last version."
 	p = selfRestoreStateOf(now, service.SelfRestoreView{Restore: done, Shown: true, Items: skipped}, restoreWho)
 	if p.Status.Word != "Restored" || p.Status.Kind != "healthy" || p.Poll || p.Progress.String() != "Every app was handled: 1 redeployed, 1 skipped." ||
-		p.Items[1].Text.String() != "b: skipped: stopped: Start redeploys it" {
+		p.Items[1].Text.String() != "b skipped: it was stopped when the backup was made. Start deploys its last version." {
 		t.Errorf("done = %+v", p)
 	}
 	p = selfRestoreStateOf(now, service.SelfRestoreView{Restore: done, Shown: true, Items: items(store.RestoreItemFailed)}, restoreWho)
@@ -68,7 +68,7 @@ func TestSelfRestorePanelWords(t *testing.T) {
 	}
 	data := []store.SelfRestoreItem{{Seq: 1, Kind: store.RestoreItemData, App: "shop", Service: "db", Status: store.RestoreItemRunning}}
 	p = selfRestoreStateOf(now, service.SelfRestoreView{Restore: done, Shown: true, Items: data}, restoreWho)
-	if !p.Poll || p.PostHref != "" || len(p.DataRows) != 1 || p.DataRows[0].Text.String() != "shop › db: restoring" {
+	if !p.Poll || p.PostHref != "" || len(p.DataRows) != 1 || p.DataRows[0].Text.String() != "shop › db restoring" {
 		t.Errorf("data running = %+v", p)
 	}
 }
@@ -90,7 +90,7 @@ func TestSelfRestorePanelOnThePage(t *testing.T) {
 	}
 	body := e.page(t)
 	got := text(body)
-	for _, want := range []string{"Restore", "Restoring", "This installation was restored from the backup made", "web: redeploying", "Redeploying the apps one at a time"} {
+	for _, want := range []string{"Restore", "Restoring", "This installation was restored from the backup made", "web redeploying", "Redeploying the apps one at a time"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the page lacks %q:\n%s", want, got)
 		}
@@ -109,10 +109,10 @@ func TestSelfRestorePanelOnThePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp, part := e.get(t, "/parts/ops/self-backup")
-	if resp.StatusCode != 286 || !strings.Contains(text(part), "web: redeployed") {
+	if resp.StatusCode != 286 || !strings.Contains(text(part), "web redeployed.") {
 		t.Errorf("the part when done = %d\n%s", resp.StatusCode, text(part))
 	}
-	if got := text(e.page(t)); !strings.Contains(got, "Restored") || !strings.Contains(got, "No service has a backup policy with a backup to restore.") {
+	if got := text(e.page(t)); !strings.Contains(got, "Restored") || !strings.Contains(got, "No service has a backup policy, so there is no data to bring back.") {
 		t.Errorf("the finished panel:\n%s", got)
 	}
 
@@ -124,5 +124,64 @@ func TestSelfRestorePanelOnThePage(t *testing.T) {
 	resp, _ = e.postForm(t, "/ops/self-backup/restores/"+strings.Repeat("b", 32)+"/data", url.Values{})
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("another restore = %d", resp.StatusCode)
+	}
+}
+
+// Each item reads "<app> <verb>" with its reason after one colon, as a way out; the app's name is a link.
+func TestSelfRestoreItemWords(t *testing.T) {
+	who := sentence{mono("hollo")}
+	who[0].Href = "/apps/hollo"
+	for _, tc := range []struct {
+		it   store.SelfRestoreItem
+		want string
+	}{
+		{store.SelfRestoreItem{Kind: store.RestoreItemRedeploy, Status: store.RestoreItemDone}, "hollo redeployed."},
+		{store.SelfRestoreItem{Kind: store.RestoreItemRedeploy, Status: store.RestoreItemRunning}, "hollo redeploying"},
+		{store.SelfRestoreItem{Kind: store.RestoreItemRedeploy, Status: store.RestoreItemFailed, Reason: "the image ghcr.io/acme/hollo:0.6 isn't in the registry any more."},
+			"hollo failed: the image ghcr.io/acme/hollo:0.6 isn't in the registry any more."},
+		{store.SelfRestoreItem{Kind: store.RestoreItemRedeploy, Status: store.RestoreItemFailed, Reason: "the deployment failed: no copy became healthy"},
+			"hollo failed: the deployment failed: no copy became healthy."}, // a failure's own words get a full stop
+		{store.SelfRestoreItem{Kind: store.RestoreItemRedeploy, Status: store.RestoreItemSkipped, Reason: "it was stopped when the backup was made. Start deploys its last version."},
+			"hollo skipped: it was stopped when the backup was made. Start deploys its last version."},
+		{store.SelfRestoreItem{Kind: store.RestoreItemData, Service: "db", Status: store.RestoreItemDone}, "hollo › db restored."},
+	} {
+		got := restoreItemWords(tc.it, who)
+		if got.String() != tc.want {
+			t.Errorf("%s %s: %q, want %q", tc.it.Kind, tc.it.Status, got.String(), tc.want)
+		}
+		if got[0].Href != "/apps/hollo" {
+			t.Errorf("%q: the app's name isn't a link", tc.want)
+		}
+	}
+}
+
+// The restore panel's rows take its whole width, its wrapper adds no gap when empty, and the data part says only
+// one sentence when there is nothing to restore.
+func TestSelfRestorePanelLayoutAndEmptyData(t *testing.T) {
+	e := newSBEnv(t)
+	ctx := context.Background()
+	if body := e.page(t); !strings.Contains(body, `<div id="sb-restore" class="cv-sbwrap"></div>`) {
+		t.Error("the restore wrapper isn't empty (or isn't the one the stylesheet makes display: contents) without a restore")
+	}
+	id := strings.Repeat("a", 32)
+	if _, err := e.Store.InsertSelfRestore(ctx, store.SelfRestore{ID: id, Status: store.SelfRestoreRunning, Object: "x", BackupCreatedAt: time.Now().Add(-time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store.AddSelfRestoreItems(ctx, id, []store.SelfRestoreItem{{Kind: store.RestoreItemRedeploy, App: "web", Status: store.RestoreItemDone}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store.SetSelfRestoreStatus(ctx, id, store.SelfRestoreDone, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	body := e.page(t)
+	if strings.Contains(body, "cv-sbrow") && strings.Contains(strings.SplitN(body, `id="sb-state-title"`, 2)[0], "cv-sbrow") {
+		t.Error("the restore panel's rows use the four-column grid of the past backups")
+	}
+	if !strings.Contains(body, `cv-uppastrow cv-sbitem`) {
+		t.Error("the restore panel's rows lack the full-width class")
+	}
+	got := text(body)
+	if !strings.Contains(got, "No service has a backup policy, so there is no data to bring back.") || strings.Contains(got, "Volumes come up empty") || strings.Contains(body, "Restore every service") {
+		t.Errorf("with nothing to restore the panel says:\n%s", got)
 	}
 }

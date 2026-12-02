@@ -10,15 +10,14 @@
 
 {{define "page-class"}} cv-page-upd{{end}}
 
-{{/* sb-state: the region's inside: the pill, one or two lines, the way out, a warning, the last backup's facts and
-     the button. Takes an sbState. */}}
+{{/* sb-state: the region's inside: the pill, one or two lines (a way out is a link inside the sentence), a warning, the
+     facts the line doesn't carry (how, key, how long) and the button. Takes an sbState. */}}
 {{define "sb-state"}}
 <div class="cv-def">
   {{if .Polling}}<span hidden hx-get="{{.PartHref}}" hx-trigger="every 3s" hx-target="#sb-state" hx-swap="innerHTML"></span>{{end}}
   <p>{{template "status-pill" .Status}}</p>
   {{range .Lines}}<p class="text-base text-fg-1" role="status">{{.Lead}}{{with .When}} {{template "clock" .}}{{end}}{{template "sentence" .Tail}}</p>
   {{end}}
-  {{with .Way}}<p class="text-sm"><a href="{{.Href}}">{{.Text}}</a></p>{{end}}
   {{with .Warning}}<div role="status" class="cv-notice"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span>{{.}}</span></div>{{end}}
   {{if .Facts}}
   <dl class="cv-def-rows">
@@ -56,19 +55,21 @@
     <p class="text-base text-fg-1">{{template "sentence" .Intro}}</p>
     {{with .Progress}}<p class="text-base text-fg-1" role="status">{{template "sentence" .}}</p>{{end}}
     <div class="cv-uppast">
-      {{range .Items}}<div class="cv-uppastrow cv-sbrow"><span class="cv-uppastmark"><span class="cv-mark cv-mark-{{.Mark}}" aria-hidden="true"></span></span><span class="cv-uppasttext">{{template "sentence" .Text}}</span></div>
+      {{range .Items}}<div class="cv-uppastrow cv-sbitem"><span class="cv-uppastmark"><span class="cv-mark cv-mark-{{.Mark}}" aria-hidden="true"></span></span><span class="cv-uppasttext">{{template "sentence" .Text}}</span></div>
       {{else}}<p class="cv-upnone">No apps.</p>{{end}}
     </div>
     <h3 class="cv-label">Data</h3>
+    {{if or .DataRows .PostHref}}
     <p class="text-base text-fg-1">Volumes come up empty and databases fresh. Each service's own Backups tab restores any backup; this restores the newest of each one at a time, once its app is back. A service that has already started writing new data is restored over.</p>
     {{if .DataRows}}<div class="cv-uppast">
-      {{range .DataRows}}<div class="cv-uppastrow cv-sbrow"><span class="cv-uppastmark"><span class="cv-mark cv-mark-{{.Mark}}" aria-hidden="true"></span></span><span class="cv-uppasttext">{{template "sentence" .Text}}</span></div>
+      {{range .DataRows}}<div class="cv-uppastrow cv-sbitem"><span class="cv-uppastmark"><span class="cv-mark cv-mark-{{.Mark}}" aria-hidden="true"></span></span><span class="cv-uppasttext">{{template "sentence" .Text}}</span></div>
       {{end}}
     </div>{{end}}
     {{if .PostHref}}
     <ul class="text-sm text-fg-2">{{range .Data}}<li>{{template "sentence" .Text}}</li>{{end}}</ul>
     <div class="cv-actions"><form method="post" action="{{.PostHref}}"><button type="submit" class="cv-btn cv-btn-secondary">Restore every service's newest backup</button></form></div>
-    {{else if not .DataRows}}<p class="text-sm text-fg-2">No service has a backup policy with a backup to restore.</p>{{end}}
+    {{end}}
+    {{else}}<p class="text-base text-fg-1">No service has a backup policy, so there is no data to bring back.</p>{{end}}
   </div>
 </section>
 {{end}}{{end}}
@@ -86,7 +87,7 @@
 </header>
 {{with .Refusal}}<div role="alert" class="cv-notice"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
 <div class="cv-upbody">
-  <div id="sb-restore">{{template "sb-restore" .State}}</div>
+  <div id="sb-restore" class="cv-sbwrap">{{template "sb-restore" .State}}</div>
   <section class="cv-upsec" aria-labelledby="sb-state-title">
     <div class="cv-mnsec"><h2 class="cv-label" id="sb-state-title">Backup</h2><span class="cv-mnsec-link">times in UTC</span></div>
     <div id="sb-state" class="cv-panel" aria-live="polite" hx-get="{{.State.PartHref}}" hx-trigger="sse:selfbackup, sse:attention, sse:sync" hx-swap="innerHTML">{{template "sb-state" .State}}</div>

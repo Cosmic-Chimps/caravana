@@ -226,18 +226,18 @@ func (s *Service) planRestore(ctx context.Context, r store.SelfRestore) error {
 func (s *Service) restoreSkipReason(ctx context.Context, rec store.AppRecord) string {
 	switch {
 	case rec.StoppedAt != nil:
-		return "stopped: Start redeploys it"
+		return "it was stopped when the backup was made. Start deploys its last version."
 	case !rec.App.Defined():
-		return "never deployed: it has no definition yet"
+		return "it has no definition yet, so there is nothing to deploy."
 	}
 	live, err := s.store.LatestHealthyDeployment(ctx, rec.App.ID)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return "never deployed"
+		return "it has no healthy deployment to bring back."
 	case err != nil:
-		return "its deployments couldn't be read"
+		return "its deployments couldn't be read."
 	case live.Definition == nil:
-		return "no recorded definition"
+		return "its last deployment has no recorded definition."
 	}
 	return ""
 }
@@ -295,7 +295,7 @@ func (s *Service) redeployForRestore(ctx context.Context, restoreID string, it S
 	}
 	rec, err := s.store.GetApp(ctx, it.App)
 	if err != nil {
-		set(store.RestoreItemSkipped, "", "the app is gone", time.Time{}, now())
+		set(store.RestoreItemSkipped, "", "the app is gone.", time.Time{}, now())
 		return
 	}
 	if reason := s.restoreSkipReason(ctx, rec); reason != "" {
@@ -311,7 +311,7 @@ func (s *Service) redeployForRestore(ctx context.Context, restoreID string, it S
 	if depID == "" {
 		live, err := s.store.LatestHealthyDeployment(ctx, it.App)
 		if err != nil {
-			set(store.RestoreItemFailed, "", "its live version couldn't be read", time.Time{}, now())
+			set(store.RestoreItemFailed, "", "its live version couldn't be read.", time.Time{}, now())
 			return
 		}
 		set(store.RestoreItemRunning, "", "", now(), time.Time{})
@@ -320,7 +320,7 @@ func (s *Service) redeployForRestore(ctx context.Context, restoreID string, it S
 		case ctx.Err() != nil:
 			return
 		case errors.Is(err, ErrAppStopped):
-			set(store.RestoreItemSkipped, "", "stopped: Start redeploys it", time.Time{}, now())
+			set(store.RestoreItemSkipped, "", "it was stopped when the backup was made. Start deploys its last version.", time.Time{}, now())
 			return
 		case err != nil:
 			set(store.RestoreItemFailed, "", truncateBytes(err.Error(), 300), time.Time{}, now())
@@ -499,7 +499,7 @@ func (s *Service) restoreDataOf(ctx context.Context, restoreID string, it SelfRe
 	if restoreRecID == "" {
 		b, err := s.store.GetBackup(ctx, it.App, it.Ref)
 		if err != nil || b.Status != store.BackupSucceeded || b.Gone() {
-			set(store.RestoreItemSkipped, "", "the backup it was going to restore is gone", time.Time{}, now())
+			set(store.RestoreItemSkipped, "", "the backup it was going to restore is gone.", time.Time{}, now())
 			return
 		}
 		set(store.RestoreItemRunning, it.Ref, "", now(), time.Time{})
@@ -553,7 +553,7 @@ func (s *Service) waitForAppBack(ctx context.Context, restoreID, appID string) (
 				case store.RestoreItemDone:
 					return "", true
 				case store.RestoreItemSkipped, store.RestoreItemFailed:
-					return "the app isn't back: " + it.Reason, false
+					return "its app isn't back, so there is nothing to restore into. The app's own row above says why.", false
 				}
 			}
 			if !found {
