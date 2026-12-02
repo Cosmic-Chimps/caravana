@@ -32,7 +32,8 @@
 #   --restore-prefix PATH  where that backup is: the old server's default backup destination
 #                          (endpoint, bucket and access key ID are required)
 #                          The destination's secret key and the recovery key are asked on the terminal, or
-#                          read from CARAVANA_RESTORE_SECRET_KEY and CARAVANA_RECOVERY_KEY: never an option.
+#                          read from CARAVANA_RESTORE_SECRET_KEY and CARAVANA_RECOVERY_KEY, or from the files
+#                          CARAVANA_RESTORE_SECRET_KEY_FILE and CARAVANA_RECOVERY_KEY_FILE name: never an option.
 #   --from DIR             use this release's files from DIR instead of downloading them
 #   --leave                take a joined server out of the cluster (remove it in the console too)
 #   --uninstall [--purge]  remove Caravana from the first server, keep Nomad, Traefik and every app
@@ -160,20 +161,27 @@ while [ $# -gt 0 ]; do
   --uninstall) uninstall=1 && shift ;;
   --purge) purge=1 && shift ;;
   -h | --help)
-    sed -n '2,41p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//' || true
+    sed -n '2,42p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//' || true
     exit 0
     ;;
   # A join token must never come back in a message: a stray one is named by its shape.
   cvjn_*) refuse "unexpected argument (it looks like a join token: give it as --join TOKEN)" ;;
   # The secrets of a restore are never options: one given as an argument would be in the shell's history and
   # the process list.
-  cvrk_*) refuse "unexpected argument (it looks like a recovery key: it is never an option; set CARAVANA_RECOVERY_KEY or type it when asked)" ;;
+  cvrk_*) refuse "unexpected argument (it looks like a recovery key: it is never an option; type it when asked, or set CARAVANA_RECOVERY_KEY_FILE to a file that holds it)" ;;
   *) refuse "unknown option $1 (see --help)" ;;
   esac
 done
 
 [ "$first_flag" = 0 ] || [ -z "$join_token" ] || refuse "--first and --join are for different servers: the first one, or one that joins it"
 [ "$leave" = 0 ] || [ "$uninstall" = 0 ] || refuse "--leave is for a joined server and --uninstall for the first one: not both"
+# A restore is the first server's, and is only for a server that has nothing yet. The options are checked
+# here, before anything on the host is read, so a wrong combination is refused for what it is.
+if [ -n "$restore$restore_endpoint$restore_region$restore_bucket$restore_prefix$restore_key_id" ]; then
+  [ -n "$restore" ] || refuse "--restore-endpoint, --restore-region, --restore-bucket, --restore-prefix and --restore-access-key-id go with --restore"
+  [ -z "$join_token" ] && [ "$leave" = 0 ] && [ "$uninstall" = 0 ] ||
+    refuse "--restore is for the first server of a new installation: it can't go with --join, --leave or --uninstall"
+fi
 
 # Which server this is. An install.env without a role was written before servers could join.
 recorded_role=""
@@ -197,12 +205,9 @@ fi
 if [ "$uninstall" = 1 ] && [ "$recorded_role" = join ]; then
   refuse "this server joined a cluster: --uninstall removes Caravana from the first server. Use --leave to take this one out"
 fi
-# A restore is the first server's, and is only for a server that has nothing yet.
-if [ -n "$restore$restore_endpoint$restore_region$restore_bucket$restore_prefix$restore_key_id" ]; then
-  [ -n "$restore" ] || refuse "--restore-endpoint, --restore-region, --restore-bucket, --restore-prefix and --restore-access-key-id go with --restore"
-  [ "$role" = first ] && [ "$leave" = 0 ] && [ "$uninstall" = 0 ] ||
-    refuse "--restore is for the first server of a new installation: it can't go with --join, --leave or --uninstall"
-fi
+# A server that joined a cluster runs no Caravana to restore into.
+[ -z "$restore" ] || [ "$role" = first ] ||
+  refuse "--restore is for the first server of a new installation, and this server joined a cluster"
 # Each role has its own options: a wrong one is a mistake, not something to ignore.
 if [ "$role" = join ]; then
   { [ -z "$email" ] && [ -z "$domain" ] && [ -z "$acme" ] && [ -z "$acme_email" ]; } ||
@@ -466,19 +471,29 @@ preflight_restore() {
   restore_secret="$(ask_secret CARAVANA_RESTORE_SECRET_KEY "Backup destination's secret access key: ")"
   recovery_key="$(ask_secret CARAVANA_RECOVERY_KEY "Recovery key (cvrk_...): ")"
   # Out of this process's environment from here on, so nothing the installer runs inherits them.
-  unset CARAVANA_RESTORE_SECRET_KEY CARAVANA_RECOVERY_KEY
+  unset CARAVANA_RESTORE_SECRET_KEY CARAVANA_RECOVERY_KEY CARAVANA_RESTORE_SECRET_KEY_FILE CARAVANA_RECOVERY_KEY_FILE
   local compact
   compact="$(printf '%s' "$recovery_key" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
   [[ "$compact" =~ ^cvrk_[a-z2-7]{58}$ ]] ||
     refuse "that isn't a recovery key: it is cvrk_ and 58 more letters and digits (spaces and capitals don't matter). Nothing was changed"
 }
 
-# ask_secret NAME PROMPT: the value of the environment variable NAME, or asked on the terminal without echo.
-# It prints the value only to its caller (a command substitution); nothing is written anywhere.
+# ask_secret NAME PROMPT: the value of the environment variable NAME, else the content of the file NAME_FILE names
+# (read as root; its last line break dropped), else asked on the terminal without echo. It prints the value only
+# to its caller (a command substitution); nothing is written anywhere. A secret is never written on a command
+# line, not even as `env NAME=...`: that is in the shell's history and in every user's ps while it runs.
 ask_secret() {
-  local value="${!1:-}"
-  if [ -z "$value" ]; then
-    { : </dev/tty; } 2>/dev/null || refuse "$1 isn't set and there is no terminal to ask on: set it in the command's environment (sudo env $1=... bash -s -- ...)"
+  local value="${!1:-}" file_var="${1}_FILE"
+  local file="${!file_var:-}"
+  if [ -z "$value" ] && [ -n "$file" ]; then
+    [ -f "$file" ] && [ -r "$file" ] || refuse "$file_var names $file, which isn't a file root can read"
+    [ "$(wc -c <"$file")" -le 65536 ] || refuse "$file_var names a file over 64 KiB: a key is much shorter"
+    value="$(cat "$file")"
+    value="${value%$'\n'}"
+    value="${value%$'\r'}"
+  elif [ -z "$value" ]; then
+    { : </dev/tty; } 2>/dev/null ||
+      refuse "there is no terminal to ask for $1 on: put it in a file only root reads and set $file_var to its path, or read it without echo and pass it through sudo (read -rs K; export $1=\"\$K\"; curl ... | sudo --preserve-env=$1 bash -s -- ...)"
     read -r -s -p "$2" value </dev/tty >&2
     echo >&2
   fi

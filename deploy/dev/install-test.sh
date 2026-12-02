@@ -1394,8 +1394,10 @@ check_restore_host() {
   if [ "$code" != 2 ] || ! grep -q "isn't a recovery key" <<<"$out"; then die "a mistyped key: exit $code:\n$out"; fi
   vm sudo test ! -e /var/lib/caravana/caravana.db || die "the refused restore left a database"
 
-  say "--restore latest: the secrets only in the command's environment"
-  out="$(vm sudo env CARAVANA_RESTORE_SECRET_KEY="$RESTORE_SECRET_KEY" CARAVANA_RECOVERY_KEY="$key" bash "$WORK/$v/install.sh" --from "$WORK/$v" \
+  say "--restore latest: the secrets in files only root reads, named by the _FILE variables"
+  printf '%s\n' "$RESTORE_SECRET_KEY" | vm sudo sh -c 'umask 077; cat >/root/restore-secret-key'
+  printf '%s\n' "$key" | vm sudo sh -c 'umask 077; cat >/root/recovery-key'
+  out="$(vm sudo env CARAVANA_RESTORE_SECRET_KEY_FILE=/root/restore-secret-key CARAVANA_RECOVERY_KEY_FILE=/root/recovery-key bash "$WORK/$v/install.sh" --from "$WORK/$v" \
     --email "$EMAIL" --domain "$DOMAIN" --acme none --address "$ADDR" --restore latest --restore-endpoint http://127.0.0.1:9000 \
     --restore-bucket backups --restore-prefix caravana --restore-access-key-id "$RESTORE_ACCESS_KEY" 2>&1)" || { echo "$out"; die "the restoring install"; }
   grep -q "Restored caravana/_caravana/" <<<"$out" || die "the install didn't say what it restored:\n$out"

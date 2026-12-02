@@ -42,9 +42,10 @@ what to do:
   --replace              overwrite a data folder that already holds apps or people (the old database
                          is kept beside it as caravana.db.replaced-<time>)
 
-secrets, never flags: CARAVANA_RESTORE_SECRET_KEY is the destination's secret access key and
-CARAVANA_RECOVERY_KEY the recovery key (--latest and --object); when a variable isn't set the
-command asks on the terminal without echoing.
+secrets, never flags: the destination's secret access key and the recovery key (--latest and
+--object) are read from CARAVANA_RESTORE_SECRET_KEY and CARAVANA_RECOVERY_KEY, else from the file
+CARAVANA_RESTORE_SECRET_KEY_FILE and CARAVANA_RECOVERY_KEY_FILE name, else asked on the terminal
+without echoing. Never write either on a command line: it would be in the shell's history and in ps.
 
 -data-dir (CARAVANA_DATA_DIR), default "data"; CARAVANA_LISTEN (default 127.0.0.1:7070) is where the
 command checks that no Caravana answers.
@@ -124,12 +125,9 @@ func runAdminRestore(ctx context.Context, args []string, getenv func(string) str
 		return usage("--replace goes with --latest or --object")
 	}
 
-	secretKey := getenv("CARAVANA_RESTORE_SECRET_KEY")
-	if secretKey == "" {
-		var err error
-		if secretKey, err = readSecretFromTTY("Backup destination's secret access key: "); err != nil || secretKey == "" {
-			return usage("the destination's secret access key is needed: set CARAVANA_RESTORE_SECRET_KEY (%v)", orEmpty(err))
-		}
+	secretKey, err := restoreSecret(getenv, "CARAVANA_RESTORE_SECRET_KEY", "Backup destination's secret access key: ")
+	if err != nil {
+		return usage("the destination's secret access key is needed: %v", err)
 	}
 	client := s3.New(s3.Config{Endpoint: *endpoint, Region: *region, Bucket: *bucket,
 		Credentials: s3.Credentials{AccessKeyID: *accessKeyID, SecretAccessKey: secretKey}}, nil)
@@ -138,12 +136,9 @@ func runAdminRestore(ctx context.Context, args []string, getenv func(string) str
 		return restoreList(ctx, client, *prefix, stdout, stderr)
 	}
 
-	keyText := getenv("CARAVANA_RECOVERY_KEY")
-	if keyText == "" {
-		var err error
-		if keyText, err = readSecretFromTTY("Recovery key (cvrk_…): "); err != nil || keyText == "" {
-			return usage("the recovery key is needed: set CARAVANA_RECOVERY_KEY (%v)", orEmpty(err))
-		}
+	keyText, err := restoreSecret(getenv, "CARAVANA_RECOVERY_KEY", "Recovery key (cvrk_…): ")
+	if err != nil {
+		return usage("the recovery key is needed: %v", err)
 	}
 	key, err := selfbackup.ParseKey(keyText)
 	if err != nil {
@@ -184,11 +179,43 @@ func runAdminRestore(ctx context.Context, args []string, getenv func(string) str
 	return exitOK
 }
 
-func orEmpty(err error) string {
-	if err == nil {
-		return "empty"
+// maxSecretFile bounds a secret read from a file: a key is a few dozen bytes.
+const maxSecretFile = 64 << 10
+
+// restoreSecret reads one secret of the restore: from the variable name, else from the file the variable
+// name_FILE names (its last line break dropped), else from the terminal without echo. A secret never comes
+// from a flag: a command line is in the shell's history and in every user's ps.
+func restoreSecret(getenv func(string) string, name, prompt string) (string, error) {
+	if v := getenv(name); v != "" {
+		return v, nil
 	}
-	return err.Error()
+	if path := getenv(name + "_FILE"); path != "" {
+		f, err := os.Open(path)
+		if err != nil {
+			return "", fmt.Errorf("%s_FILE: %w", name, err)
+		}
+		defer f.Close()
+		b, err := io.ReadAll(io.LimitReader(f, maxSecretFile+1))
+		if err != nil {
+			return "", fmt.Errorf("%s_FILE: %w", name, err)
+		}
+		if len(b) > maxSecretFile {
+			return "", fmt.Errorf("%s_FILE names a file over %d bytes: a key is much shorter", name, maxSecretFile)
+		}
+		v := strings.TrimRight(string(b), "\r\n")
+		if v == "" {
+			return "", fmt.Errorf("%s_FILE names an empty file", name)
+		}
+		return v, nil
+	}
+	v, err := readSecretFromTTY(prompt)
+	if err == nil && v == "" {
+		err = errors.New("nothing was typed")
+	}
+	if err != nil {
+		return "", fmt.Errorf("set %s, or %s_FILE to a file that holds it, or run it on a terminal (%v)", name, name, err)
+	}
+	return v, nil
 }
 
 func versionWords(v string) string {

@@ -15,7 +15,7 @@ It does **not** hold:
 
 - **Your apps' data.** Volumes and databases are backed up by each service's own backup policy ([Backups](guide/operate/backups.md)). After a restore the apps come back with empty volumes and fresh databases, and you restore each service's data (see below).
 - **The cluster's own identity.** Nomad's certificate authority and gossip key belong to the cluster the installer makes, so a new server starts a new cluster. Servers other than the first have to be added again.
-- **What Caravana writes again at each deploy**: registry credential copies inside the jobs, volume requests, the helper jobs' variables, Traefik's own state. Traefik's Let's Encrypt certificates are ordered again.
+- **What Caravana writes again at each deploy**: the registry credentials copied for each app's jobs, the names an app's services reach each other by, a static site's download settings, volume requests, the helper jobs' variables and Traefik's own state. The redeploys after a restore write them again, and Traefik orders its Let's Encrypt certificates again.
 - **The operating system, Docker and Nomad's own data.**
 
 ## The recovery key
@@ -58,7 +58,10 @@ curl -fsSL https://github.com/Cosmic-Chimps/caravana/releases/latest/download/in
 
 `--restore latest` takes the newest backup. To take another, give its object key instead of `latest`; the key is what `caravana admin restore --list` prints (see below). `--restore-region` and `--restore-prefix` are optional. `--email` is the Let's Encrypt account email, as always.
 
-The installer **asks for the destination's secret access key and the recovery key on the terminal, without echoing them**. To run without a terminal, set `CARAVANA_RESTORE_SECRET_KEY` and `CARAVANA_RECOVERY_KEY` in the command's environment (`sudo env CARAVANA_RECOVERY_KEY=… bash -s -- …`). They are never command-line flags, so they never reach your shell history or the process list.
+The installer **asks for the destination's secret access key and the recovery key on the terminal, without echoing them**. Never write either on a command line, not even as `sudo env NAME=…`: a command line is kept in your shell's history and any user of the server sees it in `ps` while it runs. To run without a terminal, either:
+
+- put each secret in a file only root can read, and name the files in `CARAVANA_RESTORE_SECRET_KEY_FILE` and `CARAVANA_RECOVERY_KEY_FILE`; delete the files afterwards;
+- or read each one without echo and pass it through `sudo` by name: `read -rs K; export CARAVANA_RECOVERY_KEY="$K"`, the same for `CARAVANA_RESTORE_SECRET_KEY`, then `curl … | sudo --preserve-env=CARAVANA_RECOVERY_KEY,CARAVANA_RESTORE_SECRET_KEY bash -s -- …`.
 
 It installs everything as for a first install, then restores the database and the variables before it starts Caravana, and does not ask you to make an admin: your people are in the database. It refuses a server that already runs Caravana.
 
@@ -77,12 +80,13 @@ sudo systemctl start caravana
 - `--latest` or `--object KEY` restores one.
 - `--replace` is needed when the data folder already holds apps or people. The database that was there is kept beside it as `caravana.db.replaced-<time>`.
 - It refuses while a Caravana answers on its address, or holds the data folder.
+- It asks for the destination's secret access key and the recovery key on the terminal, or reads them from the same variables and files as the installer.
 
 The command downloads the backup, checks that it is made for your key (naming both fingerprints if not), and reads **the whole file** before it writes anything: a backup that was damaged, cut short or changed writes nothing. Only then does it write the variables to Nomad and move the database into place. Deployments that were unfinished when the backup was made are marked failed.
 
 ### After Caravana starts
 
-Caravana redeploys every app that isn't stopped and had a live deployment, **one at a time**, with the digests it ran before. **Operator › Caravana backup** shows each app as waiting, running, done, failed or skipped, with the reason. A stopped app is skipped: **Start** deploys its last version again. Your people, roles, tokens, settings and secrets are as they were.
+Caravana redeploys every app that isn't stopped and had a live deployment, **one at a time**, with the digests it ran before. **Operator › Caravana backup** shows each app as waiting, running, done, failed or skipped, with the reason. A stopped app is skipped: **Start** deploys its last version again. Each app comes back as its newest deployment that went healthy: a change saved after it that never deployed healthy is not restored. Your people, roles, tokens, settings and secrets are as they were.
 
 Then, by hand:
 
