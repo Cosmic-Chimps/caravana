@@ -88,11 +88,11 @@ const SCREENS = {
   },
   // The Security tab of a static site: its Caddy is Caravana's own image, so the panel says so.
   'app-security-own-image': {
-    path: `/apps/${DOCS}/security`, ready: '#security .cv-secsvc', h: 900, clip: ['#security .cv-panel[aria-live="polite"]'],
+    path: `/apps/${DOCS}/security`, ready: '#security .cv-secsvc', h: 900, clip: ['#security > .cv-foot', '#security .cv-panel[aria-live="polite"]'],
   },
   // A newer image is offered to api: the line under its image says what updating fixes, and Update is the button.
   'app-security-update': {
-    path: `/apps/${API}/security`, ready: '#security .cv-secsvc', h: 900, clip: ['#security .cv-panel[aria-live="polite"]'],
+    path: `/apps/${API}/security`, ready: '#security .cv-secsvc', h: 900, clip: ['#security > .cv-foot', '#security .cv-panel[aria-live="polite"]'],
   },
   // The Image updates section below the panels: automatic updates, the hour and the newer patch versions of api.
   'app-security-image-updates': {
@@ -100,7 +100,7 @@ const SCREENS = {
   },
   // A newer version of search's image while its newer versions are off: one quiet line, no Update button.
   'app-security-newer-version': {
-    path: `/apps/${SEARCH}/security`, ready: '#security a[href="#iu-ver-search"]', h: 900, clip: ['#security .cv-panel[aria-live="polite"]'],
+    path: `/apps/${SEARCH}/security`, ready: '#security a[href="#iu-ver-search"]', h: 900, clip: ['#security > .cv-foot', '#security .cv-panel[aria-live="polite"]'],
   },
   'app-configure': { path: `/apps/${WEB}/configure`, ready: 'main', h: 1200 },
   'app-configure-source': { path: `/apps/${WEB}/configure/source`, ready: 'main', h: 900 },
