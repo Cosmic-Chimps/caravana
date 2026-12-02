@@ -36,8 +36,8 @@ live version.
 ## When it looks
 
 Once a day, in the scanner's daily pass (**Operator › Security › Daily scan**, 04:00 UTC unless you changed it), and when you
-ask: **Check now** at the end of the services' panel on the app's **Security** tab, beside **Scan now** (deploy level, and only
-when the live version has services), or **Check for newer images** on **Operator › Security** for every app (admin). Either says
+ask: **Check now** at the end of the services' panel on the app's **Security** tab, beside **Scan now** (deploy level; a
+[static site](../deploy/static-sites.md) has neither it nor the **Image updates** section, since Caravana moves its image), or **Check for newer images** on **Operator › Security** for every app (admin). Either says
 "Checking for newer images. The result shows here when the scans are done." One check runs at a time; asking while one runs
 changes nothing.
 
@@ -65,14 +65,15 @@ under it:
 The other lines don't offer an update: "A newer image is out; it is being checked for vulnerabilities." (or "…, but it couldn't be checked
 for vulnerabilities." with the reason), "A newer image is out, but it fixes none of these.", "A newer image is out, but it adds 1
 critical, so it isn't offered.", and ◆ "Updating to the newer image failed on Nov 30 and was rolled back. Automatic updates won't
-try it again."
+try it again." (**Update** stays on that one, to try it again by hand.)
 
 **Update** needs the deploy level on the app (see [People and roles](../../people.md)). It deploys exactly the digest that was
 scanned, not whatever the tag points at now, and replaces only that service's copies; the other services keep their digests. With
 a version, the service's image in the app becomes the newer tag; with a moved tag, it stays as you wrote it. The rollout is the
 usual health-checked one and reverts on failure (see [How a deploy works](../deploy/rollback.md)). The history says "Updated the
-image of `web`: fixes 6 critical and 2 high.". **Update** is refused while the app's newest deployment isn't the one running,
-as it isn't after a failed or reverted update, until another deploy of the app ends healthy. If the app keeps a
+image of `web`: fixes 6 critical and 2 high.". Pressing **Update** takes you to the app's **Deployments** tab, where the rollout
+shows. **Update** is refused while another deployment of the app is pending or running, or while its newest deployment failed
+and wasn't an image update (deploy the app healthy first). If the app keeps a
 [Compose file](../deploy/compose.md), the `image:` line is rewritten and the file is kept; when the file can't take the new image
 (a variable, an alias), **Update** says so and changes nothing. With
 [Refuse to deploy an image with a fixable critical finding](../../image-scanning.md#refuse-to-deploy-a-fixable-critical) on, an
@@ -104,13 +105,13 @@ The options combine like this:
 - A tag with two numbers (`16.4`) has no **Patch versions** choice. A tag with one number (`17`) has only **Off** and **Minor
   versions**, which finds nothing. A pre-release tag has no row.
 
-Caravana updates on its own only an offered image, in an app that isn't stopped and whose newest deployment is the one running,
-one app at a time and at most once an hour per app. With the deploy check on, it leaves out an image that itself still has a
-fixable critical finding; but the deploy check looks at every image of the app, so an update refused because another service has
-one is recorded as a failed deployment. The history says **by image updates**, and the successful or failed deploy
-notification ends "started by image updates" (see [Notifications](notifications.md)). A failed update is reverted like any
-deploy. Until another deploy of the app ends healthy, Caravana neither looks for newer images for it nor updates it, and
-**Update** is refused; after that it still never applies the failed image on its own.
+Caravana updates on its own only an offered image, in an app that isn't stopped and has no other deployment in the way (one
+pending or running, or a failed deploy that wasn't an image update), one app at a time and at most once an hour per app. With
+the deploy check on, it leaves the app alone while any image the update would deploy, the newer one or one a service keeps,
+has a fixable critical finding; press **Update** and the Security tab says why. The history says **by image updates**, and the
+successful or failed deploy notification ends "started by image updates" (see [Notifications](notifications.md)). A failed
+update is reverted like any deploy, and Caravana never applies that image again on its own. It goes on looking for a newer
+one, and you may press **Update** to try the failed one again.
 
 ## What needs you
 
