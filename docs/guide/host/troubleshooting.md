@@ -97,6 +97,20 @@ open files or locked memory, set the service's `ulimits`. See [Limits, sysctls a
 
 After an upgrade, a feature may need a new permission or host setting that only the installer can apply. Until then the console says so plainly and everything else keeps working. For example: "Nomad refused the command: Caravana's token can't run commands yet. Run the installer again on the host to update its policy." Rerun the installer of the version you run. See [Keeping Caravana up to date](upgrade.md) and the **Upgrade** part of each release in [Release notes](../../../CHANGELOG.md).
 
+## An update was refused
+
+An update that the updater refuses shows on **Operator › Updates** with its reason, and on the needs-you list. The installer says its reason on the terminal. In each of these cases nothing was installed, and the version that ran still runs.
+
+- **"Updates are manual on this server."** The installer was run with `--manual-updates`, so the console and the API (`409` with `update_unavailable`) start no update, and the updater refuses a request with "Updates are manual on this server: the installer was run with --manual-updates. Run the installer of caravana X on the server." Run the installer of that release on the server, or run it once with `--console-updates` to update from the console again. See [Updates only by hand](upgrade.md#updates-only-by-hand).
+- **"caravana X's SHA256SUMS isn't signed by Caravana's release key; nothing was installed."** The release's checksums don't carry the signature of the key this server trusts. The installer's own words are "Caravana X's SHA256SUMS isn't signed by Caravana's release key (SHA256SUMS.sig); nothing was installed". Check the release by hand: [Check a release yourself](upgrade.md#check-a-release-yourself). A server installed from a build of your own trusts only that build's key: run a published release's installer on it once.
+- **"The updater carries no release key to check a release with."** The updater on the server didn't come from a published release. Run the installer of that release on the server once; it installs an updater that carries the key.
+- **"this installer carries no release key, so it can't check what it installs: use the install.sh a release publishes"**. You ran an `install.sh` from the source code. Download the one a release publishes, as in [Install](../install.md).
+- **"The server has no openssl to check caravana X's signature with."** The `openssl` package is missing from the server. Run the installer of that release on the server: it adds the package.
+- **"DIR has no SHA256SUMS.sig and it can't be downloaded from …"** With `--from DIR`, put the release's `SHA256SUMS.sig` in the folder beside `SHA256SUMS` and the tarball.
+- **"--manual-updates and --console-updates are for the first server, which runs the console and the updater; this one joins"**. Leave both options out of a join command.
+
+The whole output of a run is in `/var/lib/caravana-update/logs/<id>.log`: see [Where the logs are](#where-the-logs-are).
+
 ## The console doesn't answer
 
 1. Is Caravana running? On the server:
