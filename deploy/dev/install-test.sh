@@ -1344,18 +1344,20 @@ check_restore_host() {
   done
 
   say "whoami with a secret, a destination, a recovery key and the backup it makes"
-  api -o /dev/null -X POST -H 'Content-Type: application/json' "https://$DOMAIN/v1/apps/whoami/deployments" -d '{
+  local out dep
+  out="$(api -fsS -X POST -H 'Content-Type: application/json' "https://$DOMAIN/v1/apps/whoami/deployments" -d '{
     "source": {"kind": "image"},
     "services": [{"name": "web", "image": "traefik/whoami:latest",
       "ports": [{"name": "http", "containerPort": 80}],
       "domains": [{"host": "'"$APP"'", "port": "http"}],
       "secrets": [{"name": "GREETING", "value": "'"$RESTORE_GREETING"'"}],
-      "health": {"path": "/", "interval": "5s", "timeout": "2s"}}]}'
-  end=$((SECONDS + 180))
-  until app_answers; do
-    [ "$SECONDS" -lt "$end" ] || die "whoami didn't answer within 3 minutes"
-    sleep 3
-  done
+      "health": {"path": "/", "interval": "5s", "timeout": "2s"}}]}')" || die "deploying whoami failed"
+  dep="$(jsonq 'd["id"]' <<<"$out")"
+  # Copies answer before the deployment is recorded healthy (blue/green promotion). A backup taken in between
+  # holds it as running, the restore fails it as interrupted, and an app with no healthy deployment is skipped:
+  # so the backup waits for the record, as a real one would need to.
+  restore_wait_status "/v1/apps/whoami/deployments/$dep" 'd["status"]' healthy
+  app_answers || die "whoami's deployment is healthy but whoami doesn't answer"
   api -fsS -o /dev/null -X PUT -H 'Content-Type: application/json' "https://$DOMAIN/v1/backups/destinations/main" -d '{
     "endpoint": "http://127.0.0.1:9000", "region": "us-east-1", "bucket": "backups", "prefix": "caravana",
     "accessKeyId": "'"$RESTORE_ACCESS_KEY"'", "secretAccessKey": "'"$RESTORE_SECRET_KEY"'", "default": true}' ||
