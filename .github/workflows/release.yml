@@ -155,19 +155,8 @@ jobs:
       # tests are the `test` job above, which this job waits for.
       - run: go vet ./...
 
-      # Only now, with the checks green, does a dispatched run commit and tag. Main and the tag
-      # go up in one atomic push: both or neither.
-      - name: commit and tag
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # The new section and the deleted notes in one commit (git add -A), or the next
-          # release would gather the same notes again. Nothing when the section was there already.
-          tools/release.sh commit "$VERSION"
-          git tag -a "$TAG" -m "$TAG"
-          git push --atomic origin HEAD:main "refs/tags/$TAG"
-
+      # Built, verified and attested before anything is committed or tagged, so a failure here leaves no
+      # public tag without a release. dist/ is ignored by git, so the commit below doesn't take it.
       - name: build
         run: |
           tools/release.sh build "$VERSION" dist
@@ -185,6 +174,19 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*
+
+      # Only now, with the checks green and the release built, does a dispatched run commit and tag. Main and the tag
+      # go up in one atomic push: both or neither.
+      - name: commit and tag
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The new section and the deleted notes in one commit (git add -A), or the next
+          # release would gather the same notes again. Nothing when the section was there already.
+          tools/release.sh commit "$VERSION"
+          git tag -a "$TAG" -m "$TAG"
+          git push --atomic origin HEAD:main "refs/tags/$TAG"
 
       - name: publish
         env:

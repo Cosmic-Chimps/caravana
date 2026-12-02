@@ -1252,7 +1252,7 @@ func (s *server) drawOpsUpdateConfirm(w http.ResponseWriter, r *http.Request, ve
 			// On a manual server the command goes in a code block of its own, for the newest release (the one it
 			// installs, whatever version the link asked for); with none newer, the service's sentence stays.
 			if c := v.Caravana; c.Updater.Manual && errors.Is(refused, service.ErrUpdateUnavailable) && hostos.ReleaseNewer(c.Latest, c.Current) {
-				page.Refusal = sentence{plain("Updates are manual on this server. Run the installer of "), part{Text: c.Latest, Mono: true, Nowrap: true}, plain(" on the server:")}
+				page.Refusal = sentence{plain(service.UpdatesManualLead), part{Text: c.Latest, Mono: true, Nowrap: true}, plain(service.UpdatesManualTail + ":")}
 				page.Install = c.Install
 			}
 		case errors.As(refused, &fe):

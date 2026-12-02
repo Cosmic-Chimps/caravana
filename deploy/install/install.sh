@@ -554,6 +554,7 @@ updater_releases() {
 # carries. openssl checks it: Ed25519 needs OpenSSL 3, which every supported system has.
 signed() {
   local dir="$1"
+  [[ "$RELEASE_KEY" =~ ^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$ ]] || return 1
   printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$RELEASE_KEY" >"$dir/release-key.pub"
   openssl pkeyutl -verify -pubin -inkey "$dir/release-key.pub" -rawin \
     -in "$dir/SHA256SUMS" -sigfile "$dir/SHA256SUMS.sig" >/dev/null 2>&1

@@ -307,15 +307,22 @@ func updaterMissing(latest string) string {
 		" once on the server; it adds the updater, and later updates can start here."
 }
 
+// The words of the refusal on a server whose updates are manual, around the version of the release to
+// install: "Updates are manual on this server. Run the installer of 0.17.0 on the server". The console
+// draws them with the version in mono and the command in a block of its own.
+const (
+	UpdatesManualLead = "Updates are manual on this server. Run the installer of "
+	UpdatesManualTail = " on the server"
+)
+
 // updatesManual is the sentence for a server whose updates are manual: install is the command that
 // installs the release latest (see installCommand). When latest isn't newer than the running
 // version, or none has been seen, it says "the newest release" and gives no command.
 func updatesManual(install, latest, running string) string {
 	if !hostos.ReleaseNewer(latest, running) {
-		return "Updates are manual on this server. Run the installer of the newest release on the server."
+		return UpdatesManualLead + "the newest release" + UpdatesManualTail + "."
 	}
-	return "Updates are manual on this server. Run the installer of " + strings.TrimPrefix(latest, "v") +
-		" on the server: " + install
+	return UpdatesManualLead + strings.TrimPrefix(latest, "v") + UpdatesManualTail + ": " + install
 }
 
 // writeUpdateRequest writes the request file atomically with mode 0600: a temporary file beside
