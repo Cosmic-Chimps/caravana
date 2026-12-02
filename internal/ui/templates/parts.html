@@ -20,7 +20,7 @@
 
 {{define "findings-tag-plain"}}{{with .}}<span class="cv-find cv-find-{{.Level}}">{{template "findings-tag-body" .}}</span>{{end}}{{end}}
 
-{{define "findings-tag-body"}}{{with .Mark}}<span class="cv-mark cv-mark-{{.}}" aria-hidden="true"></span>{{end}}{{.Count}} {{.Level}}{{with .Fixes}} · {{.}}{{end}}<span class="sr-only"> {{.Words}}</span>{{end}}
+{{define "findings-tag-body"}}{{with .Mark}}<span class="cv-mark cv-mark-{{.}}" aria-hidden="true"></span>{{end}}<span class="cv-find-part">{{.Count}} {{.Level}}</span>{{with .Fixes}} <span class="cv-find-part">· {{.}}</span>{{end}}<span class="sr-only"> {{.Words}}</span>{{end}}
 
 {{/* ext: a link that leaves the console (an app's address, a CI run, an advisory, a release), drawn
      one way everywhere: a new tab with no opener and no referrer, the external-link icon after the

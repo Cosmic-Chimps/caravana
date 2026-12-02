@@ -1024,10 +1024,10 @@ Deploying now, the filter, the groups.
 **The Findings-Are-Debt Rule.** An outage is something happening now; a finding is debt with a known fix. Both
 reach the owner, but the page leads with what is happening, so findings are quiet in three places and never a state.
 - **Every app shows its count; only what can be acted on is marked and raised (an update, or a known exploited
-  finding)** (feature 066, R3; task w9vf). A finding you can act on asks for the action; a finding you can't is
-  counted, never raised. An app whose findings have no update and none known exploited has no needs-you line and no
-  mark, but its tag and its Security tab still tell the count; its findings stay counted on the Security tab and on
-  Operator › Security.
+  finding)** (feature 066, R3; task w9vf). The tag always counts critical, else high, whatever the notify level; the
+  notify level decides only what is marked and raised (needs-you, the tag's mark, notifications). A finding you can
+  act on asks for the action; a finding you can't is counted, never raised: no needs-you line and no mark, but the
+  tag and the Security tab still tell the count, as do the Security tab's rows and Operator › Security.
 - **One group, last.** The `image_vulnerable` items that can be acted on are one **Security** row at the end of the
   needs-you list, after every other item whatever its level: a native `<details>` with a stable id (`needs-security`),
   closed, the worst mark (failed when an update fixes a critical package or a known exploited one has no update, else
@@ -1044,7 +1044,8 @@ reach the owner, but the page leads with what is happening, so findings are quie
   fixes. Apps named in the headline are named by their name, never their ID.
 - **A tag, never a second pill.** An app with findings has a second line in its Status cell, 4px under the pill: the
   worst level's count in mono 12px ("9 critical", "4 high"), then, when a scanned update exists, what it fixes ("191
-  critical · update fixes 120", the same package count as the group's rows). The mark is drawn only when there is
+  critical · update fixes 120", the same package count as the group's rows; a narrow column breaks it before "·",
+  each part whole). The mark is drawn only when there is
   something to act on (an update, or a known exploited finding): ■ for critical, ◆ for high, in the level's hue.
   Without it the tag is a plain fact in Body Text, like the version or the image: no warning, which would bring the
   alarm back, and no idle ○, which means stopped or never run (task w9vf). No ground and no border; a
@@ -1054,10 +1055,10 @@ reach the owner, but the page leads with what is happening, so findings are quie
   ("`uptime-kuma`: 9 fixable critical vulnerabilities found.", or "16 fixable vulnerabilities found: 12 critical, 4
   high.") and when its last goes ("Resolved: `uptime-kuma` has no fixable vulnerabilities left."). A package that appears or
   goes while the app already has findings adds no line, and no line names a package (task 9h5g).
-- **One count.** The group and the headline count the packages of the needs-you items the page already reads; the
-  tag and the Security tab's number count every fixable finding of the app (`Attention.Findings`, the same items before
-  the actionable filter), not the scans (`ImageScans`): both have the notify level, stopped apps and the viewer's
-  visibility applied, so every place counts the same packages.
+- **One count.** The group and the headline count the packages of the needs-you items the page already reads (at
+  the notify level, actionable); the tag and the Security tab's number count every package with a fixable critical or
+  high finding, whatever the notify level (`Attention.Findings`), not the scans (`ImageScans`). Both leave out stopped
+  apps and apply the viewer's visibility, so every place counts the same packages.
 
 ### The project page (feature 027.5)
 Values from `specs/027.5-project-page/contracts/project-screen.md`, the handoff's `ProjectScreen`. A

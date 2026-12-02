@@ -249,7 +249,7 @@ func (s *server) loadApps(r *http.Request) (appsRegion, error) {
 	now := s.now()
 	// The apps the headline names as needing the user: the state filter's "Needs you". Findings aren't
 	// trouble; they are the tag under an app's status, which counts every one (found).
-	listed, tags := listedApps(items), tagsOf(findingsOf(found))
+	listed, tags := listedApps(items), tagsOf(found)
 	needs := map[string]bool{}
 	for _, sum := range sums {
 		needs[sum.App.ID] = needsYouOf(sum, listed[sum.App.ID])

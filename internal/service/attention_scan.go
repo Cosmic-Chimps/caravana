@@ -27,21 +27,23 @@ import (
 // caravana_image_vulnerable|||<image>.
 
 // The needs-you list holds an item only when it can be acted on (feature 066, plan D11, Actionable): its
-// service has an update that fixes something (a candidate that is Better) or one of the package's findings is
-// known exploited. scanItems makes the items of every fixable finding all the same, since an app's findings
-// tag counts them all (task w9vf); Attention lists the actionable ones and keeps the whole set in Findings.
+// service has an update that fixes something (a candidate that is Better) or one of the package's findings at
+// or above the notify level is known exploited. An app's findings tag counts more (task w9vf): every package
+// with a fixable critical or high finding, whatever the notify level, which decides only what is raised.
 //
-// scanItems is the kind's items for the stored apps, actionable or not, and the caravana_image_vulnerable items
-// for the images of Caravana's own that they run. off is true while the image scanner isn't installed: neither
-// kind is judged then, so the notifier sends no "resolved" for them (judged.Scans).
-func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items, caravana []AttentionItem, off bool, err error) {
+// scanItems returns the needs-you items (items: at the notify level, actionable), the tag's items (all: one per
+// package with a fixable critical or high finding, Raised when the package is in items too), and the
+// caravana_image_vulnerable items for the images of Caravana's own that the apps run, at the notify level. off
+// is true while the image scanner isn't installed: no kind is judged then, so the notifier sends no "resolved"
+// for them (judged.Scans).
+func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items, all, caravana []AttentionItem, off bool, err error) {
 	installed, err := s.scannerInstalled(ctx)
 	if err != nil || !installed {
-		return nil, nil, true, err
+		return nil, nil, nil, true, err
 	}
 	set, err := s.store.GetScanSettings(ctx)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, nil, false, err
 	}
 	min := vulns.Critical
 	if set.NotifyLevel == "high" {
@@ -49,7 +51,7 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items,
 	}
 	uses, err := s.liveUsesIn(ctx, apps)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, nil, false, err
 	}
 	var running []scanUse
 	for _, u := range uses {
@@ -58,18 +60,20 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items,
 		}
 	}
 	images := distinctImages(running)
-	found, err := s.store.FixableFindings(ctx, images, min)
+	// Read down to high whatever the notify level: an app's findings tag always counts critical and high (task
+	// w9vf); the notify level decides only what is raised.
+	found, err := s.store.FixableFindings(ctx, images, vulns.High)
 	if err != nil || len(found) == 0 {
-		return nil, nil, false, err
+		return nil, nil, nil, false, err
 	}
 	scans, err := s.store.ListImageScans(ctx)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, nil, false, err
 	}
 	// An update that fixes something is what the owner can act on (feature 066, D11).
 	better, err := s.betterCandidates(ctx, apps)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, nil, false, err
 	}
 	scannedAt := map[string]store.ImageScan{}
 	for _, sc := range scans {
@@ -99,8 +103,9 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items,
 			}
 			byPackage[f.Package] = append(byPackage[f.Package], f)
 		}
-		for _, pkg := range order {
-			group := byPackage[pkg]
+		update, hasUpdate := better[updateKey{u.App, u.Service}]
+		// item is the package's item made from group (its findings, the worst first).
+		item := func(pkg string, group []store.StoredFinding) AttentionItem {
 			worst := group[0]
 			it := AttentionItem{Kind: AttentionImageVulnerable, AppID: u.App, Service: u.Service,
 				Package: pkg, PackageVersion: worst.Version, FixedIn: worst.FixedIn, Advisory: advisoryOf(worst.Finding),
@@ -115,17 +120,30 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items,
 			if rec, ok := places[u.App]; ok {
 				it.Project, it.Environment, it.AppName = rec.Place.Project, rec.Place.Environment, rec.Place.Name
 			}
-			if update, hasUpdate := better[updateKey{u.App, u.Service}]; hasUpdate {
+			if hasUpdate {
 				it.UpdateRef, it.UpdateKind = update.Ref, update.Kind
 				it.UpdateFixesCritical, it.UpdateFixesHigh = update.Verdict.Fixes.Critical, update.Verdict.Fixes.High
 			}
 			it.Detail = plainText(imageVulnerableParts(it, placeParts(func(s string) string { return s }, it, slashed(it.Service))))
-			items = append(items, it)
+			return it
+		}
+		for _, pkg := range order {
+			group := byPackage[pkg]
+			// The needs-you item is made from the findings at or above the notify level only, so its advisory
+			// count and known-exploited flag are the level's; the tag's item from every critical and high one.
+			it := item(pkg, group)
+			if level := atLeast(group, min); len(level) > 0 {
+				if raised := item(pkg, level); raised.Actionable() {
+					it.Raised = true
+					items = append(items, raised)
+				}
+			}
+			all = append(all, it)
 		}
 	}
 	for _, image := range images { // in the order of first use
 		users, ok := usedBy[image]
-		list := found[image]
+		list := atLeast(found[image], min)
 		if !ok || len(list) == 0 {
 			continue
 		}
@@ -143,19 +161,31 @@ func (s *Service) scanItems(ctx context.Context, apps []store.AppRecord) (items,
 		it.Detail = plainText(caravanaImageParts(it))
 		caravana = append(caravana, it)
 	}
-	return items, caravana, false, nil
+	return items, all, caravana, false, nil
+}
+
+// atLeast is the findings of fs at or above min, in their order.
+func atLeast(fs []store.StoredFinding, min vulns.Severity) []store.StoredFinding {
+	var out []store.StoredFinding
+	for _, f := range fs {
+		if f.Severity >= min {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // AppScanItems is one app's image_vulnerable items, the same ones Attention
-// keeps in Findings for it (actionable or not), and whether the image scanner is
-// installed (the items exist only then). It reads the app's record and its stored findings, never Nomad, so a
+// keeps in Findings for it (every critical and high package, Raised when it is on
+// the needs-you list), and whether the image scanner is installed (the items exist
+// only then). It reads the app's record and its stored findings, never Nomad, so a
 // page header can ask it on every render. An unknown app is store.ErrNotFound.
 func (s *Service) AppScanItems(ctx context.Context, appID string) (items []AttentionItem, installed bool, err error) {
 	rec, err := s.store.GetApp(ctx, appID)
 	if err != nil {
 		return nil, false, err
 	}
-	items, _, off, err := s.scanItems(ctx, []store.AppRecord{rec}) // an app's own: Caravana's images are the installation's
+	_, items, _, off, err := s.scanItems(ctx, []store.AppRecord{rec}) // an app's own: Caravana's images are the installation's
 	if err != nil {
 		return nil, false, fmt.Errorf("scan items of app %q: %w", appID, err)
 	}
