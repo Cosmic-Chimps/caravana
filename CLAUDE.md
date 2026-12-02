@@ -269,11 +269,55 @@ from C# (interfaces satisfied implicitly, error returns instead of exceptions, g
 channels, `new(expr)` for pointer fields), add a one-line explanation in your summary. Prefer
 clear, plain Go over clever Go.
 
-Reviews go to the project's standing Claude sessions (find them with `ListAgents`, send with `SendMessage`):
-- `caravana` reviews the code: the diff, its tests, correctness and the rules of the constitution.
-- `caravana_designer` reviews what a change does to the console: pages, wording, `DESIGN.md`.
-- `caravana_docs` writes and updates the documentation: the guide in `docs/guide/`, the operator docs and screenshots.
+Code review is done by the review workflow: `review-task` with the role briefs in `.claude/agents/caravana-*.md`
+(reviewer, and designer for the console's final look). See "When a task is done: review" below.
 
-When a change is committed and verified, send each one its part: the commit, the branch and worktree, what changed, which files to
-read, and the checks already run. Address their findings, commit, and answer each one with what changed. A reviewer never commits on
-your branch.
+Task sessions report to the lead session `caravana`, which judges from the report and does the merges: the `merge-*`
+branches, rebuilding `internal/ui/static/app.css` (`tools/ui-css.sh build`), and the test runs the merge affects. Only
+the lead merges.
+
+`caravana_docs` writes and updates the documentation: the guide in `docs/guide/`, the operator docs and screenshots.
+When a change alters what a user sees or does, the lead sends it the commit, branch, what changed and which files to read.
+
+## Lab runs
+
+`TestLab` and `TestConsoleLab` share one lab VM, so two of them never run at once, from any session or worktree. Wrap
+every lab run in the lab lock:
+
+```bash
+until mkdir "$HOME/.alta/locks/lab" 2>/dev/null; do sleep 15; done; trap 'rmdir "$HOME/.alta/locks/lab"' EXIT; <command>
+```
+
+## When a task is done: review
+
+After your last commit on the task branch, run the review workflow:
+
+`workflow("review-task", { path: "<this worktree's folder>", task: "<one line: what this task did>" })`
+
+- Fix every `must` finding, commit, and run it again. Stop after 2 re-runs and ask the user.
+- Report `nice` findings, `notMine` items and an "incomplete" verdict to the user. Don't fix `notMine` items.
+- Don't merge. The user merges.
+- When you're done, report to the lead session `caravana` with SendMessage (load it with ToolSearch
+  `select:SendMessage` if it is deferred): the task id and branch, the commits, the verdict, the `must` findings
+  you fixed, and what is left (`nice`, `notMine`, decisions for the user). Say whether it is ready to merge.
+  If SendMessage is missing or the send fails (the lead may be gone), append the same report under `## Report`
+  to the task's file in `.alta/tasks/` before ending, and say so in your final answer.
+- If the change affects templates (a Docker Compose key Caravana now manages, ignores or rewrites, or the template
+  format: `internal/compose/**`, `internal/templates/**`), say so in the report under **Templates impact:** which key,
+  and what a template should now do.
+
+Review roles and checks are in `.alta/review-roles.json` (the lab checks there are manual and take the `lab` lock);
+the role briefs are `.claude/agents/caravana-reviewer.md` and `.claude/agents/caravana-designer.md`. The docs are
+written by the `caravana_docs` session, not reviewed by the workflow.
+
+## Work items (the lead)
+
+- Every work item you create gets one epic tag. The epics, each with one line on what it covers, are in `.alta/tags.yaml`.
+- Choose the epic yourself when one clearly fits. When none fits, or two do, ask the user before creating the item:
+  propose a short lowercase name (e.g. `cluster`) and its one-line description. Add a new epic to `.alta/tags.yaml`
+  only after the user agrees.
+- Status tags such as `later` are not epics; an item can have both.
+- Title: `<number> · <what>`. The epic and number name the Clockify entry: `[epic|number] what`.
+- Templates live in the caravana-templates repo and its session `caravana_templates`. A new one-click app (for example
+  WordPress) is asked of it. When a task's report has a **Templates impact**, tell `caravana_templates` with
+  SendMessage, or tell the user if it isn't running.

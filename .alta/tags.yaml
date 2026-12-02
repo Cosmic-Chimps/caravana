@@ -1,0 +1,13 @@
+# The tags of the tasks of this project (.alta/tasks): a name, then what the tag is for, in a line.
+# Every work item has one epic tag; status tags such as `later` are not epics, and an item can have both.
+tags:
+  later: "A bigger feature kept in the cold backlog for later, numbered in its title; not for now."
+  cluster: "More than one server: adding servers, placement, moving work between them, GPU nodes, plain binaries."
+  access: "Who may sign in and see what: single sign-on, sign-in in front of apps, tenants."
+  security: "Hardening and secrets: secret providers, server security, container defaults, signed releases, image vulnerabilities."
+  build: "From Git or an image to a running app: builds, build sources, what triggers a build."
+  network: "Domains, DNS providers, routing options, and where Caravana connects to."
+  data: "Databases, backups, variables, and moving a project's data in or out."
+  observe: "Logs, metrics and monitoring, in Caravana or sent to an outside system."
+  docs: "Guides and wording: new guides, stale texts."
+  upkeep: "Flaky tests, the project's own tooling, and the maintainer's own Caravana hosts."

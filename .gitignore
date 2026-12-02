@@ -71,4 +71,10 @@ __pycache__/
 /.claude/worktrees/
 
 .bella
-.alta
+# Session notes of the named Claude sessions, and the Clockify link (local)
+.claude/memory/
+.claude/clockify.json
+
+.alta/*
+!.alta/review-roles.json
+!.alta/tags.yaml
