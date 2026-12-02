@@ -17,11 +17,14 @@ its notes inside the released section, which a shared "Unreleased" heading allow
 - Each subsection is `- ` bullets. A bullet may continue on following lines indented by two spaces.
   Write for the person who runs Caravana, in plain words, as the released sections do.
 - `Upgrade` is only for what an upgrade needs beyond rerunning the installer.
+- A change that fixes or answers a GitHub issue names it in its bullet as `(GitHub issue #N)`, or
+  `(GitHub issues #N and #M)` for several. The release closes each named issue with a "Fixed in vX.Y.Z"
+  comment (`tools/release.sh issues`). Only those two phrases count: a bare `#12` is not an issue.
 
 ```markdown
 ### Added
-- **The thing people can now do**, in a sentence or two. Continuation lines
-  are indented by two spaces.
+- **The thing people can now do** (GitHub issue #53), in a sentence or two. Continuation
+  lines are indented by two spaces.
 
 ### Upgrade
 - Anything to do before or after rerunning the installer.

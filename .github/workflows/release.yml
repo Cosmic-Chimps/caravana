@@ -88,6 +88,7 @@ jobs:
       contents: write # commit the changelog, push the tag, create the release
       id-token: write # sign the attestations
       attestations: write
+      issues: write # close the issues the release fixes
     steps:
       - uses: actions/checkout@v7
         with:
@@ -195,6 +196,24 @@ jobs:
         run: >-
           gh release create "$TAG" dist/* --title "Caravana $VERSION"
           --notes-file "$RUNNER_TEMP/notes.md" --generate-notes --verify-tag
+
+      # The release notes name the GitHub issues they fix ("GitHub issue #53"). Each one still open is
+      # closed with a comment saying which release fixed it, so nobody does it by hand. The release is
+      # already out, so a failure here only warns, naming the issue to close by hand, and the loop goes on.
+      - name: close the issues it fixes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(tools/release.sh issues "$VERSION"); do
+            if ! state="$(gh issue view "$n" --json state -q .state)"; then
+              echo "::warning::Couldn't read issue #$n. Close it by hand if $VERSION fixes it, with the comment \"Fixed in $TAG\"."
+              continue
+            fi
+            [ "$state" = OPEN ] || continue
+            if ! gh issue close "$n" --comment "Fixed in [v$VERSION](https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG)."; then
+              echo "::warning::Couldn't close issue #$n. Close it by hand with the comment \"Fixed in $TAG\"."
+            fi
+          done
 
       # A pushed tag whose changelog was prepared above: main gets the new section and loses the
       # notes it gathered, so the next release doesn't gather them again. Only when main is still

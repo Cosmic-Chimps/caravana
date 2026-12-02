@@ -1,8 +1,8 @@
 ### Added
-- **Updates only by hand.** Install with `--manual-updates` and Caravana is only ever updated by running
-  the installer on the server: the Updates page shows that command instead of the **Update** button, the
-  API refuses an update with `update_unavailable`, the automatic patch updates don't run, and the server's
-  updater refuses every request. `--console-updates` turns it off.
+- **Updates only by hand** (GitHub issue #50). Install with `--manual-updates` and Caravana is only ever
+  updated by running the installer on the server: the Updates page shows that command instead of the
+  **Update** button, the API refuses an update with `update_unavailable`, the automatic patch updates
+  don't run, and the server's updater refuses every request. `--console-updates` turns it off.
 
 ### Security
 - **Signed releases.** Every release's `SHA256SUMS` is signed with Caravana's release key

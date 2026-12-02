@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for the release notes commands of tools/release.sh (notes, unreleased, prepare, commit, check).
+# Tests for the release notes commands of tools/release.sh (notes, issues, unreleased, prepare, commit, check).
 # Every scenario runs in a fresh temporary tree (mktemp -d) through the script's CHANGELOG and
 # CHANGELOG_DIR overrides, so the real CHANGELOG.md and changelog.d/ are never touched. The release-path
 # scenarios make a throwaway git repository there, with git's global and system settings left out.
@@ -217,6 +217,56 @@ run notes 0.2.0
 expect_code "notes on a released version works" 0
 if [ "$out" = "### Fixed
 - Old fix." ]; then pass "notes prints the section without its heading"; else fail "notes prints the section without its heading" "got: $out"; fi
+
+# ---- issues
+fresh
+run issues 0.2.0
+expect_code "issues with no issue named succeeds" 0
+if [ -z "$out" ]; then pass "issues prints nothing when no issue is named"; else fail "issues prints nothing when no issue is named" "output: $out"; fi
+
+cat >"$CHANGELOG" <<'EOF'
+# Changelog
+
+## 0.4.0 - 2026-02-01
+
+### Fixed
+- **One.** (GitHub issue #53) A fix.
+
+## 0.3.0 - 2026-01-15
+
+### Fixed
+- **Three.** Fixes GitHub issues #9, #12 and #10 together.
+- **Wrapped.** The phrase breaks across lines (GitHub issue
+  #44) as bullets do.
+- **Twice.** (GitHub issue #12) Named again, and a bare #7 is not an issue.
+
+## 0.2.0 - 2026-01-02
+
+### Fixed
+- Old fix, bare #7 only.
+EOF
+run issues 0.4.0
+expect_code "issues with one issue named succeeds" 0
+if [ "$out" = "53" ]; then pass "issues prints the one number"; else fail "issues prints the one number" "got: $out"; fi
+run issues 0.3.0
+expect_code "issues with a list, a wrapped phrase and a repeat succeeds" 0
+if [ "$out" = "9
+10
+12
+44" ]; then
+  pass "issues reads a list with and, a wrapped phrase, ascending and once each"
+else
+  fail "issues reads a list with and, a wrapped phrase, ascending and once each" "got: $out"
+fi
+case "$out" in
+*7*) fail "issues ignores a bare #7" "got: $out" ;;
+*) pass "issues ignores a bare #7" ;;
+esac
+run issues 0.2.0
+expect_code "issues on a section with only a bare #7 succeeds" 0
+if [ -z "$out" ]; then pass "and prints nothing"; else fail "and prints nothing" "got: $out"; fi
+run issues 9.9.9
+expect_code "issues on a version with no section fails" 1
 
 # ---- check passes
 fresh

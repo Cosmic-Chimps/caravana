@@ -5,6 +5,8 @@
 #   tools/release.sh build VERSION OUT_DIR   the files the installer downloads (below)
 #   tools/release.sh sign DIR                sign DIR/SHA256SUMS again (a test that changed a release's files)
 #   tools/release.sh notes VERSION           print VERSION's section of CHANGELOG.md, without its heading
+#   tools/release.sh issues VERSION          print the GitHub issue numbers VERSION's section names, one per
+#                                            line, ascending (may print nothing)
 #   tools/release.sh unreleased              print what the next release would say, gathered from
 #                                            changelog.d/ (may print nothing)
 #   tools/release.sh prepare VERSION         gather changelog.d/*.md into "## VERSION - <today, UTC>" in
@@ -27,6 +29,11 @@
 # notes prints the lines under "## VERSION" or "## VERSION - date" up to the next "## ", blank lines
 # trimmed at both ends. The release workflow publishes that as the GitHub release's notes. It fails
 # when the section is missing or empty, so no release goes out with nothing to say.
+#
+# issues reads that same section and prints the numbers of the GitHub issues it names, once each. An issue
+# is named only as "GitHub issue #N" or "GitHub issues #N, #M and #K" (a list joined by ", " and/or
+# " and "); a bare "#12" elsewhere is not one. Bullets wrap, so the section's white space is joined into
+# single spaces first. The release workflow closes each of them with a "Fixed in vX.Y.Z" comment.
 #
 # prepare writes one "## VERSION - <date>" section above the newest released one: one subsection per
 # kind (Added, Changed, Fixed, Security, Upgrade, in that order), each kind's bullets in the files' name
@@ -85,7 +92,7 @@ host_files=(nomad.service caravana-mesh.service caravana-node.service caravana-n
   caravana-update.sh caravana-update.service caravana-update.timer)
 
 usage() {
-  echo "usage: tools/release.sh build VERSION OUT_DIR | sign DIR | notes VERSION | unreleased | prepare VERSION | commit VERSION | check" >&2
+  echo "usage: tools/release.sh build VERSION OUT_DIR | sign DIR | notes VERSION | issues VERSION | unreleased | prepare VERSION | commit VERSION | check" >&2
   exit 2
 }
 
@@ -244,6 +251,17 @@ notes() {
   printf '%s\n' "$text"
 }
 
+# issues VERSION: the GitHub issue numbers VERSION's notes name, ascending, once each. notes exits 1 for
+# a missing section, so this does too; a section that names none prints nothing.
+issues() {
+  local text phrases
+  text="$(notes "$1" | tr -s '[:space:]' ' ')"
+  phrases="$(printf '%s\n' "$text" |
+    grep -oE 'GitHub issues? #[0-9]+((, and | and |, )#[0-9]+)*' || true)"
+  [ -n "$phrases" ] || return 0
+  printf '%s\n' "$phrases" | grep -oE '#[0-9]+' | tr -d '#' | sort -un
+}
+
 unreleased() {
   gather
 }
@@ -372,6 +390,10 @@ sign)
 notes)
   [ $# -eq 2 ] || usage
   notes "$2"
+  ;;
+issues)
+  [ $# -eq 2 ] || usage
+  issues "$2"
   ;;
 unreleased)
   [ $# -eq 1 ] || usage
