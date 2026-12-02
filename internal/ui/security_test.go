@@ -529,9 +529,16 @@ func TestSecurityTab(t *testing.T) {
 		}
 		e.scanWith(t, secImageRef)
 		_, part = e.get(t, "/parts/apps/whoami/security")
-		if !strings.Contains(text(part), "no known vulnerabilities") || strings.Contains(part, "All 0 findings") {
+		if !strings.Contains(text(part), "no known vulnerabilities") || strings.Contains(part, "cv-secall") {
 			t.Errorf("a clean scan:\n%s", text(part))
 		}
+		// One finding is "1 finding", not "All 1 findings" (task 6jbw).
+		e.scanWith(t, secImageRef, secFindingFor("f1", "CVE-2024-0001", vulns.Critical, "zlib", "1.2.11-r3", "1.2.12-r0"))
+		_, part = e.get(t, "/parts/apps/whoami/security")
+		if !strings.Contains(part, `>1 finding</summary>`) || strings.Contains(part, "All 1 finding") {
+			t.Errorf("one finding's disclosure:\n%s", text(part))
+		}
+		e.scanWith(t, secImageRef)
 		_, page := e.get(t, "/apps/whoami/deployments")
 		if !strings.Contains(text(page), "no known vulnerabilities") {
 			t.Error("the history lacks the clean line")
