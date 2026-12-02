@@ -97,6 +97,11 @@ From then on, only the installer run on the server updates Caravana:
 - The API refuses to start an update: `POST /v1/updates/runs` answers `409` with the code `update_unavailable`, and `GET /v1/updates` says `updater.manual` is `true`.
 - The updater on the server refuses any request it finds, whoever wrote it.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/ops-updates-manual-dark.png">
+  <img alt="Operator, Updates on a server with manual updates: the caravana row says updates are manual and gives the installer command, there is no Update button, and Install patch releases by themselves is disabled." src="../../images/ops-updates-manual-light.png" width="760">
+</picture>
+
 Caravana still checks GitHub for new releases, shows them on the page and tells your notification channels, so you know when to run the installer.
 
 The choice is recorded as `CARAVANA_UPDATES=manual` in the installer's own file, `/var/lib/caravana-host/install.env`, which only root can read or change. The updater reads it from there, so nothing in the console or the API, and nobody without root, can turn it off. Like every option, it is kept on later runs of the installer.
