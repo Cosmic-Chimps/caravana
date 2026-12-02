@@ -44,7 +44,7 @@ the service declares it. The connection goes straight to the container, not thro
    database.
 2. Open the `db` app and choose **Configure**. On **Overview**, the **Services** panel says where it answers:
    "Other apps in Shop › production reach it at `db:5432` or `db-db:5432`." A service that declares no port is
-   named without one (`db`).
+   named without one: "… reach it at `db`, on the port it listens on."
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/app-configure-address-dark.png">

@@ -56,14 +56,16 @@ func (s *server) addrRowsOf(ctx context.Context, rec store.AppRecord) []addrRow 
 //	`b` reaches neither app: it is also the name of <claim>.       (a name another app claims too)
 //
 // and when no name works, one sentence for all of them (see unreachable). A service that declares no
-// port is named without one (`db`): it answers on whatever port its container listens on, which its
-// readers write.
+// port is named without one, and its sentences end ", on the port it listens on." (`db`, on the port
+// it listens on): the reader writes it.
 func addrRowsFrom(addrs []app.Address, place string) []addrRow {
 	var rows []addrRow
 	for _, a := range addrs {
-		port := ""
+		// A service that declares no port is named without one, and the sentence says the reader brings
+		// it: a bare name beside "name:5432" rows reads as an omission (designer, #51).
+		port, end := "", ", on the port it listens on."
 		if len(a.Ports) > 0 {
-			port = ":" + strconv.Itoa(a.Ports[0])
+			port, end = ":"+strconv.Itoa(a.Ports[0]), "."
 		}
 		row := addrRow{Service: a.Service, Many: len(addrs) > 1}
 		names := slices.Clone(a.Names)
@@ -78,13 +80,13 @@ func addrRowsFrom(addrs []app.Address, place string) []addrRow {
 				}
 				line = append(line, addrPart{Text: n + port, Mono: true, Copy: true})
 			}
-			row.Lines = append(row.Lines, append(line, aplain(".")))
+			row.Lines = append(row.Lines, append(line, aplain(end)))
 		case len(conflicts) > 0:
 			row.Lines = append(row.Lines, unreachable(place, conflicts))
 		}
 		if a.Own != "" {
 			row.Lines = append(row.Lines, []addrPart{aplain("The other services of this app reach it at "),
-				{Text: a.Own + port, Mono: true, Copy: true}, aplain(".")})
+				{Text: a.Own + port, Mono: true, Copy: true}, aplain(end)})
 		}
 		if len(names) > 0 {
 			for _, c := range conflicts {

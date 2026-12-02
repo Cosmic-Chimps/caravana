@@ -64,7 +64,7 @@ func TestConfigureOverviewSaysWhereServicesAnswer(t *testing.T) {
 			}
 		}
 		// worker declares no port: its names carry none, since it answers on whatever port it listens on.
-		for _, want := range []string{"Other apps in this environment reach it at shop-worker.", "The other services of this app reach it at worker."} {
+		for _, want := range []string{"Other apps in this environment reach it at shop-worker, on the port it listens on.", "The other services of this app reach it at worker, on the port it listens on."} {
 			if !strings.Contains(worker, want) {
 				t.Errorf("the worker row lacks %q:\n%s", want, worker)
 			}
@@ -171,7 +171,8 @@ func TestAddrRowsFrom(t *testing.T) {
 		if len(rows) != 3 || !rows[0].Many || !rows[2].Many {
 			t.Fatalf("rows = %+v", rows)
 		}
-		wantWorker := []string{"Other apps in Shop › production reach it at shop-worker.", "The other services of this app reach it at worker."}
+		wantWorker := []string{"Other apps in Shop › production reach it at shop-worker, on the port it listens on.",
+			"The other services of this app reach it at worker, on the port it listens on."}
 		if got := rowText(rows[2]); !slices.Equal(got, wantWorker) {
 			t.Errorf("worker = %q, want %q", got, wantWorker)
 		}
