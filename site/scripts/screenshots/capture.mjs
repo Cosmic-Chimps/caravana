@@ -57,6 +57,9 @@ const SHOP = 'project=shop&environment=production';
 //            made that tall before the page loads, so the sidebar fills it as on a tall screen.
 //            FULL=1 sets it to the page's own height (to choose an h).
 //   public   true: taken signed out
+//   demo     a state of the demo console for this screen only: the cookie caravana_docs_demo
+//            with this value (see docsDemoCookie in internal/ui/docsdemo_test.go), set before the
+//            page loads and removed after the screen, pass or fail
 // ---------------------------------------------------------------------------
 const SCREENS = {
   'sign-in': { path: '/login', ready: 'form', public: true, clip: ['main'] },
@@ -195,6 +198,8 @@ const SCREENS = {
   'ops-servers': { path: '/ops/servers', ready: 'main' },
   'ops-server': { path: '/ops/servers/hel-1', ready: 'main', h: 1100 },
   'ops-updates': { path: '/ops/updates', ready: 'main', h: 1000 },
+  // The same page on a server installed with --manual-updates.
+  'ops-updates-manual': { path: '/ops/updates', ready: 'main', h: 1130, demo: 'manual-updates' },
   // Caravana's own backup in its normal state: a recovery key made, the last backup and the past ones.
   'ops-self-backup': { path: '/ops/self-backup', ready: 'main', h: 1490 },
   'ops-security': { path: '/ops/security', ready: 'main', h: 1500 },
@@ -222,6 +227,12 @@ async function newContext() {
 
 async function setTheme(context, theme) {
   await context.addCookies([{ name: 'caravana_theme', value: theme, domain: baseUrl.hostname, path: '/' }]);
+}
+
+const DEMO_COOKIE = 'caravana_docs_demo';
+
+async function setDemo(context, value) {
+  await context.addCookies([{ name: DEMO_COOKIE, value, domain: baseUrl.hostname, path: '/' }]);
 }
 
 async function signIn(page) {
@@ -352,11 +363,14 @@ for (const [name, screen] of walk) {
   const context = screen.public ? visitor : owner;
   const page = screen.public ? visitorPage : ownerPage;
   try {
+    if (screen.demo) await setDemo(context, screen.demo);
     for (const theme of THEMES) await take(context, page, name, screen, theme);
     log(`captured ${name}`);
   } catch (error) {
     failures.push(name);
     console.error(`FAILED ${name}: ${error.message}\n${await describe(page)}\n`);
+  } finally {
+    if (screen.demo) await context.clearCookies({ name: DEMO_COOKIE });
   }
 }
 await browser.close();

@@ -58,7 +58,9 @@ pages instead of the frames, to choose a frame.
    `internal/ui/docsdemo_seed_test.go` or `docsdemo_data_test.go` (through the service, the store or
    the fake Nomad, like the other tests of `internal/ui`; never a change to production code).
 2. Add an entry to `SCREENS` in `capture.mjs`: `path`, a `ready` selector, a `clip` (or none for the
-   viewport) and, if it needs clicks, `steps`.
+   viewport) and, if it needs clicks, `steps`. A screen that needs another state of the one demo console
+   (today: a server installed with `--manual-updates`) gives `demo: '<state>'`: the capture sets the cookie
+   `caravana_docs_demo` for that screen only, and `docsDemoCookie` in `internal/ui/docsdemo_test.go` reads it.
 3. Run `ONLY=<name> run.sh`, look at `out/final/<name>-light.png` and `-dark.png`, and refer to them
    from a page of the guide as `../images/<name>-light.png` inside a `<picture>`.
 

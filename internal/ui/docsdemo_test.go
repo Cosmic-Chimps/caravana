@@ -15,6 +15,7 @@ package ui
 // Nothing here is production code and nothing leaves the process: no real Nomad, no network but
 // the one listener, no data directory but the test's own. Everything the pages show is fictional:
 // example.com names, made-up digests and logs, no secret value anywhere (secret names only).
+// One state is chosen per request, by a cookie: see docsDemoCookie.
 
 import (
 	"context"
@@ -55,6 +56,16 @@ const (
 	// docsDemoVersion and docsDemoHost are what the sidebar prints.
 	docsDemoVersion = "0.24.0"
 	docsDemoHost    = "caravana.example.com"
+)
+
+// The demo is one console, and one screen shows a server installed with --manual-updates. A request
+// that carries this cookie with this value is served as that server; every other request is served
+// as the default one. The capture (site/scripts/screenshots/capture.mjs) sets it for that screen only.
+// The switch sets the service's state for every request after it, so it holds only while the capture
+// takes one screen at a time (capture.mjs does).
+const (
+	docsDemoCookie        = "caravana_docs_demo"
+	docsDemoManualUpdates = "manual-updates"
 )
 
 // docsDemo is the demo installation: the console env and the virtual "now" the seed counts back from.
@@ -102,6 +113,8 @@ func TestDocsDemo(t *testing.T) {
 	apiHandler := caravanaapi.New(caravanaapi.Deps{Service: d.Svc, Auth: d.Auth, Store: d.Store, Log: log, Version: docsDemoVersion})
 	pages := s.routes()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie(docsDemoCookie)
+		d.Svc.SetManualUpdates(err == nil && c.Value == docsDemoManualUpdates)
 		if p := r.URL.Path; p == "/v1" || strings.HasPrefix(p, "/v1/") {
 			apiHandler.ServeHTTP(w, r)
 			return
