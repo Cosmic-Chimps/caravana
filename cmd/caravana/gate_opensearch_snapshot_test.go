@@ -23,17 +23,21 @@ const openSearchAdminSentinel = "S3cret-Sentinel-061-gate"
 // openSearchSnapshotRepo is the snapshot folder, the mount of the service's volume.
 const openSearchSnapshotRepo = "/usr/share/opensearch/snapshots"
 
-// openSearchSnapshotService is the cluster: security on (the demo configuration the image installs, with
+// openSearchSnapshotService is the cluster: only its security plugin, on (the demo configuration the image installs, with
 // the admin password from a secret), path.repo set by the variable the image reads, the snapshot folder on
 // a volume, and the opensearch engine keeping one unpinned backup.
 func openSearchSnapshotService() map[string]any {
 	return map[string]any{
 		"name": "search", "image": openSearchImage,
+		// Beside the node, this step runs the upload sidecar, the names sidecar and the lab's bucket, and the
+		// 2 GiB lab VM ran out of memory during the backup and the restore. Snapshots are OpenSearch's own,
+		// so the node starts with only the security plugin, which needs no other, and a heap to match.
+		"entrypoint": []string{"sh", "-c", `cd plugins && for p in *; do [ "$p" = opensearch-security ] || rm -rf "$p"; done && cd .. && exec ./opensearch-docker-entrypoint.sh opensearch`},
 		"env": []map[string]string{
 			{"name": "discovery.type", "value": "single-node"},
 			{"name": "path.repo", "value": openSearchSnapshotRepo},
 			// As small as the lab VM needs (see openSearchService).
-			{"name": "OPENSEARCH_JAVA_OPTS", "value": "-Xms384m -Xmx384m -XX:TieredStopAtLevel=1"},
+			{"name": "OPENSEARCH_JAVA_OPTS", "value": "-Xms256m -Xmx256m -XX:TieredStopAtLevel=1"},
 			{"name": "DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI", "value": "true"},
 		},
 		"secrets": []map[string]any{{"name": "OPENSEARCH_INITIAL_ADMIN_PASSWORD", "value": openSearchAdminSentinel}},

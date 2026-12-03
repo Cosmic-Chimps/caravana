@@ -39,9 +39,13 @@ API 0.66.0, no migration, no new module, no policy change, constitution unchange
   values and the secret not in env, the export with no diff, `kernel.shmmax` refused at its field, the sentinel nowhere
   else) passed on 2026-11-26 (31 s, `-run 'TestLab/^(api-needs-token|opensearch)$'`). The image appends to `opensearch.yml`
   when `DISABLE_SECURITY_PLUGIN` is set, which a read-only file refuses, so that setting goes in the file.
-- Lab memory (task tg9w, 2026-12-03): from 2xg2 on, every service has a `names` sidecar, and with it the node's first minute
-  left the 2 GiB, swapless lab VM thrashing, so `opensearch` and `opensearch-snapshot` timed out. Measured by hand, with the
-  Performance Analyzer agent (a second JVM the image starts unless `DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI=true`) off: a
-  512 MB heap holds about 820 MB, 384 MB about 680 MB, 384 MB with `-XX:TieredStopAtLevel=1` about 640 MB. Both steps now use
-  the last, without the agent: `opensearch` passed alone in 55 s, `opensearch-snapshot` in 408 s, still near the VM's limit
-  during its backup and restore.
+- Lab memory (task tg9w, 2026-12-03): the 2 GiB, swapless lab VM has about 1 GB free before a step deploys (Nomad,
+  Docker, Traefik and `whoami`). From 2xg2 on, every service has a `names` sidecar, and with it and Nomad's two loggers per
+  task (about 70 MB together) the node's first minute left the VM thrashing, so `opensearch` and `opensearch-snapshot` timed
+  out. Measured by hand, with the Performance Analyzer agent (a second JVM of about 85 MB that the image starts unless
+  `DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI=true`) off: a 512 MB heap holds about 820 MB, 384 MB about 680 MB, 384 MB with
+  `-XX:TieredStopAtLevel=1` about 640 MB. `opensearch` runs the last, without the agent, and passed alone in 55 s.
+  `opensearch-snapshot` also carries the upload sidecar and the lab's bucket, and still failed with that node; it now starts
+  with only `opensearch-security` (its entrypoint deletes the other plugins) and a 256 MB heap, about 450 MB, and passed alone
+  twice (108 s, 101 s, memory pressure under 1%). A new helper task in every service's group costs both steps memory again:
+  run them alone after adding one.
