@@ -107,7 +107,7 @@
 {{/* svc-security: what a service asks for beyond or below its app's default, read-only (feature 067). Takes a
      securityView. A service that asks for nothing says it runs the default. */}}
 {{define "svc-security"}}
-<h3 class="cv-label">Security</h3>
+<h3 class="cv-label">Container security</h3>
 {{with .Default}}<p class="text-base text-fg-1">{{template "sentence" .}}</p>
 {{else}}
 <dl class="cv-also">
@@ -1414,7 +1414,7 @@
 {{define "cfg-services"}}
 <section aria-labelledby="services-title" class="flex flex-col gap-2">
   <h2 id="services-title" class="cv-label">Services</h2>
-  <p class="cv-note cv-cfg-intro">Copies, size and health check of each service. Each service is saved on its own, and saving is a deploy.{{if .KeptEdit}} For this app, copies and memory are written into its Compose file and the health check into its Compose settings. The rest of the file is changed on Source.{{end}}</p>
+  <p class="cv-note cv-cfg-intro">Container security, and the copies, size and health check of each service. Each service is saved on its own, and saving is a deploy.{{if .KeptEdit}} For this app, copies and memory are written into its Compose file and the health check into its Compose settings. The rest of the file is changed on Source.{{end}}</p>
   {{if .NoConfigure}}<p class="cv-note cv-cfg-intro">Your role here is to look: changing how this app is set up is for people who maintain it.</p>{{end}}
 </section>
 {{if .Defined}}{{template "hardening" .Hardening}}{{end}}

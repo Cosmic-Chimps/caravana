@@ -821,7 +821,7 @@ drawn, not its length either: ten dots and a lock icon.
     "Turn on hardening"; it deploys nothing, and its confirmation says the next deploy replaces every service.
     After a change the saved line says only "Saved. Nothing changes until the next deploy, which replaces
     every service."
-    After Scaling, each service has a read-only Security group: one fg-1 line when it asks for nothing ("The
+    After Scaling, each service has a read-only Container security group: one fg-1 line when it asks for nothing ("The
     default: …" or "Docker's defaults."), otherwise `cv-also` rows (Capabilities, New privileges, Process
     limit, Root filesystem; each value is one inline span, so a list wraps as text), the "Asks for more than
     the default: …" note in the deploy warning's words (capability names mono), and "Set through the Compose file, the overlay or the

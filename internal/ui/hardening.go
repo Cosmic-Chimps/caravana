@@ -41,11 +41,12 @@ type hardeningView struct {
 	Saved sentence
 }
 
-// hardeningOf makes the panel of an app. last is the app's last deployment (nil before its first): when it ran
-// with the other setting, the state says the setting waits for the next deploy, so the panel never calls an
-// app hardened while its copies still run with Docker's defaults, or the other way round.
-func hardeningOf(id string, on bool, last *store.DeploymentRecord, canChange bool, saved string) hardeningView {
-	pending := last != nil && last.Deployment.Hardened != on
+// hardeningOf makes the panel of an app. live is the app's live deployment, the newest healthy one (nil when
+// none is): when it ran with the other setting, the state says the setting waits for the next deploy, so the
+// panel never calls an app hardened while its copies still run with Docker's defaults, or the other way round.
+// A deploy that failed or still runs changes nothing here: its copies aren't the ones running.
+func hardeningOf(id string, on bool, live *store.DeploymentRecord, canChange bool, saved string) hardeningView {
+	pending := live != nil && live.Deployment.Hardened != on
 	minimum := fmt.Sprintf("%d capabilities, no new privileges and a process limit of %d", len(app.DefaultCapabilities), app.DefaultPidsLimit)
 	v := hardeningView{ID: id, On: on, CanChange: canChange, Action: "/apps/" + url.PathEscape(id) + "/hardening"}
 	if on {

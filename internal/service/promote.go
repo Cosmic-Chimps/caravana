@@ -50,7 +50,7 @@ type ServiceChange struct {
 	ImageTo, DigestTo string
 	// Changed names the parts of the service's shape the promotion replaces
 	// with the source's and that differ: any of "entrypoint", "command", "args", "ports",
-	// "health", "volumes", "stopTimeout", "dns", "ulimits", "sysctls", "files", "placement", "disconnect", "build"
+	// "health", "volumes", "stopTimeout", "dns", "ulimits", "sysctls", "files", "placement", "security", "disconnect", "build"
 	// and "site".
 	Changed []string
 }

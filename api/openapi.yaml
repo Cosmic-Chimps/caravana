@@ -17142,7 +17142,7 @@ components:
             target's now.
           items:
             type: string
-            enum: [entrypoint, command, args, ports, health, volumes, stopTimeout, dns, ulimits, sysctls, files, placement, disconnect, build]
+            enum: [entrypoint, command, args, ports, health, volumes, stopTimeout, dns, ulimits, sysctls, files, placement, security, disconnect, build]
 
     PromotionPreview:
       type: object

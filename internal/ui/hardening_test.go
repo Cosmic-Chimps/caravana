@@ -68,8 +68,9 @@ func TestConfigureShowsHardening(t *testing.T) {
 				t.Errorf("the page lacks %q:\n%s", want, words)
 			}
 		}
-		if n := strings.Count(words, "Docker's defaults."); n != 2 {
-			t.Errorf("%d services say Docker's defaults, want 2:\n%s", n, words)
+		// The copies still run hardened, and each service says so until the next deploy.
+		if n := strings.Count(words, "The default: 8 capabilities, no new privileges, at most 4096 processes."); n != 2 || strings.Contains(words, "Docker's defaults.") {
+			t.Errorf("%d services say they run the default, want 2, and none Docker's defaults:\n%s", n, words)
 		}
 		if f := formWith(t, page, "/apps/duo/hardening"); f.Values.Get("hardened") != "on" {
 			t.Errorf("the form asks for %q, want on", f.Values.Get("hardened"))
@@ -105,15 +106,28 @@ func TestConfigureShowsHardening(t *testing.T) {
 			t.Errorf("before the deploy:\n%s", words)
 		}
 		e.deploy(t, duoApp())
-		if words = state(); !strings.Contains(words, "Docker's defaults: hardening is off for this app.") {
-			t.Errorf("after the deploy, the state isn't Docker's defaults:\n%s", words)
+		if words = state(); !strings.Contains(words, "Docker's defaults: hardening is off for this app.") || strings.Count(words, "Docker's defaults.") != 2 {
+			t.Errorf("after the deploy, the state and both services aren't Docker's defaults:\n%s", words)
 		}
 		if _, err := e.Svc.SetHardening(ctx, "duo", true); err != nil {
 			t.Fatal(err)
 		}
 		if words = state(); !strings.Contains(words, "Hardening is on from the next deploy: the services still run with Docker's defaults.") ||
+			strings.Contains(words, "Hardened: services run") || strings.Contains(words, "The default: 8 capabilities") {
+			t.Errorf("turned on, not deployed: the page must not call the app or a service hardened:\n%s", words)
+		}
+		// A hardened deploy that fails (Nomad reverts it) leaves the copies as they were.
+		failed, err := e.Store.CreateDeployment(ctx, "duo", app.Deployment{ID: "d-failed-hardened", Trigger: app.TriggerManual, Hardened: true,
+			Digests: map[string]string{"web": "traefik/whoami@" + sampleDigest, "worker": "traefik/whoami@" + sampleDigest}}, nil, nil, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.Store.UpdateDeployment(ctx, failed.Deployment.ID, store.DeploymentUpdate{Status: store.StatusFailed, Error: "unhealthy"}); err != nil {
+			t.Fatal(err)
+		}
+		if words = state(); !strings.Contains(words, "Hardening is on from the next deploy: the services still run with Docker's defaults.") ||
 			strings.Contains(words, "Hardened: services run") {
-			t.Errorf("turned on, not deployed: the panel must not call the app hardened:\n%s", words)
+			t.Errorf("after a failed hardened deploy, the panel calls the app hardened:\n%s", words)
 		}
 		e.deploy(t, duoApp())
 		if words = state(); !strings.Contains(words, "Hardened: services run with the documented minimum") {

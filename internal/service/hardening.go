@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"errors"
 
 	"github.com/cosmic-chimps/caravana/internal/audit"
+	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
 // Hardened container defaults (feature 067, plan D5). An app is hardened unless
@@ -23,6 +25,22 @@ func (s *Service) Hardening(ctx context.Context, appID string) (bool, error) {
 		return false, err
 	}
 	return s.store.AppHardened(ctx, appID)
+}
+
+// LiveDeployment is the app's newest healthy deployment, what its copies run (view level); nil when none is
+// healthy. The console compares its hardening with the app's setting.
+func (s *Service) LiveDeployment(ctx context.Context, appID string) (*store.DeploymentRecord, error) {
+	if err := s.Allow(ctx, NeedApp(LevelView), Target{AppID: appID}); err != nil {
+		return nil, err
+	}
+	live, err := s.store.LatestHealthyDeployment(ctx, appID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &live, nil
 }
 
 // SetHardening turns hardening on or off for the app (maintain level) and returns

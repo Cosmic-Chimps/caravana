@@ -1457,8 +1457,18 @@ func (s *server) configurePage(w http.ResponseWriter, r *http.Request, status in
 			s.serverError(w, r, "read the hardening", err)
 			return
 		}
-		tab.Hardening = hardeningOf(id, hardened, sum.LastDeployment, tab.CanMaintain, r.URL.Query().Get("hardening"))
-		addSecurity(tab, sum, hardened)
+		live, err := s.svc.LiveDeployment(ctx, id)
+		if err != nil {
+			s.serverError(w, r, "read the live deployment", err)
+			return
+		}
+		tab.Hardening = hardeningOf(id, hardened, live, tab.CanMaintain, r.URL.Query().Get("hardening"))
+		// Each service says what its copies run, as the panel's state does, until the next deploy.
+		runs := hardened
+		if live != nil {
+			runs = live.Deployment.Hardened
+		}
+		addSecurity(tab, sum, runs)
 	}
 	if err := s.addBuild(r, tab, sum, extra.Build, extra.Git); err != nil {
 		s.serverError(w, r, "read the Git access", err)

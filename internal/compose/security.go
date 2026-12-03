@@ -47,7 +47,7 @@ func security(field string, sc types.ServiceConfig, warn func(string, string, ..
 	for i, opt := range sc.SecurityOpt {
 		switch strings.TrimSpace(opt) {
 		case "no-new-privileges", "no-new-privileges:true", "no-new-privileges=true":
-			warn(fmt.Sprintf(".security_opt[%d]", i), "no-new-privileges is the default of a hardened app; an app with hardening off runs without it until its owner turns hardening on")
+			warn(fmt.Sprintf(".security_opt[%d]", i), "no-new-privileges is what a hardened app's services always run with; an app with hardening off runs without it until its owner turns hardening on")
 		case "no-new-privileges:false", "no-new-privileges=false":
 			s.NewPrivileges = true
 			set = true
