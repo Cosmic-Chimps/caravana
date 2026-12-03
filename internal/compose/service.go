@@ -51,7 +51,7 @@ func service(p *types.Project, sc types.ServiceConfig, ov Overlay) (app.Service,
 	if svc.Sysctls, err = sysctls(field, sc, warn); err != nil {
 		return app.Service{}, nil, err
 	}
-	if svc.Security, err = security(field, sc); err != nil {
+	if svc.Security, err = security(field, sc, warn); err != nil {
 		return app.Service{}, nil, err
 	}
 	if svc.Files, err = configFiles(field, p, sc); err != nil {

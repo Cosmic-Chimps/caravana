@@ -46,6 +46,24 @@ func TestFileSecurity(t *testing.T) {
 	}
 }
 
+// no-new-privileges sets nothing, so it warns: an app with hardening off would otherwise drop the line silently.
+func TestFileSecurityNoNewPrivilegesWarns(t *testing.T) {
+	file := "services:\n  web:\n    image: traefik/whoami:latest\n    security_opt: [\"no-new-privileges:false\", no-new-privileges]\n"
+	_, warnings, err := Translate("shop", Request{Compose: file})
+	if err != nil {
+		t.Fatalf("Translate: %v", err)
+	}
+	var got []app.Warning
+	for _, w := range warnings {
+		if strings.HasPrefix(w.Field, "services.web.security_opt") {
+			got = append(got, w)
+		}
+	}
+	if len(got) != 1 || got[0].Field != "services.web.security_opt[1]" || !strings.Contains(got[0].Message, "hardening off runs without it") {
+		t.Errorf("warnings = %+v, want one on services.web.security_opt[1]", got)
+	}
+}
+
 func TestFileSecurityRefusals(t *testing.T) {
 	tests := []struct {
 		name, yaml, field, text string

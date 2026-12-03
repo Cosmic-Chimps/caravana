@@ -58,8 +58,9 @@ func TestConfigureShowsHardening(t *testing.T) {
 		_, page = e.get(t, "/apps/duo/configure/services?hardening=off")
 		words := text(page)
 		for _, want := range []string{
-			"Hardening is off. The next deploy replaces every service.",
-			"Docker's defaults: hardening is off for this app.",
+			"Saved. Nothing changes until the next deploy, which replaces every service.",
+			// The copies still run hardened until the next deploy, and the state says so.
+			"Hardening is off from the next deploy: the services still run with the documented minimum.",
 			"Turn on hardening",
 			"Services will run with 8 capabilities, no new privileges and a process limit of 4096.",
 		} {
@@ -85,6 +86,38 @@ func TestConfigureShowsHardening(t *testing.T) {
 		}
 		if got := len(e.deployments(t, "duo")); got != before {
 			t.Errorf("%d deployments after the switch, want %d: it deploys nothing", got, before)
+		}
+	})
+
+	t.Run("the state follows what runs until the next deploy", func(t *testing.T) {
+		ctx := context.Background()
+		state := func() string {
+			t.Helper()
+			_, body := e.get(t, "/apps/duo/configure/services")
+			return text(body)
+		}
+		if _, err := e.Svc.SetHardening(ctx, "duo", false); err != nil {
+			t.Fatal(err)
+		}
+		// No query: no Saved line, and still the pending state.
+		words := state()
+		if !strings.Contains(words, "Hardening is off from the next deploy") || strings.Contains(words, "Saved.") {
+			t.Errorf("before the deploy:\n%s", words)
+		}
+		e.deploy(t, duoApp())
+		if words = state(); !strings.Contains(words, "Docker's defaults: hardening is off for this app.") {
+			t.Errorf("after the deploy, the state isn't Docker's defaults:\n%s", words)
+		}
+		if _, err := e.Svc.SetHardening(ctx, "duo", true); err != nil {
+			t.Fatal(err)
+		}
+		if words = state(); !strings.Contains(words, "Hardening is on from the next deploy: the services still run with Docker's defaults.") ||
+			strings.Contains(words, "Hardened: services run") {
+			t.Errorf("turned on, not deployed: the panel must not call the app hardened:\n%s", words)
+		}
+		e.deploy(t, duoApp())
+		if words = state(); !strings.Contains(words, "Hardened: services run with the documented minimum") {
+			t.Errorf("after the deploy, the state isn't hardened:\n%s", words)
 		}
 	})
 

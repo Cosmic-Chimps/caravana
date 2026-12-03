@@ -13,7 +13,11 @@ import (
 // model's Security (feature 067). It returns nil when the file sets none of them. An error names the
 // attribute as written, services.<name>.cap_add and so on; a name the model refuses (one the Nomad driver
 // would) is refused at its index in the file's list.
-func security(field string, sc types.ServiceConfig) (*app.Security, error) {
+//
+// no-new-privileges asks for nothing: it is the default of a hardened app, and an app with hardening off
+// can't ask for it per service. It still warns, so the line in an app with hardening off isn't dropped
+// without a word.
+func security(field string, sc types.ServiceConfig, warn func(string, string, ...any)) (*app.Security, error) {
 	s := app.Security{ReadOnlyRoot: sc.ReadOnly}
 	set := sc.ReadOnly
 
@@ -43,7 +47,7 @@ func security(field string, sc types.ServiceConfig) (*app.Security, error) {
 	for i, opt := range sc.SecurityOpt {
 		switch strings.TrimSpace(opt) {
 		case "no-new-privileges", "no-new-privileges:true", "no-new-privileges=true":
-			// Caravana's default: nothing to set.
+			warn(fmt.Sprintf(".security_opt[%d]", i), "no-new-privileges is the default of a hardened app; an app with hardening off runs without it until its owner turns hardening on")
 		case "no-new-privileges:false", "no-new-privileges=false":
 			s.NewPrivileges = true
 			set = true

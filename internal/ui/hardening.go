@@ -41,29 +41,36 @@ type hardeningView struct {
 	Saved sentence
 }
 
-// hardeningOf makes the panel of an app.
-func hardeningOf(id string, on, canChange bool, saved string) hardeningView {
+// hardeningOf makes the panel of an app. last is the app's last deployment (nil before its first): when it ran
+// with the other setting, the state says the setting waits for the next deploy, so the panel never calls an
+// app hardened while its copies still run with Docker's defaults, or the other way round.
+func hardeningOf(id string, on bool, last *store.DeploymentRecord, canChange bool, saved string) hardeningView {
+	pending := last != nil && last.Deployment.Hardened != on
 	minimum := fmt.Sprintf("%d capabilities, no new privileges and a process limit of %d", len(app.DefaultCapabilities), app.DefaultPidsLimit)
 	v := hardeningView{ID: id, On: on, CanChange: canChange, Action: "/apps/" + url.PathEscape(id) + "/hardening"}
 	if on {
 		v.Words = plainS("Hardened: services run with the documented minimum (" + fmt.Sprintf("%d capabilities, no new privileges, a process limit", len(app.DefaultCapabilities)) + ").")
+		if pending {
+			v.Words = plainS("Hardening is on from the next deploy: the services still run with Docker's defaults.")
+		}
 		v.Note = plainS("A service that needs more asks for it in its definition, and each deploy says which ones do.")
 		v.Button, v.Want = "Turn off hardening", "off"
 		v.Ask = plainS("Services run with Docker's defaults again: " + fmt.Sprintf("%d capabilities, new privileges allowed and no process limit", len(app.DockerCapabilities)) +
 			". Nothing changes until the next deploy, which replaces every service.")
 	} else {
 		v.Words = plainS("Docker's defaults: hardening is off for this app.")
+		if pending {
+			v.Words = plainS("Hardening is off from the next deploy: the services still run with the documented minimum.")
+		}
 		v.Note = plainS("A service that sets nothing runs with Docker's " + fmt.Sprintf("%d", len(app.DockerCapabilities)) + " capabilities, new privileges allowed and no process limit.")
 		v.Button, v.Want = "Turn on hardening", "on"
 		v.Ask = plainS("Services will run with " + minimum + ". Nothing changes until the next deploy, which replaces every service. A service that needs more asks for it in its definition.")
 	}
 	// The query string says what was saved; a reloaded or bookmarked address may no longer match the state, and
-	// then says nothing.
+	// then says nothing. The state sentence says which way it went, so the line says only what follows.
 	switch {
-	case saved == "on" && on:
-		v.Saved = plainS("Hardening is on. The next deploy replaces every service.")
-	case saved == "off" && !on:
-		v.Saved = plainS("Hardening is off. The next deploy replaces every service.")
+	case saved == "on" && on, saved == "off" && !on:
+		v.Saved = plainS("Saved. Nothing changes until the next deploy, which replaces every service.")
 	case saved == "same":
 		v.Saved = plainS("Nothing changed.")
 	}
@@ -159,7 +166,26 @@ func securityViewOf(svc app.Service, hardened bool) securityView {
 		{"Root filesystem", plainS(root)},
 	}
 	if ex := sec.Exceptions(hardened); len(ex) > 0 {
-		v.More = plainS("Asks for more than the default: " + strings.Join(ex, ", ") + ".")
+		// The deploy warning's words, with the capability names in mono as in the Capabilities row.
+		v.More = plainS("Asks for more than the default: ")
+		for i, e := range ex {
+			if i > 0 {
+				v.More = append(v.More, plain(", "))
+			}
+			caps, ok := strings.CutPrefix(e, "adds ")
+			if !ok {
+				v.More = append(v.More, plain(e))
+				continue
+			}
+			v.More = append(v.More, plain("adds "))
+			for j, c := range strings.Split(caps, ", ") {
+				if j > 0 {
+					v.More = append(v.More, plain(", "))
+				}
+				v.More = append(v.More, mono(c))
+			}
+		}
+		v.More = append(v.More, plain("."))
 	}
 	return v
 }

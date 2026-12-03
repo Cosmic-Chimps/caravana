@@ -1457,7 +1457,7 @@ func (s *server) configurePage(w http.ResponseWriter, r *http.Request, status in
 			s.serverError(w, r, "read the hardening", err)
 			return
 		}
-		tab.Hardening = hardeningOf(id, hardened, tab.CanMaintain, r.URL.Query().Get("hardening"))
+		tab.Hardening = hardeningOf(id, hardened, sum.LastDeployment, tab.CanMaintain, r.URL.Query().Get("hardening"))
 		addSecurity(tab, sum, hardened)
 	}
 	if err := s.addBuild(r, tab, sum, extra.Build, extra.Git); err != nil {

@@ -40,9 +40,9 @@ Plan: [plan.md](plan.md). Decisions are referred to as D1–D9.
 
 ## Phase E: lab, docs, constitution
 
-- [ ] T018 Lab step `hardening` (`cmd/caravana/gate_hardening_test.go`, plan Testing) and its run; the steps that run helpers
-- [ ] T019 `changelog.d/067-hardened-defaults.md` (Security, Upgrade)
-- [ ] T020 Constitution VII sentence through `/speckit-constitution` (D9), its own commit
-- [ ] T021 `specs/067-hardened-defaults/history.md` and the CLAUDE.md index line
-- [ ] T022 CI checks: build, vet, staticcheck, gofmt, `go test -race ./...`, cross-compile, `go mod tidy -diff`,
+- [x] T018 Lab step `hardening` (`cmd/caravana/gate_hardening_test.go`, plan Testing) and its run; the steps that run helpers
+- [x] T019 `changelog.d/067-hardened-defaults.md` (Security, Upgrade)
+- [x] T020 Constitution VII sentence through `/speckit-constitution` (D9), its own commit
+- [x] T021 `specs/067-hardened-defaults/history.md` and the CLAUDE.md index line
+- [x] T022 CI checks: build, vet, staticcheck, gofmt, `go test -race ./...`, cross-compile, `go mod tidy -diff`,
   `tools/ui-css.sh check`, `tools/ui-vendor.sh check`
