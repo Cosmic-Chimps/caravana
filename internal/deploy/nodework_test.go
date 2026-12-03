@@ -47,12 +47,13 @@ func TestWaitCopyMoved(t *testing.T) {
 		nomad.SetCopies("whoami", movableCopy("keep", "n1", 1), movableCopy("c1", "n2", 2))
 		nomad.MoveCopiesTo("n3", "three")
 		nomad.SetStartDelay(30 * time.Millisecond)
+		// The delay starts counting inside MoveCopy, so start is taken before it.
+		start := time.Now()
 		if err := d.MoveCopy(ctx, "c1"); err != nil {
 			t.Fatal(err)
 		}
 		wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		start := time.Now()
 		id, err := d.WaitCopyMoved(wctx, "whoami", "web", "c1", "n2", false)
 		if err != nil {
 			t.Fatalf("WaitCopyMoved: %v", err)
@@ -88,13 +89,14 @@ func TestWaitCopyMoved(t *testing.T) {
 		}
 		repl := "c1-moved-1"
 		nomad.SetChecks(repl, api.AllocCheckStatuses{"x": {Status: "pending"}})
+		// The sleep starts counting in the goroutine, so start is taken before it.
+		start := time.Now()
 		go func() {
 			time.Sleep(40 * time.Millisecond)
 			nomad.SetChecks(repl, api.AllocCheckStatuses{"x": {Status: "success"}})
 		}()
 		wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		start := time.Now()
 		id, err := d.WaitCopyMoved(wctx, "whoami", "web", "c1", "n2", true)
 		if err != nil || id != repl {
 			t.Fatalf("WaitCopyMoved = %q, %v, want %q", id, err, repl)
