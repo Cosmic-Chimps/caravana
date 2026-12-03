@@ -233,8 +233,8 @@ template](guide/deploy/templates.md)).
 ## A single OpenSearch node of your own
 
 This definition is the one the project's own tests deploy through the API, without their sysctl, their secret file
-and a plain secret, with the default health timings, and with a larger heap than theirs (the tests squeeze the node into
-a 2 GB server that runs everything else too). It runs one node with the security plugin off,
+and a plain secret, with the default health timings, and with the JVM settings of a larger server than theirs (the tests
+squeeze the node into a 2 GB server that runs everything else too). It runs one node with the security plugin off,
 so keep it on a private network or behind Team only:
 
 ```json
