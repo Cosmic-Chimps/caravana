@@ -233,7 +233,8 @@ template](guide/deploy/templates.md)).
 ## A single OpenSearch node of your own
 
 This definition is the one the project's own tests deploy through the API, without their sysctl, their secret file
-and a plain secret, and with the default health timings. It runs one node with the security plugin off,
+and a plain secret, with the default health timings, and with the JVM settings of a larger server than theirs (the tests
+squeeze the node into a 2 GB server that runs everything else too). It runs one node with the security plugin off,
 so keep it on a private network or behind Team only:
 
 ```json
@@ -245,7 +246,8 @@ so keep it on a private network or behind Team only:
     "env": [
       { "name": "discovery.type", "value": "single-node" },
       { "name": "DISABLE_INSTALL_DEMO_CONFIG", "value": "true" },
-      { "name": "OPENSEARCH_JAVA_OPTS", "value": "-Xms512m -Xmx512m" }
+      { "name": "OPENSEARCH_JAVA_OPTS", "value": "-Xms512m -Xmx512m" },
+      { "name": "DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI", "value": "true" }
     ],
     "files": [{
       "path": "/usr/share/opensearch/config/opensearch.yml",
@@ -262,6 +264,10 @@ so keep it on a private network or behind Team only:
 
 The security plugin is turned off in the file, not with `DISABLE_SECURITY_PLUGIN`: the image appends that setting to
 `opensearch.yml` when the variable is set, and it can't append to a file that is mounted read-only.
+
+`DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI` keeps the image from starting its Performance Analyzer agent, a second Java
+process of about 85 MB beside the node. On a 2 GB server that memory decides whether the node starts in a minute or
+never turns healthy; leave the variable out when you use the agent and have the memory for it.
 
 ## See also
 

@@ -34,7 +34,12 @@ func openSearchService(host string) map[string]any {
 		"env": []map[string]string{
 			{"name": "discovery.type", "value": "single-node"},
 			{"name": "DISABLE_INSTALL_DEMO_CONFIG", "value": "true"},
-			{"name": "OPENSEARCH_JAVA_OPTS", "value": "-Xms512m -Xmx512m"},
+			// The lab VM has 2 GiB and no swap. A node with a 512 MB heap and the image's second JVM, the
+			// Performance Analyzer agent, uses about 900 MB; with the names sidecar and Nomad's loggers beside
+			// it, the VM thrashes until the deployment times out. A 384 MB heap, the fast JIT only (C1) and no
+			// agent bring the node to about 640 MB, and it turns healthy in under a minute.
+			{"name": "OPENSEARCH_JAVA_OPTS", "value": "-Xms384m -Xmx384m -XX:TieredStopAtLevel=1"},
+			{"name": "DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI", "value": "true"},
 		},
 		"secrets": []map[string]any{
 			{"name": "GATE_KEY", "value": "-----BEGIN KEY-----\n" + openSearchSentinel + "\n-----END KEY-----\n"},
