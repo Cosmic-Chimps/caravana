@@ -9848,15 +9848,17 @@ components:
             `no-new-privileges`; this turns it off for one service, and the deploy warns about it.
         pidsLimit:
           type: integer
-          minimum: 1
+          minimum: 0
           maximum: 65536
           description: |
-            The most processes the service may run. Absent means 4096 in a hardened app and no limit of
-            Caravana's in an app with hardening off. A limit above 4096 is a warning on a hardened app's
-            deploy; 0 or negative is `invalid_field` (leave it out for the default).
+            The most processes the service may run. 0 or absent means the default: 4096 in a hardened app
+            and no limit of Caravana's in an app with hardening off. A limit above 4096 is a warning on a
+            hardened app's deploy; a negative value or one above 65536 is `invalid_field`.
         readOnlyRoot:
           type: boolean
-          description: Mounts the container's root filesystem read-only. Volumes and the temporary folders stay writable.
+          description: |
+            Mounts the container's root filesystem read-only. Volumes and Nomad's task folders (`/alloc`,
+            `/local`, `/secrets`) stay writable; `/tmp` and everything else in the image is read-only.
 
     Placement:
       type: object

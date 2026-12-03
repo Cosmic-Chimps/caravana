@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -227,5 +228,42 @@ func TestScheduleRunHasTheSecurityOfTheLiveDeployment(t *testing.T) {
 	task := l.nomad.Job(job(r.ID)).TaskGroups[0].Tasks[0]
 	if got := task.Config["cap_drop"]; got == nil {
 		t.Errorf("a run of a hardened app has no cap_drop: %v", task.Config)
+	}
+}
+
+// A promotion carries a service's security like the rest of its definition, and lists it as a change.
+func TestPromotionCarriesSecurity(t *testing.T) {
+	source, target := staging(), production()
+	source.Services[0].Security = &app.Security{CapAdd: []string{"sys_chroot"}, PidsLimit: 200}
+	got, changes, _, err := promoted(target, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sec := got.Services[0].Security; sec == nil || !slices.Equal(sec.CapAdd, []string{"sys_chroot"}) || sec.PidsLimit != 200 {
+		t.Errorf("promoted security = %+v, want the source's", sec)
+	}
+	if !slices.Contains(changes[0].Changed, "security") {
+		t.Errorf("changed = %v, want security listed", changes[0].Changed)
+	}
+	// A copy, not the source's own list.
+	source.Services[0].Security.CapAdd[0] = "mknod"
+	if got.Services[0].Security.CapAdd[0] != "sys_chroot" {
+		t.Error("the promoted service shares the source's capability list")
+	}
+
+	// A source that asks for nothing takes the target's exceptions away.
+	got, changes, _, err = promoted(got, staging())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Services[0].Security != nil || !slices.Contains(changes[0].Changed, "security") {
+		t.Errorf("security = %+v, changed = %v; want none, and security listed", got.Services[0].Security, changes[0].Changed)
+	}
+
+	// The same security on both sides is no change; none and an empty one are the same.
+	target = production()
+	target.Services[0].Security = &app.Security{}
+	if _, changes, _, _ = promoted(target, staging()); slices.Contains(changes[0].Changed, "security") {
+		t.Errorf("changed = %v: none and an empty security are the same", changes[0].Changed)
 	}
 }

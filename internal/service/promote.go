@@ -376,6 +376,9 @@ func promoted(target, source app.App) (result app.App, changes []ServiceChange, 
 		if !samePlacement(t.Placement, s.Placement) {
 			change.Changed = append(change.Changed, "placement")
 		}
+		if !sameSecurity(t.Security, s.Security) {
+			change.Changed = append(change.Changed, "security")
+		}
 		if !sameDisconnect(t.Disconnect, s.Disconnect) {
 			change.Changed = append(change.Changed, "disconnect")
 		}
@@ -401,6 +404,7 @@ func promoted(target, source app.App) (result app.App, changes []ServiceChange, 
 		t.Ulimits, t.Sysctls = maps.Clone(s.Ulimits), maps.Clone(s.Sysctls)
 		t.Files = slices.Clone(s.Files)
 		t.Placement = clonePlacement(s.Placement)
+		t.Security = cloneSecurity(s.Security)
 		t.Disconnect = cloneDisconnect(s.Disconnect)
 		t.Build = cloneBuild(s.Build)
 		t.Site = promotedSite(t.Site, s.Site)
@@ -582,6 +586,29 @@ func samePlacement(a, b *app.Placement) bool {
 		y = *b
 	}
 	return maps.Equal(x.Require, y.Require) && slices.Equal(x.Prefer, y.Prefer) && slices.Equal(x.Avoid, y.Avoid)
+}
+
+// sameSecurity reports whether two services ask for the same security (feature 067); none and an empty one
+// both ask for nothing.
+func sameSecurity(a, b *app.Security) bool {
+	var x, y app.Security
+	if a != nil {
+		x = *a
+	}
+	if b != nil {
+		y = *b
+	}
+	return slices.Equal(x.CapAdd, y.CapAdd) && slices.Equal(x.CapDrop, y.CapDrop) && x.NewPrivileges == y.NewPrivileges &&
+		x.PidsLimit == y.PidsLimit && x.ReadOnlyRoot == y.ReadOnlyRoot
+}
+
+func cloneSecurity(s *app.Security) *app.Security {
+	if s == nil {
+		return nil
+	}
+	c := *s
+	c.CapAdd, c.CapDrop = slices.Clone(s.CapAdd), slices.Clone(s.CapDrop)
+	return &c
 }
 
 func clonePlacement(p *app.Placement) *app.Placement {

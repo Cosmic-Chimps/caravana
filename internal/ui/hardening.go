@@ -52,17 +52,19 @@ func hardeningOf(id string, on, canChange bool, saved string) hardeningView {
 		v.Ask = plainS("Services run with Docker's defaults again: " + fmt.Sprintf("%d capabilities, new privileges allowed and no process limit", len(app.DockerCapabilities)) +
 			". Nothing changes until the next deploy, which replaces every service.")
 	} else {
-		v.Words = plainS("Docker's defaults: this app was created before hardening.")
-		v.Note = plainS("Its services still run with Docker's " + fmt.Sprintf("%d", len(app.DockerCapabilities)) + " capabilities, new privileges allowed and no process limit.")
+		v.Words = plainS("Docker's defaults: hardening is off for this app.")
+		v.Note = plainS("A service that sets nothing runs with Docker's " + fmt.Sprintf("%d", len(app.DockerCapabilities)) + " capabilities, new privileges allowed and no process limit.")
 		v.Button, v.Want = "Turn on hardening", "on"
 		v.Ask = plainS("Services will run with " + minimum + ". Nothing changes until the next deploy, which replaces every service. A service that needs more asks for it in its definition.")
 	}
-	switch saved {
-	case "on":
+	// The query string says what was saved; a reloaded or bookmarked address may no longer match the state, and
+	// then says nothing.
+	switch {
+	case saved == "on" && on:
 		v.Saved = plainS("Hardening is on. The next deploy replaces every service.")
-	case "off":
+	case saved == "off" && !on:
 		v.Saved = plainS("Hardening is off. The next deploy replaces every service.")
-	case "same":
+	case saved == "same":
 		v.Saved = plainS("Nothing changed.")
 	}
 	return v
@@ -108,7 +110,14 @@ func capabilityWords(sec *app.Security, hardened bool) sentence {
 		// Docker's defaults already hold every capability a service may add.
 		return plainS(base)
 	}
-	return join(plainS(base+" + "), listOf(adds))
+	out := plainS(base + " + ")
+	for i, c := range adds {
+		if i > 0 {
+			out = append(out, plain(", "))
+		}
+		out = append(out, mono(c))
+	}
+	return out
 }
 
 // asksNothing says a service's security changes nothing: no field is set.

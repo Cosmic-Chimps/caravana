@@ -59,7 +59,7 @@ func TestConfigureShowsHardening(t *testing.T) {
 		words := text(page)
 		for _, want := range []string{
 			"Hardening is off. The next deploy replaces every service.",
-			"Docker's defaults: this app was created before hardening.",
+			"Docker's defaults: hardening is off for this app.",
 			"Turn on hardening",
 			"Services will run with 8 capabilities, no new privileges and a process limit of 4096.",
 		} {

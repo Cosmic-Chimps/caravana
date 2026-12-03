@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -63,6 +64,16 @@ func TestAppHardening(t *testing.T) {
 			if status != http.StatusBadRequest {
 				t.Errorf("%s: PUT = %d %s, want 400", name, status, raw)
 			}
+		}
+		// A body without the setting is refused, not read as false: it would turn hardening off.
+		for name, body := range map[string]string{"an empty object": `{}`, "null": `{"hardened": null}`} {
+			status, _, raw := call(t, http.MethodPut, url, "application/json", body)
+			if status != http.StatusBadRequest || !strings.Contains(string(raw), `"field":"hardened"`) {
+				t.Errorf("%s: PUT = %d %s, want 400 naming hardened", name, status, raw)
+			}
+		}
+		if _, _, raw := call(t, http.MethodGet, url, "", ""); !decodeAs[appHardeningJSON](t, raw).Hardened {
+			t.Errorf("a refused PUT changed the setting: %s", raw)
 		}
 		if status, _, raw := call(t, http.MethodPut, url, "text/plain", `{"hardened": true}`); status != http.StatusUnsupportedMediaType {
 			t.Errorf("PUT as text = %d %s, want 415", status, raw)

@@ -115,7 +115,7 @@ func validateSecurity(field string, s *Security) error {
 		}
 	}
 	if s.PidsLimit < 0 || s.PidsLimit > MaxPidsLimit {
-		return NewFieldError(field+".security.pidsLimit", "is %d; it must be 1 to %d (leave it out for the default)", s.PidsLimit, MaxPidsLimit)
+		return NewFieldError(field+".security.pidsLimit", "is %d; it must be 0 (the default) to %d", s.PidsLimit, MaxPidsLimit)
 	}
 	return nil
 }
