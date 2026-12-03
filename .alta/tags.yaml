@@ -11,3 +11,4 @@ tags:
   observe: "Logs, metrics and monitoring, in Caravana or sent to an outside system."
   docs: "Guides and wording: new guides, stale texts."
   upkeep: "Flaky tests, the project's own tooling, and the maintainer's own Caravana hosts."
+  agents: "AI agents and Caravana: agents that deploy and preview their work, and sandboxes that run code agents wrote."
