@@ -120,7 +120,7 @@ var consoleParity = map[string]parity{
 	// listBackupDestinations for where they go); Source, Services and Integrations read what their forms hold.
 	"GET /apps/{id}/configure":              {ops: []string{"getApp", "getWebhook", "getCompose", "listSchedules", "listRegistries", "getTemplate", "getGitAccess", "listBackups", "listBackupDestinations"}},
 	"GET /apps/{id}/configure/source":       {ops: []string{"getApp", "getWebhook", "getCompose", "listRegistries", "getTemplate", "getGitAccess"}},
-	"GET /apps/{id}/configure/services":     {ops: []string{"getApp", "getWebhook", "getCompose", "listRegistries", "getTemplate", "getGitAccess"}},
+	"GET /apps/{id}/configure/services":     {ops: []string{"getApp", "getWebhook", "getCompose", "listRegistries", "getTemplate", "getGitAccess", "getAppHardening"}},
 	"GET /apps/{id}/configure/integrations": {ops: []string{"getApp", "getWebhook", "getCompose", "listRegistries", "getTemplate", "getGitAccess"}},
 	// The Logs tab (feature 024) is the Logs page filtered to the app: listLogs with ?app= (and the lines around one,
 	// getLogsAround), the app's services for the rail (listApps), and the app for its header (getApp).
@@ -439,6 +439,8 @@ var consoleParity = map[string]parity{
 	"POST /apps/{id}/image-updates":          {ops: []string{"updateImages"}},
 	"POST /apps/{id}/image-updates/check":    {ops: []string{"checkAppImageUpdates"}},
 	"POST /apps/{id}/image-updates/settings": {ops: []string{"putImageUpdateSettings"}},
+	// Configure's hardening switch (feature 067) calls the service method putAppHardening does.
+	"POST /apps/{id}/hardening": {ops: []string{"putAppHardening"}},
 }
 
 // postsThatOnlyRead are operations that are POSTs because they take a body and

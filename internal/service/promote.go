@@ -727,6 +727,16 @@ func (s *Service) CopyApp(ctx context.Context, appID, to string) (store.AppRecor
 	if err != nil {
 		return store.AppRecord{}, nil, err
 	}
+	// A new app is hardened unless its source runs with Docker's defaults: the copy runs as the source does, and
+	// its owner turns hardening on when they choose (feature 067, plan D5). Promote never changes this: its target
+	// exists and keeps its own setting. If the write fails the copy stays hardened, the safe side.
+	if hardened, err := s.store.AppHardened(ctx, appID); err != nil {
+		s.log.Warn("copy: read the hardening of the source", "app", appID, "error", err)
+	} else if !hardened {
+		if _, err := s.store.SetAppHardened(ctx, a.ID, false); err != nil {
+			s.log.Warn("copy: keep Docker's defaults for the copy", "app", a.ID, "error", err)
+		}
+	}
 	s.appChanged(a.ID)
 	s.audit(ctx, audit.Entry{Action: audit.ActionCopied, Resource: appResource(a.ID),
 		Changes: []audit.Change{{Path: "copiedFrom", Op: audit.OpAdded, To: appID}}})

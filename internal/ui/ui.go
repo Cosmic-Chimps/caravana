@@ -280,6 +280,7 @@ func (s *server) routeTable() []route {
 		{"POST", "/apps/{id}/backups/restore-schedule", s.protected(s.requireSession(s.setRestoreSchedule))},
 		{"POST", "/apps/{id}/backups/places", s.protected(s.requireSession(s.setBackupPlaces))},
 		{"POST", "/apps/{id}/secrets/remove", s.protected(s.requireSession(s.removeSecret))},
+		{"POST", "/apps/{id}/hardening", s.protected(s.requireSession(s.saveHardening))},
 		{"POST", "/apps/{id}/services/{service}/placement", s.protected(s.requireSession(s.savePlacement))},
 		{"POST", "/apps/{id}/services/{service}/scale", s.protected(s.requireSession(s.saveScale))},
 		{"POST", "/apps/{id}/services/{service}/settings", s.protected(s.requireSession(s.saveKeptService))},

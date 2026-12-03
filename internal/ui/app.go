@@ -1451,6 +1451,15 @@ func (s *server) configurePage(w http.ResponseWriter, r *http.Request, status in
 	}
 	s.addPlacement(r, tab, sum, extra.Placement) // after the read-only panels exist
 	addScale(tab, sum, extra.Scale)
+	if section == sectionServices {
+		hardened, err := s.svc.Hardening(ctx, id)
+		if err != nil {
+			s.serverError(w, r, "read the hardening", err)
+			return
+		}
+		tab.Hardening = hardeningOf(id, hardened, tab.CanMaintain, r.URL.Query().Get("hardening"))
+		addSecurity(tab, sum, hardened)
+	}
 	if err := s.addBuild(r, tab, sum, extra.Build, extra.Git); err != nil {
 		s.serverError(w, r, "read the Git access", err)
 		return

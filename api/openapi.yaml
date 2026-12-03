@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.84.0
+  version: 0.85.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -5664,6 +5664,71 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
 
+  /v1/apps/{id}/hardening:
+    parameters:
+      - $ref: "#/components/parameters/AppID"
+    get:
+      operationId: getAppHardening
+      summary: Whether an app runs its services with the documented minimum.
+      description: |
+        `hardened` is true for every app made after feature 067, and for an app made before it once
+        its owner turned hardening on. An app that was already running keeps Docker's defaults (false)
+        until then, so an upgrade changes nothing by itself. 404 for an app that doesn't exist. Needs
+        view on the app.
+      tags: [apps]
+      responses:
+        "200":
+          description: The setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppHardening"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    put:
+      operationId: putAppHardening
+      summary: Turn hardening on or off for an app.
+      description: |
+        Replaces the setting; the answer is the setting as saved. It deploys nothing: the services keep
+        running as they are, and the app's next deploy replaces every one of them, because the setting
+        is part of the job each service's copies run from (so a service's `security` takes effect from
+        that deploy too). Setting what it already is changes nothing and is not noted in the audit log.
+        404 for an app that doesn't exist. Needs maintain on the app; a deploy token may not call it.
+      tags: [apps]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppHardening"
+      responses:
+        "200":
+          description: The setting as saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppHardening"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/BodyTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+
   /v1/apps/{id}/image-updates/check:
     parameters:
       - $ref: "#/components/parameters/AppID"
@@ -9456,6 +9521,8 @@ components:
           $ref: "#/components/schemas/Site"
         placement:
           $ref: "#/components/schemas/Placement"
+        security:
+          $ref: "#/components/schemas/ServiceSecurity"
         ports:
           type: array
           items:
@@ -9702,6 +9769,8 @@ components:
             $ref: "#/components/schemas/Identity"
         placement:
           $ref: "#/components/schemas/Placement"
+        security:
+          $ref: "#/components/schemas/ServiceSecurity"
         scale:
           $ref: "#/components/schemas/ServiceScale"
         disconnect:
@@ -9738,6 +9807,56 @@ components:
                 minimum: 1
                 maximum: 65535
                 description: "The host port. Absent means the same number as `port`."
+
+    ServiceSecurity:
+      type: object
+      additionalProperties: false
+      description: |
+        What a service asks for beyond or below the default its app runs with (feature 067). Leave
+        `security` out to run with the default: an app with hardening on (`getAppHardening`) runs every
+        service with the capabilities `chown`, `dac_override`, `fowner`, `fsetid`, `kill`,
+        `net_bind_service`, `setgid` and `setuid`, with no new privileges (setuid binaries gain nothing)
+        and at most 4096 processes; an app with hardening off runs with Docker's default capabilities
+        and asks for nothing else. An empty object asks for nothing. A capability is written in lower
+        case without `CAP_`; `SYS_CHROOT` is `invalid_field` saying to write `sys_chroot`. A deploy of
+        a hardened app whose service asks for more than the default says so in the deployment's
+        `warnings`, one per service; Compose's `cap_add`, `cap_drop`, `read_only`, `security_opt` and
+        `pids_limit` set these, and a promotion takes the source's. The same settings apply to the
+        service's scheduled runs.
+      properties:
+        capAdd:
+          type: array
+          description: |
+            Capabilities to add to the default set. Only these are allowed, because they are all the
+            servers' Docker driver accepts: `audit_write`, `chown`, `dac_override`, `fowner`, `fsetid`,
+            `kill`, `mknod`, `net_bind_service`, `setfcap`, `setpcap`, `setgid`, `setuid` and
+            `sys_chroot`. Anything else, and `all`, is `invalid_field` on `services[i].security.capAdd[j]`.
+            A name may not also be in `capDrop`, and none is listed twice.
+          items:
+            type: string
+        capDrop:
+          type: array
+          description: |
+            Capabilities to remove from the default set: any of the names above, or exactly `["all"]`
+            to run with none.
+          items:
+            type: string
+        newPrivileges:
+          type: boolean
+          description: |
+            Lets a setuid binary in the container gain privileges. A hardened app runs every service with
+            `no-new-privileges`; this turns it off for one service, and the deploy warns about it.
+        pidsLimit:
+          type: integer
+          minimum: 1
+          maximum: 65536
+          description: |
+            The most processes the service may run. Absent means 4096 in a hardened app and no limit of
+            Caravana's in an app with hardening off. A limit above 4096 is a warning on a hardened app's
+            deploy; 0 or negative is `invalid_field` (leave it out for the default).
+        readOnlyRoot:
+          type: boolean
+          description: Mounts the container's root filesystem read-only. Volumes and the temporary folders stay writable.
 
     Placement:
       type: object
@@ -12353,6 +12472,19 @@ components:
           additionalProperties:
             type: string
             enum: [patch, minor]
+
+    AppHardening:
+      type: object
+      additionalProperties: false
+      required: [hardened]
+      description: Whether an app runs its services with the documented minimum (feature 067).
+      properties:
+        hardened:
+          type: boolean
+          description: |
+            True when every service runs with the default capabilities, no new privileges and a process
+            limit (see `ServiceSecurity`). False for an app made before hardening whose owner hasn't turned
+            it on: it runs with Docker's defaults, as it always did. A new app is hardened.
 
     ImageUpdateCounts:
       type: object
@@ -16819,6 +16951,12 @@ components:
             otherwise, and absent on a promotion (see `promotedFrom`).
         promotedFrom:
           $ref: "#/components/schemas/PromotedFrom"
+        hardened:
+          type: boolean
+          description: |
+            The deployment ran the app's services with the documented minimum (feature 067). Absent
+            (false) for an app with hardening off and for every deployment from before 0.85.0, which
+            ran with Docker's defaults.
         definitionRecorded:
           type: boolean
           description: |

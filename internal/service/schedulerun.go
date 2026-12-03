@@ -146,8 +146,9 @@ func (s *Service) startRun(ctx context.Context, sched store.ScheduleRecord, trig
 	if err != nil {
 		return s.couldNotStart(ctx, run, "Caravana couldn't read its registries", err)
 	}
-	// TODO(067 T012): pass the app's hardening setting.
-	job := s.deployer.ScheduleRunJob(def, sched.ID, id, svc, image, sched.Command, sched.MemoryMB, private, false)
+	// A run has the security its service's copies have (feature 067): the live deployment's, which is the app's
+	// setting at that deploy. Turning hardening on or off changes nothing until the next deploy, runs included.
+	job := s.deployer.ScheduleRunJob(def, sched.ID, id, svc, image, sched.Command, sched.MemoryMB, private, dep.Deployment.Hardened)
 	if err := s.deployer.StartScheduleRun(ctx, job, sets[svc.Name]); err != nil {
 		var refused *deploy.RunStartError
 		if errors.As(err, &refused) {

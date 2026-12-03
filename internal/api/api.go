@@ -227,6 +227,8 @@ func (s *server) routes() []route {
 		{http.MethodGet, "/v1/builds/settings", s.getBuildSettings, false, false},
 		{http.MethodPut, "/v1/builds/settings", s.putBuildSettings, false, false},
 		{http.MethodGet, "/v1/apps/{id}/scan", s.getAppScan, false, false},
+		{http.MethodGet, "/v1/apps/{id}/hardening", s.getAppHardening, false, false},
+		{http.MethodPut, "/v1/apps/{id}/hardening", s.putAppHardening, false, false},
 		{http.MethodGet, "/v1/apps/{id}/image-updates", s.getImageUpdates, false, false},
 		{http.MethodPost, "/v1/apps/{id}/image-updates", s.updateImages, false, false},
 		{http.MethodPut, "/v1/apps/{id}/image-updates/settings", s.putImageUpdateSettings, false, false},

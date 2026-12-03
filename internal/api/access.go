@@ -300,6 +300,7 @@ var accessRules = map[string]accessRule{
 	"GET /v1/apps/{id}/jobspec":                            appAt(service.LevelView),
 	"GET /v1/apps/{id}/scan":                               appAt(service.LevelView),
 	"GET /v1/apps/{id}/image-updates":                      appAt(service.LevelView),
+	"GET /v1/apps/{id}/hardening":                          appAt(service.LevelView),
 	"GET /v1/apps/{id}/backups":                            appAt(service.LevelView),
 	"GET /v1/apps/{id}/webhook":                            appAt(service.LevelView),
 	"GET /v1/apps/{id}/services/{service}/git-access":      appAt(service.LevelView),
@@ -315,6 +316,7 @@ var accessRules = map[string]accessRule{
 	"POST /v1/apps/{id}/image-updates":                       appAt(service.LevelDeploy),
 	"POST /v1/apps/{id}/image-updates/check":                 appAt(service.LevelDeploy),
 	"PUT /v1/apps/{id}/image-updates/settings":               appAt(service.LevelMaintain),
+	"PUT /v1/apps/{id}/hardening":                            appAt(service.LevelMaintain),
 	"POST /v1/apps/{id}/backups":                             appAt(service.LevelDeploy), // Back up now
 	"POST /v1/apps/{id}/promote":                             intoEnvironment(service.LevelDeploy),
 

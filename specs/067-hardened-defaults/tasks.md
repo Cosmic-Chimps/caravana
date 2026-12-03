@@ -22,21 +22,21 @@ Plan: [plan.md](plan.md). Decisions are referred to as D1–D9.
 
 ## Phase C: rollout, service, API (US2, US3)
 
-- [ ] T009 Migration `0056_app_hardening.sql` (D5) and store `AppHardened` / `SetAppHardened`; migration test (existing apps
+- [x] T009 Migration `0056_app_hardening.sql` (D5) and store `AppHardened` / `SetAppHardened`; migration test (existing apps
   listed, new apps hardened, cascade)
-- [ ] T010 `service/deploy.go`: `dep.Hardened` from the store; the per-service exceptions warning (D7)
-- [ ] T011 Copy, promotion and previews to a new target carry the source's setting (D5)
-- [ ] T012 Schedule runs pass the app's setting (T006)
-- [ ] T013 `Service.Hardening` / `SetHardening` (LevelMaintain, audit `app.hardening`, no-change, never deploys)
-- [ ] T014 API: `GET`/`PUT /v1/apps/{id}/hardening`, `ServiceSecurity` and `Deployment.hardened` in `api/openapi.yaml` 0.85.0,
+- [x] T010 `service/deploy.go`: `dep.Hardened` from the store; the per-service exceptions warning (D7)
+- [x] T011 Copy, promotion and previews to a new target carry the source's setting (D5)
+- [x] T012 Schedule runs pass the app's setting (T006)
+- [x] T013 `Service.Hardening` / `SetHardening` (LevelMaintain, audit `app.hardening`, no-change, never deploys)
+- [x] T014 API: `GET`/`PUT /v1/apps/{id}/hardening`, `ServiceSecurity` and `Deployment.hardened` in `api/openapi.yaml` 0.85.0,
   `accessRules`, no `scopeRules` entry; handler tests; audit walk
 
 ## Phase D: console (US2, US3)
 
-- [ ] T015 Configure: the app's hardening state with the turn on/off form (POST `/apps/{id}/hardening`, `consoleAccess`,
+- [x] T015 Configure: the app's hardening state with the turn on/off form (POST `/apps/{id}/hardening`, `consoleAccess`,
   parity with the PUT) and each service's security rows (D7); `tools/ui-css.sh build` if styles change
-- [ ] T016 The Compose form keeps an overlay's security on save (D4)
-- [ ] T017 UI tests: both states, a service with exceptions, the role walk
+- [x] T016 The Compose form keeps an overlay's security on save (D4)
+- [x] T017 UI tests: both states, a service with exceptions, the role walk
 
 ## Phase E: lab, docs, constitution
 

@@ -65,6 +65,12 @@ type composeDraft struct {
 	// these. Nil for a new app, which has none.
 	keptPlacement map[string]*app.Placement
 
+	// keptSecurity is, for an app that exists, each service's security settings
+	// as the app has them (feature 067). The form has no input for them (they are
+	// set in the file's own keys, the file's overlay or through the API), so
+	// request sends the overlay's. Nil for a new app, which has none.
+	keptSecurity map[string]*app.Security
+
 	// keptScale is, for an app that exists, each scaled service's scaling rule
 	// (feature 043). The form has no input for it (it is edited on Configure,
 	// or in the file's overlay), so request sends these. Nil for a new app.
@@ -470,6 +476,9 @@ func (d composeDraft) request() compose.Request {
 		if d.keptPlacement != nil {
 			ov.Placement = d.keptPlacement[s.Name]
 		}
+		if d.keptSecurity != nil {
+			ov.Security = d.keptSecurity[s.Name]
+		}
 		if d.keptScale != nil {
 			ov.Scale = d.keptScale[s.Name]
 		}
@@ -669,6 +678,29 @@ func (d *composeDraft) keepPlacement(rec store.AppRecord) {
 	d.sortServices()
 }
 
+// keepSecurity makes the draft carry the security settings the stored app has
+// (feature 067), as keepPlacement does for placement: an app that keeps its file
+// has them in the file's overlay, exactly as written (the ones the file's own
+// keys make are the file's, and stay in it); any other app has them on its
+// services. A deploy from the form must not drop a setting (constitution IV).
+func (d *composeDraft) keepSecurity(rec store.AppRecord) {
+	d.keptSecurity = map[string]*app.Security{}
+	for _, svc := range rec.App.Services {
+		sec := svc.Security
+		if rec.Compose != nil {
+			sec = rec.Compose.Services[svc.Name].Security
+		}
+		if sec == nil {
+			continue
+		}
+		d.keptSecurity[svc.Name] = cloneSecurity(sec)
+		if _, ok := d.service(svc.Name); !ok {
+			d.Services = append(d.Services, newDraftService(svc.Name))
+		}
+	}
+	d.sortServices()
+}
+
 // keepScale makes the draft carry the scaling rules the stored app has (feature
 // 043), as keepPlacement does for placement: an app that keeps its file has them
 // in the file's overlay, exactly as written; any other app has them on its
@@ -789,7 +821,7 @@ func cloneBackup(b *app.Backup) *app.Backup {
 
 // keepAll makes the draft the form of an app that exists: its services are the
 // stored app's, and everything the form has no input for (secrets by name,
-// domains, identities, files, published ports, placement, scaling, disconnect, health
+// domains, identities, files, published ports, placement, security, scaling, disconnect, health
 // and backup) comes from the stored record. Anything the post carried for the
 // services is dropped first, so a form drawn before feature 059 can't change
 // what this form no longer shows.
@@ -802,6 +834,7 @@ func (d *composeDraft) keepAll(rec store.AppRecord) {
 	d.keepFiles(rec)
 	d.keepPublish(rec)
 	d.keepPlacement(rec)
+	d.keepSecurity(rec)
 	d.keepScale(rec)
 	d.keepDisconnect(rec)
 	d.keepHealth(rec)
@@ -814,4 +847,14 @@ func clonePlacement(p *app.Placement) *app.Placement {
 		return nil
 	}
 	return &app.Placement{Require: maps.Clone(p.Require), Prefer: slices.Clone(p.Prefer), Avoid: slices.Clone(p.Avoid)}
+}
+
+// cloneSecurity is a copy of s that shares no slice with it.
+func cloneSecurity(s *app.Security) *app.Security {
+	if s == nil {
+		return nil
+	}
+	c := *s
+	c.CapAdd, c.CapDrop = slices.Clone(s.CapAdd), slices.Clone(s.CapDrop)
+	return &c
 }
