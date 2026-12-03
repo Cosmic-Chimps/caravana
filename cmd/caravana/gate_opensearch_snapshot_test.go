@@ -32,7 +32,9 @@ func openSearchSnapshotService() map[string]any {
 		"env": []map[string]string{
 			{"name": "discovery.type", "value": "single-node"},
 			{"name": "path.repo", "value": openSearchSnapshotRepo},
-			{"name": "OPENSEARCH_JAVA_OPTS", "value": "-Xms384m -Xmx384m"},
+			// As small as the lab VM needs (see openSearchService).
+			{"name": "OPENSEARCH_JAVA_OPTS", "value": "-Xms384m -Xmx384m -XX:TieredStopAtLevel=1"},
+			{"name": "DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI", "value": "true"},
 		},
 		"secrets": []map[string]any{{"name": "OPENSEARCH_INITIAL_ADMIN_PASSWORD", "value": openSearchAdminSentinel}},
 		"ulimits": map[string]any{

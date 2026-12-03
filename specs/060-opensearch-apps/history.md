@@ -39,3 +39,9 @@ API 0.66.0, no migration, no new module, no policy change, constitution unchange
   values and the secret not in env, the export with no diff, `kernel.shmmax` refused at its field, the sentinel nowhere
   else) passed on 2026-11-26 (31 s, `-run 'TestLab/^(api-needs-token|opensearch)$'`). The image appends to `opensearch.yml`
   when `DISABLE_SECURITY_PLUGIN` is set, which a read-only file refuses, so that setting goes in the file.
+- Lab memory (task tg9w, 2026-12-03): from 2xg2 on, every service has a `names` sidecar, and with it the node's first minute
+  left the 2 GiB, swapless lab VM thrashing, so `opensearch` and `opensearch-snapshot` timed out. Measured by hand, with the
+  Performance Analyzer agent (a second JVM the image starts unless `DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI=true`) off: a
+  512 MB heap holds about 820 MB, 384 MB about 680 MB, 384 MB with `-XX:TieredStopAtLevel=1` about 640 MB. Both steps now use
+  the last, without the agent: `opensearch` passed alone in 55 s, `opensearch-snapshot` in 408 s, still near the VM's limit
+  during its backup and restore.
