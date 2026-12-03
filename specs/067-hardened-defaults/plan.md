@@ -91,9 +91,10 @@ Where `hardened` comes from: a new field of `app.Deployment`:
 Hardened bool `json:"hardened,omitempty"`
 ```
 
-Translate reads `d.Hardened`, so it stays pure and its signature doesn't change; the export of a deployment (011) writes what
-that deployment ran; old records read false, which is what they ran. `ScheduleRunJob` takes a `hardened bool` parameter
-(the service reads the app's setting). `internal/templates/check.go` translates with `Hardened: true` (a template makes a new
+Translate reads `d.Hardened`, so it stays pure and its signature doesn't change. The deployment record keeps it (migration
+0056 adds `deployments.hardened`, default 0), so the export of a deployment (011) writes what that deployment ran; old records
+read false, which is what they ran. `ScheduleRunJob` takes a `hardened bool` parameter: a run takes the live deployment's, so it
+has the security its service's copies have, and turning the setting on or off changes runs only from the next deploy. `internal/templates/check.go` translates with `Hardened: true` (a template makes a new
 app). The spec hash covers the task config, so turning hardening on or off rolls every service at the next deploy (spec
 edge case).
 
@@ -132,11 +133,12 @@ id) (bool, error)`, `SetAppHardened(ctx, id, on bool) (changed bool, err error)`
 the table comes along.
 
 - Deploy (`service/deploy.go`, where `app.Deployment` is made): `dep.Hardened` from the store.
-- Copy and promotion to a **new** target app (`CopyApp`, `Promote`, previews 049): the target takes the source's setting; an
-  existing target keeps its own.
-- Schedule runs: the app's setting.
-- `Service.SetHardening(ctx, appID, on)`: LevelMaintain (as image-update settings); one audit entry `app.hardening`
-  ("turned hardening on/off") when it changes, `s.noChange` otherwise; it never deploys.
+- A copy to a new app (`CopyApp`) takes the source's setting. A promotion's target already exists and keeps its own; a preview
+  (049) is created from CI's definition with no source app on the server, so it is hardened, which shows early what a
+  hardened production would do.
+- Schedule runs: the live deployment's (D3).
+- `Service.SetHardening(ctx, appID, on)`: LevelMaintain (as image-update settings); one audit entry (the log's
+  closed action list has no new action: `updated`, path `hardening`, from "Docker's defaults" to "hardened" or back) when it changes, `s.noChange` otherwise; it never deploys.
 
 Why not the alternatives: a field in the app's document fights the declarative API (a client that doesn't know the field, like
 `PublishToCaravana`, would turn it off at each deploy, or the server would have to merge); an installation-wide switch hardens
@@ -166,13 +168,14 @@ services that have a helper (most have the names sidecar), even with hardening o
 - **Deploy result**: one warning per service with exceptions (hardened apps only): `service "api" asks for more than the
   default: adds sys_chroot, allows new privileges`. It reaches the API answer, the console's deploy result and CI's output like
   every warning.
-- **Configure** (`internal/ui/configure.go`): a "Security" section (or row group, whatever the page's pattern is for app-level
-  settings such as image updates): "Hardened: services run with the documented minimum" or "Docker's defaults: this app was
-  created before hardening; turn it on and deploy" with a button (POST `/apps/{id}/hardening`, LevelMaintain; a confirm that
-  says the next deploy replaces every service). Per service, read-only rows like Placement's: "Capabilities: the default + sys_chroot",
-  "New privileges: allowed", "Process limit: 8192", "Root filesystem: read-only", "Set through: the Compose file, the overlay or
-  the API". A service with nothing asked shows "Security: the default". The words for the exceptions come from
-  `Security.Exceptions`, so the deploy warning and the page say the same.
+- **Configure › Services** (`internal/ui/configure.go`, `hardening.go`): a "Container security" panel: "Hardened: services run
+  with the documented minimum (8 capabilities, no new privileges, a process limit)" with Turn off hardening, or "Docker's
+  defaults: this app was created before hardening" with Turn on hardening (POST `/apps/{id}/hardening`, LevelMaintain; the
+  confirm says nothing changes until the next deploy, which replaces every service). Per service, a "Security" group of
+  read-only rows like Placement's: Capabilities ("the default + sys_chroot", or the list when it drops some), New privileges,
+  Process limit, Root filesystem, the exceptions line in `Security.Exceptions`' words (so the deploy warning and the page say
+  the same) and "Set through the Compose file, the overlay or the API". A service that asks nothing shows one line: the
+  default, or Docker's defaults.
 - **Export** (HCL and JSON): the job's config holds `cap_drop`, `cap_add`, `security_opt`, `pids_limit`, `readonly_rootfs`
   (hcl.go writes config keys generically; check lists and ints render).
 
