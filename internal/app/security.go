@@ -155,5 +155,5 @@ func CheckCapability(name string) error {
 	if slices.Contains(DockerCapabilities, name) {
 		return nil
 	}
-	return fmt.Errorf("%q isn't allowed on Caravana's servers; a service may add audit_write, mknod, setfcap, setpcap or sys_chroot", name)
+	return fmt.Errorf("%q isn't allowed on Caravana's servers; a service may add audit_write, mknod, setfcap, setpcap or sys_chroot, and drop any of %s", name, strings.Join(DefaultCapabilities, ", "))
 }
