@@ -10,6 +10,45 @@ released sections only. `tools/release.sh unreleased` shows what the next releas
 Each section has the changes that matter to a user, in this order and only as needed: Added,
 Changed, Fixed, Security, then **Upgrade** when an upgrade needs more than rerunning the installer.
 
+## 0.26.0 - 2026-12-03
+
+### Added
+- **Updates only by hand** (GitHub issue #50). Install with `--manual-updates` and Caravana is only ever
+  updated by running the installer on the server: the Updates page shows that command instead of the
+  **Update** button, the API refuses an update with `update_unavailable`, the automatic patch updates
+  don't run, and the server's updater refuses every request. `--console-updates` turns it off.
+- **A newer version of a pinned image is told, even with version checks off.** When a service runs a
+  version tag such as `2.5.12` and its newer versions are off, the daily image check (and Check now)
+  still looks at the registry and the Security tab says when a newer patch (`2.5.13`) or a newer minor
+  (`2.6.1`) is out, with a link to turn newer versions on for that service. It is only a hint: that
+  version is not scanned, not offered as an update and not listed under Needs you. The API shows it as
+  `newerVersion` on the app's scan and on its image updates.
+
+### Fixed
+- The Security tab labels the list of findings with the right word for one finding: "1 finding", not
+  "All 1 findings".
+- **Every app shows how many critical findings its images have again, and how many an update fixes.**
+  Since image updates, an app's tag under its status counted only the findings an update fixes or that
+  are known exploited, so an app with many critical findings and no update showed nothing. The tag now
+  counts every package with a fixable critical finding (else the high ones), whatever the notify level, adds
+  "update fixes 120" when a scanned update exists, and is marked only when there is something to act on at the
+  notify level: an update, or a known exploited finding. Without either it is a plain count with no mark. The
+  needs-you list still raises only what can be acted on.
+- **A narrow screen no longer scrolls sideways because of an app's tabs.** The words a screen reader hears for a
+  tab's mark could reach past the tab row and widen the page on a phone.
+
+### Security
+- **Signed releases.** Every release's `SHA256SUMS` is signed with Caravana's release key
+  (`SHA256SUMS.sig`), and every file has a GitHub build provenance attestation. The installer and the
+  updater install nothing whose checksums the key didn't sign. The install guide shows how to check a
+  release by hand.
+
+### Upgrade
+- The updater of an earlier version doesn't check signatures itself; the installer it runs for this
+  release fetches the signature and checks it, and the updater this release installs checks every later
+  one. A server installed from a build of your own (not a published release) trusts only that build's
+  key: run the release's installer on it once.
+
 ## 0.25.2 - 2026-12-02
 
 ### Added
