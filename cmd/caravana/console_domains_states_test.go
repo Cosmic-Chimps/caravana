@@ -540,7 +540,7 @@ func (c *console) domainsStates(t *testing.T) {
 	c.g.waitDomainStatus(t, http.StatusOK, time.Minute, www, http.MethodGet, "/api/x", "", "")
 	c.g.waitDomainStatus(t, http.StatusNotFound, 30*time.Second, www, http.MethodGet, "/other", "", "")
 	page = domainsPage("?app=" + id)
-	if row = domainRow(page, www); !strings.Contains(row, `<span class="cv-dmpath">/api</span>`) || !strings.Contains(row, `aria-label="Open https://`+www+`/api"`) {
+	if row = domainRow(page, www); !strings.Contains(row, `<span class="cv-dmpath">/api</span>`) || !strings.Contains(row, `aria-label="Open https://`+www+`/api (opens in a new tab)"`) {
 		t.Errorf("the row of %s after saving the path = %s, want /api beside the host and in its link", www, text(row))
 	}
 	if r := rowsOf()[www]; r.Path != "/api" || !strings.HasPrefix(r.Router, "cd023-cd023-") {
