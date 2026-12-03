@@ -22,7 +22,7 @@ job "blog" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "d1"
-      "caravana.spec" = "fcb3e9f93ec0d3ff"
+      "caravana.spec" = "008855748553c988"
     }
     update {
       canary = 1
@@ -80,8 +80,11 @@ job "blog" {
       }
       config {
         args = ["-c", "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names > /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 & wait $!; done\n"]
+        cap_drop = ["all"]
         command = "/bin/sh"
         image = "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
+        pids_limit = 1024
+        security_opt = ["no-new-privileges"]
       }
       resources {
         cpu = 20
@@ -105,7 +108,7 @@ job "blog" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "d1"
-      "caravana.spec" = "037ee44ef6bb30a7"
+      "caravana.spec" = "dc2679be8b6b8a3d"
     }
     update {
       canary = 1
@@ -157,8 +160,11 @@ job "blog" {
       }
       config {
         args = ["-c", "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names > /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 & wait $!; done\n"]
+        cap_drop = ["all"]
         command = "/bin/sh"
         image = "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
+        pids_limit = 1024
+        security_opt = ["no-new-privileges"]
       }
       resources {
         cpu = 20

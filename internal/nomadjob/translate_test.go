@@ -89,6 +89,7 @@ func goldenCases() []goldenCase {
 	cases = append(cases, publishedCases()...)
 	cases = append(cases, domainCases()...)
 	cases = append(cases, siteCases()...)
+	cases = append(cases, securityCases()...)
 	return append(cases, privateRegistryCases()...)
 }
 
@@ -290,6 +291,37 @@ func limitsCases() []goldenCase {
 		"plain":   "ghcr.io/acme/plain@sha256:" + strings.Repeat("f", 64),
 	}}
 	return []goldenCase{{name: "ulimits", app: shop, deployment: dep, settings: labSettings()}}
+}
+
+// securityCases are an app with the documented default security (feature 067: Deployment.Hardened), the same
+// app with a service that asks for more and one that asks for less, and the app with hardening off that sets
+// security anyway. A service with no security beside them shows what the default alone does.
+func securityCases() []goldenCase {
+	shop := func(web app.Security) app.App {
+		return app.App{
+			ID:     "shop",
+			Source: app.Source{Kind: app.SourceImage},
+			Services: []app.Service{
+				{Name: "web", Image: "ghcr.io/acme/web:main", Security: &web},
+				{Name: "plain", Image: "ghcr.io/acme/plain:main"},
+			},
+		}
+	}
+	dep := func(hardened bool) app.Deployment {
+		return app.Deployment{ID: "d1", Trigger: app.TriggerManual, Hardened: hardened, Digests: map[string]string{
+			"web":   "ghcr.io/acme/web@sha256:" + strings.Repeat("a", 64),
+			"plain": "ghcr.io/acme/plain@sha256:" + strings.Repeat("f", 64),
+		}}
+	}
+	exceptions := app.Security{CapAdd: []string{"sys_chroot", "mknod"}, NewPrivileges: true, PidsLimit: 8192}
+	off := app.Security{CapDrop: []string{"setpcap", "setfcap"}, NewPrivileges: true, PidsLimit: 8192, ReadOnlyRoot: true}
+	lowered := app.Security{CapDrop: []string{"all"}, CapAdd: []string{"net_bind_service"}, ReadOnlyRoot: true, PidsLimit: 100}
+	return []goldenCase{
+		{name: "hardened", app: shop(app.Security{}), deployment: dep(true), settings: labSettings()},
+		{name: "hardened-exceptions", app: shop(exceptions), deployment: dep(true), settings: labSettings()},
+		{name: "hardened-lowered", app: shop(lowered), deployment: dep(true), settings: labSettings()},
+		{name: "hardening-off-security", app: shop(off), deployment: dep(false), settings: labSettings()},
+	}
 }
 
 // filesCases is a service with every kind of file: content with the characters that mean something to

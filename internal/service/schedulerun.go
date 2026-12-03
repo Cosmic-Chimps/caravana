@@ -146,7 +146,8 @@ func (s *Service) startRun(ctx context.Context, sched store.ScheduleRecord, trig
 	if err != nil {
 		return s.couldNotStart(ctx, run, "Caravana couldn't read its registries", err)
 	}
-	job := s.deployer.ScheduleRunJob(def, sched.ID, id, svc, image, sched.Command, sched.MemoryMB, private)
+	// TODO(067 T012): pass the app's hardening setting.
+	job := s.deployer.ScheduleRunJob(def, sched.ID, id, svc, image, sched.Command, sched.MemoryMB, private, false)
 	if err := s.deployer.StartScheduleRun(ctx, job, sets[svc.Name]); err != nil {
 		var refused *deploy.RunStartError
 		if errors.As(err, &refused) {

@@ -105,8 +105,15 @@
                 "-c",
                 "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names \u003e /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 \u0026 wait $!; done\n"
               ],
+              "cap_drop": [
+                "all"
+              ],
               "command": "/bin/sh",
-              "image": "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
+              "image": "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e",
+              "pids_limit": 1024,
+              "security_opt": [
+                "no-new-privileges"
+              ]
             },
             "Constraints": null,
             "Affinities": null,
@@ -222,7 +229,7 @@
         ],
         "Meta": {
           "caravana.deployment": "d1",
-          "caravana.spec": "5a63d64557315ffa"
+          "caravana.spec": "9c8b0bc1792fec12"
         },
         "Services": [
           {
@@ -418,8 +425,15 @@
                 "-c",
                 "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names \u003e /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 \u0026 wait $!; done\n"
               ],
+              "cap_drop": [
+                "all"
+              ],
               "command": "/bin/sh",
-              "image": "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
+              "image": "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e",
+              "pids_limit": 1024,
+              "security_opt": [
+                "no-new-privileges"
+              ]
             },
             "Constraints": null,
             "Affinities": null,
@@ -535,7 +549,7 @@
         ],
         "Meta": {
           "caravana.deployment": "d1",
-          "caravana.spec": "cf7a1b962a76b559"
+          "caravana.spec": "24496e5502283a40"
         },
         "Services": [
           {
@@ -692,8 +706,15 @@
                 "-c",
                 "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names \u003e /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 \u0026 wait $!; done\n"
               ],
+              "cap_drop": [
+                "all"
+              ],
               "command": "/bin/sh",
-              "image": "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
+              "image": "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e",
+              "pids_limit": 1024,
+              "security_opt": [
+                "no-new-privileges"
+              ]
             },
             "Constraints": null,
             "Affinities": null,
@@ -809,7 +830,7 @@
         ],
         "Meta": {
           "caravana.deployment": "d1",
-          "caravana.spec": "398571cb1b89a45c"
+          "caravana.spec": "37ffb113fef08136"
         },
         "Services": [
           {

@@ -180,11 +180,11 @@ func namesTask(a app.App, service string, s Settings, own ownNames) *api.Task {
 		Name:      namesTaskFor(service),
 		Driver:    "docker",
 		Lifecycle: &api.TaskLifecycle{Hook: "prestart", Sidecar: true},
-		Config: map[string]any{
+		Config: helperSecurity(map[string]any{
 			"image":   s.namesImage(),
 			"command": "/bin/sh",
 			"args":    []string{"-c", namesScript},
-		},
+		}),
 		Resources: &api.Resources{
 			CPU:      new(namesCPUMHz),
 			MemoryMB: new(namesMemoryMB),

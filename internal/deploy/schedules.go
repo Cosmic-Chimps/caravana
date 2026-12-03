@@ -54,9 +54,10 @@ func ScheduleRunJobID(appID, runID string) string { return nomadjob.ScheduleRunJ
 // service doesn't hold), with the schedule's ID in its meta. a is the app as
 // its live version was deployed, svc the schedule's service in it, image that
 // version's pinned digest of the service, private the registry hosts with
-// credentials. It is pure.
-func (d *Deployer) ScheduleRunJob(a app.App, scheduleID, runID string, svc app.Service, image string, command []string, memoryMB int, private map[string]bool) *api.Job {
-	job := nomadjob.ScheduleRunJob(a, runID, svc, image, command, memoryMB, d.settings, private)
+// credentials, hardened whether the app runs with the documented default
+// security (feature 067). It is pure.
+func (d *Deployer) ScheduleRunJob(a app.App, scheduleID, runID string, svc app.Service, image string, command []string, memoryMB int, private map[string]bool, hardened bool) *api.Job {
+	job := nomadjob.ScheduleRunJob(a, runID, svc, image, command, memoryMB, d.settings, private, hardened)
 	job.Meta["caravana.schedule"] = scheduleID
 	return job
 }

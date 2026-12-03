@@ -47,6 +47,8 @@ const (
 //     checks it.
 //   - In an app whose services reach each other by name, the run gets the same
 //     names sidecar as the app's own copies.
+//   - hardened says the app runs with the documented default (feature 067): the task has the security its
+//     service's copies have.
 //   - The job keeps the run's output small (two 1 MB files) and gives the
 //     task 10 s to stop.
 //
@@ -54,7 +56,7 @@ const (
 // nothing else removes, and its variable holds the secrets. Meta carries
 // caravana.app, caravana.service and caravana.run; the caller adds the
 // schedule's ID if it wants it there.
-func ScheduleRunJob(a app.App, runID string, svc app.Service, image string, command []string, memoryMB int, s Settings, private map[string]bool) *api.Job {
+func ScheduleRunJob(a app.App, runID string, svc app.Service, image string, command []string, memoryMB int, s Settings, private map[string]bool, hardened bool) *api.Job {
 	id := ScheduleRunJobID(a.ID, runID)
 
 	j := batchJob(id, a.ID, svc.Name)
@@ -70,6 +72,7 @@ func ScheduleRunJob(a app.App, runID string, svc app.Service, image string, comm
 	config = withPullAuth(config, image, private)
 	// A run has the limits its service's copies have.
 	config = withLimits(config, svc)
+	config = withSecurity(config, svc, hardened)
 	if mounts := fileMounts(svc); len(mounts) > 0 {
 		config["mount"] = mounts
 	}

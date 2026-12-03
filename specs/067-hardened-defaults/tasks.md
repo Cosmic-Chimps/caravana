@@ -4,21 +4,21 @@ Plan: [plan.md](plan.md). Decisions are referred to as D1–D9.
 
 ## Phase A: model and Compose (US1, US2)
 
-- [ ] T001 `internal/app/security.go`: `DefaultCapabilities`, `DockerCapabilities`, `DefaultPidsLimit`, `MaxPidsLimit`,
+- [x] T001 `internal/app/security.go`: `DefaultCapabilities`, `DockerCapabilities`, `DefaultPidsLimit`, `MaxPidsLimit`,
   `Security` with `Effective` and `Exceptions` (D1, D2); `Service.Security` field (omitzero) in `app.go`
-- [ ] T002 `internal/app/validate.go`: validation of `services[i].security` (D2), table tests in `security_test.go`, JSON round
+- [x] T002 `internal/app/validate.go`: validation of `services[i].security` (D2), table tests in `security_test.go`, JSON round
   trip and "an app without security marshals as before"
-- [ ] T003 `app.Deployment.Hardened` (omitempty) with its comment (D3)
-- [ ] T004 `internal/compose`: allow and map `cap_add`, `cap_drop`, `read_only`, `security_opt`, `pids_limit` (D4); remove the
+- [x] T003 `app.Deployment.Hardened` (omitempty) with its comment (D3)
+- [x] T004 `internal/compose`: allow and map `cap_add`, `cap_drop`, `read_only`, `security_opt`, `pids_limit` (D4); remove the
   `cap_add` hint; `Overlay.Security` in `Empty()`; file + overlay refused; table tests
 
 ## Phase B: the job (US1, US2, US4)
 
-- [ ] T005 `internal/nomadjob`: `withSecurity` used by `task()` (D3); goldens for a hardened app, a hardened app with
+- [x] T005 `internal/nomadjob`: `withSecurity` used by `task()` (D3); goldens for a hardened app, a hardened app with
   exceptions, hardening off with security set; existing goldens of apps without security unchanged for the app's own task
-- [ ] T006 `ScheduleRunJob(..., hardened bool)` and its caller `deploy.ScheduleRunJob`; schedule test
-- [ ] T007 `helperSecurity` on every helper task of D6's table; build unchanged; regenerate the goldens and read the diff
-- [ ] T008 HCL export test with the new keys; `internal/templates/check.go` translates with `Hardened: true`
+- [x] T006 `ScheduleRunJob(..., hardened bool)` and its caller `deploy.ScheduleRunJob`; schedule test
+- [x] T007 `helperSecurity` on every helper task of D6's table; build unchanged; regenerate the goldens and read the diff
+- [x] T008 HCL export test with the new keys; `internal/templates/check.go` translates with `Hardened: true`
 
 ## Phase C: rollout, service, API (US2, US3)
 

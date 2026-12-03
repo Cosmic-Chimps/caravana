@@ -374,6 +374,8 @@ func configValue(v any) string {
 		return quoteList(v)
 	case bool:
 		return strconv.FormatBool(v)
+	case int:
+		return strconv.Itoa(v)
 	default:
 		// The coverage test catches a new type before it reaches an export.
 		return quote(fmt.Sprint(v))

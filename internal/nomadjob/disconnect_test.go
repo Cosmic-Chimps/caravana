@@ -183,7 +183,7 @@ func TestProxyHealthCheckTags(t *testing.T) {
 func TestScheduleRunHasNoDisconnect(t *testing.T) {
 	c := disconnectCases()[0]
 	svc := c.app.Services[1] // api, with an override
-	j := ScheduleRunJob(c.app, "r1", svc, c.deployment.Digests[svc.Name], []string{"echo"}, 0, c.settings, nil)
+	j := ScheduleRunJob(c.app, "r1", svc, c.deployment.Digests[svc.Name], []string{"echo"}, 0, c.settings, nil, false)
 	for _, g := range j.TaskGroups {
 		if g.Disconnect != nil {
 			t.Errorf("schedule run group %s has a disconnect block", *g.Name)

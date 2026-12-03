@@ -22,7 +22,7 @@
         "Count": 2,
         "Meta": {
           "caravana.deployment": "lab-manual",
-          "caravana.spec": "f4e8324033b4cf89"
+          "caravana.spec": "d48ec259d481af02"
         },
         "Update": { "Canary": 2 },
         "Spreads": [{ "Attribute": "${node.unique.id}", "Weight": 100 }],
@@ -90,6 +90,9 @@
             "Config": {
               "image": "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e",
               "command": "/bin/sh",
+              "cap_drop": ["all"],
+              "security_opt": ["no-new-privileges"],
+              "pids_limit": 1024,
               "args": ["-c", "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names > /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 & wait $!; done\n"]
             },
             "Resources": { "CPU": 20, "MemoryMB": 16 },

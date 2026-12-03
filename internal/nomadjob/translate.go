@@ -330,7 +330,7 @@ func job(a app.App, d app.Deployment, s Settings, private map[string]bool) *api.
 		},
 	}
 	for _, svc := range a.Services {
-		j.TaskGroups = append(j.TaskGroups, taskGroup(a, svc, d.Digests[svc.Name], d.ID, s, private))
+		j.TaskGroups = append(j.TaskGroups, taskGroup(a, svc, d.Digests[svc.Name], d.ID, s, private, d.Hardened))
 	}
 	return j
 }
@@ -395,7 +395,7 @@ func WithMarkers(job *api.Job, markers map[string]string) {
 	}
 }
 
-func taskGroup(a app.App, svc app.Service, image, deploymentID string, s Settings, private map[string]bool) *api.TaskGroup {
+func taskGroup(a app.App, svc app.Service, image, deploymentID string, s Settings, private map[string]bool, hardened bool) *api.TaskGroup {
 	count := 1
 	if svc.Replicas != nil {
 		count = *svc.Replicas
@@ -423,7 +423,7 @@ func taskGroup(a app.App, svc app.Service, image, deploymentID string, s Setting
 		ShutdownDelay: new(shutdownDelay),
 		Networks:      []*api.NetworkResource{{Mode: "bridge", DynamicPorts: ports, ReservedPorts: reserved, DNS: dnsConfig(svc)}},
 		// The service's own task is always the first.
-		Tasks: []*api.Task{task(a.ID, svc, image, s, private)},
+		Tasks: []*api.Task{task(a.ID, svc, image, s, private, hardened)},
 	}
 	if count > 1 || (svc.Scale != nil && svc.Scale.Max > 1) {
 		// Spread the copies over the cluster's servers. Without it Nomad
@@ -688,13 +688,14 @@ func pullCredentialsTemplate(appID, service string) *api.Template {
 	}
 }
 
-func task(appID string, svc app.Service, image string, s Settings, private map[string]bool) *api.Task {
+func task(appID string, svc app.Service, image string, s Settings, private map[string]bool, hardened bool) *api.Task {
 	config := map[string]any{"image": image}
 	auth, isPrivate := pullAuth(image, private)
 	if isPrivate {
 		config["auth"] = auth
 	}
 	config = withLimits(config, svc)
+	config = withSecurity(config, svc, hardened)
 	if mounts := fileMounts(svc); len(mounts) > 0 {
 		config["mount"] = mounts
 	}

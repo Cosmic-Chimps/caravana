@@ -75,11 +75,11 @@ func siteTask(appID string, svc app.Service, s Settings) *api.Task {
 		Name:      SiteTaskName,
 		Driver:    "docker",
 		Lifecycle: &api.TaskLifecycle{Hook: "prestart"},
-		Config: map[string]any{
+		Config: helperSecurity(map[string]any{
 			"image":      s.backupImage(),
 			"entrypoint": []string{"/bin/sh", "-c"},
 			"args":       []string{SiteScript},
-		},
+		}, filesCapabilities...),
 		Env: map[string]string{siteArchiveEnv: svc.Site.Archive},
 		Resources: &api.Resources{
 			CPU:         new(siteCPUMHz),

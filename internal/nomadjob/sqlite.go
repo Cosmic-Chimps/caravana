@@ -121,11 +121,11 @@ func sqliteTask(svc app.Service, s Settings) *api.Task {
 		Name:      app.SQLiteTaskName,
 		Driver:    "docker",
 		Lifecycle: &api.TaskLifecycle{Hook: "poststart", Sidecar: true},
-		Config: map[string]any{
+		Config: helperSecurity(map[string]any{
 			"image":      s.sqliteImage(),
 			"entrypoint": []string{"/bin/sh", "-c"},
 			"args":       []string{IdleScript},
-		},
+		}, filesCapabilities...),
 		Resources: &api.Resources{
 			CPU:         new(sqliteCPUMHz),
 			MemoryMB:    new(sqliteMemoryMB),
@@ -153,11 +153,11 @@ func uploadTask(svc app.Service, s Settings) *api.Task {
 		Name:      app.UploadTaskName,
 		Driver:    "docker",
 		Lifecycle: &api.TaskLifecycle{Hook: "poststart", Sidecar: true},
-		Config: map[string]any{
+		Config: helperSecurity(map[string]any{
 			"image":      s.backupImage(),
 			"entrypoint": []string{"/bin/sh", "-c"},
 			"args":       []string{IdleScript},
-		},
+		}, filesCapabilities...),
 		Resources: &api.Resources{
 			CPU:         new(uploadCPUMHz),
 			MemoryMB:    new(uploadMemoryMB),

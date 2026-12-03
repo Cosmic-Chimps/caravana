@@ -82,6 +82,10 @@ type Overlay struct {
 	// Placement says on which servers the service's copies may run, as in
 	// app.Service (spec 042).
 	Placement *app.Placement `json:"placement,omitzero"`
+	// Security is what the service asks for beyond or below the default capabilities, new privileges, process
+	// limit and root filesystem, as in app.Service (spec 067). It is the way to set them without the file's
+	// cap_add, cap_drop, read_only, security_opt and pids_limit; a service with both is refused.
+	Security *app.Security `json:"security,omitzero"`
 	// Scale lets Caravana change how many copies the service runs from its
 	// own metrics, as in app.Service (spec 043). The file's replicas is then
 	// the starting count.
@@ -104,7 +108,7 @@ type Overlay struct {
 // service.
 func (o Overlay) Empty() bool {
 	return len(o.Domains) == 0 && o.Health == nil && len(o.Secrets) == 0 && o.Backup == nil &&
-		len(o.Identities) == 0 && o.Placement == nil && o.Scale == nil && o.Disconnect == nil && len(o.Publish) == 0 &&
+		len(o.Identities) == 0 && o.Placement == nil && o.Security == nil && o.Scale == nil && o.Disconnect == nil && len(o.Publish) == 0 &&
 		len(o.Files) == 0
 }
 
