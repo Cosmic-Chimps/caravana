@@ -1,5 +1,17 @@
 <!--
 Sync Impact Report
+- Version change: 1.3.1 → 1.4.0 (2026-12-03, MINOR: VII gains a rule, feature 067 hardened container
+  defaults, GitHub #49, CodeAlta task 8g6t). Pending the maintainer's yes.
+- Modified principles: VII. Secure by Default (a new bullet: every container starts from a documented
+  minimum of capabilities, no new privileges and a process limit; anything more is in the app's
+  definition and shown in the console; apps from before 067 keep Docker's defaults until their owner
+  turns hardening on; helpers always run with their own minimum, builds keep what rootless BuildKit needs)
+- Added sections: none
+- Removed sections: none
+- Templates: ✅ no change (plan, spec and tasks templates read this file); ✅ CLAUDE.md links here
+- Deferred TODOs: none
+
+Earlier report (1.3.1):
 - Version change: 1.3.0 → 1.3.1 (2026-11-29, PATCH: II's list of helpers names the prestart task of feature 064,
   static sites, CodeAlta task hb43, which its plan names; the rule itself is unchanged)
 - Modified principles: II. One Model, Many Inputs (the list only: the `caravana-site` prestart task of a
@@ -269,6 +281,11 @@ Rationale: Nomad is the product's reason to exist; users must never be trapped b
   new deploys fail, with a clear error.
 - Installs enable Nomad ACLs from the first install; multi-node clusters add Nomad TLS and an
   encrypted network between nodes.
+- Every container Caravana runs starts from a documented minimum: a short list of Linux
+  capabilities, no new privileges and a process limit. Anything more is asked for in the app's
+  definition and shown in the console. Apps from before 067 keep Docker's defaults until their owner
+  turns hardening on; Caravana's helper tasks always run with their own minimum, and build jobs keep
+  what rootless BuildKit needs.
 
 Rationale: users who never read a security guide must still end up with a safe setup.
 
@@ -316,4 +333,4 @@ Rationale: the maintainer is learning Go; code must be easy to read, change and 
   section, or materially expands one; PATCH clarifies wording.
 - Reviews check compliance with this document; the plan's Constitution Check is the first gate.
 
-**Version**: 1.3.1 | **Ratified**: 2026-09-30 | **Last Amended**: 2026-11-29
+**Version**: 1.4.0 | **Ratified**: 2026-09-30 | **Last Amended**: 2026-12-03
