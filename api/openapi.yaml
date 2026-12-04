@@ -232,6 +232,8 @@ paths:
                 $ref: "#/components/schemas/AppSummaryList"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenScope"
         "404":
           $ref: "#/components/responses/PlaceNotFound"
         "500":
@@ -1972,6 +1974,8 @@ paths:
                   $ref: "#/components/schemas/AppSummary"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenScope"
         "404":
           $ref: "#/components/responses/PlaceNotFound"
         "500":

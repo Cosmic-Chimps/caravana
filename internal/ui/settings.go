@@ -513,6 +513,9 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request, session str
 		data.Scope.ToErr = &fieldError{Text: "The project " + strings.TrimPrefix(fieldErr.Message, "project ") + "."}
 		s.renderSettings(w, r, entryTokens, data)
 	case errors.As(err, &fieldErr) && fieldErr.Field == "scope.environment":
+		// The posted environment is no option of the select: reopen it on the project the sentence
+		// names, not on whatever option comes first.
+		data.Scope.To = scope.Project
 		data.Scope.ToErr = &fieldError{Text: environmentRefusal(scope, fieldErr)}
 		s.renderSettings(w, r, entryTokens, data)
 	case errors.As(err, &fieldErr) && fieldErr.Field == "scope.app":

@@ -432,6 +432,10 @@ func TestSettingsDeployToken(t *testing.T) {
 			if !strings.Contains(body, `name="scopeApp" value="`) || !strings.Contains(body, `name="tokenKind" value="deploy" checked`) || deployTokenPattern.MatchString(body) {
 				t.Errorf("the page must keep what was typed, with no token:\n%s", body)
 			}
+			// A refused environment is no option of the select: it reopens on the project the sentence names.
+			if name == "an environment it hasn't" && !strings.Contains(body, `<option value="shop" selected>`) {
+				t.Errorf("the select must reopen on project shop:\n%s", body)
+			}
 		})
 	}
 }
