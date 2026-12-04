@@ -401,7 +401,8 @@ func (d *docsDemo) seedDocsSettings(t *testing.T) {
 	if _, err := d.Auth.CreateAPIToken(ctx, owner.ID, "local", new(d.now.Add(90*24*time.Hour))); err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}
-	for _, tok := range []struct{ name, app string }{{"shop-ci", "web"}, {"api-ci", "api"}} {
+	// shop-ci is a deploy token for every app of the project (feature 068), api-ci one for one app.
+	for _, tok := range []struct{ name, app string }{{"shop-ci", ""}, {"api-ci", "api"}} {
 		if _, err := d.Auth.CreateScopedAPIToken(ctx, owner.ID, tok.name, nil, &service.TokenScope{Project: "shop", App: tok.app}); err != nil {
 			t.Fatalf("CreateScopedAPIToken: %v", err)
 		}

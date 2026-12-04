@@ -192,7 +192,15 @@ const SCREENS = {
       await page.locator('#notify-add-gotifyUrl').waitFor({ state: 'visible' });
     },
   },
-  'settings-tokens': { path: '/settings/tokens', ready: 'main', h: 1220 },
+  // The new-token form with "Deploy only" picked, so the rows that say where it deploys are in the picture.
+  'settings-tokens': {
+    path: '/settings/tokens', ready: 'main', h: 1220,
+    steps: async (page) => {
+      await page.locator('input[name="tokenKind"][value="deploy"]').check();
+      await page.locator('#token-to').selectOption('shop/staging');
+      await page.locator('#token-app').waitFor({ state: 'visible' });
+    },
+  },
   'settings-people': { path: '/settings/people', ready: 'main' },
   'settings-sign-in': { path: '/settings/sign-in', ready: 'main', h: 870 },
   'settings-audit': { path: '/settings/audit', ready: 'main', h: 900 },
