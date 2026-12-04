@@ -111,6 +111,47 @@ func TestTemplateBundle(t *testing.T) {
 	})
 }
 
+// TestTemplateHealthDurations: a template may write its health check's
+// durations as strings; check passes it, and the bundles hold nanoseconds, which
+// every Caravana, older ones too, reads.
+func TestTemplateHealthDurations(t *testing.T) {
+	src := writeSource(t, goodCompose)
+	manifest := filepath.Join(src, "templates", "web", "template.json")
+	b, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = bytes.Replace(b, []byte(`"health": {"path": "/"}`),
+		[]byte(`"health": {"path": "/", "interval": "10s", "timeout": "2s", "startPeriod": "10m"}`), 1)
+	if err := os.WriteFile(manifest, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, stdout, stderr := templateRun("check", src); code != exitOK || !strings.Contains(stdout, "ok   web 1.0.0-1") {
+		t.Fatalf("check: code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	out := filepath.Join(t.TempDir(), "out")
+	if code, stdout, stderr := templateRun("bundle", src, out); code != exitOK {
+		t.Fatalf("bundle: code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	for _, name := range []string{templates.BundleV1File, templates.BundleV2File} {
+		bundle, err := os.ReadFile(filepath.Join(out, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(bundle, []byte(`"startPeriod": 600000000000`)) || !bytes.Contains(bundle, []byte(`"interval": 10000000000`)) {
+			t.Errorf("%s keeps no nanoseconds:\n%s", name, bundle)
+		}
+	}
+
+	bad := bytes.Replace(b, []byte(`"10m"`), []byte(`"ten minutes"`), 1)
+	if err := os.WriteFile(manifest, bad, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := templateRun("check", src); code != exitFailed || !strings.Contains(stderr, `services.web.health.startPeriod: "ten minutes" is not a duration`) {
+		t.Errorf("a bad duration: code %d, stderr %q", code, stderr)
+	}
+}
+
 func TestTemplateUsage(t *testing.T) {
 	for _, args := range [][]string{{}, {"check"}, {"check", "a", "b"}, {"bundle", "a"}, {"bundle", "--nope", "a", "b"}, {"frobnicate"}} {
 		if code, _, stderr := templateRun(args...); code != exitUsage || !strings.Contains(stderr, "usage: caravana template") {

@@ -91,7 +91,7 @@ Field rules (each violation is an error naming the template and the field, e.g.
 | `lab` | optional bool, default true; `false` skips the catalog's lab job (the notes say why) |
 | `inputs[]` | 0–12; `name` `^[a-z][a-z0-9_]{0,31}$` unique across inputs and generated; `label` 1–40; `type` one of `domain`, `email`, `text`, `secret`; `help` ≤ 200; `default` optional (not for `secret`), must itself be valid; `pattern` required for `text` (Go regexp, anchored by Caravana with `^(?:…)$`, ≤ 200 bytes); `example` required unless `default` is set, valid for the type (`secret` examples are used only by `check`) |
 | `generated[]` | 0–12; `name` as inputs; `length` 16–128; `alphabet` `hex`, `alnum`, `base64url` |
-| `services` | map of service name (must be a service of the Compose file) → overlay with the shape of `compose.Overlay` (`domains`, `health`, `secrets`, `backup`) |
+| `services` | map of service name (must be a service of the Compose file) → overlay with the shape of `compose.Overlay` (`domains`, `health`, `secrets`, `backup`). `health.interval`, `health.timeout` and `health.startPeriod` are Go duration strings (`"30s"`, `"10m"`) or nanoseconds; a bundle writes nanoseconds, which every release reads (strings since task jxbx) |
 | `compose` | ≤ `compose.MaxComposeBytes`; placeholders only plain names |
 | `logo` | see research R8 |
 
