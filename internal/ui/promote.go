@@ -80,7 +80,7 @@ func promotionRefusal(err error, n promoNames) (status int, text sentence, ok bo
 	switch {
 	case errors.As(err, &na):
 		// Deploy on the target, or a secret reference the person's role or token may not bring in.
-		return http.StatusForbidden, sentence{plain(refusal(err) + ".")}, true
+		return http.StatusForbidden, capitalized(sentence{plain(refusal(err) + ".")}), true
 	case errors.Is(err, service.ErrNoLiveDeployment):
 		return http.StatusConflict, sentence{mono(n.App), plain(" has no healthy deployment in "), mono(n.From),
 			plain(" yet, so there is nothing to promote. Deploy it there first.")}, true

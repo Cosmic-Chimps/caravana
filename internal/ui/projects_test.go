@@ -839,6 +839,10 @@ func TestPromoteRefusals(t *testing.T) {
 		if resp.StatusCode != http.StatusConflict || !strings.Contains(text(body), "isn't healthy") {
 			t.Errorf("POST = %d:\n%s", resp.StatusCode, text(body))
 		}
+		// The preview drawn again refuses for the same reason: the page says it once.
+		if n := strings.Count(text(body), "isn't healthy"); n != 1 {
+			t.Errorf("the refusal is said %d times, want once:\n%s", n, text(body))
+		}
 		resp, _ = e.postForm(t, "/apps/nope/promote", url.Values{"to": {"production"}})
 		if resp.StatusCode != http.StatusNotFound {
 			t.Errorf("unknown app = %d, want 404", resp.StatusCode)
@@ -886,7 +890,7 @@ func TestPromotePageRefusesWhoCannotDeployToTheTarget(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("GET promote as a viewer = %d, want 403:\n%s", resp.StatusCode, got)
 	}
-	want := "your role in shop › production is view; this needs deploy."
+	want := "Your role in shop › production is view; this needs deploy."
 	if !strings.Contains(got, want) {
 		t.Errorf("the page lacks %q:\n%s", want, got)
 	}

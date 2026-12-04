@@ -124,8 +124,9 @@ func (s *Service) PreviewPromotion(ctx context.Context, appID, to string) (Promo
 // (*app.FieldError or *PlaceError on "to"), a source that isn't healthy or
 // recorded no definition (ErrDeploymentNotHealthy, ErrDefinitionNotRecorded,
 // ErrNoLiveDeployment), a target that doesn't exist (ErrAppNotInEnvironment),
-// an image that is gone from its registry (*deploy.ImageError), and the
-// checks of any deploy. cond.IfRevision is the target's revision the caller
+// an image that is gone from its registry (*deploy.ImageError), no deploy on
+// the target or a secret reference the caller's token or role may not bring
+// in (*NotAllowedError), and the checks of any deploy. cond.IfRevision is the target's revision the caller
 // saw; when empty, the revision this promotion was built from is used, so it
 // never overwrites an edit made meanwhile (ErrAppChanged).
 //
