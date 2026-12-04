@@ -125,7 +125,7 @@ func TestEnvironmentTokenSecretReferences(t *testing.T) {
 	})
 }
 
-// The rule is asked wherever a token saves an app: Deploy, CreateApp and CreateAppOnly.
+// The rule is asked wherever a token saves an app: Deploy, CreateApp, CreateAppOnly and Promote.
 func TestEnvironmentTokenSecretReferencesThroughTheEntryPoints(t *testing.T) {
 	ctx := context.Background()
 	e := envRefsEnv(t)
@@ -156,6 +156,27 @@ func TestEnvironmentTokenSecretReferencesThroughTheEntryPoints(t *testing.T) {
 	}
 	if after, _ := e.svc.GetApp(ctx, changed.ID); after.Revision != before.Revision {
 		t.Error("the refused deploy changed the stored app")
+	}
+	// A promotion into staging brings a service only production has, with production's reference:
+	// refused, and the staging app stays as it was.
+	prod := withSecrets(fromBella("DB", "PROD_ONLY"))
+	prod.ID = productionID
+	prod.Services[0].Domains = nil
+	worker := prod.Services[0]
+	worker.Name = "worker"
+	prod.Services = append(prod.Services, worker)
+	deployHealthy(t, e, prod)
+	beforePromote, err := e.svc.GetApp(ctx, stagingID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.svc.Promote(token, productionID, "staging", Condition{}, app.TriggerManual)
+	var na *NotAllowedError
+	if !errors.As(err, &na) || na.Reason != environmentReferencesReason || !strings.HasSuffix(na.Field, ".from") {
+		t.Errorf("Promote of a production-only service into staging = %v, want the environment refusal on a from", err)
+	}
+	if after, _ := e.svc.GetApp(ctx, stagingID); after.Revision != beforePromote.Revision {
+		t.Error("the refused promotion changed the staging app")
 	}
 	// The same definition again is what CI sends: allowed.
 	good := stagingApp("shop--staging--web", fromBella("DB", "DATABASE_URL"), templated("CONN", "key=${k}", map[string]string{"k": "API_KEY"}))

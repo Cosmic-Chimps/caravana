@@ -58,5 +58,6 @@ Left to the maintainer then, decided on 2026-12-04 (the maintainer's "Decisions 
   replaces R2's plain labels. The new-token curl example of an app token names the token's environment, else the first
   environment of the project that isn't a preview, else `<environment>`; it no longer assumes `production`.
 - Accepted as it is: a staging token may promote production's app into staging, since D3 asks only that the target is in
-  scope and a promotion carries only image digests (the target keeps its own env and secrets). A token whose environment is
+  scope, the target keeps its own env and secrets, and a service only the source has arrives with references
+  that D9 (allowReferences on the promotion's result) refuses unless the environment already has them. A token whose environment is
   deleted later stays active and inert: nothing in it can exist, so it reaches nothing (a new environment of the same name would be in its scope again); revoke it like any other.
