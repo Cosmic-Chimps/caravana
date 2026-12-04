@@ -17,15 +17,23 @@ type tokenInfoJSON struct {
 	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
 	RevokedAt  *time.Time `json:"revokedAt,omitempty"`
 	State      string     `json:"state"`
-	// Scope is set for a deploy token: the one app it may deploy (schema TokenScope).
+	// Scope is set for a deploy token: what it may deploy (schema TokenScope).
 	Scope *tokenScopeJSON `json:"scope,omitempty"`
 }
 
-// tokenScopeJSON is the app a deploy token is limited to: the app named App in
-// any environment of Project (schema TokenScope).
+// tokenScopeJSON is what a deploy token is limited to: the apps of Project, only those in
+// Environment when it is set, and only the app named App when it is set (schema TokenScope).
 type tokenScopeJSON struct {
-	Project string `json:"project"`
-	App     string `json:"app"`
+	Project     string `json:"project"`
+	Environment string `json:"environment,omitempty"`
+	App         string `json:"app,omitempty"`
+}
+
+func toTokenScopeJSON(sc *service.TokenScope) *tokenScopeJSON {
+	if sc == nil {
+		return nil
+	}
+	return &tokenScopeJSON{Project: sc.Project, Environment: sc.Environment, App: sc.App}
 }
 
 // createdTokenJSON is a new token (schema CreatedToken): the TokenInfo
@@ -41,9 +49,7 @@ func toTokenInfoJSON(i service.APITokenInfo) tokenInfoJSON {
 		LastUsedAt: i.LastUsedAt, ExpiresAt: i.ExpiresAt, RevokedAt: i.RevokedAt,
 		State: i.State,
 	}
-	if i.Scope != nil {
-		j.Scope = &tokenScopeJSON{Project: i.Scope.Project, App: i.Scope.App}
-	}
+	j.Scope = toTokenScopeJSON(i.Scope)
 	return j
 }
 
@@ -51,7 +57,7 @@ func toTokenInfoJSON(i service.APITokenInfo) tokenInfoJSON {
 type createTokenRequest struct {
 	Name      string     `json:"name"`
 	ExpiresAt *time.Time `json:"expiresAt"`
-	// Scope, when set, makes a deploy token: it can only deploy that app.
+	// Scope, when set, makes a deploy token: it can only deploy what the scope names.
 	Scope *tokenScopeJSON `json:"scope"`
 }
 
@@ -64,7 +70,7 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request) error {
 	}
 	var scope *service.TokenScope
 	if req.Scope != nil {
-		scope = &service.TokenScope{Project: req.Scope.Project, App: req.Scope.App}
+		scope = &service.TokenScope{Project: req.Scope.Project, Environment: req.Scope.Environment, App: req.Scope.App}
 	}
 	id, err := callerID(r)
 	if err != nil {

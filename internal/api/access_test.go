@@ -208,7 +208,12 @@ func walkRequests(class, key string, pathPattern string) []walkRequest {
 	case "app:view", "app:deploy", "app:maintain", "appcfg":
 		for _, tg := range walkTargets {
 			need := map[string]int{"app:view": lvView, "app:deploy": lvDeploy, "app:maintain": lvMaintain, "appcfg": configureNeed(tg.env)}[class]
-			out = append(out, walkRequest{label: tg.label, path: fill(tg), kind: "place", need: need, project: tg.project, env: tg.env,
+			// Previewing a promotion says where to: here, the app's own environment.
+			body := ""
+			if key == "POST /v1/apps/{id}/promote/preview" {
+				body = `{"to":"` + tg.env + `"}`
+			}
+			out = append(out, walkRequest{label: tg.label, path: fill(tg), body: body, kind: "place", need: need, project: tg.project, env: tg.env,
 				scopeProject: tg.project, scopeName: tg.name, scopePreview: previewEnv(tg.env)})
 		}
 	case "place:view":

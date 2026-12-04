@@ -142,3 +142,46 @@ func TestAPITokens(t *testing.T) {
 		}
 	})
 }
+
+// Migration 0057 adds the environment a deploy token may be limited to: a token stored before it
+// reads back with none (every environment), and one made after it keeps its environment.
+func TestUpgradeTo0057(t *testing.T) {
+	ctx := context.Background()
+	const at = "2026-12-01T10:00:00.000000000Z"
+	db := testDB(t, t.TempDir())
+	if _, err := migrate(ctx, db, migrationsUpTo(t, 56)); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO people (id, email, org_role, state, created_at) VALUES ('p1', 'you@example.com', 'owner', 'active', '` + at + `')`,
+		`INSERT INTO api_tokens (id, person_id, name, token_hash, created_at, scope_project, scope_app) VALUES
+			('t1', 'p1', 'full', 'h1', '` + at + `', NULL, NULL), ('t2', 'p1', 'ci', 'h2', '` + at + `', 'default', 'web')`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, err := migrate(ctx, db, testMigrations(t)); err != nil {
+		t.Fatal(err)
+	}
+	s := &Store{db: db, nowFn: time.Now}
+	for hash, want := range map[string]APITokenRecord{
+		"h1": {ScopeProject: "", ScopeApp: "", ScopeEnvironment: ""},
+		"h2": {ScopeProject: "default", ScopeApp: "web", ScopeEnvironment: ""},
+	} {
+		got, err := s.GetAPITokenByHash(ctx, hash)
+		if err != nil || got.ScopeProject != want.ScopeProject || got.ScopeApp != want.ScopeApp || got.ScopeEnvironment != want.ScopeEnvironment {
+			t.Errorf("token %s = %+v, %v; want its scope kept and no environment", hash, got, err)
+		}
+	}
+
+	created := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	rec := APITokenRecord{ID: "t3", PersonID: "p1", Name: "stg", Hash: "h3", CreatedAt: created, ScopeProject: "shop", ScopeEnvironment: "staging"}
+	if err := s.CreateAPIToken(ctx, rec, created); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetAPITokenByHash(ctx, "h3")
+	if err != nil || got.ScopeProject != "shop" || got.ScopeApp != "" || got.ScopeEnvironment != "staging" {
+		t.Errorf("project token = %+v, %v; want shop, no app, staging", got, err)
+	}
+}

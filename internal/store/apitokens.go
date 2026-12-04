@@ -19,11 +19,13 @@ type APITokenRecord struct {
 	LastUsedAt *time.Time
 	ExpiresAt  *time.Time
 	RevokedAt  *time.Time
-	// ScopeProject and ScopeApp, both set or both empty, make this a deploy
-	// token: it may only deploy the app named ScopeApp in project ScopeProject
-	// (in any of its environments). Empty: a full token.
-	ScopeProject string
-	ScopeApp     string
+	// ScopeProject set makes this a deploy token (feature 020): it may only deploy
+	// apps of that project. ScopeApp narrows it to the app of that name and
+	// ScopeEnvironment to that environment (feature 068); empty, each means all.
+	// ScopeProject empty: a full token.
+	ScopeProject     string
+	ScopeApp         string
+	ScopeEnvironment string
 }
 
 // active reports whether the token can authenticate at now.
@@ -34,7 +36,7 @@ func (r APITokenRecord) active(now time.Time) bool {
 	return r.ExpiresAt == nil || now.Before(*r.ExpiresAt)
 }
 
-const apiTokenColumns = "id, person_id, name, token_hash, created_at, last_used_at, expires_at, revoked_at, scope_project, scope_app"
+const apiTokenColumns = "id, person_id, name, token_hash, created_at, last_used_at, expires_at, revoked_at, scope_project, scope_app, scope_environment"
 
 // CreateAPIToken inserts r unless an active token (not revoked, not expired
 // at now) of the same person already has the same name: then it is ErrAlreadyExists. The check
@@ -72,10 +74,10 @@ func (s *Store) CreateAPIToken(ctx context.Context, r APITokenRecord, now time.T
 	}
 
 	if _, err := tx.ExecContext(ctx,
-		"INSERT INTO api_tokens ("+apiTokenColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"INSERT INTO api_tokens ("+apiTokenColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		r.ID, r.PersonID, r.Name, r.Hash, formatTime(r.CreatedAt),
 		nullTime(r.LastUsedAt), nullTime(r.ExpiresAt), nullTime(r.RevokedAt),
-		nullString(r.ScopeProject), nullString(r.ScopeApp)); err != nil {
+		nullString(r.ScopeProject), nullString(r.ScopeApp), nullString(r.ScopeEnvironment)); err != nil {
 		return fmt.Errorf("create api token %q: %w", r.Name, err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -201,11 +203,12 @@ func scanAPIToken(sc scanner) (APITokenRecord, error) {
 		created                    string
 		lastUsed, expires, revoked sql.NullString
 		scopeProject, scopeApp     sql.NullString
+		scopeEnvironment           sql.NullString
 	)
-	if err := sc.Scan(&r.ID, &r.PersonID, &r.Name, &r.Hash, &created, &lastUsed, &expires, &revoked, &scopeProject, &scopeApp); err != nil {
+	if err := sc.Scan(&r.ID, &r.PersonID, &r.Name, &r.Hash, &created, &lastUsed, &expires, &revoked, &scopeProject, &scopeApp, &scopeEnvironment); err != nil {
 		return APITokenRecord{}, err
 	}
-	r.ScopeProject, r.ScopeApp = scopeProject.String, scopeApp.String
+	r.ScopeProject, r.ScopeApp, r.ScopeEnvironment = scopeProject.String, scopeApp.String, scopeEnvironment.String
 	var err error
 	if r.CreatedAt, err = parseTime(created); err != nil {
 		return APITokenRecord{}, err

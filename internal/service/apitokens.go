@@ -44,17 +44,40 @@ type APITokenInfo struct {
 	Scope *TokenScope
 }
 
-// TokenScope is what a deploy token is limited to: the app named App in any
-// environment of project Project. The app need not exist yet.
+// TokenScope is what a deploy token is limited to: the apps of project Project, only those in
+// Environment when it is set, and only the app named App when it is set. The app need not exist yet.
 type TokenScope struct {
-	Project string
-	App     string
+	Project     string
+	Environment string // "": every environment of the project, previews included
+	App         string // "": every app of the project, existing or new
 }
 
-// Describe is what a deploy token may do, in words, for the refusal of
-// anything else: "this token can only deploy app web of project shop".
+// Covers reports whether a request about the app at place is inside the scope: the same project,
+// and the environment and the app name when the scope names them.
+func (sc TokenScope) Covers(place app.Place) bool {
+	return place.Project == sc.Project &&
+		(sc.Environment == "" || place.Environment == sc.Environment) &&
+		(sc.App == "" || place.Name == sc.App)
+}
+
+// Phrase says what the scope reaches: "app web of project shop", "apps of project shop in staging".
+// The console shows it as it is, and Describe builds the refusal from it.
+func (sc TokenScope) Phrase() string {
+	what := "apps"
+	if sc.App != "" {
+		what = "app " + sc.App
+	}
+	where := " of project " + sc.Project
+	if sc.Environment != "" {
+		where += " in " + sc.Environment
+	}
+	return what + where
+}
+
+// Describe is what a deploy token may do, in words, for the refusal of anything else:
+// "this token can only deploy app web of project shop".
 func (sc TokenScope) Describe() string {
-	return fmt.Sprintf("this token can only deploy app %s of project %s", sc.App, sc.Project)
+	return "this token can only deploy " + sc.Phrase()
 }
 
 // Token states.
@@ -82,10 +105,10 @@ func tokenInfo(r store.APITokenRecord, now time.Time) APITokenInfo {
 
 // scopeOf is the scope a stored token carries, or nil for a full token.
 func scopeOf(r store.APITokenRecord) *TokenScope {
-	if r.ScopeProject == "" && r.ScopeApp == "" {
+	if r.ScopeProject == "" {
 		return nil
 	}
-	return &TokenScope{Project: r.ScopeProject, App: r.ScopeApp}
+	return &TokenScope{Project: r.ScopeProject, Environment: r.ScopeEnvironment, App: r.ScopeApp}
 }
 
 // newAPIToken returns a fresh token: the prefix, then 32 random bytes in
@@ -125,11 +148,12 @@ func (a *Auth) CreateAPIToken(ctx context.Context, personID, name string, expire
 	return a.CreateScopedAPIToken(ctx, personID, name, expiresAt, nil)
 }
 
-// CreateScopedAPIToken is CreateAPIToken for a token that may be limited to one
-// app (a deploy token, feature 020); a nil scope makes a full token. The
-// project must exist and the app must be a valid app name, but the app itself
-// need not exist yet: the token is made before the app's first deploy. A bad
-// scope is an *app.FieldError naming scope.project or scope.app.
+// CreateScopedAPIToken is CreateAPIToken for a token that may be limited to a project, one of its
+// environments and one of its apps (a deploy token, features 020 and 068); a nil scope makes a full
+// token. The project must exist, the environment (when named) must exist in it and not be a
+// preview, and the app (when named) must be a valid app name, but the app itself need not exist
+// yet: the token is made before the app's first deploy. A bad scope is an *app.FieldError naming
+// scope.project, scope.environment or scope.app.
 func (a *Auth) CreateScopedAPIToken(ctx context.Context, personID, name string, expiresAt *time.Time, scope *TokenScope) (CreatedAPIToken, error) {
 	owner, err := a.store.GetPerson(ctx, personID)
 	if errors.Is(err, store.ErrNotFound) || err == nil && owner.State != personActive {
@@ -162,7 +186,7 @@ func (a *Auth) CreateScopedAPIToken(ctx context.Context, personID, name string, 
 	}
 	rec := store.APITokenRecord{ID: newTokenID(), PersonID: personID, Name: name, Hash: hashToken(token), CreatedAt: now}
 	if scope != nil {
-		rec.ScopeProject, rec.ScopeApp = scope.Project, scope.App
+		rec.ScopeProject, rec.ScopeEnvironment, rec.ScopeApp = scope.Project, scope.Environment, scope.App
 	}
 	if expiresAt != nil {
 		exp := expiresAt.UTC()
@@ -181,8 +205,8 @@ func (a *Auth) CreateScopedAPIToken(ctx context.Context, personID, name string, 
 		view["expiresAt"] = rec.ExpiresAt.UTC().Format(time.RFC3339)
 	}
 	if scope != nil {
-		a.event("token_created", "tokenName", name, "scopeProject", scope.Project, "scopeApp", scope.App)
-		view["scope"] = scope.Project + "/" + scope.App
+		a.event("token_created", "tokenName", name, "scopeProject", scope.Project, "scopeEnvironment", scope.Environment, "scopeApp", scope.App)
+		view["scope"] = scope.audit()
 		res.Project = scope.Project
 	} else {
 		a.event("token_created", "tokenName", name)
@@ -191,27 +215,61 @@ func (a *Auth) CreateScopedAPIToken(ctx context.Context, personID, name string, 
 	return CreatedAPIToken{Token: token, Info: tokenInfo(rec, now)}, nil
 }
 
-// checkScope validates a deploy token's scope: the project is a valid name that
-// exists, and the app is a valid app name.
+// audit is the scope as the audit entry of its token's creation writes it: shop/web,
+// shop/*, shop/staging/web or shop/staging/*.
+func (sc TokenScope) audit() string {
+	out := sc.Project + "/"
+	if sc.Environment != "" {
+		out += sc.Environment + "/"
+	}
+	if sc.App == "" {
+		return out + "*"
+	}
+	return out + sc.App
+}
+
+// checkScope validates a deploy token's scope: the project is a valid name that exists, the
+// environment (when named) is a valid name of an environment of the project that isn't a preview,
+// and the app (when named) is a valid app name.
 func (a *Auth) checkScope(ctx context.Context, sc TokenScope) error {
 	if err := app.ValidName("scope.project", sc.Project); err != nil {
 		return err
 	}
-	if err := app.ValidName("scope.app", sc.App); err != nil {
-		return err
+	if sc.App != "" {
+		if err := app.ValidName("scope.app", sc.App); err != nil {
+			return err
+		}
+	}
+	if sc.Environment != "" {
+		if err := app.ValidName("scope.environment", sc.Environment); err != nil {
+			return err
+		}
 	}
 	if _, err := a.store.GetProject(ctx, sc.Project); errors.Is(err, store.ErrNotFound) {
 		return app.NewFieldError("scope.project", "project %q doesn't exist", sc.Project)
 	} else if err != nil {
 		return fmt.Errorf("check token scope: %w", err)
 	}
+	if sc.Environment == "" {
+		return nil
+	}
+	envs, err := a.store.ListEnvironments(ctx, sc.Project)
+	if err != nil {
+		return fmt.Errorf("check token scope: %w", err)
+	}
+	if !slices.ContainsFunc(envs, func(e store.EnvironmentRecord) bool { return e.Name == sc.Environment }) {
+		return app.NewFieldError("scope.environment", "project %q has no environment %q", sc.Project, sc.Environment)
+	}
+	if app.IsPreviewEnvironment(sc.Environment) {
+		return app.NewFieldError("scope.environment", "a preview environment can't be a token's scope")
+	}
 	return nil
 }
 
 // checkMayDeploy refuses a deploy token for a person who couldn't deploy with it: a member needs
-// deploy or more on some environment of the scoped project (an owner and an admin always may), so
-// a token never gives more than its person has (feature 053). The refusal is a *NotAllowedError
-// naming the best level the person has there.
+// deploy or more on the scope's environment, or when it names none, on some environment of the
+// scoped project (an owner and an admin always may), so a token never gives more than its person
+// has (feature 053). The refusal is a *NotAllowedError naming the best level the person has there.
 func (a *Auth) checkMayDeploy(ctx context.Context, personID string, sc TokenScope) error {
 	person, err := a.person(ctx, personID)
 	if err != nil {
@@ -231,7 +289,9 @@ func (a *Auth) checkMayDeploy(ctx context.Context, personID string, sc TokenScop
 	now := a.now().UTC()
 	best := LevelNone
 	for _, e := range envs {
-		best = max(best, who.LevelAt(sc.Project, e.Name, now))
+		if sc.Environment == "" || e.Name == sc.Environment {
+			best = max(best, who.LevelAt(sc.Project, e.Name, now))
+		}
 	}
 	if best < LevelDeploy {
 		return &NotAllowedError{Have: best, Need: LevelDeploy, Project: sc.Project}
