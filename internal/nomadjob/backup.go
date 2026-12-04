@@ -162,7 +162,7 @@ func BackupJob(appID string, svc app.Service, image string, s Settings, private 
 		&api.Task{
 			Name:   "upload",
 			Driver: "docker",
-			Config: helperSecurity(map[string]any{"image": s.backupImage(), "entrypoint": []string{"/bin/sh", "-c"}, "args": []string{uploadScript}}, filesCapabilities...),
+			Config: helperSecurity(map[string]any{"image": s.backupImage(), "entrypoint": []string{"/bin/sh", "-c"}, "args": lingerShell("/bin/sh", uploadScript)}, filesCapabilities...),
 			Env: map[string]string{"BACKUP_KEEP": strconv.Itoa(b.KeepOrDefault()), "BACKUP_EXT": r.ext,
 				"BACKUP_GZIP": r.gzipFlag()},
 			Templates: []*api.Template{variableTemplate(id)},

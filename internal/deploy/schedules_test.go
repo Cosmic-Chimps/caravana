@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/nomad/api"
 
 	"github.com/cosmic-chimps/caravana/internal/deploy/deploytest"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 )
 
 const (
@@ -254,6 +255,46 @@ func TestScheduleRunState(t *testing.T) {
 		st, err := d.ScheduleRunState(ctx, testRunJob, "web")
 		if err != nil || st.StartFailure != StartImagePull {
 			t.Errorf("state = %+v, %v; want %s", st, err, StartImagePull)
+		}
+	})
+
+	t.Run("exit 127 with the wrapper's marker is a program that isn't in the image", func(t *testing.T) {
+		d, nomad := registerRun(t)
+		nomad.FinishRunExit(testRunJob, 127)
+		nomad.WriteAllocFile(testRunJob+"-alloc", nomadjob.LingerNotFoundFile, "")
+		st, err := d.ScheduleRunState(ctx, testRunJob, "web")
+		if err != nil || !st.Terminal || !st.StartFailed || st.StartFailure != StartProgramNotFound || st.ExitCode != nil {
+			t.Errorf("state = %+v, %v; want a %s start failure with no exit code", st, err, StartProgramNotFound)
+		}
+	})
+
+	t.Run("exit 127 without the marker is an exit", func(t *testing.T) {
+		d, nomad := registerRun(t)
+		nomad.FinishRunExit(testRunJob, 127)
+		st, err := d.ScheduleRunState(ctx, testRunJob, "web")
+		if err != nil || st.StartFailed || st.ExitCode == nil || *st.ExitCode != 127 {
+			t.Errorf("state = %+v, %v; want exit 127 and no start failure", st, err)
+		}
+	})
+
+	t.Run("exit 127 when Nomad refuses the file call keeps the exit", func(t *testing.T) {
+		d, nomad := registerRun(t)
+		nomad.FinishRunExit(testRunJob, 127)
+		nomad.WriteAllocFile(testRunJob+"-alloc", nomadjob.LingerNotFoundFile, "")
+		nomad.FailFS(403)
+		st, err := d.ScheduleRunState(ctx, testRunJob, "web")
+		if err != nil || st.StartFailed || st.ExitCode == nil || *st.ExitCode != 127 {
+			t.Errorf("state = %+v, %v; want exit 127 and no start failure", st, err)
+		}
+	})
+
+	t.Run("the marker doesn't turn another exit into a start failure", func(t *testing.T) {
+		d, nomad := registerRun(t)
+		nomad.FinishRunExit(testRunJob, 3)
+		nomad.WriteAllocFile(testRunJob+"-alloc", nomadjob.LingerNotFoundFile, "")
+		st, err := d.ScheduleRunState(ctx, testRunJob, "web")
+		if err != nil || st.StartFailed || st.ExitCode == nil || *st.ExitCode != 3 {
+			t.Errorf("state = %+v, %v; want exit 3", st, err)
 		}
 	})
 

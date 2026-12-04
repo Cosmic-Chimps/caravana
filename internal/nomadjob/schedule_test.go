@@ -109,7 +109,7 @@ func TestScheduleRunJobShape(t *testing.T) {
 	}
 
 	tg := j.TaskGroups[0]
-	if *tg.Name != "web" || len(tg.Tasks) != 2 || tg.Tasks[1].Name != namesTaskName {
+	if *tg.Name != "web" || len(tg.Tasks) != 3 || tg.Tasks[1].Name != namesTaskName || tg.Tasks[2].Name != LingerTask {
 		t.Fatalf("group %s with %d tasks", *tg.Name, len(tg.Tasks))
 	}
 	// No traffic by construction: no registration, no port, no volume.
@@ -135,11 +135,20 @@ func TestScheduleRunJobShape(t *testing.T) {
 	if got := task.Config["image"]; got != pinnedWorker {
 		t.Errorf("image = %v", got)
 	}
-	if got := task.Config["entrypoint"]; !reflect.DeepEqual(got, []string{"node"}) {
+	// The command runs behind the linger wrapper, with the busybox the linger task copied.
+	if got := task.Config["entrypoint"]; !reflect.DeepEqual(got, []string{LingerBusybox, "sh", "-c"}) {
 		t.Errorf("entrypoint = %#v", got)
 	}
-	if got := task.Config["args"]; !reflect.DeepEqual(got, []string{"scripts/sync-rates.js", "--full"}) {
+	wantArgs := lingerArgs(LingerBusybox+" sleep", LingerNotFound, "node", "scripts/sync-rates.js", "--full")
+	if got := task.Config["args"]; !reflect.DeepEqual(got, wantArgs) {
 		t.Errorf("args = %#v", got)
+	}
+	linger := tg.Tasks[2]
+	if linger.Lifecycle == nil || linger.Lifecycle.Hook != "prestart" || linger.Lifecycle.Sidecar {
+		t.Errorf("linger lifecycle = %+v, want a prestart that ends", linger.Lifecycle)
+	}
+	if linger.Config["image"] != DefaultLingerImage || linger.Config["cap_drop"] == nil {
+		t.Errorf("linger config = %v, want the linger image with the helper security", linger.Config)
 	}
 	if _, ok := task.Config["command"]; ok {
 		t.Error("the service's own command is still set")
@@ -168,13 +177,10 @@ func TestScheduleRunJobShape(t *testing.T) {
 		t.Errorf("log config = %+v", task.LogConfig)
 	}
 
-	// A command of one word has an entrypoint and no args.
+	// A command of one word is the wrapper's whole command.
 	j = ScheduleRunJob(one, "r3", svc, pinnedWorker, []string{"migrate"}, 256, labSettings(), nil, false)
 	task = j.TaskGroups[0].Tasks[0]
-	if !reflect.DeepEqual(task.Config["entrypoint"], []string{"migrate"}) {
-		t.Errorf("entrypoint = %#v", task.Config["entrypoint"])
-	}
-	if _, ok := task.Config["args"]; ok {
+	if !reflect.DeepEqual(task.Config["args"], lingerArgs(LingerBusybox+" sleep", LingerNotFound, "migrate")) {
 		t.Errorf("args = %#v", task.Config["args"])
 	}
 	if _, ok := task.Config["auth"]; ok {
@@ -215,7 +221,7 @@ func TestScheduleRunJobNames(t *testing.T) {
 	multi := scheduleMultiApp()
 	j := ScheduleRunJob(multi, "r", multi.Services[0], pinnedRates, []string{"x"}, 256, labSettings(), nil, false)
 	tasks := j.TaskGroups[0].Tasks
-	if len(tasks) != 2 || tasks[0].Name != "api" || tasks[1].Name != namesTaskName {
+	if len(tasks) != 3 || tasks[0].Name != "api" || tasks[1].Name != namesTaskName || tasks[2].Name != LingerTask {
 		t.Fatalf("tasks = %d", len(tasks))
 	}
 	if !tasks[1].Lifecycle.Sidecar || tasks[1].Lifecycle.Hook != "prestart" {
@@ -227,8 +233,8 @@ func TestScheduleRunJobNames(t *testing.T) {
 
 	one := scheduleApp()
 	j = ScheduleRunJob(one, "r", one.Services[0], pinnedWorker, []string{"x"}, 256, labSettings(), nil, false)
-	if tasks := j.TaskGroups[0].Tasks; len(tasks) != 2 || tasks[1].Name != namesTaskName {
-		t.Errorf("a one-service app's run has %d tasks, want the service and names", len(tasks))
+	if tasks := j.TaskGroups[0].Tasks; len(tasks) != 3 || tasks[1].Name != namesTaskName || tasks[2].Name != LingerTask {
+		t.Errorf("a one-service app's run has %d tasks, want the service, names and linger", len(tasks))
 	}
 }
 

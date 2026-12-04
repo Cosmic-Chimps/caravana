@@ -63,14 +63,17 @@ type Settings struct {
 	// feature 064). It must be pinned by digest. Empty means
 	// DefaultStaticImage.
 	StaticImage string
+	// LingerImage is the image of the prestart task that gives a schedule run its busybox (see linger.go),
+	// busybox with a statically linked musl. It must be pinned by digest. Empty means DefaultLingerImage.
+	LingerImage string
 }
 
 // HelperImages are the images of the helper tasks and jobs these settings give an app (the names
-// sidecar, the backup and volume tool, the SQLite sidecar) and the image that serves a static site, each
+// sidecar, the backup and volume tool, the SQLite sidecar, the busybox of a schedule run) and the image that serves a static site, each
 // pinned by digest. Clean-up keeps them
 // on a server so a deploy never waits on a pull of one.
 func (s Settings) HelperImages() []string {
-	return []string{s.namesImage(), s.backupImage(), s.sqliteImage(), s.staticImage()}
+	return []string{s.namesImage(), s.backupImage(), s.sqliteImage(), s.staticImage(), s.lingerImage()}
 }
 
 // DefaultBackupImage is rclone 1.76.0 on Alpine 3.24.4, pinned by digest (an
@@ -121,6 +124,19 @@ func (s Settings) scannerImage() string {
 // DefaultNamesImage is busybox 1.37, pinned by digest (an index, so it runs
 // on amd64 and arm64).
 const DefaultNamesImage = "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
+
+// DefaultLingerImage is busybox 1.37 with musl (the tag 1.37-musl), pinned by digest (an index, so it runs on amd64
+// and arm64). Its busybox is statically linked, so a schedule run copies it into any image (the names image's
+// busybox is linked against glibc and runs only where that is).
+const DefaultLingerImage = "busybox@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
+
+// lingerImage is the image of a schedule run's linger task these settings use.
+func (s Settings) lingerImage() string {
+	if s.LingerImage == "" {
+		return DefaultLingerImage
+	}
+	return s.LingerImage
+}
 
 // pinnedImageRE is an image reference pinned by digest, without a tag.
 var pinnedImageRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._/:-]*@sha256:[a-f0-9]{64}$`)
@@ -270,6 +286,9 @@ func (s Settings) Validate() error {
 	}
 	if s.StaticImage != "" && !pinnedImageRE.MatchString(s.StaticImage) {
 		return app.NewFieldError("settings.staticImage", "%q must be an image pinned by digest (repo@sha256:...), without a tag", s.StaticImage)
+	}
+	if s.LingerImage != "" && !pinnedImageRE.MatchString(s.LingerImage) {
+		return app.NewFieldError("settings.lingerImage", "%q must be an image pinned by digest (repo@sha256:...), without a tag", s.LingerImage)
 	}
 	return nil
 }

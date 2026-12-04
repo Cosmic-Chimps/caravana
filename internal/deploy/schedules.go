@@ -252,7 +252,23 @@ func (d *Deployer) ScheduleRunState(ctx context.Context, jobID, task string) (Ru
 		st.OOMKilled = killedForMemory(ts)
 		st.ExitCode = exitCodeOf(ts)
 	}
+	// A program that isn't in the image never ran: the run's wrapper left its marker and exited 127 (linger.go).
+	// That is the start failure Docker used to report before the wrapper, not an exit.
+	if st.ExitCode != nil && *st.ExitCode == 127 && d.programNotFound(ctx, a.ID) {
+		st.StartFailed, st.StartFailure, st.ExitCode = true, StartProgramNotFound, nil
+	}
 	return st, nil
+}
+
+// programNotFound says the wrapper of the run in allocation allocID left nomadjob.LingerNotFoundFile. A marker that
+// can't be told (Nomad refuses the file call, the allocation is gone) says no: the run keeps its exit 127.
+func (d *Deployer) programNotFound(ctx context.Context, allocID string) bool {
+	alloc, err := d.logAlloc(ctx, allocID)
+	if err != nil {
+		return false
+	}
+	_, _, err = d.nomad.AllocFS().Stat(alloc, nomadjob.LingerNotFoundFile, (&api.QueryOptions{}).WithContext(ctx))
+	return err == nil
 }
 
 func isStartFailure(e *api.TaskEvent) bool {

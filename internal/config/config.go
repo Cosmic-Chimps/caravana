@@ -150,6 +150,7 @@ var (
 	builderImageSetting  = setting{"CARAVANA_BUILDER_IMAGE", "builder-image"}
 	gitImageSetting      = setting{"CARAVANA_GIT_IMAGE", "git-image"}
 	staticImageSetting   = setting{"CARAVANA_STATIC_IMAGE", "static-image"}
+	lingerImageSetting   = setting{"CARAVANA_LINGER_IMAGE", "linger-image"}
 	volumeTimeoutSetting = setting{"CARAVANA_VOLUME_BACKUP_TIMEOUT", "volume-backup-timeout"}
 	publicURLSetting     = setting{"CARAVANA_PUBLIC_URL", "public-url"}
 	resolveAfterSetting  = setting{"CARAVANA_NOTIFY_RESOLVE_AFTER", "notify-resolve-after"}
@@ -186,6 +187,7 @@ var translatorSettings = map[string]setting{
 	"settings.builderImage":       builderImageSetting,
 	"settings.gitImage":           gitImageSetting,
 	"settings.staticImage":        staticImageSetting,
+	"settings.lingerImage":        lingerImageSetting,
 }
 
 // Load reads the configuration. args are the command-line arguments without
@@ -214,6 +216,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	builderImage := fs.String(builderImageSetting.flag, envOr(builderImageSetting, ""), "image of the rootless BuildKit that builds a service's image from a Git repository, pinned by digest; empty means the built-in one")
 	gitImage := fs.String(gitImageSetting.flag, envOr(gitImageSetting, ""), "image that clones a Git repository for a build, pinned by digest; empty means the built-in alpine/git")
 	staticImage := fs.String(staticImageSetting.flag, envOr(staticImageSetting, ""), "image that serves an uploaded static site (Caddy), pinned by digest; empty means the built-in one")
+	lingerImage := fs.String(lingerImageSetting.flag, envOr(lingerImageSetting, ""), "image whose busybox a schedule run copies in to keep the output of a command that ends at once, pinned by digest; empty means the built-in busybox (musl)")
 	volumeTimeout := fs.String(volumeTimeoutSetting.flag, envOr(volumeTimeoutSetting, "30m"), "longest a volume backup or restore may take, as a duration such as 30m; the service stays stopped meanwhile")
 	publicURL := fs.String(publicURLSetting.flag, envOr(publicURLSetting, ""), "the console's own address, such as https://caravana.example.com, used for links in notifications; empty means no links")
 	resolveAfter := fs.String(resolveAfterSetting.flag, envOr(resolveAfterSetting, "5m"), "how long a problem must be gone before a notification says it is resolved, as a duration such as 5m; at least 10s")
@@ -238,7 +241,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	c := Config{
 		Listen:        *listen,
 		DataDir:       *dataDir,
-		Settings:      nomadjob.Settings{Entrypoint: *entrypoint, CertResolver: *certResolver, NamesImage: *namesImage, BackupImage: *backupImage, SQLiteImage: *sqliteImage, ScannerImage: *scannerImage, BuilderImage: *builderImage, GitImage: *gitImage, StaticImage: *staticImage},
+		Settings:      nomadjob.Settings{Entrypoint: *entrypoint, CertResolver: *certResolver, NamesImage: *namesImage, BackupImage: *backupImage, SQLiteImage: *sqliteImage, ScannerImage: *scannerImage, BuilderImage: *builderImage, GitImage: *gitImage, StaticImage: *staticImage, LingerImage: *lingerImage},
 		NomadAddr:     *nomadAddr,
 		WebhookListen: *webhookListen,
 		NomadToken:    Secret(getenv(nomadTokenEnv)),

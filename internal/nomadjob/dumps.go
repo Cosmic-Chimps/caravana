@@ -44,12 +44,12 @@ func (r dumpRecipe) restoreConfig(image string) map[string]any {
 // dumpPath. An engine whose dump the upload task compresses expands it on the
 // way. The plain download has Nomad's interpolation on purpose: it puts the
 // job's meta, the object, into the rclone arguments; the script reads the same
-// meta from the task's environment.
+// meta from the task's environment. Both run through the linger wrapper, which keeps what a failed download printed.
 func (r dumpRecipe) downloadConfig(rcloneImage string) map[string]any {
 	if r.gzip {
-		return helperSecurity(map[string]any{"image": rcloneImage, "entrypoint": []string{"/bin/sh", "-c"}, "args": []string{downloadGunzipScript}}, filesCapabilities...)
+		return helperSecurity(map[string]any{"image": rcloneImage, "entrypoint": []string{"/bin/sh", "-c"}, "args": lingerShell("/bin/sh", downloadGunzipScript)}, filesCapabilities...)
 	}
-	return helperSecurity(map[string]any{"image": rcloneImage, "args": []string{"copyto", "dest:${NOMAD_META_backup_key}", dumpPath}}, filesCapabilities...)
+	return helperSecurity(map[string]any{"image": rcloneImage, "entrypoint": []string{"/bin/sh", "-c"}, "args": lingerArgs("sleep", "", "rclone", "copyto", "dest:${NOMAD_META_backup_key}", dumpPath)}, filesCapabilities...)
 }
 
 // withImage is a copy of config with the task's image added.
@@ -61,9 +61,10 @@ func withImage(config map[string]any, image string) map[string]any {
 	return out
 }
 
-// shell is the docker config part that runs script with the image's own sh.
+// shell is the docker config part that runs script with the image's own sh, through the linger wrapper (linger.go):
+// Caravana reads what a dump or restore task printed when it failed.
 func shell(script string) map[string]any {
-	return map[string]any{"entrypoint": []string{"/bin/sh", "-c"}, "args": []string{script}}
+	return map[string]any{"entrypoint": []string{"/bin/sh", "-c"}, "args": lingerShell("/bin/sh", script)}
 }
 
 // recipeFor is the recipe of engine. An engine that isn't a dump engine can't

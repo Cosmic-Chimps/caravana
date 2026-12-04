@@ -206,7 +206,7 @@ func BuildJob(spec BuildSpec) *api.Job {
 		Config: map[string]any{
 			"image":      spec.gitImage(),
 			"entrypoint": []string{"sh", "-c"},
-			"args":       []string{BuildSourceScript},
+			"args":       lingerShell("sh", BuildSourceScript),
 		},
 		Env:       sourceEnv,
 		Templates: sourceTemplates,
@@ -219,7 +219,7 @@ func BuildJob(spec BuildSpec) *api.Job {
 		Config: map[string]any{
 			"image":        spec.builderImage(),
 			"entrypoint":   []string{"sh", "-c"},
-			"args":         []string{BuildScript},
+			"args":         lingerShell("sh", BuildScript),
 			"security_opt": []string{"seccomp=unconfined", "apparmor=unconfined"},
 		},
 		Env:       buildEnv,
