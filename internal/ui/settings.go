@@ -87,6 +87,12 @@ type scopeOption struct {
 // scopeProjects builds the select's groups from the projects. The first option of
 // each is "Every environment"; the one whose value is selected is marked.
 func scopeProjects(projects []service.Project, selected string) []scopeProject {
+	// A posted environment that is no option (a bad name, or one deleted since the page was drawn)
+	// selects its project's "Every environment", beside the sentence that names that project, not
+	// whatever option comes first.
+	if project, env, ok := strings.Cut(selected, "/"); ok && !offers(projects, project, env) {
+		selected = project
+	}
 	out := make([]scopeProject, 0, len(projects))
 	for _, pr := range projects {
 		g := scopeProject{Label: pr.DisplayName, Options: []scopeOption{{Value: pr.ID, Label: "Every environment", Selected: pr.ID == selected}}}
@@ -100,6 +106,21 @@ func scopeProjects(projects []service.Project, selected string) []scopeProject {
 		out = append(out, g)
 	}
 	return out
+}
+
+// offers reports whether the select has an option for environment env of project project.
+func offers(projects []service.Project, project, env string) bool {
+	for _, pr := range projects {
+		if pr.ID != project {
+			continue
+		}
+		for _, e := range pr.Environments {
+			if e.Name == env && !app.IsPreviewEnvironment(e.Name) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // exampleOf is the curl example path of a new token: what its scope may read.
@@ -513,9 +534,6 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request, session str
 		data.Scope.ToErr = &fieldError{Text: "The project " + strings.TrimPrefix(fieldErr.Message, "project ") + "."}
 		s.renderSettings(w, r, entryTokens, data)
 	case errors.As(err, &fieldErr) && fieldErr.Field == "scope.environment":
-		// The posted environment is no option of the select: reopen it on the project the sentence
-		// names, not on whatever option comes first.
-		data.Scope.To = scope.Project
 		data.Scope.ToErr = &fieldError{Text: environmentRefusal(scope, fieldErr)}
 		s.renderSettings(w, r, entryTokens, data)
 	case errors.As(err, &fieldErr) && fieldErr.Field == "scope.app":
@@ -529,10 +547,13 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request, session str
 // environmentRefusal is the sentence under the select for a refused environment: one the project
 // hasn't ("The environment staging isn't in project shop."), or a preview.
 func environmentRefusal(sc *service.TokenScope, fe *app.FieldError) string {
-	if strings.Contains(fe.Message, "preview") {
+	switch {
+	case strings.Contains(fe.Message, "preview"):
 		return "A preview environment can't be a token's scope."
+	case strings.HasPrefix(fe.Message, "project "):
+		return "The environment " + sc.Environment + " isn't in project " + sc.Project + "."
 	}
-	return "The environment " + sc.Environment + " isn't in project " + sc.Project + "."
+	return "The environment " + strings.TrimPrefix(fe.Message, `"`+sc.Environment+`" `) + "." // not a valid name
 }
 
 // revokeToken answers POST /settings/tokens/{tokenId}/revoke. The page asks

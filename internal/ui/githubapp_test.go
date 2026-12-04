@@ -359,7 +359,7 @@ func TestSettingsDeployToken(t *testing.T) {
 	if scope == nil || *scope != (service.TokenScope{Project: "shop", App: "web"}) {
 		t.Errorf("scope = %+v; want shop/web", scope)
 	}
-	if !strings.Contains(body, "/v1/apps/shop--production--web") {
+	if !strings.Contains(text(body), `/v1/apps/shop--production--web"`) {
 		t.Errorf("the example doesn't read the app:\n%s", text(body))
 	}
 	// An app token in one environment: the example reads that environment's app.
@@ -367,7 +367,7 @@ func TestSettingsDeployToken(t *testing.T) {
 	if scope == nil || *scope != (service.TokenScope{Project: "shop", Environment: "staging", App: "web"}) {
 		t.Errorf("scope = %+v; want shop/staging/web", scope)
 	}
-	if !strings.Contains(body, "/v1/apps/shop--staging--web") {
+	if !strings.Contains(text(body), `/v1/apps/shop--staging--web"`) {
 		t.Errorf("the example doesn't read the staging app:\n%s", text(body))
 	}
 	// A project token, with and without an environment: the example lists the project's apps.
@@ -375,14 +375,15 @@ func TestSettingsDeployToken(t *testing.T) {
 	if scope == nil || *scope != (service.TokenScope{Project: "shop"}) {
 		t.Errorf("scope = %+v; want every app of shop", scope)
 	}
-	if got := text(body); !strings.Contains(got, "/v1/apps?project=shop") || strings.Contains(got, "environment=") {
+	if got := text(body); !strings.Contains(got, `/v1/apps?project=shop"`) || strings.Contains(got, "environment=") {
 		t.Errorf("the example of a project token:\n%s", got)
 	}
 	scope, body = post(url.Values{"name": {"shop-staging"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/staging"}})
 	if scope == nil || *scope != (service.TokenScope{Project: "shop", Environment: "staging"}) {
 		t.Errorf("scope = %+v; want every app of shop in staging", scope)
 	}
-	if !strings.Contains(text(body), "/v1/apps?project=shop&environment=staging") {
+	// Quoted, so a shell neither globs the ? nor backgrounds at the &.
+	if !strings.Contains(text(body), `"http`) || !strings.Contains(text(body), `/v1/apps?project=shop&environment=staging"`) {
 		t.Errorf("the example of an environment token:\n%s", text(body))
 	}
 	// Everything you can do makes a full token, whatever the deploy fields hold.
@@ -418,10 +419,11 @@ func TestSettingsDeployToken(t *testing.T) {
 		form url.Values
 		want string
 	}{
-		"a project that doesn't exist": {url.Values{"name": {"a"}, "tokenKind": {"deploy"}, "scopeTo": {"nope"}, "scopeApp": {"web"}}, `The project "nope" doesn't exist.`},
-		"an environment it hasn't":     {url.Values{"name": {"c"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/qa"}}, "The environment qa isn't in project shop."},
-		"a preview environment":        {url.Values{"name": {"d"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/pr-4"}}, "A preview environment can't be a token's scope."},
-		"an app name that isn't one":   {url.Values{"name": {"b"}, "tokenKind": {"deploy"}, "scopeTo": {"shop"}, "scopeApp": {"Web App"}}, "The app name is not a lowercase DNS label"},
+		"a project that doesn't exist":       {url.Values{"name": {"a"}, "tokenKind": {"deploy"}, "scopeTo": {"nope"}, "scopeApp": {"web"}}, `The project "nope" doesn't exist.`},
+		"an environment it hasn't":           {url.Values{"name": {"c"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/qa"}}, "The environment qa isn't in project shop."},
+		"a preview environment":              {url.Values{"name": {"d"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/pr-4"}}, "A preview environment can't be a token's scope."},
+		"an environment name that isn't one": {url.Values{"name": {"e"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/Staging"}}, "The environment is not a lowercase DNS label"},
+		"an app name that isn't one":         {url.Values{"name": {"b"}, "tokenKind": {"deploy"}, "scopeTo": {"shop"}, "scopeApp": {"Web App"}}, "The app name is not a lowercase DNS label"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			resp, body := e.postForm(t, "/settings/tokens", tc.form)
@@ -433,7 +435,7 @@ func TestSettingsDeployToken(t *testing.T) {
 				t.Errorf("the page must keep what was typed, with no token:\n%s", body)
 			}
 			// A refused environment is no option of the select: it reopens on the project the sentence names.
-			if name == "an environment it hasn't" && !strings.Contains(body, `<option value="shop" selected>`) {
+			if strings.HasPrefix(tc.form.Get("scopeTo"), "shop/") && !strings.Contains(body, `<option value="shop" selected>`) {
 				t.Errorf("the select must reopen on project shop:\n%s", body)
 			}
 		})

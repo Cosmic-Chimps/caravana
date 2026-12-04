@@ -172,11 +172,22 @@ func (a *Auth) CreateScopedAPIToken(ctx context.Context, personID, name string, 
 		return CreatedAPIToken{}, app.NewFieldError("expiresAt", "must be in the future")
 	}
 	if scope != nil {
-		if err := a.checkScope(ctx, *scope); err != nil {
+		// The project first, and whether the person may deploy anywhere in it, before the environment
+		// is judged: a person without a role there can't learn its environments' names from the
+		// refusals.
+		if err := a.checkScopeProject(ctx, *scope); err != nil {
 			return CreatedAPIToken{}, err
 		}
-		if err := a.checkMayDeploy(ctx, personID, *scope); err != nil {
+		if err := a.checkMayDeploy(ctx, personID, TokenScope{Project: scope.Project}); err != nil {
 			return CreatedAPIToken{}, err
+		}
+		if scope.Environment != "" {
+			if err := a.checkScopeEnvironment(ctx, *scope); err != nil {
+				return CreatedAPIToken{}, err
+			}
+			if err := a.checkMayDeploy(ctx, personID, *scope); err != nil {
+				return CreatedAPIToken{}, err
+			}
 		}
 	}
 
@@ -228,10 +239,9 @@ func (sc TokenScope) audit() string {
 	return out + sc.App
 }
 
-// checkScope validates a deploy token's scope: the project is a valid name that exists, the
-// environment (when named) is a valid name of an environment of the project that isn't a preview,
-// and the app (when named) is a valid app name.
-func (a *Auth) checkScope(ctx context.Context, sc TokenScope) error {
+// checkScopeProject validates a deploy token's project and app: the project is a valid name that
+// exists, and the app (when named) is a valid app name.
+func (a *Auth) checkScopeProject(ctx context.Context, sc TokenScope) error {
 	if err := app.ValidName("scope.project", sc.Project); err != nil {
 		return err
 	}
@@ -240,18 +250,19 @@ func (a *Auth) checkScope(ctx context.Context, sc TokenScope) error {
 			return err
 		}
 	}
-	if sc.Environment != "" {
-		if err := app.ValidName("scope.environment", sc.Environment); err != nil {
-			return err
-		}
-	}
 	if _, err := a.store.GetProject(ctx, sc.Project); errors.Is(err, store.ErrNotFound) {
 		return app.NewFieldError("scope.project", "project %q doesn't exist", sc.Project)
 	} else if err != nil {
 		return fmt.Errorf("check token scope: %w", err)
 	}
-	if sc.Environment == "" {
-		return nil
+	return nil
+}
+
+// checkScopeEnvironment validates a deploy token's environment: a valid name of an environment of
+// the (existing) project that isn't a preview.
+func (a *Auth) checkScopeEnvironment(ctx context.Context, sc TokenScope) error {
+	if err := app.ValidName("scope.environment", sc.Environment); err != nil {
+		return err
 	}
 	envs, err := a.store.ListEnvironments(ctx, sc.Project)
 	if err != nil {

@@ -35,3 +35,15 @@ constitution change.
 `internal/service`, `internal/api` and `internal/ui`, `go test -race` for the API's `Scope|Token` tests,
 `tools/ui-css.sh check`, `tools/ui-vendor.sh check` and `go mod tidy -diff` pass. No lab run (the change is the token's
 scope; no Nomad behaviour moved).
+
+## Review
+
+Two runs of `review-task` (2026-12-04). Fixed: DESIGN.md's entry for the new-token form (designer must); the curl example
+quotes its address, so a shell neither globs `?` nor backgrounds at `&` (designer must); `listApps` and
+`listEnvironmentApps` list the 403 `TokenScope` response; a person who may deploy nowhere in the project gets
+`not_allowed` before an environment is judged, so environment names can't be probed; a posted environment that is no
+option reopens the select on its project; an invalid environment name is said as such.
+
+Left to the maintainer: project names in the select's option labels (changes R2); secret references of an environment
+token (as previews have); a token whose environment is deleted later; a staging token may promote production's app into
+staging (D3 asks only the target).

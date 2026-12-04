@@ -831,6 +831,13 @@ func TestScopedTokenNeedsDeployRights(t *testing.T) {
 	if err := forEnv(deployer, "deployer-production", "production"); err != nil {
 		t.Errorf("deploy on the project, token for production = %v, want allowed", err)
 	}
+	// A person who may deploy nowhere in the project learns nothing of its environments: a real one and a
+	// made-up one get the same refusal.
+	for _, env := range []string{"staging", "made-up"} {
+		if err := forEnv(viewer, "viewer-"+env, env); !errors.As(err, &na) || na.Have != LevelView {
+			t.Errorf("a viewer's token for environment %s = %v, want the same refusal for both: have view, need deploy", env, err)
+		}
+	}
 	// A project token with no app is judged like an app token: deploy somewhere in the project.
 	if _, err := e.auth.CreateScopedAPIToken(ctx, stagingDeployer, "stager-project", nil, &TokenScope{Project: "shop"}); err != nil {
 		t.Errorf("deploy on staging, token for the project = %v, want allowed", err)
