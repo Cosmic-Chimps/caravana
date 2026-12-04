@@ -58,3 +58,14 @@ every address with its state, per-domain options, Add with checks, and certifica
   `serviceHook` (`elsewhere.test` to `203.0.113.9`, the console's host to `203.0.113.1`, the rest
   NXDOMAIN) with the real TLS dialer, and watcher gaps of 60 s and 10 s. The `console-domains-states`
   step and the gate's `domains` step are listed in `specs/023-domains/tasks.md` (T022, T023).
+
+## Later: the resolvers can be chosen (GitHub #54, 2026-12-04)
+
+- `CARAVANA_DNS_RESOLVERS` / `-dns-resolvers` (in `internal/config`) replaces the two public resolvers the
+  checks ask besides the system one: empty keeps `1.1.1.1` and `8.8.8.8` (`edge.PublicResolvers`),
+  `system` asks the system resolver only, a comma list of `ip[:port]` (port 53 when not said) asks those.
+  `cmd/caravana` gives `edge.SystemAnd(cfg.DNSResolvers)` to `SetEdge`; the lab's `serviceHook` still
+  replaces it with its fake. The installer writes nothing new: the operator sets it in a second
+  environment file, since the installer rewrites `caravana.env`.
+- The guide's `host/outbound` page (`docs/guide/host/outbound.md`) lists every destination Caravana, its
+  jobs and Traefik connect to, and how to turn each off or move it.

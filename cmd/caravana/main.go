@@ -26,6 +26,7 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/config"
 	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/dns"
+	"github.com/cosmic-chimps/caravana/internal/edge"
 	"github.com/cosmic-chimps/caravana/internal/hostos"
 	"github.com/cosmic-chimps/caravana/internal/httpx"
 	"github.com/cosmic-chimps/caravana/internal/registry"
@@ -158,6 +159,7 @@ func run(ctx context.Context, args []string, getenv func(string) string,
 	svc.SetDNSProviders(dns.CloudflareFactory(""))
 	svc.SetNotifyResolveAfter(cfg.NotifyResolveAfter)
 	svc.SetEdgeAddress(cfg.EdgeAddress)
+	svc.SetEdge(edgeResolvers(cfg), nil)
 	svc.SetTraefikMetricsURL(cfg.TraefikMetricsURL)
 	svc.SetDockerRoot(cfg.DockerRoot)
 	svc.SetHostRoot(hostos.Dir(cfg.HostRoot))
@@ -305,3 +307,7 @@ func shutdownAll(endStreams context.CancelFunc, servers []*http.Server) error {
 	}
 	return errors.Join(errs...)
 }
+
+// edgeResolvers are the resolvers the domain checks ask: the system resolver and those of
+// CARAVANA_DNS_RESOLVERS (1.1.1.1 and 8.8.8.8 unless said; none with "system").
+func edgeResolvers(cfg config.Config) edge.Set { return edge.SystemAnd(cfg.DNSResolvers) }

@@ -13,11 +13,13 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/edge"
 	"github.com/cosmic-chimps/caravana/internal/httpx"
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 )
@@ -60,6 +62,12 @@ type Config struct {
 	// as seen from this machine. The domain checks dial it with the domain as
 	// the TLS server name to read the certificate it serves (feature 023).
 	EdgeAddress string
+	// DNSResolvers are the resolvers the domain checks ask directly, besides the
+	// host's system resolver (feature 023, GitHub #54). CARAVANA_DNS_RESOLVERS
+	// empty gives Cloudflare's and Google's (edge.PublicResolvers); "system"
+	// gives none, so only the system resolver is asked; a comma list of
+	// ip[:port] gives those, port 53 when it is not said.
+	DNSResolvers []netip.AddrPort
 	// ACME is the certificate authority the installation uses: "production" or
 	// "staging" (Let's Encrypt), "none" (Traefik's own certificate), or empty
 	// when it isn't said. The console words its certificate advice by it.
@@ -146,6 +154,7 @@ var (
 	publicURLSetting     = setting{"CARAVANA_PUBLIC_URL", "public-url"}
 	resolveAfterSetting  = setting{"CARAVANA_NOTIFY_RESOLVE_AFTER", "notify-resolve-after"}
 	edgeAddressSetting   = setting{"CARAVANA_EDGE_ADDRESS", "edge-address"}
+	dnsResolversSetting  = setting{"CARAVANA_DNS_RESOLVERS", "dns-resolvers"}
 	acmeSetting          = setting{"CARAVANA_ACME", "acme"}
 	acmeEmailSetting     = setting{"CARAVANA_ACME_EMAIL", "acme-email"}
 	dockerRootSetting    = setting{"CARAVANA_DOCKER_ROOT", "docker-root"}
@@ -209,6 +218,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	publicURL := fs.String(publicURLSetting.flag, envOr(publicURLSetting, ""), "the console's own address, such as https://caravana.example.com, used for links in notifications; empty means no links")
 	resolveAfter := fs.String(resolveAfterSetting.flag, envOr(resolveAfterSetting, "5m"), "how long a problem must be gone before a notification says it is resolved, as a duration such as 5m; at least 10s")
 	edgeAddress := fs.String(edgeAddressSetting.flag, envOr(edgeAddressSetting, "127.0.0.1:443"), "where Traefik's HTTPS entrypoint answers, host:port, for the domain certificate checks")
+	dnsResolvers := fs.String(dnsResolversSetting.flag, envOr(dnsResolversSetting, ""), "the DNS resolvers the domain checks ask besides the system's: a comma list of ip[:port], or system for the system resolver only; empty means 1.1.1.1 and 8.8.8.8")
 	acme := fs.String(acmeSetting.flag, envOr(acmeSetting, ""), "the certificate authority: production, staging or none; empty means not said")
 	acmeEmail := fs.String(acmeEmailSetting.flag, envOr(acmeEmailSetting, ""), "the address given to the certificate authority; empty means not said")
 	dockerRoot := fs.String(dockerRootSetting.flag, envOr(dockerRootSetting, "/var/lib/docker"), "the directory Docker keeps images and layers in (docker info's Docker Root Dir), an absolute path; Monitoring watches its disk")
@@ -257,6 +267,9 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("%s: %w", edgeAddressSetting, err)
 	}
 	c.EdgeAddress = *edgeAddress
+	if c.DNSResolvers, err = parseDNSResolvers(*dnsResolvers); err != nil {
+		return Config{}, fmt.Errorf("%s: %w", dnsResolversSetting, err)
+	}
 	switch *acme {
 	case "", "production", "staging", "none":
 		c.ACME = *acme
@@ -398,6 +411,38 @@ func checkReleaseURL(raw string) error {
 		}
 	}
 	return nil
+}
+
+// parseDNSResolvers reads CARAVANA_DNS_RESOLVERS: empty gives edge.PublicResolvers, "system" gives
+// none, and a comma list of ip[:port] gives those, port 53 when it is not
+// said. An IPv6 address with a port is written in brackets, [2001:db8::53]:53.
+func parseDNSResolvers(raw string) ([]netip.AddrPort, error) {
+	raw = strings.TrimSpace(raw)
+	switch raw {
+	case "":
+		return edge.PublicResolvers(), nil
+	case "system":
+		return []netip.AddrPort{}, nil
+	}
+	var servers []netip.AddrPort
+	for item := range strings.SplitSeq(raw, ",") {
+		item = strings.TrimSpace(item)
+		server, err := netip.ParseAddrPort(item)
+		if err != nil {
+			addr, aerr := netip.ParseAddr(item)
+			if aerr != nil {
+				return nil, fmt.Errorf("%q must be system, or a comma list of resolver addresses as ip or ip:port, such as 10.0.0.53 or 10.0.0.53:53", item)
+			}
+			server = netip.AddrPortFrom(addr, 53)
+		}
+		if server.Port() == 0 {
+			return nil, fmt.Errorf("%q: the port must be between 1 and 65535", item)
+		}
+		if !slices.Contains(servers, server) { // a server named twice is asked once
+			servers = append(servers, server)
+		}
+	}
+	return servers, nil
 }
 
 func checkNomadAddr(addr string) error {
