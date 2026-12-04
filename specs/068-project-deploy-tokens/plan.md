@@ -1,6 +1,6 @@
 # 068 Deploy tokens for a whole project
 
-CodeAlta task `r98m` (work item 46). Spec: [spec.md](spec.md). API 0.85.0 → 0.86.0, migration `0057`.
+CodeAlta task `r98m` (work item 46). Spec: [spec.md](spec.md). API 0.85.0 → 0.86.0 (0.87.0 with D9), migration `0057`.
 
 A deploy token's scope grows from `{project, app}` to `{project, environment?, app?}`. The route table (`scopeRules`) stays the
 same list of routes plus the two listings; each rule now asks "does the scope cover this place" instead of "is this the token's
@@ -109,7 +109,7 @@ The app page's "Deploy from CI" panel (an app token for that app) and the GitHub
 `TokenScope`: `required: [project]`, `environment` and `app` optional (`Name`), description of each. `TokenInfo.scope`,
 `CreateTokenRequest.scope` and `Me.token.scope` reference it. `listApps` and `listEnvironmentApps` say: with a deploy token,
 `project` is required and must be the token's, and the list holds only apps in its scope. `createToken`'s description adds the
-environment rules and refusals. `info.version` 0.86.0. `tokenScopeJSON` gets `Environment string json:"environment,omitempty"`
+environment rules and refusals. `info.version` 0.86.0 (0.87.0 once D9 documents its refusal). `tokenScopeJSON` gets `Environment string json:"environment,omitempty"`
 and `App` becomes `omitempty`.
 
 ## Tests
