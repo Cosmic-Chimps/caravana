@@ -423,6 +423,7 @@ func TestSettingsDeployToken(t *testing.T) {
 		"an environment it hasn't":           {url.Values{"name": {"c"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/qa"}}, "The environment qa isn't in project shop."},
 		"a preview environment":              {url.Values{"name": {"d"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/pr-4"}}, "A preview environment can't be a token's scope."},
 		"an environment name that isn't one": {url.Values{"name": {"e"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/Staging"}}, "The environment is not a lowercase DNS label"},
+		"a bad name that says preview":       {url.Values{"name": {"f"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/my_preview"}}, "The environment is not a lowercase DNS label"},
 		"an app name that isn't one":         {url.Values{"name": {"b"}, "tokenKind": {"deploy"}, "scopeTo": {"shop"}, "scopeApp": {"Web App"}}, "The app name is not a lowercase DNS label"},
 	} {
 		t.Run(name, func(t *testing.T) {

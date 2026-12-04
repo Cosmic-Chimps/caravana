@@ -38,11 +38,13 @@ scope; no Nomad behaviour moved).
 
 ## Review
 
-Two runs of `review-task` (2026-12-04). Fixed: DESIGN.md's entry for the new-token form (designer must); the curl example
+Three runs of `review-task` (2026-12-04). Fixed: DESIGN.md's entry for the new-token form (designer must); the curl example
 quotes its address, so a shell neither globs `?` nor backgrounds at `&` (designer must); `listApps` and
 `listEnvironmentApps` list the 403 `TokenScope` response; a person who may deploy nowhere in the project gets
 `not_allowed` before an environment is judged, so environment names can't be probed; a posted environment that is no
-option reopens the select on its project; an invalid environment name is said as such.
+option reopens the select on its project; an invalid environment name is said as such. Third run: an environment
+the person can't see is refused as one that doesn't exist (054's "absent"), the preview sentence is chosen by its
+fixed words, the never-expires note says "only deploys", and the select's error keeps its gap.
 
 Left to the maintainer: project names in the select's option labels (changes R2); secret references of an environment
 token (as previews have); a token whose environment is deleted later; a staging token may promote production's app into

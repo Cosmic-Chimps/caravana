@@ -548,10 +548,10 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request, session str
 // hasn't ("The environment staging isn't in project shop."), or a preview.
 func environmentRefusal(sc *service.TokenScope, fe *app.FieldError) string {
 	switch {
-	case strings.Contains(fe.Message, "preview"):
-		return "A preview environment can't be a token's scope."
 	case strings.HasPrefix(fe.Message, "project "):
 		return "The environment " + sc.Environment + " isn't in project " + sc.Project + "."
+	case strings.HasPrefix(fe.Message, "a preview environment"):
+		return "A preview environment can't be a token's scope."
 	}
 	return "The environment " + strings.TrimPrefix(fe.Message, `"`+sc.Environment+`" `) + "." // not a valid name
 }

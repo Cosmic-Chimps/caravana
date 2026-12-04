@@ -1156,6 +1156,7 @@
   {{template "srow-close"}}
   {{template "srow-open" (srow "Deploy to" "For CI. It can create apps there, deploy them, read their deployments and promote them, and nothing else. A token for one environment promotes only into it." "token-to" "cv-tk-deploy")}}
   {{if .Scope.Projects}}
+  <div class="cv-fld">
   <select class="cv-field cv-select" id="token-to" name="scopeTo"{{if .Scope.ToErr}} aria-invalid="true" aria-describedby="scope-to-error"{{else}} aria-describedby="token-to-hint"{{end}}>
     {{range .Scope.Projects}}<optgroup label="{{.Label}}">
       {{range .Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
@@ -1163,6 +1164,7 @@
     {{end}}
   </select>
   {{with .Scope.ToErr}}<span id="scope-to-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{.Text}}</span></span>{{end}}
+  </div>
   {{end}}
   <label class="cv-fld">
     <span class="cv-label">App name (optional)</span>

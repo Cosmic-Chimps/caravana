@@ -838,6 +838,14 @@ func TestScopedTokenNeedsDeployRights(t *testing.T) {
 			t.Errorf("a viewer's token for environment %s = %v, want the same refusal for both: have view, need deploy", env, err)
 		}
 	}
+	// An environment the person can't see is answered as one that doesn't exist.
+	hidden := mk("hidden@example.com", OrgMember, ProjectRole{Project: "shop", Role: RoleDeploy, Environments: map[string]Role{"production": RoleNone}})
+	for _, env := range []string{"production", "made-up"} {
+		var fe *app.FieldError
+		if err := forEnv(hidden, "hidden-"+env, env); !errors.As(err, &fe) || fe.Field != "scope.environment" || fe.Message != `project "shop" has no environment "`+env+`"` {
+			t.Errorf("no role on production, token for environment %s = %v, want the refusal of a missing environment", env, err)
+		}
+	}
 	// A project token with no app is judged like an app token: deploy somewhere in the project.
 	if _, err := e.auth.CreateScopedAPIToken(ctx, stagingDeployer, "stager-project", nil, &TokenScope{Project: "shop"}); err != nil {
 		t.Errorf("deploy on staging, token for the project = %v, want allowed", err)

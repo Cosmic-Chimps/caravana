@@ -710,7 +710,7 @@ func TestSettingsTokenRows(t *testing.T) {
 	for _, want := range []string{
 		"TokenCan doLast usedExpiry", // the head, whose cells touch in the text
 		"Deploy · app api of project default", "Everything", "never expires",
-		"A token that can do everything and never expires. Make one with an end date, or one that only deploys an app, then revoke this one.",
+		"A token that can do everything and never expires. Make one with an end date, or one that only deploys, then revoke this one.",
 		"Not used in 95 days. Revoke it if nothing needs it.",
 		"Can do Everything", "Expiry never expires",
 		"expired " + soon.UTC().Format("2006-01-02"), "revoked " + start.UTC().Format("2006-01-02"),

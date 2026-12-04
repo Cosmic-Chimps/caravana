@@ -304,6 +304,11 @@ func (a *Auth) checkMayDeploy(ctx context.Context, personID string, sc TokenScop
 			best = max(best, who.LevelAt(sc.Project, e.Name, now))
 		}
 	}
+	if sc.Environment != "" && best == LevelNone {
+		// An environment the person can't see is one the project hasn't, for them: the same refusal
+		// as for a made-up name, so the token form doesn't tell them it exists (054).
+		return app.NewFieldError("scope.environment", "project %q has no environment %q", sc.Project, sc.Environment)
+	}
 	if best < LevelDeploy {
 		return &NotAllowedError{Have: best, Need: LevelDeploy, Project: sc.Project}
 	}
