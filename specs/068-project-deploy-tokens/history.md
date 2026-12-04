@@ -46,6 +46,17 @@ option reopens the select on its project; an invalid environment name is said as
 the person can't see is refused as one that doesn't exist (054's "absent"), the preview sentence is chosen by its
 fixed words, the never-expires note says "only deploys", and the select's error keeps its gap.
 
-Left to the maintainer: project names in the select's option labels (changes R2); secret references of an environment
-token (as previews have); a token whose environment is deleted later; a staging token may promote production's app into
-staging (D3 asks only the target).
+Left to the maintainer then, decided on 2026-12-04 (the maintainer's "Decisions after the third review"):
+
+- Fixed: secret references of an environment token (D9 in `plan.md`). `allowEnvironmentReferences` in
+  `internal/service/allow.go` holds a token with `scope.environment` (not a preview), whoever made it, to the references the
+  apps of that environment already have, as `allowPreviewReferences` does for a preview. It runs in `allowReferences`, which
+  every path that defines or changes an app's services asks (`allowSave`, `CreateApp`, `CreateAppOnly`, a promotion's
+  result, a copy). The refusal is a 403 `not_allowed` whose `field` names the reference and whose words say a token for one
+  environment may only use the references its environment's apps already have. API 0.87.0 documents it.
+- Fixed: the "Deploy to" select's option labels name their project ("Shop · staging", "Shop · Every environment"), which
+  replaces R2's plain labels. The new-token curl example of an app token names the token's environment, else the first
+  environment of the project that isn't a preview, else `<environment>`; it no longer assumes `production`.
+- Accepted as it is: a staging token may promote production's app into staging, since D3 asks only that the target is in
+  scope and a promotion carries only image digests (the target keeps its own env and secrets). A token whose environment is
+  deleted later stays active and inert: nothing in it can exist, so it reaches nothing (a new environment of the same name would be in its scope again); revoke it like any other.

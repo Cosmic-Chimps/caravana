@@ -133,10 +133,12 @@ From the caravana-designer session of 2026-12-04. Build to these; they replace t
   hint: "A token acts as you." The deploy rows below carry a class like the `cv-nf-*` ones (ruling pntg); the stylesheet hides
   them with `#new:has(input[value=all]:checked)`. A browser without `:has()` shows them all; the server reads them only when
   `deploy` is picked.
-- **R2 Project and environment.** One grouped select, row titled "Deploy to". Each project is an
-  `<optgroup label="{{DisplayName}}">`; its first option is "Every environment" (value `shop`), then each non-preview
-  environment by name (value `shop/staging`), in the project's order. Default: the first project's "Every environment". The
-  server checks the pair again; a bad one is "The environment staging isn't in project shop."
+- **R2 Project and environment** (changed after the third review, 2026-12-04: the option labels name their project). One
+  grouped select, row titled "Deploy to". Each project is an `<optgroup label="{{DisplayName}}">`; its first option is
+  "{{DisplayName}} · Every environment" (value `shop`), then each non-preview environment as "{{DisplayName}} · staging"
+  (value `shop/staging`), in the project's order, because a closed select shows only the option's label and a label
+  without its project says nothing. Default: the first project's "Every environment". The server checks the pair again;
+  a bad one is "The environment staging isn't in project shop."
 - **R3 App name.** Label "App name (optional)". Hint: "One app's name, like `web`. Leave it empty for every app of the
   project, also ones made later." (`web` in `cv-inline-mono`; the hint keeps today's class.)
 - **R4 Row hint and lede.** "Deploy to" hint: "For CI. It can create apps there, deploy them, read their deployments and
@@ -147,7 +149,8 @@ From the caravana-designer session of 2026-12-04. Build to these; they replace t
   "apps of project shop", "apps of project shop in staging". `Describe` is "this token can only deploy " + the phrase; the UI
   takes the phrase from the service, never builds its own.
 - **R7 New-token panel.** Keep the lead line. An app token's curl example is `/v1/apps/{ID}` with the token's environment, or
-  the default environment when it has none. A project token's is `{{Origin}}/v1/apps?project=shop`, plus `&environment=staging`
+  (changed after the third review) the first environment of the project that isn't a preview, or `<environment>` when the
+  project has none: never an environment the project may not have. A project token's is `{{Origin}}/v1/apps?project=shop`, plus `&environment=staging`
   when it has one.
 - **R8 At 390 px.** The radios wrap under the "Can do" label; the select and App name stack as today's `cv-fld` fields; nothing
   pushes the page past 390.
@@ -157,3 +160,14 @@ From the caravana-designer session of 2026-12-04. Build to these; they replace t
 
 The designer's two open questions are D3 (promotion needs only the target in scope) and FR-005 (no previews for a token with an
 environment): both are the task's recommended defaults, which the maintainer approved.
+
+## Decisions after the third review (2026-12-04)
+
+- **D9 Secret references of an environment token.** A token with `scope.environment` (not a preview) may define or change
+  an app only if every secret reference in it (each `from`, each template ref: provider and path) is one the apps of that
+  project and environment already have (`allowEnvironmentReferences`, same shape as 054's `allowPreviewReferences`). It binds
+  the token whoever made it; a token for every environment of the project, a person signed in and Caravana itself keep
+  today's rules; a preview keeps its own. Without it a staging token could define an app in staging that names a production
+  provider path and read it. The refusal is a `NotAllowedError` with `Field` naming the reference and its own `Reason`.
+  It is asked by `allowReferences` (with the preview rule) from `allowSave` (the maintain-level branch), `CreateApp`,
+  `CreateAppOnly`, a promotion's result and a copy; a deploy-level body that changes only images has the stored references.

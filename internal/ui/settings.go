@@ -85,7 +85,8 @@ type scopeOption struct {
 }
 
 // scopeProjects builds the select's groups from the projects. The first option of
-// each is "Every environment"; the one whose value is selected is marked.
+// each is "Every environment". Each option's label names its project ("Shop · staging"), since a
+// closed select shows only the option's label; the one whose value is selected is marked.
 func scopeProjects(projects []service.Project, selected string) []scopeProject {
 	// A posted environment that is no option (a bad name, or one deleted since the page was drawn)
 	// selects its project's "Every environment", beside the sentence that names that project, not
@@ -95,13 +96,13 @@ func scopeProjects(projects []service.Project, selected string) []scopeProject {
 	}
 	out := make([]scopeProject, 0, len(projects))
 	for _, pr := range projects {
-		g := scopeProject{Label: pr.DisplayName, Options: []scopeOption{{Value: pr.ID, Label: "Every environment", Selected: pr.ID == selected}}}
+		g := scopeProject{Label: pr.DisplayName, Options: []scopeOption{{Value: pr.ID, Label: pr.DisplayName + " · Every environment", Selected: pr.ID == selected}}}
 		for _, e := range pr.Environments {
 			if app.IsPreviewEnvironment(e.Name) {
 				continue
 			}
 			value := pr.ID + "/" + e.Name
-			g.Options = append(g.Options, scopeOption{Value: value, Label: e.Name, Selected: value == selected})
+			g.Options = append(g.Options, scopeOption{Value: value, Label: pr.DisplayName + " · " + e.Name, Selected: value == selected})
 		}
 		out = append(out, g)
 	}
@@ -123,18 +124,39 @@ func offers(projects []service.Project, project, env string) bool {
 	return false
 }
 
-// exampleOf is the curl example path of a new token: what its scope may read.
-func exampleOf(sc *service.TokenScope) string {
+// examplePlaceholder stands for the environment in an app token's curl example when the token names
+// none and the project's environments are not known: not an environment Caravana made up.
+const examplePlaceholder = "<environment>"
+
+// exampleOf is the curl example path of a new token: what its scope may read. An app token's
+// example names the environment the token names, or else the first of the project's environments that
+// isn't a preview (projects is what the console knows), or examplePlaceholder when there is none.
+func exampleOf(sc *service.TokenScope, projects []service.Project) string {
 	switch {
 	case sc == nil:
 		return "/v1/tokens"
 	case sc.App != "":
-		env := cmp.Or(sc.Environment, app.DefaultEnvironment)
+		env := cmp.Or(sc.Environment, firstEnvironment(projects, sc.Project), examplePlaceholder)
 		return "/v1/apps/" + app.Place{Project: sc.Project, Environment: env, Name: sc.App}.ID()
 	case sc.Environment != "":
 		return "/v1/apps?project=" + url.QueryEscape(sc.Project) + "&environment=" + url.QueryEscape(sc.Environment)
 	}
 	return "/v1/apps?project=" + url.QueryEscape(sc.Project)
+}
+
+// firstEnvironment is the name of the first environment of project that isn't a preview, "" if none.
+func firstEnvironment(projects []service.Project, project string) string {
+	for _, pr := range projects {
+		if pr.ID != project {
+			continue
+		}
+		for _, e := range pr.Environments {
+			if !app.IsPreviewEnvironment(e.Name) {
+				return e.Name
+			}
+		}
+	}
+	return ""
 }
 
 // settingsData is every Settings page: Entry says which, and the fields of the
@@ -519,7 +541,15 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request, session str
 	var fieldErr *app.FieldError
 	switch {
 	case err == nil:
-		nt := &newToken{Name: created.Info.Name, Value: created.Token, ExamplePath: exampleOf(scope)}
+		// The token exists and is shown once, so a failure to list the projects only costs the example its
+		// environment (a placeholder), never the page.
+		var projects []service.Project
+		if scope != nil && scope.App != "" && scope.Environment == "" && s.svc != nil {
+			if pl, err := s.loadPlaces(r.Context()); err == nil {
+				projects = pl.Projects
+			}
+		}
+		nt := &newToken{Name: created.Info.Name, Value: created.Token, ExamplePath: exampleOf(scope, projects)}
 		s.renderSettings(w, r, entryTokens, settingsData{NewToken: nt})
 	case errors.Is(err, service.ErrTokenNameTaken):
 		data.NameErr = &fieldError{Text: "An active token already has that name."}

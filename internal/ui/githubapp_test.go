@@ -327,8 +327,8 @@ func TestSettingsDeployToken(t *testing.T) {
 	}
 	for _, want := range []string{
 		`name="tokenKind" value="all" checked`, `name="tokenKind" value="deploy">`, `name="scopeApp"`,
-		`<optgroup label="shop">`, `<option value="shop">Every environment</option>`, `<option value="shop/staging">staging</option>`,
-		`<option value="shop/production">production</option>`,
+		`<optgroup label="shop">`, `<option value="shop">shop · Every environment</option>`, `<option value="shop/staging">shop · staging</option>`,
+		`<option value="shop/production">shop · production</option>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("API tokens lacks the markup %q", want)
@@ -369,6 +369,24 @@ func TestSettingsDeployToken(t *testing.T) {
 	}
 	if !strings.Contains(text(body), `/v1/apps/shop--staging--web"`) {
 		t.Errorf("the example doesn't read the staging app:\n%s", text(body))
+	}
+	// An app token for a project with no production: the example names an environment the project has
+	// (the first that isn't a preview), never one it lacks.
+	if _, err := e.Svc.CreateProject(ctx, "tools", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Svc.CreateEnvironment(ctx, "tools", "pr-9"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Svc.CreateEnvironment(ctx, "tools", "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Svc.DeleteEnvironment(ctx, "tools", "production"); err != nil {
+		t.Fatal(err)
+	}
+	_, body = post(url.Values{"name": {"tools-web-ci"}, "tokenKind": {"deploy"}, "scopeTo": {"tools"}, "scopeApp": {"web"}})
+	if got := text(body); !strings.Contains(got, `/v1/apps/tools--dev--web"`) || strings.Contains(got, "tools--production") {
+		t.Errorf("the example of an app token in a project with no production:\n%s", got)
 	}
 	// A project token, with and without an environment: the example lists the project's apps.
 	scope, body = post(url.Values{"name": {"shop-all"}, "tokenKind": {"deploy"}, "scopeTo": {"shop"}})

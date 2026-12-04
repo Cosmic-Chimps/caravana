@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.86.0
+  version: 0.87.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -53,6 +53,9 @@ info:
     environment when it has one) answer. A promotion is in scope when the app is and the
     environment it goes to is, so a token for staging can't promote into production. Every other
     request, and those about a place outside the scope, is 403 `token_scope`, before any work.
+    A token for one environment may define or change an app only with the secret references (each
+    `from`, each template ref) that the apps of that environment already have, whoever made the
+    token; one more is `403 not_allowed` whose `field` names it.
 
     A secret may be a reference, `from: {provider, path}`, instead of a value: a deploy reads it
     from the secret provider (`putSecretProvider`) and keeps it in the cluster's secret store

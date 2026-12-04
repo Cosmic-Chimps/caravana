@@ -6,3 +6,5 @@
   opens no previews. It can't do anything a deploy token couldn't (stop, delete, terminal, run a command, tokens,
   settings, people), and it never does more than the person who made it. Tokens made before keep meaning one app in
   every environment of its project.
+  A token for one environment may only use the secret references the apps of that environment already have, so it
+  can't define an app in staging that reads a production secret.
