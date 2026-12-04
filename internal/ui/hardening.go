@@ -39,6 +39,9 @@ type hardeningView struct {
 	// Want is what the form posts: the setting it asks for.
 	Want  string
 	Saved sentence
+	// SavedMark is the Saved line's mark: "healthy" when hardening was turned on, "idle" when it was turned off
+	// or nothing changed, so turning protection off never shows the healthy mark.
+	SavedMark string
 }
 
 // hardeningOf makes the panel of an app. live is the app's live deployment, the newest healthy one (nil when
@@ -70,10 +73,12 @@ func hardeningOf(id string, on bool, live *store.DeploymentRecord, canChange boo
 	// The query string says what was saved; a reloaded or bookmarked address may no longer match the state, and
 	// then says nothing. The state sentence says which way it went, so the line says only what follows.
 	switch {
-	case saved == "on" && on, saved == "off" && !on:
-		v.Saved = plainS("Saved. Nothing changes until the next deploy, which replaces every service.")
+	case saved == "on" && on:
+		v.Saved, v.SavedMark = plainS("Saved. Nothing changes until the next deploy, which replaces every service."), "healthy"
+	case saved == "off" && !on:
+		v.Saved, v.SavedMark = plainS("Saved. Nothing changes until the next deploy, which replaces every service."), "idle"
 	case saved == "same":
-		v.Saved = plainS("Nothing changed.")
+		v.Saved, v.SavedMark = plainS("Nothing changed."), "idle"
 	}
 	return v
 }

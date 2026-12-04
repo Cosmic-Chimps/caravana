@@ -32,6 +32,10 @@ func TestConfigureShowsHardening(t *testing.T) {
 		if strings.Contains(words, "Docker's defaults: this app was created before hardening") {
 			t.Error("a hardened app says it runs with Docker's defaults")
 		}
+		// The panel comes after the service panels.
+		if h, svc := strings.Index(body, `id="hardening"`), strings.Index(body, `id="service-web"`); h < 0 || svc < 0 || h < svc {
+			t.Errorf("the Container security panel is at %d, the first service panel at %d: want it below the services", h, svc)
+		}
 		f := formWith(t, body, "/apps/duo/hardening")
 		if f.Values.Get("hardened") != "off" {
 			t.Errorf("the form asks for %q, want off", f.Values.Get("hardened"))
@@ -144,6 +148,26 @@ func TestConfigureShowsHardening(t *testing.T) {
 			t.Errorf("an unknown app = %d, want 404", resp.StatusCode)
 		}
 	})
+}
+
+// Turning hardening off is never shown with the healthy mark: only turning it on is.
+func TestHardeningSavedMark(t *testing.T) {
+	for _, c := range []struct {
+		on    bool
+		saved string
+		want  string
+	}{
+		{true, "on", "healthy"},
+		{false, "off", "idle"},
+		{true, "same", "idle"},
+		{false, "same", "idle"},
+		{false, "on", ""}, // a stale address says nothing
+		{true, "", ""},
+	} {
+		if got := hardeningOf("duo", c.on, nil, true, c.saved).SavedMark; got != c.want {
+			t.Errorf("hardeningOf(on=%v, saved=%q).SavedMark = %q, want %q", c.on, c.saved, got, c.want)
+		}
+	}
 }
 
 func TestConfigureShowsWhatAServiceAsksFor(t *testing.T) {

@@ -2,7 +2,7 @@
 
 Feature 067 (`specs/067-hardened-defaults`, CodeAlta task `8g6t`, GitHub #49): every container Caravana runs starts from a
 documented minimum, and anything more is in the app's definition and shown in the console. `plan.md` D1–D9 are the decisions.
-Migration 0056, API 0.85.0, no new module, constitution 1.4.0 (VII, pending the maintainer's yes).
+Migration 0056, API 0.85.0, no new module, constitution 1.4.0 (VII, approved by the maintainer 2026-12-04 with the rollout D5).
 
 - The default (`app.DefaultCapabilities`): chown, dac_override, fowner, fsetid, kill, net_bind_service, setgid, setuid;
   no-new-privileges; `pids_limit` 4096 (`app.DefaultPidsLimit`). A service may add only what Nomad's default `allow_caps` allows
@@ -47,3 +47,12 @@ The gate, 2026-12-03, in pieces (a full `TestLab` never reached the gate: see be
 - Failures on `main` too, so not 067's: `console-domains-states` (a saved path not shown beside its domain; task `qjs7`), which
   stops every full `TestLab` before the gate, and `opensearch` / `opensearch-snapshot` (the deployment not healthy in 6 or 8
   minutes on the 2 GiB VM, with Docker's defaults as well; task `tg9w`).
+
+## The maintainer's rulings (2026-12-04)
+
+Yes to every open decision as built: the rollout D5 (apps from before 067 keep Docker's defaults until their owner
+turns hardening on), constitution 1.4.0, a rollback using the current setting, automatic deploys applying it,
+`cap_drop` outside Docker's 13 refused, the API taking `sys_chroot` (uppercase refused with a hint), previews always
+hardened, and the docs page and taller screenshot. Two changes, made by the lead: the Container security panel moved
+below the service panels (the designer's suggestion), and the Saved line takes the idle mark when hardening was
+turned off or nothing changed, the healthy mark only when it was turned on (green reads as "safe").

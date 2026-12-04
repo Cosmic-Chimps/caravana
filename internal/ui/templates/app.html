@@ -129,7 +129,7 @@
 {{define "hardening"}}
 <section id="hardening" aria-labelledby="hardening-title" class="cv-panel cv-gpanel">
   <h3 id="hardening-title" class="cv-label">Container security</h3>
-  {{with .Saved}}<div role="status" class="cv-notice"><span class="cv-mark cv-mark-healthy" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
+  {{with .Saved}}<div role="status" class="cv-notice"><span class="cv-mark cv-mark-{{$.SavedMark}}" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
   <p class="text-base text-fg-1">{{template "sentence" .Words}}</p>
   <p class="text-sm text-fg-3">{{template "sentence" .Note}}</p>
   {{if .CanChange}}
@@ -1414,10 +1414,9 @@
 {{define "cfg-services"}}
 <section aria-labelledby="services-title" class="flex flex-col gap-2">
   <h2 id="services-title" class="cv-label">Services</h2>
-  <p class="cv-note cv-cfg-intro">Container security, and the copies, size and health check of each service. Each service is saved on its own, and saving is a deploy.{{if .KeptEdit}} For this app, copies and memory are written into its Compose file and the health check into its Compose settings. The rest of the file is changed on Source.{{end}}</p>
+  <p class="cv-note cv-cfg-intro">Copies, size and health check of each service, then the app's container security. Each service is saved on its own, and saving is a deploy.{{if .KeptEdit}} For this app, copies and memory are written into its Compose file and the health check into its Compose settings. The rest of the file is changed on Source.{{end}}</p>
   {{if .NoConfigure}}<p class="cv-note cv-cfg-intro">Your role here is to look: changing how this app is set up is for people who maintain it.</p>{{end}}
 </section>
-{{if .Defined}}{{template "hardening" .Hardening}}{{end}}
 {{if not .Defined}}
 <p class="cv-note">This app has no services yet. <a href="/apps/{{.ID}}/configure/source">Define it on Source.</a></p>
 {{else if and .Edit.ReadOnly (not .KeptEdit)}}
@@ -1517,6 +1516,7 @@
 </section>
 {{end}}
 {{end}}
+{{if .Defined}}{{template "hardening" .Hardening}}{{end}}
 {{end}}
 
 {{/* cfg-integrations: the webhook, the deploy token and the export (contract §5). */}}

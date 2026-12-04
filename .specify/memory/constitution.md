@@ -1,7 +1,7 @@
 <!--
 Sync Impact Report
 - Version change: 1.3.1 → 1.4.0 (2026-12-03, MINOR: VII gains a rule, feature 067 hardened container
-  defaults, GitHub #49, CodeAlta task 8g6t). Pending the maintainer's yes.
+  defaults, GitHub #49, CodeAlta task 8g6t). Approved by the maintainer 2026-12-04.
 - Modified principles: VII. Secure by Default (a new bullet: every container starts from a documented
   minimum of capabilities, no new privileges and a process limit; anything more is in the app's
   definition and shown in the console; apps from before 067 keep Docker's defaults until their owner

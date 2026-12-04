@@ -812,7 +812,7 @@ drawn, not its length either: ten dots and a lock icon.
     <service>" ("Save and deploy" for one) and the muted "<others> is left as it is." For a kept-file app
     Copies & size has Copies, Memory and Ceiling as inputs written into the file, CPU as text and the muted
     "Saving writes copies and memory into the Compose file and keeps its comments and layout. CPU is changed on Source."; a file whose values can't be rewritten
-    safely (an alias, an anchor) keeps the text with "Set in the Compose file." and the reason. Above the
+    safely (an alias, an anchor) keeps the text with "Set in the Compose file." and the reason. Below the
     service panels, a Container security `cv-panel` (`cv-label` title, feature 067): the state in fg-1
     ("Hardened: …" or "Docker's defaults: hardening is off for this app."; while the last deployment ran with
     the other setting, "Hardening is on/off from the next deploy: the services still run with …", so the
@@ -820,7 +820,8 @@ drawn, not its length either: ten dots and a lock icon.
     maintainers a `cv-confirm` whose secondary summary and primary submit both read "Turn off hardening" or
     "Turn on hardening"; it deploys nothing, and its confirmation says the next deploy replaces every service.
     After a change the saved line says only "Saved. Nothing changes until the next deploy, which replaces
-    every service."
+    every service.", with the healthy mark when hardening was turned on and the idle mark when it was turned off
+    or nothing changed (turning protection off is never shown in green).
     After Scaling, each service has a read-only Container security group: one fg-1 line when it asks for nothing ("The
     default: …" or "Docker's defaults."), otherwise `cv-also` rows (Capabilities, New privileges, Process
     limit, Root filesystem; each value is one inline span, so a list wraps as text), the "Asks for more than
