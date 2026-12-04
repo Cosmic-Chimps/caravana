@@ -49,8 +49,9 @@ environment, logs, a terminal, running a command, and so on.
 
 A deploy token also has no more rights than the person who made it. To make one, that person needs the deploy level or
 more in the token's environment, or in at least one environment of the project when the token names none. Every call is
-then checked against both the token and the person's role: deploying a new image needs deploy, and creating an app or
-sending a definition or a Compose file needs maintain (see [People](../../people.md)).
+then checked against both the token and the person's role: deploying a new image needs deploy, a promotion and its
+preview need deploy on the environment promoted into, and creating an app or sending a definition or a Compose file
+needs maintain (see [People](../../people.md)).
 
 To list apps, the token names its project: `GET /v1/apps?project=shop`, with `&environment=staging` if you want one
 environment, or `caravana apps --project shop`. The list holds only the apps the token reaches. Without `project`, or
@@ -75,6 +76,9 @@ So the first deploy that brings a new secret reference into an environment is do
 console, or with a full API token), or with a deploy token for every environment of the project. After that the
 environment's token can deploy apps that use that reference. Secrets sent as values are not held to this rule. See
 [Secret providers](../../secret-providers.md).
+
+A promotion is held to the rule too. A service that only the source has arrives with the source's secret references,
+so when one of them is new to the token's environment, the promotion and its preview both answer `403 not_allowed`.
 
 If the environment is deleted, the token stays active and reaches nothing. An environment made later with the same name
 is in its scope again, so revoke a token you no longer need.

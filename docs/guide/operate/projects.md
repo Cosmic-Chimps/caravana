@@ -108,6 +108,10 @@ The page that opens is a preview, and nothing is deployed yet. For each service 
 what the target runs now to what it will run), the **Digest**, and what is **Replaced**; then the warnings the
 deploy will carry, and a sentence saying what the target keeps.
 
+The preview asks for what the promotion asks for: view on the source and the deploy level on the target
+environment (see [People and roles](../../people.md)). An app's header offers **Promote to <environment>** only
+when you have the deploy level there.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/promote-preview-dark.png">
   <img alt="The promote page for web from staging to production: for each service the image and digest that change, the warnings, the line saying production keeps its env, secrets, domains, memory, copies and backups, and the Promote to production button." src="../../images/promote-preview-light.png" width="760">
@@ -127,15 +131,26 @@ says "promoted from staging". The preview carries the target's revision, so if s
 after you opened the preview, nothing is promoted: the page is drawn again with a fresh preview ("production
 changed since this preview; review it again.").
 
-Promotion is refused, with the reason on the page, when:
+The preview refuses for every reason the promotion would, so you learn it before you press anything: the page
+shows the reason in place of the preview and its button. Promotion is refused when:
 
+- you do not have the deploy level on the target environment ("Your role in shop › production is view; this
+  needs deploy.");
 - the source has no healthy deployment yet, or its newest deployment is not healthy, or it was made before
   Caravana recorded what each deployment deployed;
 - the target is stopped ("start it there first");
 - the target has a service the source does not, since promoting would remove it ("remove it from the target
   yourself, or add it to the source");
 - the target does not have the app ("Copy it there first");
-- an image is gone from its registry, or the secrets or settings of the result would fail an ordinary deploy.
+- an image is gone from its registry, or the secrets or settings of the result would fail an ordinary deploy;
+- the target is a [preview](../../previews.md#secrets-in-a-preview), your role in the project is below maintain,
+  and a service that only the source has would bring in a secret reference the app does not have in an
+  environment of the project that is not a preview ("a preview may only use the secret references its base app
+  already has; adding one needs maintain on the project").
+
+Through the API, `POST /v1/apps/{id}/promote/preview` refuses the same way as the promotion. A missing deploy
+level and a secret reference the caller may not bring in are both `403 not_allowed`; the second is also what a
+[deploy token for one environment](../deploy/ci.md#a-token-for-one-environment) gets.
 
 A target that keeps a Compose file is not a refusal: the promotion drops the file, and the preview warns "This
 app's Compose file was dropped: it was deployed from a definition, not a file."
