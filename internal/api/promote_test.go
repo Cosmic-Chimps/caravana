@@ -1,11 +1,14 @@
 package api
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
 // webApp is a shop app body with one service, web, whose env says its
@@ -118,6 +121,24 @@ func TestPromoteEndpoints(t *testing.T) {
 			wantError(t, op+" with an unknown field", status, raw, http.StatusBadRequest, codeUnknownField, "extra")
 			status, _, raw = call(t, http.MethodPost, promoteURL(e, "nothing", op), "application/json", to)
 			wantError(t, op+" of an unknown app", status, raw, http.StatusNotFound, codeNotFound, "")
+		}
+	})
+
+	t.Run("a person with view on the target is refused the preview as the promotion", func(t *testing.T) {
+		// A member with view on shop: enough to read the source, not to deploy into the target.
+		id := "viewer00000000000000000000"
+		if err := e.Store.CreatePerson(context.Background(), store.PersonRecord{ID: id, Email: "viewer@example.com", OrgRole: "member",
+			State: "active", PasswordHash: "x", PasswordSignIn: true, CreatedAt: e.Clock.Now()},
+			[]store.ProjectRoleRecord{{Project: "shop", Role: "view"}}); err != nil {
+			t.Fatal(err)
+		}
+		c, err := e.Auth.CreateScopedAPIToken(context.Background(), id, "viewer-token", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, op := range []string{"promote/preview", "promote"} {
+			status, _, raw := callWith(t, "Bearer "+c.Token, http.MethodPost, promoteURL(e, "shop--staging--web", op), "application/json", to)
+			wantError(t, op+" with view on the target", status, raw, http.StatusForbidden, codeNotAllowed, "")
 		}
 	})
 

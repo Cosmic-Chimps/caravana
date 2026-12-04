@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.87.0
+  version: 0.87.1
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -7533,7 +7533,9 @@ paths:
         `If-Match` to `promoteApp`.
 
         It refuses for every reason `promoteApp` does, except a stale `If-Match`, and it asks
-        the registry whether each pinned image is still there.
+        the registry whether each pinned image is still there. Like `promoteApp`, it asks for
+        deploy on the target and applies the secret-reference rules of a deploy token for one
+        environment and of a preview, so it answers `403 not_allowed` where the promotion would.
       tags: [apps]
       requestBody:
         required: true

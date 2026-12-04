@@ -175,6 +175,10 @@ func TestEnvironmentTokenSecretReferencesThroughTheEntryPoints(t *testing.T) {
 	if !errors.As(err, &na) || na.Reason != environmentReferencesReason || !strings.HasSuffix(na.Field, ".from") {
 		t.Errorf("Promote of a production-only service into staging = %v, want the environment refusal on a from", err)
 	}
+	// Its preview says the same.
+	if refusal := refusedAlike(t, token, e.svc, productionID, "staging"); refusal.Reason != environmentReferencesReason {
+		t.Errorf("preview refusal reason = %q, want the environment's", refusal.Reason)
+	}
 	if after, _ := e.svc.GetApp(ctx, stagingID); after.Revision != beforePromote.Revision {
 		t.Error("the refused promotion changed the staging app")
 	}

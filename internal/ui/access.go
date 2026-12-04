@@ -442,7 +442,7 @@ var consoleAccess = map[string]accessRule{
 	"GET /apps/{id}/variables":                              appAt(service.LevelView),
 	"GET /apps/{id}/domains":                                appAt(service.LevelView),
 	"GET /apps/{id}/backups":                                appAt(service.LevelView),
-	"GET /apps/{id}/promote":                                appAt(service.LevelView),
+	"GET /apps/{id}/promote":                                appAt(service.LevelView), // the preview asks deploy on the target itself
 	"GET /parts/apps/{id}/header":                           appAt(service.LevelView),
 	"GET /parts/apps/{id}/copies":                           appAt(service.LevelView),
 	"GET /parts/apps/{id}/actions":                          appAt(service.LevelView),

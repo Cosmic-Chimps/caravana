@@ -178,3 +178,30 @@ func TestPreviewSecretReferencesThroughTheEntryPoints(t *testing.T) {
 		t.Errorf("CopyApp of the base app into a preview = %v, want allowed", err)
 	}
 }
+
+// A promotion into a preview brings in the services only the source has, with the source's
+// references; its preview refuses the same way Promote does.
+func TestPreviewPromotionIntoAPreviewKeepsTheReferenceRule(t *testing.T) {
+	ctx := context.Background()
+	e := previewRefsEnv(t)
+	deployer := WithPrincipal(ctx, Principal{PersonID: "ci", Email: "ci@example.com", OrgRole: OrgMember,
+		Roles: []ProjectRole{{Project: "shop", Role: RoleDeploy}}})
+
+	// pr-1 has the copy of the base app; pr-2 has it too, with a worker service that uses a reference the base app doesn't.
+	deployHealthy(t, e, previewApp(fromBella("DB", "DATABASE_URL")))
+	if _, err := e.svc.CreateEnvironment(ctx, "shop", "pr-2"); err != nil {
+		t.Fatal(err)
+	}
+	two := previewApp(fromBella("DB", "DATABASE_URL"))
+	two.ID = "shop--pr-2--web"
+	worker := two.Services[0]
+	worker.Name = "worker"
+	worker.Secrets = []app.Secret{fromBella("EXTRA", "OTHER")}
+	two.Services = append(two.Services, worker)
+	deployHealthy(t, e, two)
+
+	refusal := refusedAlike(t, deployer, e.svc, two.ID, "pr-1")
+	if refusal.Reason != previewReferencesReason || refusal.Environment != "pr-1" {
+		t.Errorf("refusal = %+v, want the preview's reason at shop › pr-1", *refusal)
+	}
+}

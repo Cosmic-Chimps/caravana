@@ -25,6 +25,25 @@ func refusedWithRole(t *testing.T, what string, err error, have, need Level, pro
 	}
 }
 
+// refusedAlike checks the preview of promoting appID into to is refused exactly as Promote is: the same
+// *NotAllowedError, field and reason. It returns the refusal.
+func refusedAlike(t *testing.T, ctx context.Context, svc *Service, appID, to string) *NotAllowedError {
+	t.Helper()
+	_, promoteErr := svc.Promote(ctx, appID, to, Condition{}, app.TriggerManual)
+	_, previewErr := svc.PreviewPromotion(ctx, appID, to)
+	var promoted, previewed *NotAllowedError
+	if !errors.As(promoteErr, &promoted) {
+		t.Fatalf("Promote = %v, want a *NotAllowedError", promoteErr)
+	}
+	if !errors.As(previewErr, &previewed) {
+		t.Fatalf("PreviewPromotion = %v, want a *NotAllowedError like Promote's", previewErr)
+	}
+	if *previewed != *promoted {
+		t.Errorf("PreviewPromotion refused as %+v, Promote as %+v: want the same", *previewed, *promoted)
+	}
+	return promoted
+}
+
 // untouchedBy checks nothing was saved or deployed for an app.
 func untouchedBy(t *testing.T, e *env, id, revision string, deployments int) {
 	t.Helper()
@@ -265,10 +284,9 @@ func TestPromoteAndCopyRights(t *testing.T) {
 	// Into production: only view on the target.
 	_, err = e.svc.Promote(member, stagingID, "production", Condition{}, app.TriggerConsole)
 	refusedWithRole(t, "Promote into production", err, LevelView, LevelDeploy, "shop", "production", "")
-	// A preview of it is a read of the source, which they may do.
-	if _, err := e.svc.PreviewPromotion(member, stagingID, "production"); err != nil {
-		t.Errorf("PreviewPromotion from staging = %v, want allowed", err)
-	}
+	// A preview of it is refused the same way: it promises what Promote would do.
+	_, err = e.svc.PreviewPromotion(member, stagingID, "production")
+	refusedWithRole(t, "PreviewPromotion into production", err, LevelView, LevelDeploy, "shop", "production", "")
 
 	// No view on the source: refused before anything is read.
 	if _, err := e.svc.CreateProject(ctx, "blog", ""); err != nil {
