@@ -89,7 +89,8 @@ func (d *docsDemo) historyOf(t *testing.T, a app.App, file *compose.Request, ds 
 			d.Reg.AddIndex(repo, digest, digest)
 		}
 		d.at(started, func() {
-			dep := app.Deployment{ID: x.ID, Trigger: x.Trigger, Digests: digests, Origin: x.Origin, TokenName: x.Token, Actor: x.Actor}
+			// Every app of the demo is new, so its deploys ran hardened (feature 067), as on a new installation.
+			dep := app.Deployment{ID: x.ID, Trigger: x.Trigger, Digests: digests, Origin: x.Origin, TokenName: x.Token, Actor: x.Actor, Hardened: true}
 			if _, err := d.Store.CreateDeployment(ctx, a.ID, dep, &def, file, ""); err != nil {
 				t.Fatalf("CreateDeployment(%s): %v", x.ID, err)
 			}
@@ -292,6 +293,9 @@ func (d *docsDemo) seedSearchApp(t *testing.T) {
 		},
 		Ulimits: map[string]app.Ulimit{"memlock": {Soft: -1, Hard: -1}, "nofile": {Soft: 65536, Hard: 65536}},
 		Sysctls: map[string]string{"net.ipv4.tcp_keepalive_time": "600"},
+		// A search node runs many threads, and each counts as a process: it asks for more than the default 4096,
+		// so Configure › Services has an exception to show (feature 067).
+		Security: &app.Security{PidsLimit: 8192},
 		Files: []app.File{
 			{Path: "/usr/share/opensearch/config/opensearch.yml", Content: searchConfig},
 			{Path: "/certs/node.key", Secret: "TLS_KEY", Mode: "0400", UID: ptr(1000), GID: ptr(1000)},

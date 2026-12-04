@@ -8,6 +8,9 @@ A preview is an ordinary environment of the project: its apps deploy, log, back 
 name is the only thing that makes it a preview. The prefix `pr-` is kept for them: an environment called `pr-` and
 anything but a pull request number (`pr-12`, not `pr-012` or `pr-fix`) is refused.
 
+A preview app is a new app, so it always runs hardened, also when the app it copies still runs with Docker's
+defaults. See [Container security](guide/configure/security.md).
+
 ## The workflow
 
 Add a job to the repository's pull request workflow that builds the image and runs

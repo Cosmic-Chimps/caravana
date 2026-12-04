@@ -43,6 +43,7 @@ export const sidebar = [
       { label: 'Certificates', slug: 'configure/certificates' },
       { label: 'Volumes', slug: 'configure/volumes' },
       { label: 'Copies, memory and health', slug: 'configure/resources' },
+      { label: 'Container security', slug: 'configure/security' },
       { label: 'Autoscaling', slug: 'configure/autoscaling' },
       { label: 'Published ports', slug: 'configure/published-ports' },
       { label: 'Limits, sysctls and files', slug: 'configure/opensearch-apps' },

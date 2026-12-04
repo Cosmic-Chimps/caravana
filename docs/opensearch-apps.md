@@ -57,11 +57,12 @@ A refusal names the path in your file, for example `services.web.ulimits.core`.
 Copies of the service, and runs of its schedules, get the limits. **Configure › Services** shows them under **Also
 set** as **Limits** (`nofile 65536` and `memlock unlimited` when soft and hard are the same, `nofile 32768 (soft) · 65536 (hard)`
 when they differ);
-change them through the API or the Compose file.
+change them through the API or the Compose file. The **Container security** group beside it is where the service's
+process limit shows, which counts threads as well: see [Container security](guide/configure/security.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/app-configure-services-limits-dark.png">
-  <img alt="Configure, Services, of an OpenSearch service named search: copies, memory and health check, then the Also set panel with the rows Limits (memlock unlimited, nofile 65536), Kernel settings (net.ipv4.tcp_keepalive_time = 600), Files (opensearch.yml with its size, and /certs/node.key from secret TLS_KEY, mode 0400) and Volumes." src="images/app-configure-services-limits-light.png" width="640">
+  <img alt="Configure, Services, of an OpenSearch service named search: copies, memory and health check, placement and scaling, the Container security group with a process limit of 8192, and the Also set panel with the rows Limits (memlock unlimited, nofile 65536), Kernel settings (net.ipv4.tcp_keepalive_time = 600), Files (opensearch.yml with its size, and /certs/node.key from secret TLS_KEY, mode 0400) and Volumes." src="images/app-configure-services-limits-light.png" width="640">
 </picture>
 
 ## Sysctls

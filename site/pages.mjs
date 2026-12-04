@@ -37,6 +37,7 @@ export const pages = [
   ['configure/certificates', 'docs/certificates.md'],
   ['configure/volumes', 'docs/guide/configure/volumes.md'],
   ['configure/resources', 'docs/guide/configure/resources.md'],
+  ['configure/security', 'docs/guide/configure/security.md'],
   ['configure/autoscaling', 'docs/autoscaling.md'],
   ['configure/published-ports', 'docs/published-ports.md'],
   ['configure/opensearch-apps', 'docs/opensearch-apps.md'],

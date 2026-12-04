@@ -78,6 +78,8 @@ What is copied:
 
 - the app's services as stored: images, ports, health checks, copies, memory, command, plain variables and
   their values, volume declarations and backup policies;
+- whether the app is hardened: the copy of an app that runs with Docker's defaults runs with them too (see
+  [Container security](../configure/security.md));
 - the names of the secrets;
 - a kept Compose file, if the app has one.
 
@@ -111,11 +113,12 @@ deploy will carry, and a sentence saying what the target keeps.
 </picture>
 
 **The target keeps** its own plain variables, its secrets and their values, its domains, its number of copies,
-its memory and CPU, its backup settings, its identities and its published port numbers.
+its memory and CPU, its backup settings, its identities, its published port numbers, and whether it is hardened
+(see [Container security](../configure/security.md)).
 
 **The target takes from the source**: the image, entrypoint, command and arguments, ports, health check,
 volume declarations, stop timeout, DNS settings, ulimits, sysctls and files (not the values of the secrets they name),
-placement rules, disconnect time and Git build source. A
+placement rules, container security settings, disconnect time and Git build source. A
 service that only the source has is added whole, without domains; its secrets need values in the target first.
 
 Press **Promote to <environment>** to deploy. You land on the target's **Deployments** tab, where the entry

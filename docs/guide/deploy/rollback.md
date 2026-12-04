@@ -80,7 +80,8 @@ Each entry in the history is one deployment.
   repeats the last good version, and the entry says so: *v8 (v6 again)*.
 - **The reason**, in detail, under the sentence, and **one button** when there is a thing to fix: **Check the registry's
   credentials**, **Change the image**, or **Deploy again**.
-- **A list of warnings**, such as a secret that was removed or a Compose attribute that was honored differently, and a
+- **A list of warnings**, such as a secret that was removed, a Compose attribute that was honored differently or a
+  service that asks for more than the default [container security](../configure/security.md), and a
   list of the images as deployed: the short digest of each service's image.
 - **A count of known vulnerabilities**, when you installed the [image scanner](../../image-scanning.md) and it has read
   the images of that deployment: *1 critical · 9 high*, *no critical or high vulnerabilities* or *no known
@@ -101,6 +102,8 @@ An entry that ended **healthy** and has a recorded definition offers **Redeploy 
   gets its files back, but is served by the current image of Caravana's, not the one that version ran.)
 - That definition becomes the app's stored one. **Configure** shows it, and the next deploy starts from it. If the version was
   made from a [Compose file](compose.md), its file becomes the kept file again.
+- It runs with the app's container security setting of today, hardened or Docker's defaults, not the one that version
+  ran with. See [Container security](../configure/security.md).
 - It goes through the normal rollout, so it is health-checked and can itself be reverted. The new entry says *Redeploy of* and links to the
   deployment it repeats.
 
