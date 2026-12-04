@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cosmic-chimps/caravana/internal/edge"
 	"github.com/cosmic-chimps/caravana/internal/httpx"
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 )
@@ -35,6 +36,7 @@ func TestLoad(t *testing.T) {
 		VolumeBackupTimeout: 30 * time.Minute,
 		NotifyResolveAfter:  5 * time.Minute,
 		EdgeAddress:         "127.0.0.1:443",
+		DNSResolvers:        edge.PublicResolvers(),
 		DockerRoot:          "/var/lib/docker",
 		TraefikMetricsURL:   "http://127.0.0.1:8081/metrics",
 		UpdaterDir:          "/var/lib/caravana-update",
@@ -158,6 +160,26 @@ func TestLoad(t *testing.T) {
 			env: map[string]string{"CARAVANA_EDGE_ADDRESS": "10.0.0.5:443"}, want: func(c *Config) { c.EdgeAddress = "127.0.0.1:8443" }},
 		{name: "edge address without a port", env: map[string]string{"CARAVANA_EDGE_ADDRESS": "10.0.0.5"},
 			wantErr: []string{"CARAVANA_EDGE_ADDRESS / -edge-address", `"10.0.0.5"`}},
+		{name: "dns resolvers system only", env: map[string]string{"CARAVANA_DNS_RESOLVERS": "system"},
+			want: func(c *Config) { c.DNSResolvers = []netip.AddrPort{} }},
+		{name: "dns resolvers listed, port 53 unless said", env: map[string]string{"CARAVANA_DNS_RESOLVERS": " 10.0.0.53, 10.0.0.54:5353,2001:db8::53,[2001:db8::54]:53 "},
+			want: func(c *Config) {
+				c.DNSResolvers = []netip.AddrPort{
+					netip.MustParseAddrPort("10.0.0.53:53"), netip.MustParseAddrPort("10.0.0.54:5353"),
+					netip.MustParseAddrPort("[2001:db8::53]:53"), netip.MustParseAddrPort("[2001:db8::54]:53"),
+				}
+			}},
+		{name: "dns resolvers flag beats env", args: []string{"-dns-resolvers", "system"},
+			env: map[string]string{"CARAVANA_DNS_RESOLVERS": "10.0.0.53"}, want: func(c *Config) { c.DNSResolvers = []netip.AddrPort{} }},
+		{name: "dns resolvers empty flag keeps the public ones", args: []string{"-dns-resolvers="}},
+		{name: "dns resolvers a host name", env: map[string]string{"CARAVANA_DNS_RESOLVERS": "dns.example.com"},
+			wantErr: []string{"CARAVANA_DNS_RESOLVERS / -dns-resolvers", `"dns.example.com"`}},
+		{name: "dns resolvers system in a list", env: map[string]string{"CARAVANA_DNS_RESOLVERS": "system,10.0.0.53"},
+			wantErr: []string{"CARAVANA_DNS_RESOLVERS", `"system"`}},
+		{name: "dns resolvers an empty item", env: map[string]string{"CARAVANA_DNS_RESOLVERS": "10.0.0.53,,10.0.0.54"},
+			wantErr: []string{"CARAVANA_DNS_RESOLVERS", `""`}},
+		{name: "dns resolvers port zero", env: map[string]string{"CARAVANA_DNS_RESOLVERS": "10.0.0.53:0"},
+			wantErr: []string{"CARAVANA_DNS_RESOLVERS", "between 1 and 65535"}},
 		{name: "docker root from env", env: map[string]string{"CARAVANA_DOCKER_ROOT": "/mnt/data/docker"},
 			want: func(c *Config) { c.DockerRoot = "/mnt/data/docker" }},
 		{name: "docker root flag beats env", args: []string{"-docker-root", "/srv/docker"},

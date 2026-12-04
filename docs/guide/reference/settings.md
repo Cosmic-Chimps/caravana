@@ -87,6 +87,7 @@ which checks the new name, moves the route and updates the file for you
 | `CARAVANA_ACME` | `-acme` | empty | The certificate authority the installation uses: `production`, `staging`, `none` or empty for not said. Caravana words its certificate advice by it and shows it read-only in **Settings › Certificates**. It does not change Traefik. |
 | `CARAVANA_ACME_EMAIL` | `-acme-email` | empty | The address given to the certificate authority, shown read-only. |
 | `CARAVANA_EDGE_ADDRESS` | `-edge-address` | `127.0.0.1:443` | Where Traefik's HTTPS entrypoint answers, as seen from this machine. The domain checks connect here, naming the domain, to read the certificate it serves. |
+| `CARAVANA_DNS_RESOLVERS` | `-dns-resolvers` | empty (`1.1.1.1` and `8.8.8.8`) | The DNS resolvers the domain checks ask besides the server's system resolver. `system` means the system resolver only; a comma list of IP addresses, each with `:port` when it isn't 53, means those. See [DNS resolvers](../host/outbound.md#dns-resolvers). |
 
 ## Defaults for apps
 

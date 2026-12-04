@@ -59,6 +59,8 @@ and then choose the issuer there.
 
 Each row has a status pill. The first row that needs you opens by itself. Caravana checks every domain every 15
 minutes, and every minute while a Domains page is open; **Check again** checks at once.
+The DNS check asks the server's own resolver and two public ones, `1.1.1.1` and `8.8.8.8`; on a network that can't
+reach them, see [DNS resolvers](../host/outbound.md#dns-resolvers).
 
 | Pill | What it means | What to do |
 | --- | --- | --- |

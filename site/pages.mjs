@@ -62,6 +62,7 @@ export const pages = [
   ['host/placement', 'docs/placement-and-drain.md'],
   ['host/network-blips', 'docs/network-blips.md'],
   ['host/io', 'docs/host-io.md'],
+  ['host/outbound', 'docs/guide/host/outbound.md'],
   ['host/reclaim-space', 'docs/reclaim-space.md'],
   ['host/image-scanning', 'docs/image-scanning.md'],
   ['host/console-address', 'docs/console-address.md'],

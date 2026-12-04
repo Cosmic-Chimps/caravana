@@ -6,15 +6,19 @@ import (
 	"crypto/x509"
 	"fmt"
 	"net"
+	"net/netip"
 	"time"
 )
 
 // lookupTimeout is how long each resolver of the real set has.
 const lookupTimeout = 2 * time.Second
 
-// publicResolvers are asked directly, so that a stale answer in the host's own
-// cache doesn't decide.
-var publicResolvers = []string{"1.1.1.1:53", "8.8.8.8:53"}
+// PublicResolvers are Cloudflare's and Google's resolvers, which the domain
+// checks ask directly besides the system's, so that a stale answer in the
+// host's own cache doesn't decide. CARAVANA_DNS_RESOLVERS replaces them.
+func PublicResolvers() []netip.AddrPort {
+	return []netip.AddrPort{netip.MustParseAddrPort("1.1.1.1:53"), netip.MustParseAddrPort("8.8.8.8:53")}
+}
 
 // timeLimited gives each lookup of r its own timeout.
 type timeLimited struct {
@@ -28,12 +32,18 @@ func (t timeLimited) LookupIPAddr(ctx context.Context, host string) ([]net.IPAdd
 	return t.r.LookupIPAddr(ctx, host)
 }
 
-// SystemAndPublicResolvers is the host's system resolver plus Cloudflare's
-// and Google's public ones, each with a 2 second timeout. Check asks them in
-// parallel and compares what each one said.
-func SystemAndPublicResolvers() Set {
+// SystemAndPublicResolvers is SystemAnd(PublicResolvers()).
+func SystemAndPublicResolvers() Set { return SystemAnd(PublicResolvers()) }
+
+// SystemAnd is the host's system resolver plus one resolver for each of
+// servers, asked directly over DNS, each with a 2 second timeout. Check asks
+// them in parallel and compares what each one said. With no servers, the
+// system resolver is the only one: nothing is asked but what the host's own
+// configuration names.
+func SystemAnd(servers []netip.AddrPort) Set {
 	set := Set{timeLimited{net.DefaultResolver, lookupTimeout}}
-	for _, addr := range publicResolvers {
+	for _, server := range servers {
+		addr := server.String()
 		set = append(set, timeLimited{&net.Resolver{
 			PreferGo: true,
 			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {

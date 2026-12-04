@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -90,5 +91,76 @@ func TestSystemAndPublicResolvers(t *testing.T) {
 	set := SystemAndPublicResolvers()
 	if len(set) != 3 {
 		t.Errorf("%d resolvers, want the system one and two public ones", len(set))
+	}
+}
+
+func TestSystemAnd(t *testing.T) {
+	if set := SystemAnd(nil); len(set) != 1 {
+		t.Errorf("SystemAnd(nil): %d resolvers, want only the system one", len(set))
+	}
+	servers := []netip.AddrPort{netip.MustParseAddrPort("10.0.0.53:53"), netip.MustParseAddrPort("[fd00::53]:5353")}
+	if set := SystemAnd(servers); len(set) != 3 {
+		t.Errorf("SystemAnd(two): %d resolvers, want the system one and two", len(set))
+	}
+}
+
+// TestSystemAndAsksTheGivenServer proves a listed resolver is the one asked:
+// a fake DNS server on loopback answers 192.0.2.7 for every A question.
+func TestSystemAndAsksTheGivenServer(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Skip("no UDP on loopback:", err)
+	}
+	defer pc.Close()
+	go serveFakeDNS(pc, [4]byte{192, 0, 2, 7})
+
+	server := netip.MustParseAddrPort(pc.LocalAddr().String())
+	set := SystemAnd([]netip.AddrPort{server})
+	answers := set.LookupEach(context.Background(), "shop.example.invalid")
+	if len(answers) != 2 {
+		t.Fatalf("%d answers, want 2", len(answers))
+	}
+	got := answers[1]
+	if got.Err != nil {
+		t.Fatalf("the listed resolver: %v", got.Err)
+	}
+	if len(got.Addrs) == 0 || !got.Addrs[0].IP.Equal(net.IPv4(192, 0, 2, 7)) {
+		t.Errorf("the listed resolver answered %v, want 192.0.2.7", got.Addrs)
+	}
+}
+
+// serveFakeDNS answers each query on pc with one A record of ip, and AAAA
+// questions with no records.
+func serveFakeDNS(pc net.PacketConn, ip [4]byte) {
+	buf := make([]byte, 512)
+	for {
+		n, from, err := pc.ReadFrom(buf)
+		if err != nil {
+			return
+		}
+		q := buf[:n]
+		if len(q) < 12 {
+			continue
+		}
+		// The question ends after its name (labels up to a zero byte) and four bytes of type and class.
+		end := 12
+		for end < len(q) && q[end] != 0 {
+			end += int(q[end]) + 1
+		}
+		end += 5
+		if end > len(q) {
+			continue
+		}
+		qtype := uint16(q[end-4])<<8 | uint16(q[end-3])
+		resp := append([]byte{}, q[:end]...)
+		resp[2] = 0x81 // a response, recursion desired
+		resp[3] = 0x80 // recursion available, no error
+		resp[6], resp[7] = 0, 0
+		resp[8], resp[9], resp[10], resp[11] = 0, 0, 0, 0
+		if qtype == 1 {
+			resp[7] = 1
+			resp = append(resp, 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, ip[0], ip[1], ip[2], ip[3])
+		}
+		pc.WriteTo(resp, from)
 	}
 }
