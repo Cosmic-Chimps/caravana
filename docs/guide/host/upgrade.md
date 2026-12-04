@@ -79,6 +79,18 @@ curl -fsSL https://github.com/Cosmic-Chimps/caravana/releases/download/vX.Y.Z/in
 
 Updating from the console runs the installer for you, so it also brings the host's own pieces up to date. When you update by hand, or a release note says **Upgrade**, run it. Some releases add a host piece or a permission that only the installer can apply: for example, a new permission for Caravana's Nomad token, a new setting in Traefik's job (Traefik then restarts once, for a few seconds without HTTP) or the Nomad configuration for a new feature. Until you run it, the console shows a clear message (for instance that Nomad refused something and to run the installer again), and everything else keeps working. Read the **Upgrade** part of each release in [Release notes](../../../CHANGELOG.md) before updating.
 
+## Apps that ran before hardened containers
+
+A new app's services run with eight Linux capabilities, no new privileges and a process limit. An upgrade does not
+change the apps you already run: each keeps Docker's defaults, also after its next deploy, until someone who
+maintains it chooses **Turn on hardening** on its **Configure › Services** page. The deploy after that replaces every
+service of the app, and a service that then fails its health check is reverted like any failed deploy. See
+[Apps from before hardening](../configure/security.md#apps-from-before-hardening).
+
+One thing does change by itself. Caravana's own small tasks beside your services now run with fewer rights, so the
+first deploy of each app after the upgrade replaces the copies of the services that have such a task, which is most
+of them, once. The apps' own containers run as before.
+
 ## Updates only by hand
 
 By default an owner can start an update from the console. If you would rather have Caravana updated only by someone with root on the server, give the installer `--manual-updates`:

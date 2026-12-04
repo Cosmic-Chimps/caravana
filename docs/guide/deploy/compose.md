@@ -80,7 +80,8 @@ it a plain variable, remove the secret first.
 The overlay has more keys that only the API sets: `domains` options (`path`, `wwwRedirect`, `teamOnly`), `publish` (open a
 port on the server's address, see [Published ports](../../published-ports.md)), `identities`
 ([Workload identity](../../workload-identity.md)), `files` ([Limits, sysctls and files](../../opensearch-apps.md)), `placement` ([Placement](../../placement-and-drain.md)), `scale`
-([Autoscaling](../../autoscaling.md)) and `disconnect` ([Network blips](../../network-blips.md)), and secrets
+([Autoscaling](../../autoscaling.md)), `security` ([Container security](../configure/security.md)) and
+`disconnect` ([Network blips](../../network-blips.md)), and secrets
 that come from a provider ([Secret providers](../../secret-providers.md)). The console form carries these through
 unchanged when you deploy a file to an app that already has them, but it has no inputs to set them. The request is described in
 [The HTTP API](../reference/api.md) (`deployCompose` and `previewCompose`).
@@ -107,6 +108,10 @@ ones a future version of Compose adds.
 | `dns`, `dns_search`, `dns_opt` | The service's resolvers. See [Copies, memory and health checks](../configure/resources.md). |
 | `ulimits` | `memlock` and `nofile`, as a number or `soft` and `hard`. Any other name is refused. |
 | `sysctls` | Network settings (`net.…`), as a map or a list. Others are refused; `vm.max_map_count` is answered by the server, see below. |
+| `cap_add`, `cap_drop` | Capabilities added to, or dropped from, the set the service starts with. `cap_add` takes `AUDIT_WRITE`, `MKNOD`, `SETFCAP`, `SETPCAP` and `SYS_CHROOT` beyond the default; `cap_drop` takes `ALL`. See below. |
+| `read_only` | A read-only root filesystem. The service's volumes stay writable. |
+| `pids_limit`, `deploy.resources.limits.pids` | The most processes the service may run, 1 to 65536. |
+| `security_opt` of `no-new-privileges:false` | Lets the service's programs gain new privileges. |
 | `configs`, top-level `configs` | Files mounted in the service, when the config has inline `content:`. See below. |
 | `restart: always`, `unless-stopped` | Nothing to translate: Caravana restarts a service that exits. |
 | `name`, `version` (top level) | Accepted and ignored: the app's name is the one you give Caravana. |
@@ -120,6 +125,7 @@ ones a future version of Compose adds.
 | `cpus`, `deploy.resources.limits.cpus` | Used, as MHz (1 CPU is 1000 MHz): Nomad shares CPU by MHz, not by cores. |
 | `sysctls` of `vm.max_map_count` at 262144 or less | Dropped: every server already has it, and a container can't set it. A larger value is refused. |
 | `ports` with a host port (`"8080:80"`, `host_ip`, `mode: host`) | The host port is not opened. Other services reach the container port by the service's name, and the internet reaches it through the service's domains. To open it on the server's address, add it to the overlay's `publish` list. |
+| `security_opt` of `no-new-privileges` | Nothing to set: the services of a hardened app always run that way. An app with hardening off runs without it until its owner turns hardening on. |
 | `healthcheck` | Not run: Nomad's checks are HTTP or TCP and cannot run commands. The service gets the overlay's health check, or a TCP check on its first port. A service with no port gets no check. |
 | `healthcheck.start_period` | Used when it is more than 3 minutes, the time a copy already has: it becomes the service's `startPeriod`, up to 30 minutes (more is refused). The overlay's `health.startPeriod` wins over it. See [A slow first start](../host/troubleshooting.md#a-slow-first-start-database-migrations). |
 | `depends_on` | Services start together. Nomad restarts a service that fails until what it needs answers. |
@@ -140,7 +146,10 @@ ones a future version of Compose adds.
 | A config with `file`, `environment` or `external` | Refused at `configs.<name>.<attribute>`: paste the content inline (`content: \|`) or send the file in the overlay's `files`. |
 | `include`, `extends` | Caravana does not read other files. Put every service in one file. |
 | `profiles` | Every service of the file is deployed. Remove the services you do not want. |
-| `privileged`, `cap_add`, `devices` | Apps run without extra privileges and without host devices. |
+| `privileged`, `devices` | Apps run without extra privileges and without host devices. A service that needs one more capability asks for it with `cap_add`. |
+| `cap_add` or `cap_drop` of a capability the servers do not allow (`NET_ADMIN`, `NET_RAW`, `SYS_ADMIN`), `cap_add: [ALL]` | Refused, naming the entry. The error lists the capabilities a service may add and drop. |
+| `security_opt` other than `no-new-privileges` | Caravana does not change a container's seccomp, AppArmor or SELinux profile. |
+| `pids_limit: -1`, or a limit above 65536 | A service always has a process limit. Ask for a larger one, up to 65536. |
 | `network_mode`, `links`, `extra_hosts` | Every service gets its own network and reaches the others by name. |
 | `user`, `working_dir` | Not supported yet: set them in the image. |
 | `volumes` that are bind mounts, tmpfs or anonymous | Only named volumes are supported, since each volume is a directory Caravana creates. |
@@ -184,6 +193,14 @@ form), with its `mode`, `uid` and `gid`. Keys and other secret files go in the o
 `sysctls` map to the service's own. A `sysctls` entry of `vm.max_map_count` at 262144 or less is dropped with a warning,
 since every server already has it; a larger one is refused. All of it, with examples, is in [Limits, sysctls and
 files](../../opensearch-apps.md).
+
+### Capabilities, privileges and process limits
+
+A new app's services run with eight capabilities, no new privileges and a limit of 4096 processes. `cap_add`,
+`cap_drop`, `read_only`, `security_opt` and `pids_limit` change that for one service, and a deploy warns about a
+service that asks for more than the default. The overlay's `security` sets the same things without touching the file;
+a service may use the file's keys or the overlay, not both. The default, the rules and what an app from before
+hardening does with these keys are in [Container security](../configure/security.md).
 
 ### Published ports and UDP
 

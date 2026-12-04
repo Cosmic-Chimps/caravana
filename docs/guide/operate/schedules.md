@@ -83,7 +83,7 @@ A run's page is a record, not a live view. If the run is still going it says "St
 
 ## What a run sees
 
-A run in a new copy has the live version's image and the service's variables and secrets, and the service-name addresses of the app's other services work as in the app. It has no volumes, no ports and takes no traffic. It reads the secrets from a copy Caravana makes for that run and deletes afterwards. It can't read anything the app itself can't.
+A run in a new copy has the live version's image and the service's variables and secrets, and the service-name addresses of the app's other services work as in the app. It runs with the [container security](../configure/security.md) the service's copies have. It has no volumes, no ports and takes no traffic. It reads the secrets from a copy Caravana makes for that run and deletes afterwards. It can't read anything the app itself can't.
 
 A run in the running copy is the same environment the service has, volumes included.
 

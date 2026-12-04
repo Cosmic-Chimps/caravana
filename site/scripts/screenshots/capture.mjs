@@ -107,9 +107,13 @@ const SCREENS = {
   },
   'app-configure': { path: `/apps/${WEB}/configure`, ready: 'main', h: 1200 },
   'app-configure-source': { path: `/apps/${WEB}/configure/source`, ready: 'main', h: 900 },
-  'app-configure-services': { path: `/apps/${WEB}/configure/services`, ready: 'main', h: 1000 },
+  'app-configure-services': { path: `/apps/${WEB}/configure/services`, ready: 'main', h: 1400 },
   'app-configure-services-compose': { path: `/apps/${BLOG}/configure/services`, ready: 'main', h: 1300, clip: ['#service-web'] },
   'app-configure-services-limits': { path: `/apps/${SEARCH}/configure/services`, ready: 'main', h: 1500, clip: ['#service-search'] },
+  // Container security (feature 067): the app's panel with its switch, and the lower half of the panel of a
+  // service that asks for more than the default (search, a process limit of 8192), where its group is.
+  'app-configure-hardening': { path: `/apps/${WEB}/configure/services`, ready: '#hardening', h: 1000, clip: ['#hardening'] },
+  'app-configure-security': { path: `/apps/${SEARCH}/configure/services`, ready: '#security-search', h: 1700, clip: ['#service-search .cv-cfg-more'] },
   'app-configure-integrations': { path: `/apps/${WEB}/configure/integrations`, ready: 'main', h: 900 },
   'app-variables': { path: `/apps/${API}/variables`, ready: 'main', h: 1000 },
   // A kept-file app: plain rows link to the file, the form adds or changes a secret, and Source lists the secrets.

@@ -3,11 +3,12 @@
 This page covers how many copies of a service run, how much CPU and memory each reserves, how Caravana decides
 a copy is healthy, and the few settings that change how the container starts and resolves names. Most of them
 are on the app's **Configure** tab. **Configure › Services** has one panel per service with **Copies & size** and
-**Health check**, and its placement and scaling below them. The image and container port are on **Configure › Source**.
+**Health check**, and its placement, scaling and container security below them, then the app's **Container security**
+panel. The image and container port are on **Configure › Source**.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/app-configure-services-dark.png">
-  <img alt="Configure › Services for the web app: a panel for the service with Copies, CPU, Memory and Ceiling, the health check path, interval, timeout and start-up time, and its placement and scaling." src="../../images/app-configure-services-light.png" width="760">
+  <img alt="Configure › Services for the web app: a panel for the service with Copies, CPU, Memory and Ceiling, the health check path, interval, timeout and start-up time, its placement and scaling, and its container security, the default, then the Container security panel, which says the app is hardened." src="../../images/app-configure-services-light.png" width="760">
 </picture>
 
 Every save on **Configure** is a deploy, and each section saves on its own. On Services the button reads **Save and
@@ -36,6 +37,7 @@ save keeps it.
 | Command and arguments | **Services** › **Also set** › **Command**, **Arguments**, read-only | `command`, `args` | Empty keeps the image's. |
 | Time to stop | **Services** › **Also set** › **Stop timeout**, read-only | `stopTimeout` | 1 to 30 seconds. Unset: 30 for a service with a volume, Nomad's 5 otherwise. |
 | Name resolution | **Services** › **Also set** › **DNS servers**, **DNS search domains**, **DNS options**, read-only | `dns` | None: the server's own. |
+| Capabilities, new privileges, process limit, read-only root | **Services** › **Container security**, read-only | `security` | 8 capabilities, no new privileges, 4096 processes, a writable root. See [Container security](security.md). |
 
 Durations in the definition are strings such as `"10s"`. Leaving a numeric field empty in the console means
 "the default".
@@ -60,7 +62,7 @@ Services** has the same form per service, and **Save and deploy** is one deploy 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/app-configure-services-compose-dark.png">
-  <img alt="Configure › Services for the blog app, which keeps its Compose file: the web service with Copies 2, Memory empty, Ceiling 512 MB and a health check on /healthz, and its placement and scaling below as text." src="../../images/app-configure-services-compose-light.png" width="760">
+  <img alt="Configure › Services for the blog app, which keeps its Compose file: the web service with Copies 2, Memory empty, Ceiling 512 MB and a health check on /healthz, and its placement, scaling and container security below as text." src="../../images/app-configure-services-compose-light.png" width="760">
 </picture>
 
 - **Copies**, **Memory** and **Ceiling** are written into the Compose file. A value the file already has is changed
@@ -72,7 +74,7 @@ Services** has the same form per service, and **Save and deploy** is one deploy 
   spells its own way (`1g`) stays as typed. The file's comments and layout stay as they were, and it remains the kept file.
 - The health check is written into the app's Compose settings, beside the file, as before.
 - **CPU** is read-only here, and so are **Placement** and **Scaling**, which say *Set through the API, in the Compose
-  settings.* Change CPU in the file on **Configure › Source**. A service that scales shows **Copies** as *Set by scaling*,
+  settings.* **Container security** is read-only for every app. Change CPU in the file on **Configure › Source**. A service that scales shows **Copies** as *Set by scaling*,
   and a service with a volume or a published port runs one copy.
 - If the file says a size in a way that can't be rewritten without guessing (a value that is an alias, has an anchor, a
   tag, a variable (`$`) or spans several lines; a service or mapping that is an alias, has an anchor or a merge key
@@ -177,6 +179,13 @@ OpenSearch. Like the DNS settings, the console shows them read-only under **Also
 settings** and **Files**. See [Limits, sysctls and
 files](../../opensearch-apps.md).
 
+## Container security
+
+Every service of a new app runs with eight Linux capabilities, no new privileges and a limit of 4096 processes. The
+**Container security** panel at the top of **Configure › Services** says whether the app is hardened, and each
+service's **Container security** group says what that service asks for beyond or below the default. Both are
+described in [Container security](security.md), with how to turn hardening on for an app from before it.
+
 ## Stopping
 
 A copy gets a stop signal and `stopTimeout` seconds to finish before it is killed, on a deploy, a restart and
@@ -186,6 +195,7 @@ cleanly. Raise it for a slow shutdown, up to 30. Compose's `stop_grace_period` s
 ## Next
 
 - [Volumes](volumes.md)
+- [Container security](security.md)
 - [Autoscaling](../../autoscaling.md)
 - [Placement and moving work between servers](../../placement-and-drain.md)
 - [Published ports](../../published-ports.md)

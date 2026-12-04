@@ -101,7 +101,7 @@ Configure has a side menu with six sections, each its own page with its own form
 | --- | --- |
 | **Overview** | A read-only summary of the app: its source, variables and secrets, services, domains, backups, schedules and integrations, each with a button to the page that changes it. **Delete app…** is at the bottom. |
 | **Source** | What the app runs: an image and port for each service, the Compose file for an app made from one, or the repository and build for an app built from Git. |
-| **Services** | Copies, size and health check of each service, with its placement and scaling. [Copies, memory and health checks](configure/resources.md) |
+| **Services** | The app's container security, and the copies, size and health check of each service, with its placement and scaling. [Copies, memory and health checks](configure/resources.md), [Container security](configure/security.md) |
 | **Variables & secrets** | [Variables and secrets](configure/variables.md) |
 | **Domains** | [Domains and HTTPS](configure/domains.md) |
 | **Integrations** | The webhook token, a deploy token for CI, and **Export jobspec**. [From CI](deploy/ci.md) |
