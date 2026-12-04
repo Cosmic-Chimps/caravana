@@ -118,6 +118,10 @@ template's Compose file in the [templates repository](https://github.com/Cosmic-
 it afterwards, edit the file on **Configure › Source**, see
 [Ask for more, or for less](../configure/security.md#ask-for-more-or-for-less).
 
+A Wazuh app installed from a catalog before 2026.12.04 doesn't ask for `SYS_CHROOT`, and like every app from before
+hardened defaults it keeps Docker's defaults. Before you turn hardening on for it, add `sys_chroot` to its `manager`
+service, see [Apps from before hardening](../configure/security.md#apps-from-before-hardening).
+
 A Caravana from before hardened defaults refuses `cap_add`, so a template that uses it names the release it needs and
 an older Caravana leaves it out of the grid, as described below.
 
