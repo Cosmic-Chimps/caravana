@@ -138,7 +138,7 @@ func TestListTemplates(t *testing.T) {
 		{"", "monitoring", "uptime-kuma,wazuh"},
 		{"", "database", "adminer,postgres"},
 		{"fediverse", "", "hollo,peertube"},
-		{"postgres", "", "postgres"},
+		{"postgres", "", "postgres,weblate"},
 		{"", "nope", ""},
 		{"zzzz", "", ""},
 		{"status", "database", ""},
@@ -150,6 +150,28 @@ func TestListTemplates(t *testing.T) {
 		if names(got) != tt.want {
 			t.Errorf("ListTemplates(%q, %q) = %q, want %q", tt.q, tt.tag, names(got), tt.want)
 		}
+	}
+}
+
+// A release older than a built-in template's `requires` lists it but doesn't
+// offer it; a development build (TestListTemplates) offers every one.
+func TestBuiltInTemplateNeedsANewerRelease(t *testing.T) {
+	ctx := context.Background()
+	l := newTemplateLab(t)
+	l.svc.runningVersion = "0.26.0"
+
+	wazuh, err := l.svc.Template(ctx, "wazuh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wazuh.Requires != "0.27.0" || wazuh.Available || wazuh.Unavailable != "needs caravana 0.27.0 or newer" {
+		t.Errorf("wazuh = requires %q, available=%v %q", wazuh.Requires, wazuh.Available, wazuh.Unavailable)
+	}
+	if _, err := l.svc.PreviewTemplate(ctx, "wazuh", "wazuh", nil, TemplateInstallOptions{}); !errors.Is(err, ErrTemplateUnavailable) {
+		t.Errorf("preview = %v, want ErrTemplateUnavailable", err)
+	}
+	if kuma, _ := l.svc.Template(ctx, "uptime-kuma"); !kuma.Available {
+		t.Errorf("uptime-kuma = %+v, want offered", kuma)
 	}
 }
 
