@@ -839,6 +839,10 @@ func TestPromoteRefusals(t *testing.T) {
 		if resp.StatusCode != http.StatusConflict || !strings.Contains(text(body), "isn't healthy") {
 			t.Errorf("POST = %d:\n%s", resp.StatusCode, text(body))
 		}
+		// The preview drawn again refuses for the same reason: the page says it once.
+		if n := strings.Count(text(body), "isn't healthy"); n != 1 {
+			t.Errorf("the refusal is said %d times, want once:\n%s", n, text(body))
+		}
 		resp, _ = e.postForm(t, "/apps/nope/promote", url.Values{"to": {"production"}})
 		if resp.StatusCode != http.StatusNotFound {
 			t.Errorf("unknown app = %d, want 404", resp.StatusCode)
@@ -871,6 +875,38 @@ func TestPromoteRefusals(t *testing.T) {
 			t.Errorf("GET = %d:\n%s", resp.StatusCode, got)
 		}
 	})
+}
+
+// A person who may read the source but not deploy into the target is refused the preview on the promote
+// page itself, with the role's sentence, as a promotion would refuse them.
+func TestPromotePageRefusesWhoCannotDeployToTheTarget(t *testing.T) {
+	e := shopConsole(t)
+	e.deploy(t, shopWeb("staging", "latest"))
+	e.deploy(t, shopWeb("production", "latest"))
+	viewer := e.personCookie(t, "vic@example.com", "member", nil, []store.ProjectRoleRecord{{Project: "shop", Role: "view"}})
+
+	resp, body := e.do(t, request{path: "/apps/shop--staging--web/promote?to=production", cookies: []*http.Cookie{viewer}})
+	got := text(body)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("GET promote as a viewer = %d, want 403:\n%s", resp.StatusCode, got)
+	}
+	want := "Your role in shop › production is view; this needs deploy."
+	if !strings.Contains(got, want) {
+		t.Errorf("the page lacks %q:\n%s", want, got)
+	}
+	// It is the promote page, with the refusal in place of the button, not the generic page.
+	if !strings.Contains(body, `role="alert" class="cv-error"`) || strings.Contains(body, `action="/apps/shop--staging--web/promote"`) {
+		t.Errorf("want the refusal on the promote page and no confirming form:\n%s", got)
+	}
+	if n := strings.Count(got, "this needs deploy"); n != 1 {
+		t.Errorf("the refusal is said %d times, want once:\n%s", n, got)
+	}
+
+	// An owner still sees the preview.
+	resp, body = e.get(t, "/apps/shop--staging--web/promote?to=production")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(text(body), "Promote to production") {
+		t.Errorf("GET promote as the owner = %d:\n%s", resp.StatusCode, text(body))
+	}
 }
 
 // projectPages are the pages of projects and environments for the checks every

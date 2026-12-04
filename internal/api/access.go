@@ -304,7 +304,7 @@ var accessRules = map[string]accessRule{
 	"GET /v1/apps/{id}/backups":                            appAt(service.LevelView),
 	"GET /v1/apps/{id}/webhook":                            appAt(service.LevelView),
 	"GET /v1/apps/{id}/services/{service}/git-access":      appAt(service.LevelView),
-	"POST /v1/apps/{id}/promote/preview":                   appAt(service.LevelView), // what a promotion would do; the target is the deploy's
+	"POST /v1/apps/{id}/promote/preview":                   appAt(service.LevelView), // view on the source; the service asks deploy on the target, as a promotion does
 
 	// An app: deploy.
 	"POST /v1/apps/{id}/deployments":                         appAt(service.LevelDeploy), // a body that changes more than images needs maintain: the service says

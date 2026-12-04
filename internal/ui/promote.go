@@ -76,7 +76,11 @@ func promotionRefusal(err error, n promoNames) (status int, text sentence, ok bo
 	var pe *service.PlaceError
 	var fe *app.FieldError
 	var ie *deploy.ImageError
+	var na *service.NotAllowedError
 	switch {
+	case errors.As(err, &na):
+		// Deploy on the target, or a secret reference the person's role or token may not bring in.
+		return http.StatusForbidden, capitalized(sentence{plain(refusal(err) + ".")}), true
 	case errors.Is(err, service.ErrNoLiveDeployment):
 		return http.StatusConflict, sentence{mono(n.App), plain(" has no healthy deployment in "), mono(n.From),
 			plain(" yet, so there is nothing to promote. Deploy it there first.")}, true
@@ -174,6 +178,10 @@ func (s *server) drawPromote(w http.ResponseWriter, r *http.Request, status int,
 		v.Refusal, status = text, code
 		if errors.Is(err, service.ErrAppNotInEnvironment) {
 			v.Copy = &copyOffer{Action: "/apps/" + url.PathEscape(id) + "/copy", To: to}
+		}
+		// A post refused for the reason the preview now gives too says it once.
+		if v.Notice.String() == v.Refusal.String() {
+			v.Notice = nil
 		}
 	}
 

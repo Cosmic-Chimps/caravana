@@ -97,7 +97,8 @@ type promotion struct {
 }
 
 // PreviewPromotion answers what Promote(appID, to) would deploy. It saves and
-// deploys nothing, and refuses for every reason Promote does (except a stale
+// deploys nothing, and refuses for every reason Promote does, deploy on the
+// target and a deploy token's secret references included (except a stale
 // If-Match, which the caller makes with the preview's TargetRevision).
 func (s *Service) PreviewPromotion(ctx context.Context, appID, to string) (PromotionPreview, error) {
 	p, err := s.planPromotion(ctx, appID, to)
@@ -123,8 +124,9 @@ func (s *Service) PreviewPromotion(ctx context.Context, appID, to string) (Promo
 // (*app.FieldError or *PlaceError on "to"), a source that isn't healthy or
 // recorded no definition (ErrDeploymentNotHealthy, ErrDefinitionNotRecorded,
 // ErrNoLiveDeployment), a target that doesn't exist (ErrAppNotInEnvironment),
-// an image that is gone from its registry (*deploy.ImageError), and the
-// checks of any deploy. cond.IfRevision is the target's revision the caller
+// an image that is gone from its registry (*deploy.ImageError), no deploy on
+// the target or a secret reference the caller's token or role may not bring
+// in (*NotAllowedError), and the checks of any deploy. cond.IfRevision is the target's revision the caller
 // saw; when empty, the revision this promotion was built from is used, so it
 // never overwrites an edit made meanwhile (ErrAppChanged).
 //
@@ -136,14 +138,6 @@ func (s *Service) Promote(ctx context.Context, appID, to string, cond Condition,
 	}
 	p, err := s.planPromotion(ctx, appID, to)
 	if err != nil {
-		return store.DeploymentRecord{}, err
-	}
-	// The promotion deploys into the target: that needs deploy there.
-	if err := s.Allow(ctx, NeedApp(LevelDeploy), Target{AppID: p.target.App.ID}); err != nil {
-		return store.DeploymentRecord{}, err
-	}
-	// A service that is new to a preview arrives with the source's secret references.
-	if err := s.allowReferences(ctx, p.result); err != nil {
 		return store.DeploymentRecord{}, err
 	}
 	switch cond.IfRevision {
@@ -194,7 +188,8 @@ func (s *Service) targetPlace(ctx context.Context, src store.AppRecord, to strin
 // planPromotion makes every decision of a promotion and every check that can
 // refuse it, in an order that names the cause the owner can fix first.
 func (s *Service) planPromotion(ctx context.Context, appID, to string) (promotion, error) {
-	// Reading the source takes view on it (feature 053); Promote asks for deploy on the target.
+	// Reading the source takes view on it (feature 053); deploying into the target takes deploy on it, so
+	// the preview asks for that too, as soon as the target's place is known.
 	if err := s.Allow(ctx, NeedApp(LevelView), Target{AppID: appID}); err != nil {
 		return promotion{}, err
 	}
@@ -204,6 +199,9 @@ func (s *Service) planPromotion(ctx context.Context, appID, to string) (promotio
 	}
 	place, err := s.targetPlace(ctx, src, to)
 	if err != nil {
+		return promotion{}, err
+	}
+	if err := s.Allow(ctx, NeedApp(LevelDeploy), Target{AppID: place.ID()}); err != nil {
 		return promotion{}, err
 	}
 
@@ -245,6 +243,11 @@ func (s *Service) planPromotion(ctx context.Context, appID, to string) (promotio
 	// The server of a site is Caravana's current one, as for any deploy (feature 065).
 	result, siteWarnings := s.followSiteImage(result)
 	if err := s.deployer.Validate(result); err != nil {
+		return promotion{}, err
+	}
+	// A service that is new to a preview arrives with the source's secret references, and a deploy token for
+	// one environment may not bring in a reference the environment's apps don't have.
+	if err := s.allowReferences(ctx, result); err != nil {
 		return promotion{}, err
 	}
 	// A site the target takes is kept in a destination the target's own rules choose (feature 064, D8).
