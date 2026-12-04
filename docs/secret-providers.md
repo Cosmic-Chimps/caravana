@@ -30,7 +30,9 @@ This page is about the second way. Bella Baxter is the first provider.
 > **Allowed in** is a security boundary. Everyone who can configure apps in an allowed place (maintain, see
 > [people and roles](people.md)) can point an app there at any path the provider's key can read, and anyone who
 > may deploy an app can run an image that reads what the app has. In a preview (`pr-<n>`), a person below
-> maintain, or a deploy token, may only use the references the base app already has.
+> maintain, or a deploy token, may only use the references the base app already has. A
+> [deploy token for one environment](guide/deploy/ci.md#a-token-for-one-environment) may only use the references
+> the apps of that environment already have.
 
 > [!WARNING]
 > Bella encrypts every answer to the private key (zero-knowledge encryption), and Caravana decrypts it to
@@ -118,7 +120,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" https://caravana.example.com/v1/a
 Caravana reads every reference of the running version again. When a value changed, it replaces the copies of the
 services whose values changed, with the same images and the new values (a normal health-checked deploy, shown as
 "Refreshed secrets" in the history); when nothing changed it answers `{"changed": false}` and deploys
-nothing. The app's deploy token may call it, so CI can refresh after rotating.
+nothing. A deploy token that reaches the app may call it, so CI can refresh after rotating.
 
 Refresh rolls out the version that is running: if a later change of the app's definition never got
 healthy, the running definition becomes the app's again, as a rollback does.

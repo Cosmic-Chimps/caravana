@@ -82,12 +82,13 @@ An API token lets a script or CI call the HTTP API as you, without a password. O
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/settings-tokens-dark.png">
-  <img alt="Settings, API tokens: a list of tokens with what each can do, last used and expiry, and the New token form." src="../../images/settings-tokens-light.png" width="760">
+  <img alt="Settings, API tokens: the tokens shop-ci (Deploy · apps of project shop), api-ci (Deploy · app api of project shop) and local (Everything), and the New token form with Deploy only chosen and Deploy to set to Shop · staging." src="../../images/settings-tokens-light.png" width="760">
 </picture>
 
 1. Give it a **Name** for where it is used, for example `ci-github`.
 2. Optionally set **Expires (optional)**: it ends at the end of that day, UTC.
-3. Choose **Create token**. The token (`cvat_…`) is shown once, with a ready `curl` line. Copy it now: "Caravana only keeps a hash and can't show it again."
+3. Under **Can do**, keep **Everything you can do** for a token with all your rights, or choose **Deploy only** for a [deploy token](#deploy-tokens). "A token acts as you."
+4. Choose **Create token**. The token (`cvat_…`) is shown once, with a ready `curl` line. Copy it now: "Caravana only keeps a hash and can't show it again."
 
 Use it as a bearer token:
 
@@ -95,13 +96,33 @@ Use it as a bearer token:
 curl -H "Authorization: Bearer cvat_…" https://caravana.example.com/v1/apps
 ```
 
-The list shows each token's name, what it can do, when it was last used and its expiry. **Revoke** ends it at once: "This token can't be used again." A token acts with the rights of the person who made it, so a role change or removal of that person applies to it at the next call.
+The list shows each token's name, what it can do (**Can do**: "Everything", or "Deploy ·" and what it reaches), when it was last used and its expiry. **Revoke** ends it at once: "This token can't be used again." A token acts with the rights of the person who made it, so a role change or removal of that person applies to it at the next call.
+
+A full token with no expiry gets a note under its row: "A token that can do everything and never expires. Make one with an end date, or one that only deploys, then revoke this one."
 
 On the host, `sudo caravana admin create-token --name ci [--expires-in <duration>]` makes one and prints it; `sudo caravana admin revoke-token --name ci` revokes it.
 
 ### Deploy tokens
 
-A token made with **Only for one app** (a **Project** and an **App name**) is a **deploy token**: it can deploy that app in every environment of its project, read its deployments and promote it, and nothing else. It is the token CI should have. You can also make one from the app's **Configure › Integrations** page. See [From CI](../deploy/ci.md) for how to use it.
+A token made with **Deploy only** is a **deploy token**. It is the token CI should have: "It can create apps there, deploy them, read their deployments and promote them, and nothing else." Two fields say where:
+
+- **Deploy to** is a project with every one of its environments (**Shop · Every environment**), or one environment of it (**Shop · staging**). Preview environments are not in the list. "A token for one environment promotes only into it."
+- **App name (optional)** limits the token to the app of that name, like `web`. "Leave it empty for every app of the project, also ones made later." A named app does not have to exist yet.
+
+You need the deploy level or more where the token deploys: in the environment you pick, or in at least one environment of the project when you pick every environment.
+
+The list then says what the token reaches:
+
+| Deploy to | App name | Can do |
+| --- | --- | --- |
+| **Shop · Every environment** | empty | Deploy · apps of project shop |
+| **Shop · staging** | empty | Deploy · apps of project shop in staging |
+| **Shop · Every environment** | `web` | Deploy · app web of project shop |
+| **Shop · staging** | `web` | Deploy · app web of project shop in staging |
+
+The `curl` line shown with a new deploy token reads what the token reaches: the app, or the apps of its project (`/v1/apps?project=shop&environment=staging`).
+
+You can also make a deploy token for one app from the app's **Configure › Integrations** page. See [Deploy tokens](../deploy/ci.md#deploy-tokens) for what each kind may do and how CI uses it.
 
 ## Inviting people
 

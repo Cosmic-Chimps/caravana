@@ -153,7 +153,7 @@ The API:
 - `POST /v1/apps/{id}/image-updates/check` (`checkAppImageUpdates`, 202): look for newer images of one app. Deploy level.
 - `POST /v1/image-updates/check` (`checkImageUpdates`, 202): the same for every app. Admin.
 - `POST /v1/apps/{id}/image-updates` (`updateImages`): deploy the newer image of the named services, or of every service that
-  has one. Deploy level; a deploy token may call it for its own app. `If-Match` is optional.
+  has one. Deploy level; a deploy token may call it for an app in its scope. `If-Match` is optional.
 
 ## Caravana's own images
 

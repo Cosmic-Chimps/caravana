@@ -19,28 +19,76 @@ All of them use a **deploy token** or the webhook's own token, so start there.
 
 ## Deploy tokens
 
-A deploy token is an API token that can deploy one app and nothing else, so a leaked CI secret cannot reach your other
-apps or Caravana's settings. It is limited to one app **name** in one **project**, and it works in every environment of
-that project: the same token deploys `shop--staging--web` and `shop--production--web`.
+A deploy token is an API token that can only deploy, so a leaked CI secret cannot reach Caravana's settings, your other
+projects, or anything a deploy does not need. It is made for one **project**, and you choose how much of that project it
+reaches:
 
-A deploy token may:
+| The token names | It reaches | The token list says |
+| --- | --- | --- |
+| a project | every app of the project in every environment, also apps made later | Deploy · apps of project shop |
+| a project and an environment | every app of the project in that environment | Deploy · apps of project shop in staging |
+| a project and an app name | the app of that name in every environment: `shop--staging--web` and `shop--production--web` | Deploy · app web of project shop |
+| a project, an environment and an app name | one app in one environment | Deploy · app web of project shop in staging |
 
-- read the app and its deployments, and read its Compose file;
-- deploy it (with an image, a definition or a Compose file), create it without deploying, and refresh its secrets from a
-  provider;
-- preview and run a [promotion](../operate/projects.md) between the project's environments;
-- open and close [previews](../../previews.md) of its own project, and delete its own app inside one.
+A pipeline that deploys one app needs a token for that app name. A pipeline that deploys several apps of one project
+(a repository with many services, an Aspire AppHost) needs one token for the project, not a token per app and not a full
+API token. A workflow that must never reach production gets a token for `staging`.
 
-Everything else answers `403 token_scope`, with a message such as *this token can only deploy app web of project shop*:
-other apps, settings, tokens, deleting an app in a real environment, logs, and so on. A deploy token also has no more
-rights than the person who made it: that person needs the deploy level or more in at least one environment of the project,
-and every call is checked against both (see [People](../../people.md)).
+For the apps it reaches, a deploy token may:
+
+- read the app, its deployments and its Compose file, and list the apps of its project;
+- deploy it (with an image, a definition, a Compose file or a static site's files), take the newer image Caravana
+  found for it, create it without deploying, and refresh its secrets from a provider;
+- preview and run a [promotion](../operate/projects.md) into an environment it reaches;
+- open and close [previews](../../previews.md) of its project and delete an app inside one, when the token is not
+  limited to one environment.
+
+Everything else answers `403 token_scope`, with a message such as *this token can only deploy apps of project shop in
+staging*: apps outside its scope, settings, tokens, people, secret providers, stopping an app, deleting an app in a real
+environment, logs, a terminal, running a command, and so on.
+
+A deploy token also has no more rights than the person who made it. To make one, that person needs the deploy level or
+more in the token's environment, or in at least one environment of the project when the token names none. Every call is
+then checked against both the token and the person's role: deploying a new image needs deploy, and creating an app or
+sending a definition or a Compose file needs maintain (see [People](../../people.md)).
+
+To list apps, the token names its project: `GET /v1/apps?project=shop`, with `&environment=staging` if you want one
+environment, or `caravana apps --project shop`. The list holds only the apps the token reaches. Without `project`, or
+with another project, the answer is `403 token_scope`.
+
+### A token for one environment
+
+A token that names an environment stays in it:
+
+- A call about an app in another environment of the project is `403 token_scope`.
+- It promotes only into its own environment. What counts is where the promotion goes: a token for `staging` cannot
+  promote into `production`, and a token for `production` can promote staging's `web` into `production`.
+- It opens and closes no previews. Use a token with no environment for [previews](../../previews.md).
+- It may only use the secret references (a secret's `from`, or the references of a template: provider and path) that the
+  apps of its environment already have. This keeps a staging token from defining an app in `staging` that reads a
+  production secret. A new reference is `403 not_allowed`, the `field` names it
+  (`services[0].secrets[0].from`), and the message says "a deploy token for one environment may only use the secret
+  references the apps of that environment already have; adding one needs a token for every environment of the project,
+  or a maintainer signed in".
+
+So the first deploy that brings a new secret reference into an environment is done once by a maintainer (in the
+console, or with a full API token), or with a deploy token for every environment of the project. After that the
+environment's token can deploy apps that use that reference. Secrets sent as values are not held to this rule. See
+[Secret providers](../../secret-providers.md).
+
+If the environment is deleted, the token stays active and reaches nothing. An environment made later with the same name
+is in its scope again, so revoke a token you no longer need.
+
+### Making one
 
 You can make one in two places:
 
-- **Settings › API tokens**, under **New token**, with the **Only for one app** row: choose the project and type the app
-  name. The app does not have to exist yet.
-- **Configure › Integrations** of the app, under **Deploy token**: **Create a deploy token for this app**.
+- **Settings › API tokens**, under **New token**: choose **Deploy only**, then pick the project and its environments
+  under **Deploy to** (**Shop · Every environment**, or one environment such as **Shop · staging**). Fill
+  **App name (optional)** for a token for one app name, or leave it empty for every app of the project. A named app does
+  not have to exist yet. [Sign-in and tokens](../host/sign-in.md#deploy-tokens) shows the form.
+- **Configure › Integrations** of the app, under **Deploy token**: **Create a deploy token for this app**. This token
+  is for the app's name, in every environment of its project.
 
 The token (`cvat_…`) is shown once, so copy it into your CI system's secrets right away. Caravana stores only a hash of it.
 You can revoke it on **Settings › API tokens**.
@@ -114,7 +162,8 @@ workflow warnings.
 ### A complete workflow
 
 This builds on every push to `main`, pushes to `ghcr.io`, deploys the digest it pushed to **staging**, and then promotes
-that same deployment to **production**, once someone approves it. It uses one deploy token for `shop`/`web`.
+that same deployment to **production**, once someone approves it. It uses one deploy token for the app name `web` of
+project `shop`, which reaches both environments.
 
 ```yaml
 name: Release

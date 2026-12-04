@@ -100,7 +100,8 @@ the AppHost makes a new, empty volume. See [Volumes](../configure/volumes.md).
 ## Tokens
 
 A full API token can create the project and the environment when they do not exist. A [deploy token](ci.md#deploy-tokens)
-can only deploy one app name of one project and cannot create projects, so create the project and environment first.
+can only deploy in one project (all of it, one environment of it, or one app name) and cannot create projects or
+environments, so create the project and environment first.
 
 ## Limits
 

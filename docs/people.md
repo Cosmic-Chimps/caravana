@@ -79,9 +79,12 @@ wrong link counts against the address like a wrong password: after five in 15 mi
 
 An API token **acts as its person**: the same role, checked at every request, so a changed role or a removal applies to
 the very next call. A person makes their own tokens (Settings › API tokens, or `POST /v1/tokens` with a session or a
-token); a person's tokens are the only ones they list and revoke. A **deploy token** (one app of one project, from 020)
-needs its person to hold deploy or more on some environment of that project, and on every call it is held to both the
-scope and the person's role. `GET /v1/me` says who a credential is.
+token); a person's tokens are the only ones they list and revoke. A **deploy token** is limited to one project, and
+optionally to one of its environments and to one app name (see [Deploy tokens](guide/deploy/ci.md#deploy-tokens)). It
+needs its person to hold deploy or more on the environment it names, or on some environment of that project when it
+names none; an environment the person can't see is refused as one that doesn't exist. On every call it is held to both
+the scope and the person's role. A deploy token for one environment may only use the secret references the apps of that
+environment already have, whoever made it. `GET /v1/me` says who a credential is, with a deploy token's scope.
 
 ## Removing someone
 

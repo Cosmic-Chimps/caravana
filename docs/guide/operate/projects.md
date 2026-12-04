@@ -63,9 +63,10 @@ keeps the app's name to 31 characters for that reason.
 The ID is what matters outside the console. It is the `{id}` in every `/v1/apps/{id}/…` call, so the staging
 app above is `/v1/apps/shop--staging--web`; the webhook of an app is `/v1/webhooks/{id}`; and CI refers to an
 app by it. Deploying to an ID that does not exist yet creates the app, in the place the ID names (the project
-and the environment must already exist). A deploy token for CI is scoped to one app **name** in one
-**project**, and can deploy it in any environment of that project, so the same token serves `staging` and
-`production`. The API also has a route by names, `/v1/projects/{project}/environments/{environment}/apps/{name}`,
+and the environment must already exist). A [deploy token](../deploy/ci.md#deploy-tokens) for CI is made for one
+**project**. Limited to one app **name**, it deploys that app in any environment of the project, so the same token
+serves `staging` and `production`; limited to one environment, it stays there.
+The API also has a route by names, `/v1/projects/{project}/environments/{environment}/apps/{name}`,
 so a client need not compute the ID. See [The HTTP API](../reference/api.md) and
 [From CI](../deploy/ci.md).
 
