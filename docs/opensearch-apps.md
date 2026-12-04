@@ -204,7 +204,11 @@ for it (not the dashboard's domain, which goes through the HTTPS proxy).
 | `manager` | Receives the agents' events on 1514 and 1515 (published). 1 GB reserved. |
 | `dashboard` | The web page, on the domain you type, with HTTPS from Caravana. 768 MB reserved. |
 
-Plan for about **4 GB** of memory for the three. The template asks for:
+Plan for about **4 GB** of memory for the three. The manager's health check waits for its API on port 55000, the last
+part of the manager to answer, so the template gives the manager a **Start-up time** of 10 minutes instead of the
+default 3 (see [A slow first start](guide/host/troubleshooting.md#a-slow-first-start-database-migrations)).
+
+The template asks for:
 
 - **Dashboard domain**. Its DNS must point at the server.
 - **Admin password**. It is the dashboard's `admin` user, the manager's login to the indexer and the login of the indexer's backup. Keep a note of it:
@@ -227,9 +231,9 @@ the volume needs free disk for one snapshot of the indexer while it is uploaded.
 *The template passed Caravana's template check and hasn't yet been run on a real host. Wazuh's ports and the other
 facts about its images in this section are as of writing, not checked live.*
 
-*As of writing, it is not in the catalog yet: it is on an unpushed branch of the catalog repository.* It will be in the catalog with Caravana 0.24.0, which has the features on this page; an older Caravana lists it as
-unavailable. The **Template** tab fetches a newer catalog once a day, and **Check now** does it at once (see [From a
-template](guide/deploy/templates.md)).
+The template is in the catalog built into Caravana. This version of it, 4.14.11-2, needs Caravana 0.27.0 or newer: an
+older Caravana that fetches a catalog with it leaves it out of the grid and says why at the template's address, see
+[Keeping the catalog up to date](guide/deploy/templates.md#keeping-the-catalog-up-to-date).
 
 ## A single OpenSearch node of your own
 
