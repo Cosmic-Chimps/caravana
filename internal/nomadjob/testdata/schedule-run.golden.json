@@ -119,8 +119,15 @@
               "-c",
               "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names \u003e /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 \u0026 wait $!; done\n"
             ],
+            "cap_drop": [
+              "all"
+            ],
             "command": "/bin/sh",
-            "image": "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
+            "image": "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e",
+            "pids_limit": 1024,
+            "security_opt": [
+              "no-new-privileges"
+            ]
           },
           "Constraints": null,
           "Affinities": null,

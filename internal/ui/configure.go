@@ -52,6 +52,8 @@ type defPanel struct {
 	Placement *placementView
 	// Scale is the service's scaling, read-only: set in the Compose overlay (feature 043).
 	Scale *scaleView
+	// Security is what the service asks for beyond or below its app's default, read-only (feature 067).
+	Security *securityView
 }
 
 // defPanelOf makes a panel from its facts, folding those with no value into
@@ -149,7 +151,9 @@ type configureTab struct {
 	NoConfigure bool
 	CanMaintain bool
 	Edit        editView
-	Domains     domainsPanel
+	// Hardening is the app's state with the form that turns it on or off (feature 067).
+	Hardening hardeningView
+	Domains   domainsPanel
 	// Site is what a static site app (feature 064) is made of, read-only: Source draws it in place of the
 	// image forms. nil for any other app.
 	Site    *siteConfig
@@ -342,6 +346,8 @@ type editServiceView struct {
 	Placement placementView
 	// Scale is the service's Scaling panel, with its own form (feature 043).
 	Scale scaleView
+	// Security is the service's Security panel, read-only (feature 067).
+	Security securityView
 	// Build is the Build panel of a service built from a Git repository, with its Git access
 	// (feature 050); nil for any other.
 	Build *buildPanel

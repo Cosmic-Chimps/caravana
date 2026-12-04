@@ -92,11 +92,11 @@ func volumeTask(appID string, svc app.Service, s Settings) *api.Task {
 		Name:      VolumeTaskName,
 		Driver:    "docker",
 		Lifecycle: &api.TaskLifecycle{Hook: "prestart"},
-		Config: map[string]any{
+		Config: helperSecurity(map[string]any{
 			"image":      s.backupImage(),
 			"entrypoint": []string{"/bin/sh", "-c"},
 			"args":       []string{VolumeScript},
-		},
+		}, filesCapabilities...),
 		Resources: &api.Resources{
 			CPU:         new(volumeCPUMHz),
 			MemoryMB:    new(volumeMemoryMB),

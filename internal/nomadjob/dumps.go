@@ -29,11 +29,16 @@ func (r dumpRecipe) gzipFlag() string {
 	return "0"
 }
 
-// dumpConfig is the dump task's docker config for image.
-func (r dumpRecipe) dumpConfig(image string) map[string]any { return withImage(r.dump, image) }
+// dumpConfig is the dump task's docker config for image. The task runs in the service's own image, so it
+// keeps app.DefaultCapabilities: it may switch to the database's user (feature 067).
+func (r dumpRecipe) dumpConfig(image string) map[string]any {
+	return helperSecurity(withImage(r.dump, image), dumpCapabilities...)
+}
 
-// restoreConfig is the restore task's docker config for image.
-func (r dumpRecipe) restoreConfig(image string) map[string]any { return withImage(r.restore, image) }
+// restoreConfig is the restore task's docker config for image, with the same capabilities as dumpConfig.
+func (r dumpRecipe) restoreConfig(image string) map[string]any {
+	return helperSecurity(withImage(r.restore, image), dumpCapabilities...)
+}
 
 // downloadConfig is the restore's first task: rclone fetches the object into
 // dumpPath. An engine whose dump the upload task compresses expands it on the
@@ -42,9 +47,9 @@ func (r dumpRecipe) restoreConfig(image string) map[string]any { return withImag
 // meta from the task's environment.
 func (r dumpRecipe) downloadConfig(rcloneImage string) map[string]any {
 	if r.gzip {
-		return map[string]any{"image": rcloneImage, "entrypoint": []string{"/bin/sh", "-c"}, "args": []string{downloadGunzipScript}}
+		return helperSecurity(map[string]any{"image": rcloneImage, "entrypoint": []string{"/bin/sh", "-c"}, "args": []string{downloadGunzipScript}}, filesCapabilities...)
 	}
-	return map[string]any{"image": rcloneImage, "args": []string{"copyto", "dest:${NOMAD_META_backup_key}", dumpPath}}
+	return helperSecurity(map[string]any{"image": rcloneImage, "args": []string{"copyto", "dest:${NOMAD_META_backup_key}", dumpPath}}, filesCapabilities...)
 }
 
 // withImage is a copy of config with the task's image added.

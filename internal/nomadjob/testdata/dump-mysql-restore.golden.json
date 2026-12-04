@@ -31,11 +31,24 @@
             "args": [
               "set -eu\nrclone copyto \"dest:$NOMAD_META_backup_key\" /alloc/data/backup.dump.gz\ngunzip -c /alloc/data/backup.dump.gz \u003e /alloc/data/backup.dump\n"
             ],
+            "cap_add": [
+              "chown",
+              "dac_override",
+              "fowner",
+              "fsetid"
+            ],
+            "cap_drop": [
+              "all"
+            ],
             "entrypoint": [
               "/bin/sh",
               "-c"
             ],
-            "image": "rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466"
+            "image": "rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466",
+            "pids_limit": 1024,
+            "security_opt": [
+              "no-new-privileges"
+            ]
           },
           "Constraints": null,
           "Affinities": null,
@@ -103,11 +116,28 @@
             "args": [
               "set -eu\numask 077\nnl='\n'\nfor v in \"$DB_HOST\" \"$DB_PORT\" \"$DB_USER\" \"$DB_PASSWORD\"; do\n  case \"$v\" in\n    *\"$nl\"*) echo \"a value the backup logs in with has a line break\" \u003e\u00262; exit 1 ;;\n  esac\ndone\nesc() { printf '%s' \"$1\" | sed 's/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g'; }\nif command -v mariadb \u003e/dev/null 2\u003e\u00261; then\n  client=mariadb\nelif command -v mysql \u003e/dev/null 2\u003e\u00261; then\n  client=mysql\nelse\n  echo \"the image has neither mariadb nor mysql\" \u003e\u00262\n  exit 1\nfi\ncnf=\"$NOMAD_SECRETS_DIR/client.cnf\"\n{\n  echo '[client]'\n  printf 'host=\"%s\"\\n' \"$(esc \"$DB_HOST\")\"\n  printf 'port=\"%s\"\\n' \"$(esc \"$DB_PORT\")\"\n  printf 'user=\"%s\"\\n' \"$(esc \"$DB_USER\")\"\n  printf 'password=\"%s\"\\n' \"$(esc \"$DB_PASSWORD\")\"\n} \u003e \"$cnf\"\n\"$client\" --defaults-extra-file=\"$cnf\" \u003c /alloc/data/backup.dump\n"
             ],
+            "cap_add": [
+              "chown",
+              "dac_override",
+              "fowner",
+              "fsetid",
+              "kill",
+              "net_bind_service",
+              "setgid",
+              "setuid"
+            ],
+            "cap_drop": [
+              "all"
+            ],
             "entrypoint": [
               "/bin/sh",
               "-c"
             ],
-            "image": "mariadb@sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+            "image": "mariadb@sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "pids_limit": 1024,
+            "security_opt": [
+              "no-new-privileges"
+            ]
           },
           "Constraints": null,
           "Affinities": null,

@@ -22,7 +22,7 @@ job "shop" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "d1"
-      "caravana.spec" = "2bf8edcfc38b1f03"
+      "caravana.spec" = "ca1a5306cc6d5db0"
     }
     update {
       canary = 2
@@ -84,8 +84,11 @@ job "shop" {
       }
       config {
         args = ["-c", "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names > /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 & wait $!; done\n"]
+        cap_drop = ["all"]
         command = "/bin/sh"
         image = "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
+        pids_limit = 1024
+        security_opt = ["no-new-privileges"]
       }
       resources {
         cpu = 20
@@ -109,7 +112,7 @@ job "shop" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "d1"
-      "caravana.spec" = "5a1483f53de01985"
+      "caravana.spec" = "922e4b331381ce45"
     }
     update {
       canary = 1
@@ -153,8 +156,11 @@ job "shop" {
       }
       config {
         args = ["-c", "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names > /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 & wait $!; done\n"]
+        cap_drop = ["all"]
         command = "/bin/sh"
         image = "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
+        pids_limit = 1024
+        security_opt = ["no-new-privileges"]
       }
       resources {
         cpu = 20
@@ -178,7 +184,7 @@ job "shop" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "d1"
-      "caravana.spec" = "fd8b87e266a35af4"
+      "caravana.spec" = "d02525065fa5968d"
     }
     update {
       canary = 1
@@ -218,8 +224,11 @@ job "shop" {
       }
       config {
         args = ["-c", "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names > /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 & wait $!; done\n"]
+        cap_drop = ["all"]
         command = "/bin/sh"
         image = "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
+        pids_limit = 1024
+        security_opt = ["no-new-privileges"]
       }
       resources {
         cpu = 20

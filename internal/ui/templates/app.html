@@ -104,6 +104,49 @@
 <p class="cv-note">Set through the API, the Compose overlay or Aspire.</p>
 {{end}}
 
+{{/* svc-security: what a service asks for beyond or below its app's default, read-only (feature 067). Takes a
+     securityView. A service that asks for nothing says it runs the default. */}}
+{{define "svc-security"}}
+<h3 class="cv-label">Container security</h3>
+{{with .Default}}<p class="text-base text-fg-1">{{template "sentence" .}}</p>
+{{else}}
+<dl class="cv-also">
+  {{range .Rows}}
+  <div class="cv-also-row">
+    <dt class="cv-label">{{.Label}}</dt>
+    <dd><span>{{template "sentence" .Value}}</span></dd>
+  </div>
+  {{end}}
+</dl>
+{{with .More}}<p class="cv-note">{{template "sentence" .}}</p>{{end}}
+<p class="cv-note">Set through the Compose file, the overlay or the API.</p>
+{{end}}
+{{end}}
+
+{{/* hardening: the app's container security state with the switch that turns it on or off (feature 067). The
+     switch posts to /apps/{id}/hardening, deploys nothing, and its confirmation says the next deploy replaces
+     every service. Takes a hardeningView. */}}
+{{define "hardening"}}
+<section id="hardening" aria-labelledby="hardening-title" class="cv-panel cv-gpanel">
+  <h3 id="hardening-title" class="cv-label">Container security</h3>
+  {{with .Saved}}<div role="status" class="cv-notice"><span class="cv-mark cv-mark-{{$.SavedMark}}" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
+  <p class="text-base text-fg-1">{{template "sentence" .Words}}</p>
+  <p class="text-sm text-fg-3">{{template "sentence" .Note}}</p>
+  {{if .CanChange}}
+  <div class="cv-actions">
+    <details class="cv-confirm">
+      <summary class="cv-btn cv-btn-secondary cv-btn-sm">{{.Button}}</summary>
+      <form method="post" action="{{.Action}}" class="cv-confirm-body">
+        <input type="hidden" name="hardened" value="{{.Want}}">
+        <p>{{template "sentence" .Ask}}</p>
+        <div><button type="submit" class="cv-btn cv-btn-primary cv-btn-sm">{{.Button}}</button></div>
+      </form>
+    </details>
+  </div>
+  {{end}}
+</section>
+{{end}}
+
 {{/* placement: a service's Placement panel (feature 042): the rules as sentences and, for an app edited in the
      console, a form with the three rules, posted with the page's revision (a deploy). An app that keeps its
      Compose file shows the rules read-only. Takes a placementView. */}}
@@ -1371,7 +1414,7 @@
 {{define "cfg-services"}}
 <section aria-labelledby="services-title" class="flex flex-col gap-2">
   <h2 id="services-title" class="cv-label">Services</h2>
-  <p class="cv-note cv-cfg-intro">Copies, size and health check of each service. Each service is saved on its own, and saving is a deploy.{{if .KeptEdit}} For this app, copies and memory are written into its Compose file and the health check into its Compose settings. The rest of the file is changed on Source.{{end}}</p>
+  <p class="cv-note cv-cfg-intro">Copies, size and health check of each service, then the app's container security. Each service is saved on its own, and saving is a deploy.{{if .KeptEdit}} For this app, copies and memory are written into its Compose file and the health check into its Compose settings. The rest of the file is changed on Source.{{end}}</p>
   {{if .NoConfigure}}<p class="cv-note cv-cfg-intro">Your role here is to look: changing how this app is set up is for people who maintain it.</p>{{end}}
 </section>
 {{if not .Defined}}
@@ -1396,6 +1439,7 @@
   {{if .Identities}}{{template "identities" .Identities}}{{end}}
   {{with .Placement}}<div id="{{.AnchorID}}">{{template "placement" .}}</div>{{end}}
   {{with .Scale}}<div id="{{.AnchorID}}">{{template "scale" .}}</div>{{end}}
+  {{with .Security}}<div id="{{.AnchorID}}">{{template "svc-security" .}}</div>{{end}}
 </div>
 {{end}}
 {{else}}
@@ -1450,6 +1494,7 @@
   <div class="cv-cfg-groups cv-cfg-more">
   <div id="{{.Placement.AnchorID}}" class="cv-cfg-group">{{template "placement" .Placement}}</div>
   <div id="{{.Scale.AnchorID}}" class="cv-cfg-group">{{template "scale" .Scale}}</div>
+  <div id="{{.Security.AnchorID}}" class="cv-cfg-group">{{template "svc-security" .Security}}</div>
   {{with .Also}}
   <div class="cv-cfg-group">
     <h4 class="cv-label">Also set</h4>
@@ -1471,6 +1516,7 @@
 </section>
 {{end}}
 {{end}}
+{{if .Defined}}{{template "hardening" .Hardening}}{{end}}
 {{end}}
 
 {{/* cfg-integrations: the webhook, the deploy token and the export (contract §5). */}}

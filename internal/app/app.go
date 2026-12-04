@@ -118,6 +118,9 @@ type Service struct {
 	// answering, before they are called lost (see Disconnect). nil means
 	// DefaultLostAfter.
 	Disconnect *Disconnect `json:"disconnect,omitzero"`
+	// Security is what the service asks for beyond or below the default its app runs with: capabilities, new
+	// privileges, a process limit, a read-only root (feature 067). nil asks nothing.
+	Security *Security `json:"security,omitzero"`
 	// Ports are the container ports the service listens on.
 	Ports []Port `json:"ports,omitempty"`
 	// Domains are public hostnames routed over HTTPS. All of a service's

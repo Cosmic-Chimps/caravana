@@ -146,6 +146,7 @@ its history file and one line here.
 - A slow first start: history docs/history/slow-first-start.md
 - The documentation site: history docs/history/documentation-site.md
 - Manual-only updates and signed releases: history docs/history/manual-updates-signed-releases.md
+- 067 Hardened container defaults: spec specs/067-hardened-defaults/, history specs/067-hardened-defaults/history.md
 
 ## Current phase: 2.5 — Running real apps day to day (single node)
 

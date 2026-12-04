@@ -33,7 +33,20 @@
               "dest:${NOMAD_META_backup_key}",
               "/alloc/data/backup.dump"
             ],
-            "image": "rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466"
+            "cap_add": [
+              "chown",
+              "dac_override",
+              "fowner",
+              "fsetid"
+            ],
+            "cap_drop": [
+              "all"
+            ],
+            "image": "rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466",
+            "pids_limit": 1024,
+            "security_opt": [
+              "no-new-privileges"
+            ]
           },
           "Constraints": null,
           "Affinities": null,
@@ -108,11 +121,28 @@
                 "username": "${CARAVANA_REGISTRY_USERNAME}"
               }
             ],
+            "cap_add": [
+              "chown",
+              "dac_override",
+              "fowner",
+              "fsetid",
+              "kill",
+              "net_bind_service",
+              "setgid",
+              "setuid"
+            ],
+            "cap_drop": [
+              "all"
+            ],
             "entrypoint": [
               "/bin/sh",
               "-c"
             ],
-            "image": "ghcr.io/acme/postgres@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+            "image": "ghcr.io/acme/postgres@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "pids_limit": 1024,
+            "security_opt": [
+              "no-new-privileges"
+            ]
           },
           "Constraints": null,
           "Affinities": null,

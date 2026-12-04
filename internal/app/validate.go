@@ -471,6 +471,9 @@ func validateService(appID string, i int, svc Service, names, hosts map[string]b
 	if err := validateLimits(field, svc); err != nil {
 		return err
 	}
+	if err := validateSecurity(field, svc.Security); err != nil {
+		return err
+	}
 	if err := validatePlacement(field, svc.Placement); err != nil {
 		return err
 	}

@@ -92,7 +92,7 @@ var walkClasses = map[string][]string{
 		"GET /v1/apps/{id}/deployments/{deploymentId}", "GET /v1/apps/{id}/deployments/{deploymentId}/compose",
 		"GET /v1/apps/{id}/deployments/{deploymentId}/jobspec", "GET /v1/apps/{id}/deployments/{deploymentId}/build",
 		"GET /v1/apps/{id}/deployments/{deploymentId}/scan", "GET /v1/apps/{id}/jobspec", "GET /v1/apps/{id}/scan",
-		"GET /v1/apps/{id}/image-updates",
+		"GET /v1/apps/{id}/image-updates", "GET /v1/apps/{id}/hardening",
 		"GET /v1/apps/{id}/backups", "GET /v1/apps/{id}/webhook", "GET /v1/apps/{id}/services/{service}/git-access",
 		"POST /v1/apps/{id}/promote/preview",
 	},
@@ -108,7 +108,7 @@ var walkClasses = map[string][]string{
 		"DELETE /v1/apps/{id}/backups/{backupId}/pin", "POST /v1/apps/{id}/webhook", "DELETE /v1/apps/{id}/webhook",
 		"POST /v1/apps/{id}/domains/{host}/team-password", "POST /v1/apps/{id}/services/{service}/git-access/deploy-key",
 		"PUT /v1/apps/{id}/services/{service}/git-access/token", "DELETE /v1/apps/{id}/services/{service}/git-access",
-		"PUT /v1/apps/{id}/image-updates/settings",
+		"PUT /v1/apps/{id}/image-updates/settings", "PUT /v1/apps/{id}/hardening",
 	},
 	"appcfg": {"DELETE /v1/apps/{id}", "POST /v1/apps/{id}/compose", "POST /v1/apps/{id}/compose/preview"},
 	"place:view": {

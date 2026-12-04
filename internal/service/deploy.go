@@ -456,6 +456,20 @@ func RemovedSecrets(old, next app.App) []app.Warning {
 	return out
 }
 
+// SecurityWarnings says, for each service of a hardened app that asks for more than the default, what it asks
+// for (feature 067, plan D7). The words are Security.Exceptions', the ones Configure shows. An app with hardening
+// off already runs with Docker's defaults, so it has none.
+func SecurityWarnings(a app.App, hardened bool) []app.Warning {
+	var out []app.Warning
+	for i, svc := range a.Services {
+		if ex := svc.Security.Exceptions(hardened); len(ex) > 0 {
+			out = append(out, app.Warning{Field: fmt.Sprintf("services[%d].security", i),
+				Message: fmt.Sprintf("service %q asks for more than the default: %s", svc.Name, strings.Join(ex, ", "))})
+		}
+	}
+	return out
+}
+
 // Redeploy deploys the stored app again, exactly as Deploy would. An unknown
 // app is store.ErrNotFound, and one with no services yet is ErrAppNotDefined,
 // before anything is validated or recorded. Feature 004's webhook calls it.
@@ -534,7 +548,13 @@ func (s *Service) deploy(ctx context.Context, a app.App, trigger app.Trigger, m 
 // answers at once, and the build and the rest of the deploy run in the
 // background (startBuild).
 func (s *Service) deployWarned(ctx context.Context, a app.App, trigger app.Trigger, m made, pin *pinned) (DeployResult, error) {
-	dep := app.Deployment{ID: newDeploymentID(), Trigger: trigger, Digests: map[string]string{}, Origin: originFrom(ctx), TokenName: tokenNameFrom(ctx), Actor: callerEmail(ctx)}
+	// The app's setting at this deploy is what the deployment ran with (feature 067): the translator reads it from
+	// the deployment, so the export of a past deployment says what that deployment ran.
+	hardened, err := s.store.AppHardened(ctx, a.ID)
+	if err != nil {
+		return DeployResult{}, err
+	}
+	dep := app.Deployment{ID: newDeploymentID(), Trigger: trigger, Digests: map[string]string{}, Origin: originFrom(ctx), TokenName: tokenNameFrom(ctx), Actor: callerEmail(ctx), Hardened: hardened}
 	source := ""
 	if pin != nil {
 		source = pin.source
@@ -551,7 +571,6 @@ func (s *Service) deployWarned(ctx context.Context, a app.App, trigger app.Trigg
 	}
 	var rec store.DeploymentRecord
 	var buildID string
-	var err error
 	if builds {
 		b := s.newBuildRecord(a, builtAt)
 		buildID = b.ID
@@ -724,6 +743,7 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 	// secrets of this deploy. The app runs either way; a failure is a warning.
 	warnings = append(warnings, s.syncBackups(ctx, a, digests, sets)...)
 	warnings = append(warnings, s.restoreLabelWarnings(ctx, a)...)
+	warnings = append(warnings, SecurityWarnings(a, dep.Hardened)...)
 	if warnings == nil {
 		warnings = []app.Warning{}
 	}

@@ -22,7 +22,7 @@ job "whoami" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "lab-manual"
-      "caravana.spec" = "5f858beac31326b5"
+      "caravana.spec" = "458d227b1316f765"
     }
     update {
       canary = 2
@@ -84,8 +84,11 @@ job "whoami" {
       }
       config {
         args = ["-c", "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names > /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 & wait $!; done\n"]
+        cap_drop = ["all"]
         command = "/bin/sh"
         image = "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
+        pids_limit = 1024
+        security_opt = ["no-new-privileges"]
       }
       resources {
         cpu = 20

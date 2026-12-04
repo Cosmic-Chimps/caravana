@@ -181,10 +181,10 @@ func ScanJob(runID string, src ScanSource, opt ScanOptions, s Settings, private 
 	t := &api.Task{
 		Name:   ScanTask,
 		Driver: "docker",
-		Config: map[string]any{
+		Config: helperSecurity(map[string]any{
 			"image": s.scannerImage(),
 			"args":  args,
-		},
+		}),
 		Env:       env,
 		Templates: templates,
 		VolumeMounts: []*api.VolumeMount{{

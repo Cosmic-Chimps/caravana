@@ -1,0 +1,532 @@
+{
+  "Job": {
+    "Region": null,
+    "Namespace": null,
+    "ID": "shop",
+    "Name": "shop",
+    "Type": "service",
+    "Priority": null,
+    "AllAtOnce": null,
+    "Datacenters": [
+      "*"
+    ],
+    "NodePool": null,
+    "Constraints": null,
+    "Affinities": null,
+    "TaskGroups": [
+      {
+        "Name": "web",
+        "Count": 1,
+        "Constraints": null,
+        "Affinities": null,
+        "Tasks": [
+          {
+            "Name": "web",
+            "Driver": "docker",
+            "User": "",
+            "Lifecycle": null,
+            "Config": {
+              "cap_add": [
+                "chown",
+                "dac_override",
+                "fowner",
+                "fsetid",
+                "kill",
+                "mknod",
+                "net_bind_service",
+                "setgid",
+                "setuid",
+                "sys_chroot"
+              ],
+              "cap_drop": [
+                "all"
+              ],
+              "image": "ghcr.io/acme/web@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "pids_limit": 8192
+            },
+            "Constraints": null,
+            "Affinities": null,
+            "Env": null,
+            "Services": null,
+            "Resources": {
+              "CPU": 100,
+              "Cores": null,
+              "MemoryMB": 64,
+              "MemoryMaxMB": 256,
+              "DiskMB": null,
+              "Networks": null,
+              "Devices": null,
+              "NUMA": null,
+              "SecretsMB": null,
+              "IOPS": null
+            },
+            "RestartPolicy": null,
+            "Meta": null,
+            "KillTimeout": null,
+            "LogConfig": null,
+            "Artifacts": null,
+            "Vault": null,
+            "Consul": null,
+            "Templates": null,
+            "DispatchPayload": null,
+            "VolumeMounts": null,
+            "Leader": false,
+            "ShutdownDelay": 0,
+            "KillSignal": "",
+            "Kind": "",
+            "ScalingPolicies": null,
+            "Secrets": null,
+            "Identity": null,
+            "Identities": null,
+            "Actions": null,
+            "Schedule": null
+          },
+          {
+            "Name": "names",
+            "Driver": "docker",
+            "User": "",
+            "Lifecycle": {
+              "Hook": "prestart",
+              "Sidecar": true
+            },
+            "Config": {
+              "args": [
+                "-c",
+                "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names \u003e /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 \u0026 wait $!; done\n"
+              ],
+              "cap_drop": [
+                "all"
+              ],
+              "command": "/bin/sh",
+              "image": "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e",
+              "pids_limit": 1024,
+              "security_opt": [
+                "no-new-privileges"
+              ]
+            },
+            "Constraints": null,
+            "Affinities": null,
+            "Env": null,
+            "Services": null,
+            "Resources": {
+              "CPU": 20,
+              "Cores": null,
+              "MemoryMB": 16,
+              "MemoryMaxMB": null,
+              "DiskMB": null,
+              "Networks": null,
+              "Devices": null,
+              "NUMA": null,
+              "SecretsMB": null,
+              "IOPS": null
+            },
+            "RestartPolicy": null,
+            "Meta": null,
+            "KillTimeout": 1000000000,
+            "LogConfig": null,
+            "Artifacts": null,
+            "Vault": null,
+            "Consul": null,
+            "Templates": [
+              {
+                "SourcePath": null,
+                "DestPath": "local/names",
+                "EmbeddedTmpl": "{{ if nomadVarExists \"nomad/jobs/shop\" }}{{ with nomadVar \"nomad/jobs/shop\" }}{{ range $s, $r := . }}{{ scratch.Set (printf \"own:%s\" $s) true }}{{ range nomadService (printf \"%s\" $r) }}{{ if not (.Tags | contains \"caravana.canary=true\") }}{{ .Address }} {{ $s }}\n{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ range nomadServices }}{{ if .Tags | contains \"caravana-place=default/production\" }}{{ $svc := .Name }}{{ range .Tags }}{{ if regexMatch \"^caravana-name=\" . }}{{ $n := regexReplaceAll \"^caravana-name=\" \"\" . }}{{ $k := printf \"n:%s\" $n }}{{ if scratch.Key $k }}{{ scratch.Set $k \"\" }}{{ else }}{{ scratch.Set $k $svc }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ range nomadServices }}{{ if .Tags | contains \"caravana-place=default/production\" }}{{ $svc := .Name }}{{ range .Tags }}{{ if regexMatch \"^caravana-name=\" . }}{{ $n := regexReplaceAll \"^caravana-name=\" \"\" . }}{{ if and (eq (scratch.Get (printf \"n:%s\" $n)) $svc) (not (scratch.Key (printf \"own:%s\" $n))) }}{{ range nomadService $svc }}{{ if not (.Tags | contains \"caravana.canary=true\") }}{{ .Address }} {{ $n }}\n{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}",
+                "ChangeMode": "script",
+                "ChangeScript": {
+                  "Command": "/bin/sh",
+                  "Args": [
+                    "-c",
+                    "cat /local/base /local/names \u003e /etc/hosts"
+                  ],
+                  "Timeout": 5000000000,
+                  "FailOnError": false,
+                  "RunOnFirstRender": null
+                },
+                "ChangeSignal": null,
+                "Once": null,
+                "Splay": null,
+                "Perms": null,
+                "Uid": null,
+                "Gid": null,
+                "LeftDelim": null,
+                "RightDelim": null,
+                "Envvars": null,
+                "VaultGrace": null,
+                "Wait": null,
+                "ErrMissingKey": null
+              }
+            ],
+            "DispatchPayload": null,
+            "VolumeMounts": null,
+            "Leader": false,
+            "ShutdownDelay": 0,
+            "KillSignal": "",
+            "Kind": "",
+            "ScalingPolicies": null,
+            "Secrets": null,
+            "Identity": null,
+            "Identities": null,
+            "Actions": null,
+            "Schedule": null
+          }
+        ],
+        "Spreads": null,
+        "Volumes": null,
+        "RestartPolicy": null,
+        "Disconnect": {
+          "LostAfter": 300000000000,
+          "StopOnClientAfter": null,
+          "Replace": true,
+          "Reconcile": "keep_original"
+        },
+        "ReschedulePolicy": null,
+        "EphemeralDisk": null,
+        "Update": {
+          "Stagger": null,
+          "MaxParallel": null,
+          "HealthCheck": null,
+          "MinHealthyTime": null,
+          "HealthyDeadline": null,
+          "ProgressDeadline": null,
+          "Canary": 1,
+          "AutoRevert": null,
+          "AutoPromote": null
+        },
+        "Migrate": null,
+        "Networks": [
+          {
+            "Mode": "bridge",
+            "Device": "",
+            "CIDR": "",
+            "IP": "",
+            "DNS": null,
+            "ReservedPorts": null,
+            "DynamicPorts": null,
+            "Hostname": "",
+            "MBits": null,
+            "CNI": null
+          }
+        ],
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "d011993b15b345a3"
+        },
+        "Services": [
+          {
+            "Name": "shop-web-internal",
+            "Tags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-web"
+            ],
+            "CanaryTags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-web",
+              "caravana.canary=true"
+            ],
+            "EnableTagOverride": false,
+            "PortLabel": "",
+            "AddressMode": "alloc",
+            "Address": "",
+            "Checks": null,
+            "CheckRestart": null,
+            "Connect": null,
+            "Meta": null,
+            "CanaryMeta": null,
+            "TaggedAddresses": null,
+            "TaskName": "",
+            "OnUpdate": "",
+            "Identity": null,
+            "Weights": null,
+            "Provider": "nomad",
+            "Cluster": "",
+            "Kind": ""
+          }
+        ],
+        "ShutdownDelay": 5000000000,
+        "MaxRunDuration": null,
+        "StopAfterClientDisconnect": null,
+        "MaxClientDisconnect": null,
+        "Scaling": null,
+        "Consul": null,
+        "PreventRescheduleOnLost": null
+      },
+      {
+        "Name": "plain",
+        "Count": 1,
+        "Constraints": null,
+        "Affinities": null,
+        "Tasks": [
+          {
+            "Name": "plain",
+            "Driver": "docker",
+            "User": "",
+            "Lifecycle": null,
+            "Config": {
+              "cap_add": [
+                "chown",
+                "dac_override",
+                "fowner",
+                "fsetid",
+                "kill",
+                "net_bind_service",
+                "setgid",
+                "setuid"
+              ],
+              "cap_drop": [
+                "all"
+              ],
+              "image": "ghcr.io/acme/plain@sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+              "pids_limit": 4096,
+              "security_opt": [
+                "no-new-privileges"
+              ]
+            },
+            "Constraints": null,
+            "Affinities": null,
+            "Env": null,
+            "Services": null,
+            "Resources": {
+              "CPU": 100,
+              "Cores": null,
+              "MemoryMB": 64,
+              "MemoryMaxMB": 256,
+              "DiskMB": null,
+              "Networks": null,
+              "Devices": null,
+              "NUMA": null,
+              "SecretsMB": null,
+              "IOPS": null
+            },
+            "RestartPolicy": null,
+            "Meta": null,
+            "KillTimeout": null,
+            "LogConfig": null,
+            "Artifacts": null,
+            "Vault": null,
+            "Consul": null,
+            "Templates": null,
+            "DispatchPayload": null,
+            "VolumeMounts": null,
+            "Leader": false,
+            "ShutdownDelay": 0,
+            "KillSignal": "",
+            "Kind": "",
+            "ScalingPolicies": null,
+            "Secrets": null,
+            "Identity": null,
+            "Identities": null,
+            "Actions": null,
+            "Schedule": null
+          },
+          {
+            "Name": "names",
+            "Driver": "docker",
+            "User": "",
+            "Lifecycle": {
+              "Hook": "prestart",
+              "Sidecar": true
+            },
+            "Config": {
+              "args": [
+                "-c",
+                "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names \u003e /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 \u0026 wait $!; done\n"
+              ],
+              "cap_drop": [
+                "all"
+              ],
+              "command": "/bin/sh",
+              "image": "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e",
+              "pids_limit": 1024,
+              "security_opt": [
+                "no-new-privileges"
+              ]
+            },
+            "Constraints": null,
+            "Affinities": null,
+            "Env": null,
+            "Services": null,
+            "Resources": {
+              "CPU": 20,
+              "Cores": null,
+              "MemoryMB": 16,
+              "MemoryMaxMB": null,
+              "DiskMB": null,
+              "Networks": null,
+              "Devices": null,
+              "NUMA": null,
+              "SecretsMB": null,
+              "IOPS": null
+            },
+            "RestartPolicy": null,
+            "Meta": null,
+            "KillTimeout": 1000000000,
+            "LogConfig": null,
+            "Artifacts": null,
+            "Vault": null,
+            "Consul": null,
+            "Templates": [
+              {
+                "SourcePath": null,
+                "DestPath": "local/names",
+                "EmbeddedTmpl": "{{ if nomadVarExists \"nomad/jobs/shop\" }}{{ with nomadVar \"nomad/jobs/shop\" }}{{ range $s, $r := . }}{{ scratch.Set (printf \"own:%s\" $s) true }}{{ range nomadService (printf \"%s\" $r) }}{{ if not (.Tags | contains \"caravana.canary=true\") }}{{ .Address }} {{ $s }}\n{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ range nomadServices }}{{ if .Tags | contains \"caravana-place=default/production\" }}{{ $svc := .Name }}{{ range .Tags }}{{ if regexMatch \"^caravana-name=\" . }}{{ $n := regexReplaceAll \"^caravana-name=\" \"\" . }}{{ $k := printf \"n:%s\" $n }}{{ if scratch.Key $k }}{{ scratch.Set $k \"\" }}{{ else }}{{ scratch.Set $k $svc }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ range nomadServices }}{{ if .Tags | contains \"caravana-place=default/production\" }}{{ $svc := .Name }}{{ range .Tags }}{{ if regexMatch \"^caravana-name=\" . }}{{ $n := regexReplaceAll \"^caravana-name=\" \"\" . }}{{ if and (eq (scratch.Get (printf \"n:%s\" $n)) $svc) (not (scratch.Key (printf \"own:%s\" $n))) }}{{ range nomadService $svc }}{{ if not (.Tags | contains \"caravana.canary=true\") }}{{ .Address }} {{ $n }}\n{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}",
+                "ChangeMode": "script",
+                "ChangeScript": {
+                  "Command": "/bin/sh",
+                  "Args": [
+                    "-c",
+                    "cat /local/base /local/names \u003e /etc/hosts"
+                  ],
+                  "Timeout": 5000000000,
+                  "FailOnError": false,
+                  "RunOnFirstRender": null
+                },
+                "ChangeSignal": null,
+                "Once": null,
+                "Splay": null,
+                "Perms": null,
+                "Uid": null,
+                "Gid": null,
+                "LeftDelim": null,
+                "RightDelim": null,
+                "Envvars": null,
+                "VaultGrace": null,
+                "Wait": null,
+                "ErrMissingKey": null
+              }
+            ],
+            "DispatchPayload": null,
+            "VolumeMounts": null,
+            "Leader": false,
+            "ShutdownDelay": 0,
+            "KillSignal": "",
+            "Kind": "",
+            "ScalingPolicies": null,
+            "Secrets": null,
+            "Identity": null,
+            "Identities": null,
+            "Actions": null,
+            "Schedule": null
+          }
+        ],
+        "Spreads": null,
+        "Volumes": null,
+        "RestartPolicy": null,
+        "Disconnect": {
+          "LostAfter": 300000000000,
+          "StopOnClientAfter": null,
+          "Replace": true,
+          "Reconcile": "keep_original"
+        },
+        "ReschedulePolicy": null,
+        "EphemeralDisk": null,
+        "Update": {
+          "Stagger": null,
+          "MaxParallel": null,
+          "HealthCheck": null,
+          "MinHealthyTime": null,
+          "HealthyDeadline": null,
+          "ProgressDeadline": null,
+          "Canary": 1,
+          "AutoRevert": null,
+          "AutoPromote": null
+        },
+        "Migrate": null,
+        "Networks": [
+          {
+            "Mode": "bridge",
+            "Device": "",
+            "CIDR": "",
+            "IP": "",
+            "DNS": null,
+            "ReservedPorts": null,
+            "DynamicPorts": null,
+            "Hostname": "",
+            "MBits": null,
+            "CNI": null
+          }
+        ],
+        "Meta": {
+          "caravana.deployment": "d1",
+          "caravana.spec": "e720ab8cac8102f6"
+        },
+        "Services": [
+          {
+            "Name": "shop-plain-internal",
+            "Tags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-plain"
+            ],
+            "CanaryTags": [
+              "caravana-place=default/production",
+              "caravana-name=shop-plain",
+              "caravana.canary=true"
+            ],
+            "EnableTagOverride": false,
+            "PortLabel": "",
+            "AddressMode": "alloc",
+            "Address": "",
+            "Checks": null,
+            "CheckRestart": null,
+            "Connect": null,
+            "Meta": null,
+            "CanaryMeta": null,
+            "TaggedAddresses": null,
+            "TaskName": "",
+            "OnUpdate": "",
+            "Identity": null,
+            "Weights": null,
+            "Provider": "nomad",
+            "Cluster": "",
+            "Kind": ""
+          }
+        ],
+        "ShutdownDelay": 5000000000,
+        "MaxRunDuration": null,
+        "StopAfterClientDisconnect": null,
+        "MaxClientDisconnect": null,
+        "Scaling": null,
+        "Consul": null,
+        "PreventRescheduleOnLost": null
+      }
+    ],
+    "Update": {
+      "Stagger": null,
+      "MaxParallel": 1,
+      "HealthCheck": "checks",
+      "MinHealthyTime": 10000000000,
+      "HealthyDeadline": 180000000000,
+      "ProgressDeadline": 600000000000,
+      "Canary": null,
+      "AutoRevert": true,
+      "AutoPromote": true
+    },
+    "Multiregion": null,
+    "Spreads": null,
+    "Periodic": null,
+    "ParameterizedJob": null,
+    "Reschedule": null,
+    "Migrate": null,
+    "Meta": {
+      "caravana.app": "shop"
+    },
+    "UI": null,
+    "Stop": null,
+    "ParentID": null,
+    "Dispatched": false,
+    "DispatchIdempotencyToken": null,
+    "Payload": null,
+    "ConsulNamespace": null,
+    "VaultNamespace": null,
+    "NomadTokenID": null,
+    "Status": null,
+    "StatusDescription": null,
+    "Stable": null,
+    "Version": null,
+    "SubmitTime": null,
+    "CreateIndex": null,
+    "ModifyIndex": null,
+    "JobModifyIndex": null,
+    "VersionTag": null
+  }
+}

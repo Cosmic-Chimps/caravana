@@ -22,7 +22,7 @@ job "landing" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "d1"
-      "caravana.spec" = "08f71a18593bb90a"
+      "caravana.spec" = "e2c3f8bb3c9e868b"
     }
     update {
       canary = 1
@@ -114,8 +114,12 @@ EOT
       }
       config {
         args = ["[ -n \"$DATA\" ] || DATA=/alloc/data\n[ -n \"$SITE_ENV_FILE\" ] || SITE_ENV_FILE=/secrets/site.env\n\nfail() {\n  echo \"caravana-site: $1\" >&2\n  exit 1\n}\n\nsha=$SITE_ARCHIVE\ncase \"$sha\" in\n  ''|*[!0-9a-f]*) fail \"the site's checksum is not a SHA-256\" ;;\nesac\n[ \"$(printf '%s' \"$sha\" | wc -c | tr -d ' ')\" = 64 ] || fail \"the site's checksum is not a SHA-256\"\n\n# The destination's settings. A damaged file ends a subshell first, so the script stops with a line of its own.\n( . \"$SITE_ENV_FILE\" ) > /dev/null 2>&1 || fail \"the site's storage settings are missing or unreadable\"\nset -a\n. \"$SITE_ENV_FILE\"\nset +a\n[ -n \"$SITE_PATH\" ] || fail \"the site has no storage path\"\n\narchive=\"$DATA/caravana-site.tar.gz\"\nrm -f \"$archive\"\ntimeout 300 rclone copyto \"site:$SITE_PATH/$sha.tar.gz\" \"$archive\" > /dev/null 2>&1 || {\n  status=$?\n  rm -f \"$archive\"\n  fail \"the download of the site failed (exit status $status)\"\n}\n\ngot=$(sha256sum \"$archive\" 2> /dev/null)\nset -- $got\n[ \"$1\" = \"$sha\" ] || {\n  rm -f \"$archive\"\n  fail \"the downloaded site does not match its checksum\"\n}\n\nrm -rf \"$DATA/site.new\" \"$DATA/site\"\nmkdir -p \"$DATA/site.new\" || fail \"the folder for the site can't be made\"\ntar -xzf \"$archive\" -C \"$DATA/site.new\" > /dev/null 2>&1 || {\n  rm -rf \"$DATA/site.new\" \"$archive\"\n  fail \"unpacking the site failed\"\n}\nmv \"$DATA/site.new\" \"$DATA/site\" || fail \"the unpacked site can't be put in place\"\nrm -f \"$archive\"\necho \"caravana-site: serving the site $sha\"\n"]
+        cap_add = ["chown", "dac_override", "fowner", "fsetid"]
+        cap_drop = ["all"]
         entrypoint = ["/bin/sh", "-c"]
         image = "rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466"
+        pids_limit = 1024
+        security_opt = ["no-new-privileges"]
       }
       env = {
         "SITE_ARCHIVE" = "abababababababababababababababababababababababababababababababab"
@@ -141,8 +145,11 @@ EOT
       }
       config {
         args = ["-c", "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names > /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 & wait $!; done\n"]
+        cap_drop = ["all"]
         command = "/bin/sh"
         image = "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
+        pids_limit = 1024
+        security_opt = ["no-new-privileges"]
       }
       resources {
         cpu = 20

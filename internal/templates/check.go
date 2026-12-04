@@ -182,7 +182,8 @@ func checkOnce(t Template, settings nomadjob.Settings, answers map[string]string
 			}
 		}
 	}
-	d := app.Deployment{ID: "check", Trigger: app.TriggerManual, Digests: digests}
+	// A template makes a new app, which runs with the documented default security (feature 067).
+	d := app.Deployment{ID: "check", Trigger: app.TriggerManual, Digests: digests, Hardened: true}
 	if _, err := nomadjob.Translate(a, d, settings, nil); err != nil {
 		return fail("", "%v", compose.InFile(err, a))
 	}

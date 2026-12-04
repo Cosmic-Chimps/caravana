@@ -61,4 +61,7 @@ type Deployment struct {
 	// the live version rolled out again because a value changed in a secret
 	// provider. Recorded with the deployment only.
 	Refresh bool `json:"refresh,omitempty"`
+	// Hardened says the deploy ran the app's services with the documented default (feature 067). false for an
+	// app with hardening off, and for every deployment recorded before 067, which ran with Docker's defaults.
+	Hardened bool `json:"hardened,omitempty"`
 }

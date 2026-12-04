@@ -188,6 +188,7 @@ func runGate(t *testing.T, target gateTarget) {
 		{"mongodb-backup-restore", false, g.mongodbBackupRestoreStep},
 		{"self-backup", false, g.selfBackupStep},
 		{"stop-timeout", false, g.stopTimeoutStep},
+		{"hardening", false, g.hardeningStep},
 		{"https-trusted", true, g.httpsTrusted},
 		{"http-redirects", true, g.httpRedirects},
 		{"webhook-host-only-webhook", false, g.webhookOnly},

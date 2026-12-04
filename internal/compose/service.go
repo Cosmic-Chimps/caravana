@@ -51,6 +51,9 @@ func service(p *types.Project, sc types.ServiceConfig, ov Overlay) (app.Service,
 	if svc.Sysctls, err = sysctls(field, sc, warn); err != nil {
 		return app.Service{}, nil, err
 	}
+	if svc.Security, err = security(field, sc, warn); err != nil {
+		return app.Service{}, nil, err
+	}
 	if svc.Files, err = configFiles(field, p, sc); err != nil {
 		return app.Service{}, nil, err
 	}
@@ -298,6 +301,12 @@ func applyOverlay(field string, svc *app.Service, sc types.ServiceConfig, ov Ove
 
 	svc.Secrets, svc.Backup, svc.Identities = ov.Secrets, ov.Backup, ov.Identities
 	svc.Placement, svc.Scale, svc.Disconnect = ov.Placement, ov.Scale, ov.Disconnect
+	if ov.Security != nil {
+		if svc.Security != nil {
+			return app.NewFieldError(field+".security", "is set in the Compose file (cap_add, cap_drop, read_only, security_opt or pids_limit) and in the request: set it in one place")
+		}
+		svc.Security = ov.Security
+	}
 	files, err := overlayFiles(field, ov, svc.Files)
 	if err != nil {
 		return err

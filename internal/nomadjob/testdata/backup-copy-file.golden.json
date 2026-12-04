@@ -28,11 +28,18 @@
             "args": [
               "set -eu\nfor name in KIND SRC_OBJECT DEST_OBJECT DEST_PATH; do\n  [ -n \"$(printenv \"$name\" || true)\" ] || { echo \"the copy job has no $name\" \u003e\u00262; exit 1; }\ndone\next=$(printenv EXT || true)\nkeep=$(printenv KEEP || true)\npinned=$(printenv PINNED || true)\nerr=/tmp/caravana-copy.$$.err\ncase \"$KIND\" in\n  file) rclone copyto \"src:$SRC_OBJECT\" \"dest:$DEST_OBJECT\" ;;\n  dir) rclone copy \"src:$SRC_OBJECT\" \"dest:$DEST_OBJECT\" ;;\n  *) echo \"the copy job's kind is neither file nor dir\" \u003e\u00262; exit 1 ;;\nesac\nsize=$(rclone size --json \"dest:$DEST_OBJECT\")\ncount=$(printf '%s' \"$size\" | sed -n 's/.*\"count\": *\\([0-9][0-9]*\\).*/\\1/p')\nbytes=$(printf '%s' \"$size\" | sed -n 's/.*\"bytes\": *\\([0-9][0-9]*\\).*/\\1/p')\nif [ -z \"$count\" ] || [ \"$count\" -eq 0 ]; then\n  echo \"the copy is empty: nothing arrived in the destination\" \u003e\u00262\n  exit 1\nfi\n[ -n \"$bytes\" ] || bytes=0\necho \"caravana-copy: done key=$DEST_OBJECT bytes=$bytes\"\n\nwarn() { echo \"caravana-copy: warning the copy is kept, but old copies were not removed: $1\"; exit 0; }\ncase \"$keep\" in ''|*[!0-9]*|0) exit 0 ;; esac\nif printf '%s' \"$pinned\" | grep -q '[^0-9 ]'; then\n  warn \"the list of pinned backups is not valid\"\nfi\nown=$(basename \"$DEST_OBJECT\")\nif [ \"$KIND\" = dir ]; then\n  listing=$(rclone lsf --dirs-only \"dest:$DEST_PATH/\" 2\u003e \"$err\") || warn \"$(tail -n 1 \"$err\")\"\n  names=$(echo \"$listing\" | grep -E '^[0-9]+/$' | sort -n | while read -r d; do basename \"$d\"; done)\nelse\n  listing=$(rclone lsf --files-only \"dest:$DEST_PATH/\" 2\u003e \"$err\") || warn \"$(tail -n 1 \"$err\")\"\n  names=$(echo \"$listing\" | sort)\nfi\ncandidates=\nfor n in $names; do\n  case \"$n\" in\n    *\"$ext\") ;;\n    *) continue ;;\n  esac\n  is_pinned=\n  for p in $pinned; do\n    [ \"$n\" != \"$p$ext\" ] || is_pinned=1\n  done\n  [ -n \"$is_pinned\" ] || candidates=\"$candidates $n\"\ndone\nexcess=$(($(echo $candidates | wc -w) - keep))\n[ \"$excess\" -gt 0 ] || exit 0\nfor n in $(echo $candidates | tr ' ' '\\n' | head -n \"$excess\"); do\n  [ \"$n\" != \"$own\" ] || continue\n  if [ \"$KIND\" = dir ]; then\n    rclone purge \"dest:$DEST_PATH/$n\" 2\u003e \"$err\" || warn \"$(tail -n 1 \"$err\")\"\n  else\n    rclone deletefile \"dest:$DEST_PATH/$n\" 2\u003e \"$err\" || warn \"$(tail -n 1 \"$err\")\"\n  fi\n  echo \"caravana-copy: expired $n\"\ndone\n"
             ],
+            "cap_drop": [
+              "all"
+            ],
             "entrypoint": [
               "/bin/sh",
               "-c"
             ],
-            "image": "rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466"
+            "image": "rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466",
+            "pids_limit": 1024,
+            "security_opt": [
+              "no-new-privileges"
+            ]
           },
           "Constraints": null,
           "Affinities": null,

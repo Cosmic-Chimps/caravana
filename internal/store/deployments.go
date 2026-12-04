@@ -115,7 +115,7 @@ type DeploymentUpdate struct {
 // with the definition it deploys (stored without secret values; nil stores
 // none), the Compose file the app keeps (file, likewise without secret
 // values; nil stores none) and the deployment it redeploys (source, or "").
-// d.Origin, d.TokenName and d.Refresh, when set, are recorded too. None of them changes afterwards. source may name a deployment of another app
+// d.Origin, d.TokenName, d.Refresh and d.Hardened, when set, are recorded too. None of them changes afterwards. source may name a deployment of another app
 // (a promotion); the record then has SourceApp.
 func (s *Store) CreateDeployment(ctx context.Context, appID string, d app.Deployment, definition *app.App, file *compose.Request, source string) (DeploymentRecord, error) {
 	return s.createDeployment(ctx, appID, d, definition, file, source, nil)
@@ -181,9 +181,9 @@ func (s *Store) createDeployment(ctx context.Context, appID string, d app.Deploy
 
 	now := formatTime(s.now())
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO deployments (id, app_id, trigger, digests, status, definition, compose, source_deployment, origin, token_name, actor, refresh, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		d.ID, appID, string(d.Trigger), string(digests), string(StatusPending), def, kept, src, origin, tokenName, actor, refresh, now, now); err != nil {
+		INSERT INTO deployments (id, app_id, trigger, digests, status, definition, compose, source_deployment, origin, token_name, actor, refresh, hardened, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		d.ID, appID, string(d.Trigger), string(digests), string(StatusPending), def, kept, src, origin, tokenName, actor, refresh, boolInt(d.Hardened), now, now); err != nil {
 		return DeploymentRecord{}, fmt.Errorf("create deployment %q: %w", d.ID, err)
 	}
 	if build != nil {
@@ -507,7 +507,7 @@ func (s *Store) queryDeployments(ctx context.Context, query string, args ...any)
 	return out, rows.Err()
 }
 
-const deploymentColumns = "id, app_id, trigger, digests, status, job_version, warnings, error, definition, compose, source_deployment, created_at, updated_at, source_app, source_environment, project, environment, app_name, origin, token_name, actor, registered_at, refresh, build, markers, image_update"
+const deploymentColumns = "id, app_id, trigger, digests, status, job_version, warnings, error, definition, compose, source_deployment, created_at, updated_at, source_app, source_environment, project, environment, app_name, origin, token_name, actor, registered_at, refresh, build, markers, image_update, hardened"
 
 // deploymentSource is what every read of deployments selects from: the table
 // plus
@@ -563,11 +563,11 @@ func scanDeployment(row interface{ Scan(...any) error }) (DeploymentRecord, erro
 		definition, kept, source, origin   sql.NullString
 		tokenName, registered, build       sql.NullString
 		actor, markers, imageUpdate        sql.NullString
-		refresh                            int
+		refresh, hardened                  int
 	)
 	if err := row.Scan(&rec.Deployment.ID, &rec.AppID, &trigger, &digests, &status, &jobVersion,
 		&warnings, &rec.Error, &definition, &kept, &source, &created, &updated, &rec.SourceApp, &rec.SourceEnvironment,
-		&rec.Place.Project, &rec.Place.Environment, &rec.Place.Name, &origin, &tokenName, &actor, &registered, &refresh, &build, &markers, &imageUpdate); err != nil {
+		&rec.Place.Project, &rec.Place.Environment, &rec.Place.Name, &origin, &tokenName, &actor, &registered, &refresh, &build, &markers, &imageUpdate, &hardened); err != nil {
 		return DeploymentRecord{}, err
 	}
 	rec.Deployment.Trigger = app.Trigger(trigger)
@@ -602,6 +602,7 @@ func scanDeployment(row interface{ Scan(...any) error }) (DeploymentRecord, erro
 	rec.Deployment.TokenName = tokenName.String
 	rec.Deployment.Actor = actor.String
 	rec.Deployment.Refresh = refresh == 1
+	rec.Deployment.Hardened = hardened == 1
 	if registered.Valid {
 		t, err := parseTime(registered.String)
 		if err != nil {

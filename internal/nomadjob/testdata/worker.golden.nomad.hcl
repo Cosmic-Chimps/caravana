@@ -22,7 +22,7 @@ job "jobs" {
     shutdown_delay = "5s"
     meta = {
       "caravana.deployment" = "d1"
-      "caravana.spec" = "e4159ebf0c9d0f66"
+      "caravana.spec" = "0fe542e95c698ad2"
     }
     update {
       canary = 1
@@ -68,8 +68,11 @@ job "jobs" {
       }
       config {
         args = ["-c", "[ -f /local/base ] || cp /etc/hosts /local/base\ncat /local/base /local/names > /etc/hosts\ntrap 'exit 0' TERM INT\nwhile :; do sleep 3600 & wait $!; done\n"]
+        cap_drop = ["all"]
         command = "/bin/sh"
         image = "busybox@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
+        pids_limit = 1024
+        security_opt = ["no-new-privileges"]
       }
       resources {
         cpu = 20

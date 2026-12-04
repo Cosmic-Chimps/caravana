@@ -61,8 +61,8 @@ func TestScheduleRunJob(t *testing.T) {
 		name string
 		job  *api.Job
 	}{
-		{"schedule-run", ScheduleRunJob(one, "r1", one.Services[0], pinnedWorker, []string{"node", "scripts/sync-rates.js", "--full"}, 512, labSettings(), map[string]bool{"ghcr.io": true})},
-		{"schedule-run-multi", ScheduleRunJob(multi, "r2", multi.Services[0], pinnedRates, []string{"rates-report"}, 256, labSettings(), nil)},
+		{"schedule-run", ScheduleRunJob(one, "r1", one.Services[0], pinnedWorker, []string{"node", "scripts/sync-rates.js", "--full"}, 512, labSettings(), map[string]bool{"ghcr.io": true}, false)},
+		{"schedule-run-multi", ScheduleRunJob(multi, "r2", multi.Services[0], pinnedRates, []string{"rates-report"}, 256, labSettings(), nil, false)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -96,7 +96,7 @@ func TestScheduleRunJobShape(t *testing.T) {
 	one := scheduleApp()
 	svc := one.Services[0]
 	command := []string{"node", "scripts/sync-rates.js", "--full"}
-	j := ScheduleRunJob(one, "r1", svc, pinnedWorker, command, 512, labSettings(), map[string]bool{"ghcr.io": true})
+	j := ScheduleRunJob(one, "r1", svc, pinnedWorker, command, 512, labSettings(), map[string]bool{"ghcr.io": true}, false)
 
 	if *j.ID != "shop_run-r1" || *j.ID != ScheduleRunJobID("shop", "r1") || *j.Type != "batch" || j.Periodic != nil {
 		t.Errorf("job = %s %s periodic %v", *j.ID, *j.Type, j.Periodic)
@@ -169,7 +169,7 @@ func TestScheduleRunJobShape(t *testing.T) {
 	}
 
 	// A command of one word has an entrypoint and no args.
-	j = ScheduleRunJob(one, "r3", svc, pinnedWorker, []string{"migrate"}, 256, labSettings(), nil)
+	j = ScheduleRunJob(one, "r3", svc, pinnedWorker, []string{"migrate"}, 256, labSettings(), nil, false)
 	task = j.TaskGroups[0].Tasks[0]
 	if !reflect.DeepEqual(task.Config["entrypoint"], []string{"migrate"}) {
 		t.Errorf("entrypoint = %#v", task.Config["entrypoint"])
@@ -193,7 +193,7 @@ func TestScheduleRunJobMemory(t *testing.T) {
 		{1024, 1024},
 		{2048, 2048},
 	} {
-		j := ScheduleRunJob(one, "r", svc, pinnedWorker, []string{"x"}, tc.memoryMB, labSettings(), nil)
+		j := ScheduleRunJob(one, "r", svc, pinnedWorker, []string{"x"}, tc.memoryMB, labSettings(), nil, false)
 		r := j.TaskGroups[0].Tasks[0].Resources
 		if *r.MemoryMB != tc.memoryMB || *r.MemoryMaxMB != tc.wantMax {
 			t.Errorf("memoryMB %d: reserves %d, ceiling %d, want ceiling %d", tc.memoryMB, *r.MemoryMB, *r.MemoryMaxMB, tc.wantMax)
@@ -202,7 +202,7 @@ func TestScheduleRunJobMemory(t *testing.T) {
 
 	// A service with no resources of its own gets the installation's defaults.
 	svc.Resources = app.Resources{}
-	j := ScheduleRunJob(one, "r", svc, pinnedWorker, []string{"x"}, 128, labSettings(), nil)
+	j := ScheduleRunJob(one, "r", svc, pinnedWorker, []string{"x"}, 128, labSettings(), nil, false)
 	r := j.TaskGroups[0].Tasks[0].Resources
 	if *r.CPU != 100 || *r.MemoryMB != 128 || *r.MemoryMaxMB != 256 {
 		t.Errorf("default resources = cpu %d mem %d max %d", *r.CPU, *r.MemoryMB, *r.MemoryMaxMB)
@@ -213,7 +213,7 @@ func TestScheduleRunJobMemory(t *testing.T) {
 // with the sidecar after the service's task, in any app.
 func TestScheduleRunJobNames(t *testing.T) {
 	multi := scheduleMultiApp()
-	j := ScheduleRunJob(multi, "r", multi.Services[0], pinnedRates, []string{"x"}, 256, labSettings(), nil)
+	j := ScheduleRunJob(multi, "r", multi.Services[0], pinnedRates, []string{"x"}, 256, labSettings(), nil, false)
 	tasks := j.TaskGroups[0].Tasks
 	if len(tasks) != 2 || tasks[0].Name != "api" || tasks[1].Name != namesTaskName {
 		t.Fatalf("tasks = %d", len(tasks))
@@ -226,7 +226,7 @@ func TestScheduleRunJobNames(t *testing.T) {
 	}
 
 	one := scheduleApp()
-	j = ScheduleRunJob(one, "r", one.Services[0], pinnedWorker, []string{"x"}, 256, labSettings(), nil)
+	j = ScheduleRunJob(one, "r", one.Services[0], pinnedWorker, []string{"x"}, 256, labSettings(), nil, false)
 	if tasks := j.TaskGroups[0].Tasks; len(tasks) != 2 || tasks[1].Name != namesTaskName {
 		t.Errorf("a one-service app's run has %d tasks, want the service and names", len(tasks))
 	}
@@ -237,7 +237,7 @@ func TestScheduleRunJobNames(t *testing.T) {
 func TestScheduleRunJobHoldsNoSecret(t *testing.T) {
 	one := scheduleApp()
 	one.Services[0].Secrets = []app.Secret{{Name: "API_KEY", Value: new("s3cr3t-marker")}}
-	j := ScheduleRunJob(one, "r1", one.Services[0], pinnedWorker, []string{"x"}, 256, labSettings(), nil)
+	j := ScheduleRunJob(one, "r1", one.Services[0], pinnedWorker, []string{"x"}, 256, labSettings(), nil, false)
 	b, err := json.Marshal(j)
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +252,7 @@ func TestScheduleRunJobHoldsNoSecret(t *testing.T) {
 func TestScheduleRunJobIdentities(t *testing.T) {
 	one := scheduleApp()
 	svc := one.Services[0]
-	j := ScheduleRunJob(one, "r1", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil)
+	j := ScheduleRunJob(one, "r1", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil, false)
 	if got := j.TaskGroups[0].Tasks[0].Identities; got != nil {
 		t.Errorf("a service without identities: run task has %d, want none", len(got))
 	}
@@ -261,7 +261,7 @@ func TestScheduleRunJobIdentities(t *testing.T) {
 		{Name: "bella", Audience: []string{"bella-spiffe/env-1"}},
 		{Name: "billing", Audience: []string{"billing"}, TTLSeconds: 120},
 	}
-	j = ScheduleRunJob(one, "r2", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil)
+	j = ScheduleRunJob(one, "r2", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil, false)
 	got := j.TaskGroups[0].Tasks[0].Identities
 	want := workloadIdentities(svc)
 	if !reflect.DeepEqual(got, want) {
@@ -277,13 +277,13 @@ func TestScheduleRunJobIdentities(t *testing.T) {
 func TestScheduleRunJobDNS(t *testing.T) {
 	one := scheduleApp()
 	svc := one.Services[0]
-	j := ScheduleRunJob(one, "r1", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil)
+	j := ScheduleRunJob(one, "r1", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil, false)
 	if got := j.TaskGroups[0].Networks[0].DNS; got != nil {
 		t.Errorf("a service without dns: run has %+v, want none", got)
 	}
 
 	svc.DNS = &app.DNS{Servers: []string{"1.1.1.1"}, Searches: []string{"corp.example"}, Options: []string{"ndots:2"}}
-	j = ScheduleRunJob(one, "r2", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil)
+	j = ScheduleRunJob(one, "r2", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil, false)
 	got := j.TaskGroups[0].Networks[0].DNS
 	want := &api.DNSConfig{Servers: []string{"1.1.1.1"}, Searches: []string{"corp.example"}, Options: []string{"ndots:2"}}
 	if !reflect.DeepEqual(got, want) {
@@ -297,7 +297,7 @@ func TestScheduleRunJobDNS(t *testing.T) {
 func TestScheduleRunJobPlacement(t *testing.T) {
 	one := scheduleApp()
 	svc := one.Services[0]
-	j := ScheduleRunJob(one, "r1", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil)
+	j := ScheduleRunJob(one, "r1", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil, false)
 	if g := j.TaskGroups[0]; len(g.Constraints) != 0 || len(g.Affinities) != 0 {
 		t.Errorf("a service without placement: run has %v and %v, want none", g.Constraints, g.Affinities)
 	}
@@ -307,7 +307,7 @@ func TestScheduleRunJobPlacement(t *testing.T) {
 		Prefer:  []app.Preference{{Label: "region", Value: "eu"}},
 		Avoid:   []string{"three"},
 	}
-	j = ScheduleRunJob(one, "r2", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil)
+	j = ScheduleRunJob(one, "r2", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil, false)
 	g := j.TaskGroups[0]
 	wantC, wantA := placementBlocks(svc)
 	if len(wantC) != 2 || len(wantA) != 1 {
@@ -326,7 +326,7 @@ func TestScheduleRunJobPublishedPorts(t *testing.T) {
 	svc := one.Services[0]
 	svc.Ports = []app.Port{{Name: "turn", ContainerPort: 3478, Protocol: app.ProtocolTCPUDP, Published: 3478}}
 	svc.Health = &app.HealthCheck{}
-	j := ScheduleRunJob(one, "r1", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil)
+	j := ScheduleRunJob(one, "r1", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil, false)
 	n := j.TaskGroups[0].Networks[0]
 	if len(n.DynamicPorts) != 0 || len(n.ReservedPorts) != 0 {
 		t.Errorf("run network = %+v, want no ports", n)
@@ -338,7 +338,7 @@ func TestScheduleRunJobPublishedPorts(t *testing.T) {
 func TestScheduleRunJobLimits(t *testing.T) {
 	one := scheduleApp()
 	svc := one.Services[0]
-	j := ScheduleRunJob(one, "r1", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil)
+	j := ScheduleRunJob(one, "r1", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil, false)
 	for _, k := range []string{"ulimit", "sysctl"} {
 		if _, ok := j.TaskGroups[0].Tasks[0].Config[k]; ok {
 			t.Errorf("a service without limits: run has %s", k)
@@ -347,7 +347,7 @@ func TestScheduleRunJobLimits(t *testing.T) {
 
 	svc.Ulimits = map[string]app.Ulimit{"nofile": {Soft: 4096, Hard: 8192}}
 	svc.Sysctls = map[string]string{"net.core.somaxconn": "512"}
-	j = ScheduleRunJob(one, "r2", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil)
+	j = ScheduleRunJob(one, "r2", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil, false)
 	cfg := j.TaskGroups[0].Tasks[0].Config
 	if got, want := cfg["ulimit"], []map[string]any{{"nofile": "4096:8192"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("run ulimit = %v, want %v", got, want)
@@ -364,7 +364,7 @@ func TestScheduleRunJobFiles(t *testing.T) {
 	svc := one.Services[0]
 	svc.Secrets = []app.Secret{{Name: "TLS_KEY"}, {Name: "API_KEY"}}
 	svc.Files = []app.File{{Path: "/etc/app.yml", Content: "a: 1\n"}, {Path: "/certs/key", Secret: "TLS_KEY", Mode: "0400"}}
-	j := ScheduleRunJob(one, "r1", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil)
+	j := ScheduleRunJob(one, "r1", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil, false)
 	task := j.TaskGroups[0].Tasks[0]
 
 	wantMounts := []map[string]any{
@@ -391,7 +391,7 @@ func TestScheduleRunJobFiles(t *testing.T) {
 
 	// A service without files has no mount and the one template it had.
 	svc.Files = nil
-	j = ScheduleRunJob(one, "r2", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil)
+	j = ScheduleRunJob(one, "r2", svc, pinnedWorker, []string{"x"}, 256, labSettings(), nil, false)
 	if _, ok := j.TaskGroups[0].Tasks[0].Config["mount"]; ok || len(j.TaskGroups[0].Tasks[0].Templates) != 1 {
 		t.Errorf("a run of a service without files has %+v", j.TaskGroups[0].Tasks[0])
 	}

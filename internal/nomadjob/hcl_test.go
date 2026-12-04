@@ -69,6 +69,8 @@ var hclCovers = []string{
 	"TaskGroups[].Tasks[].Lifecycle.Hook", "TaskGroups[].Tasks[].Lifecycle.Sidecar",
 	"TaskGroups[].Tasks[].Config.image", "TaskGroups[].Tasks[].Config.command", "TaskGroups[].Tasks[].Config.args",
 	"TaskGroups[].Tasks[].Config.entrypoint", "TaskGroups[].Tasks[].Config.auth",
+	"TaskGroups[].Tasks[].Config.cap_add", "TaskGroups[].Tasks[].Config.cap_drop", "TaskGroups[].Tasks[].Config.security_opt",
+	"TaskGroups[].Tasks[].Config.pids_limit", "TaskGroups[].Tasks[].Config.readonly_rootfs",
 	"TaskGroups[].Tasks[].Config.ulimit", "TaskGroups[].Tasks[].Config.sysctl", "TaskGroups[].Tasks[].Config.mount",
 	"TaskGroups[].Tasks[].Env",
 	"TaskGroups[].Tasks[].Resources.CPU", "TaskGroups[].Tasks[].Resources.MemoryMB", "TaskGroups[].Tasks[].Resources.MemoryMaxMB",

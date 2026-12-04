@@ -153,7 +153,7 @@ func BackupCopyJob(appID, service, id, kind, ext string, s Settings) *api.Job {
 	j.TaskGroups = []*api.TaskGroup{batchGroup("copy", &api.Task{
 		Name:      BackupCopyTaskName,
 		Driver:    "docker",
-		Config:    map[string]any{"image": s.backupImage(), "entrypoint": []string{"/bin/sh", "-c"}, "args": []string{BackupCopyScript}},
+		Config:    helperSecurity(map[string]any{"image": s.backupImage(), "entrypoint": []string{"/bin/sh", "-c"}, "args": []string{BackupCopyScript}}),
 		Env:       map[string]string{"KIND": kind, "EXT": ext},
 		Templates: []*api.Template{variableTemplate(jobID)},
 		Resources: &api.Resources{CPU: new(200), MemoryMB: new(256)},

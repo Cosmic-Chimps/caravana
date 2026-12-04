@@ -573,6 +573,7 @@ var consoleAccess = map[string]accessRule{
 	"POST /apps/{id}/image-updates":                    appAt(service.LevelDeploy),
 	"POST /apps/{id}/image-updates/check":              appAt(service.LevelDeploy),
 	"POST /apps/{id}/image-updates/settings":           appAt(service.LevelMaintain),
+	"POST /apps/{id}/hardening":                        appAt(service.LevelMaintain),
 	"GET /parts/ops/apps":                              admin(),
 	"GET /parts/ops/activity":                          admin(),
 	"GET /parts/monitoring/host":                       admin(),
