@@ -169,6 +169,8 @@ func TestLoad(t *testing.T) {
 					netip.MustParseAddrPort("[2001:db8::53]:53"), netip.MustParseAddrPort("[2001:db8::54]:53"),
 				}
 			}},
+		{name: "dns resolvers a server named twice is asked once", env: map[string]string{"CARAVANA_DNS_RESOLVERS": "10.0.0.53,10.0.0.53:53"},
+			want: func(c *Config) { c.DNSResolvers = []netip.AddrPort{netip.MustParseAddrPort("10.0.0.53:53")} }},
 		{name: "dns resolvers flag beats env", args: []string{"-dns-resolvers", "system"},
 			env: map[string]string{"CARAVANA_DNS_RESOLVERS": "10.0.0.53"}, want: func(c *Config) { c.DNSResolvers = []netip.AddrPort{} }},
 		{name: "dns resolvers empty flag keeps the public ones", args: []string{"-dns-resolvers="}},

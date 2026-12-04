@@ -98,14 +98,22 @@ again**, and the checks of **Operator › Console address**) ask the server's ow
 | A comma list, such as `10.0.0.53,10.0.0.54:5353` | The system resolver and those. Each is an IP address, with a port when it isn't 53. An IPv6 address with a port is written in brackets: `[2001:db8::53]:53`. |
 
 A value that is not one of these stops Caravana at start with an error that names the setting. The installer doesn't
-write this setting, and rewrites `caravana.env` every time it runs, so put it in a second environment file: see [On an
-installed host](../reference/settings.md#on-an-installed-host). For example, in `/etc/caravana/extra.env`:
+write this setting, and rewrites `caravana.env` every time it runs, so put it in a second environment file that a
+systemd drop-in adds (see [On an installed host](../reference/settings.md#on-an-installed-host)). Once, add the drop-in:
+
+```ini
+# sudo systemctl edit caravana
+[Service]
+EnvironmentFile=/etc/caravana/extra.env
+```
+
+Then write the setting in `/etc/caravana/extra.env`:
 
 ```text
 CARAVANA_DNS_RESOLVERS=system
 ```
 
-Then `sudo systemctl restart caravana`. With only the system resolver, a check answers what your server sees, which
+and run `sudo systemctl restart caravana`. With only the system resolver, a check answers what your server sees, which
 can be a cached or an internal answer; a domain whose resolvers don't answer at all shows **couldn't check**.
 
 ## Backup destinations

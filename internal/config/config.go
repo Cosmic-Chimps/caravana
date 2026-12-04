@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -437,7 +438,9 @@ func parseDNSResolvers(raw string) ([]netip.AddrPort, error) {
 		if server.Port() == 0 {
 			return nil, fmt.Errorf("%q: the port must be between 1 and 65535", item)
 		}
-		servers = append(servers, server)
+		if !slices.Contains(servers, server) { // a server named twice is asked once
+			servers = append(servers, server)
+		}
 	}
 	return servers, nil
 }
