@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "cosmic-chimps": {
+      "source": { "source": "github", "repo": "Cosmic-Chimps/speckit-atlas" }
+    }
+  },
+  "enabledPlugins": {
+    "speckit-atlas@cosmic-chimps": true
+  }
+}

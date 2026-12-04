@@ -4,9 +4,14 @@ description: Move a living spec between central and colocated storage — file, 
   and registry together (opt-in, reversible)
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: github-spec-kit
-  source: companion:commands/speckit.companion.living-move.md
+  author: alfredoperez
+  source: extension:companion
+  version: 0.22.0
+user-invocable: true
+disable-model-invocation: false
 ---
+
+# Companion Living Move Skill
 
 # Relocate a Living Spec
 

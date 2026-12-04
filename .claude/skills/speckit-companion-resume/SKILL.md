@@ -4,9 +4,14 @@ description: Continue the spec-driven pipeline from the last completed step, car
   recorded decisions into scope, and dispatch the next command
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: github-spec-kit
-  source: companion:commands/speckit.companion.resume.md
+  author: alfredoperez
+  source: extension:companion
+  version: 0.22.0
+user-invocable: true
+disable-model-invocation: false
 ---
+
+# Companion Resume Skill
 
 # Resume Spec
 

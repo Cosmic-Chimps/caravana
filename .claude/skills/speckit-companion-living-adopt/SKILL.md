@@ -4,9 +4,14 @@ description: Brownfield adoption wizard — draft living specs for the code area
   name, central or colocated, and register them (opt-in, surface-first, [DRAFT])
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: github-spec-kit
-  source: companion:commands/speckit.companion.living-adopt.md
+  author: alfredoperez
+  source: extension:companion
+  version: 0.22.0
+user-invocable: true
+disable-model-invocation: false
 ---
+
+# Companion Living Adopt Skill
 
 # Adopt a Code Area into a Living Spec
 

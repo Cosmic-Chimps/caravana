@@ -5,9 +5,14 @@ description: Print one slice of a living spec — a capability's requirement hea
   never halts)
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: github-spec-kit
-  source: companion:commands/speckit.companion.living-show.md
+  author: alfredoperez
+  source: extension:companion
+  version: 0.22.0
+user-invocable: true
+disable-model-invocation: false
 ---
+
+# Companion Living Show Skill
 
 # Show
 

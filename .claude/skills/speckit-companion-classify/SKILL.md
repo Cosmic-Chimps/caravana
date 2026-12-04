@@ -4,9 +4,14 @@ description: Classify the change size (simple | normal | oversized) so the Compa
   workflow can right-size the pipeline
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: github-spec-kit
-  source: companion:commands/speckit.companion.classify.md
+  author: alfredoperez
+  source: extension:companion
+  version: 0.22.0
+user-invocable: true
+disable-model-invocation: false
 ---
+
+# Companion Classify Skill
 
 # Classify Change Size
 

@@ -5,9 +5,14 @@ description: Sync living specs from your current changes — group working-tree 
   (opt-in, update-not-regenerate, never halts)
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: github-spec-kit
-  source: companion:commands/speckit.companion.living-sync.md
+  author: alfredoperez
+  source: extension:companion
+  version: 0.22.0
+user-invocable: true
+disable-model-invocation: false
 ---
+
+# Companion Living Sync Skill
 
 # Sync Living Specs
 

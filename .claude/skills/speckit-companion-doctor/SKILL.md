@@ -6,9 +6,14 @@ description: Report on a spec's run health — unfinished steps, unjournaled tas
   retroactive, never halts)
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: github-spec-kit
-  source: companion:commands/speckit.companion.doctor.md
+  author: alfredoperez
+  source: extension:companion
+  version: 0.22.0
+user-invocable: true
+disable-model-invocation: false
 ---
+
+# Companion Doctor Skill
 
 # Pipeline Doctor
 

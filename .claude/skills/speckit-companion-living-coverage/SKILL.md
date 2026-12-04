@@ -4,9 +4,14 @@ description: Report living-spec requirement→test coverage — per requirement,
   its coverage tier maps a test (opt-in, read-only, never halts)
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: github-spec-kit
-  source: companion:commands/speckit.companion.living-coverage.md
+  author: alfredoperez
+  source: extension:companion
+  version: 0.22.0
+user-invocable: true
+disable-model-invocation: false
 ---
+
+# Companion Living Coverage Skill
 
 # Spec Coverage
 

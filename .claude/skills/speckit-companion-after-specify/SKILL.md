@@ -4,9 +4,14 @@ description: Capture the current spec-kit step into .spec-context.json for the C
   GUI
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: github-spec-kit
-  source: companion:commands/speckit.companion.after-specify.md
+  author: alfredoperez
+  source: extension:companion
+  version: 0.22.0
+user-invocable: true
+disable-model-invocation: false
 ---
+
+# Companion After Specify Skill
 
 # Capture Spec Context
 

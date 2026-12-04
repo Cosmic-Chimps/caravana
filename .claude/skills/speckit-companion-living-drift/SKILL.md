@@ -4,9 +4,14 @@ description: Report living-spec drift — per capability, the source files chang
   the spec was last committed (opt-in, never halts)
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: github-spec-kit
-  source: companion:commands/speckit.companion.living-drift.md
+  author: alfredoperez
+  source: extension:companion
+  version: 0.22.0
+user-invocable: true
+disable-model-invocation: false
 ---
+
+# Companion Living Drift Skill
 
 # Spec Drift
 

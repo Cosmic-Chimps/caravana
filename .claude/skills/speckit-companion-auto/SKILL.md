@@ -4,9 +4,14 @@ description: Companion auto — run the whole pipeline hands-off (specify → pl
   → implement → mark-complete), no pauses
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: github-spec-kit
-  source: companion:commands/speckit.companion.auto.md
+  author: alfredoperez
+  source: extension:companion
+  version: 0.22.0
+user-invocable: true
+disable-model-invocation: false
 ---
+
+# Companion Auto Skill
 
 ## User Input
 

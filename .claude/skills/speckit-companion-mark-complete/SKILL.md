@@ -4,9 +4,14 @@ description: 'Mark the active spec completed — the Companion workflow''s termi
   step (writes status: completed)'
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: github-spec-kit
-  source: companion:commands/speckit.companion.mark-complete.md
+  author: alfredoperez
+  source: extension:companion
+  version: 0.22.0
+user-invocable: true
+disable-model-invocation: false
 ---
+
+# Companion Mark Complete Skill
 
 # Mark Spec Complete
 

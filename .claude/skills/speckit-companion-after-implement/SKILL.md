@@ -4,9 +4,14 @@ description: Capture per-task implement progress (currentStep=implement) into .s
   for the Companion GUI
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: github-spec-kit
-  source: companion:commands/speckit.companion.after-implement.md
+  author: alfredoperez
+  source: extension:companion
+  version: 0.22.0
+user-invocable: true
+disable-model-invocation: false
 ---
+
+# Companion After Implement Skill
 
 # Capture Implement Context
 

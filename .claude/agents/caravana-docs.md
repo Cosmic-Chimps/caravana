@@ -206,3 +206,7 @@ Reply with JSON only, no text before or after it, in this shape:
 nothing needed documenting, `commits`, `pages` and `screenshots` are empty and `summary` says why.
 
 ## Lessons
+- 2026-12-04: the demo stores its deployments directly, so a new field of `app.Deployment` that a page reads is zero in the demo. Check the seed's `app.Deployment{…}` when a feature adds such a field, or the pictures show a state no new installation has.
+- 2026-12-04: a panel added at the top of a page pushes content out of a viewport-framed screen (`h:`). Look at the retaken picture against its alt text and raise `h` when the alt text names things no longer in the frame.
+- 2026-12-04: a clip of one small group comes out about 375 CSS px wide, too small for `width="760"`. Clip the enclosing row or panel instead so the picture has a normal width.
+- 2026-12-04: before a full run's `git checkout -- docs/images`, copy the pairs you keep somewhere outside the worktree. The next `ONLY=` run empties `out/final`.

@@ -5,9 +5,14 @@ description: Check the shape of living specs and a feature spec's deltas — a r
   pointing at nothing (opt-in, read-only, never halts)
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: github-spec-kit
-  source: companion:commands/speckit.companion.living-validate.md
+  author: alfredoperez
+  source: extension:companion
+  version: 0.22.0
+user-invocable: true
+disable-model-invocation: false
 ---
+
+# Companion Living Validate Skill
 
 # Spec Shape
 

@@ -4,9 +4,14 @@ description: Capture tasks completion (currentStep=tasks, status=ready-to-implem
   into .spec-context.json for the Companion GUI
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: github-spec-kit
-  source: companion:commands/speckit.companion.after-tasks.md
+  author: alfredoperez
+  source: extension:companion
+  version: 0.22.0
+user-invocable: true
+disable-model-invocation: false
 ---
+
+# Companion After Tasks Skill
 
 # Capture Tasks Context
 
