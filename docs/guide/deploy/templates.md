@@ -95,6 +95,37 @@ template's page says so and offers a box, **Install without backups for now**. W
 with no backup policy and the deploy carries one warning per service that would have been backed up. You can turn
 backups on later.
 
+## Container security in a template
+
+An app made from a template is hardened like any other new app: each of its services runs with eight capabilities, no
+new privileges and at most 4096 processes. You set nothing for that, and most templates need nothing more.
+[Container security](../configure/security.md) says what the default is.
+
+A template whose app needs more asks for it in its Compose file, per service, and the console shows what it asked
+for. Wazuh is the example. Its `manager` service adds one capability, `SYS_CHROOT`, with `cap_add`, because Wazuh's
+daemons always change their root to `/var/ossec` when they start and no setting of Wazuh turns that off. Without the
+capability the service stays up while its daemons fail to start. The other templates in the table above ask for
+nothing.
+
+After you install such a template you find the request in two places:
+
+- On **Configure › Services**, the service's **Container security** group shows **Capabilities** as "the default +
+  `sys_chroot`" and the line "Asks for more than the default: adds `sys_chroot`."
+- Each deploy carries a warning for that service, `service "manager" asks for more than the default: adds sys_chroot`,
+  on its entry in the **Deployments** tab.
+
+Neither is a problem to fix: they say what the app runs with. To see a request before you install, read the
+template's Compose file in the [templates repository](https://github.com/Cosmic-Chimps/caravana-templates). To change
+it afterwards, edit the file on **Configure › Source**, see
+[Ask for more, or for less](../configure/security.md#ask-for-more-or-for-less).
+
+A Wazuh app installed from a catalog before 2026.12.04 doesn't ask for `SYS_CHROOT`, and like every app from before
+hardened defaults it keeps Docker's defaults. Before you turn hardening on for it, add `sys_chroot` to its `manager`
+service, see [Apps from before hardening](../configure/security.md#apps-from-before-hardening).
+
+A Caravana from before hardened defaults refuses `cap_add`, so a template that uses it names the release it needs and
+an older Caravana leaves it out of the grid, as described below.
+
 ## Keeping the catalog up to date
 
 At the bottom of the grid the page says which catalog is in use: *Catalog 2026.12.04, built in*, or *Catalog …,
@@ -115,3 +146,4 @@ its address in the console answers "This template isn't offered: …" with the r
 
 - [Backups and restore](../operate/backups.md) and [Backup destinations](../../backup-destinations.md).
 - [From a Compose file](compose.md) to see what a template's file looks like once it is kept with the app.
+- [Container security](../configure/security.md) for what a template's services run with.

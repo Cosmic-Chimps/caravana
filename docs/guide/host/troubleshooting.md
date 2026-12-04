@@ -16,8 +16,8 @@ To find out why:
 
 When a failed deploy's entry says "The app refused connections on port 8080: it may be listening only on localhost, or not listening yet" (an app with several services names the service), the check reached the copy's address and nothing was listening there. The usual cause is an app bound to `127.0.0.1`, as dev servers are by default (Vite, Astro, `next dev`, Flask): the check comes from outside the copy, and an app bound to `127.0.0.1` only answers from inside it. Make the app listen on `0.0.0.0`. How depends on the framework: a flag of its start command (`vite --host`, `astro dev --host`, `next dev -H 0.0.0.0`, `flask run --host=0.0.0.0`), in the image or in the service's `command` (the Compose file's, or the API's), or a variable some servers read (`HOST=0.0.0.0`), set on **Configure › Variables & secrets**. The other cause is an app still starting when the deploy gave up: its logs show how far it got. The Running tab marks such a copy "refused connections" and says the same under its table.
 
-When the failed deploy is the first one after you chose **Turn on hardening**, or the first with `read_only` or a
-dropped capability, look in the failed copy's output for "Operation not permitted" or "Read-only file system". The
+When the failed deploy is the first one of a new app whose Compose file or image was written for Docker's defaults,
+the first one after you chose **Turn on hardening**, or the first with `read_only` or a dropped capability, look in the failed copy's output for "Operation not permitted" or "Read-only file system". The
 service needs something the default no longer gives: a capability, new privileges, more processes or a place to
 write. [Container security](../configure/security.md) says how a service asks for it. The old copies kept running, so
 there is no hurry.

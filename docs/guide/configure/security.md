@@ -25,8 +25,9 @@ processes (`kill`) and listen on a port below 1024 (`net_bind_service`). The pro
 container have a capability outside those 13, so `net_admin`, `net_raw`, `sys_admin` and the like are never
 available, hardened or not.
 
-A new app is hardened, whatever made it: the console, a Compose file, a template, CI or Aspire. The one exception is
-a copy of an app that has hardening off, see [What follows the setting](#what-follows-the-setting).
+A new app is hardened, whatever made it: the console, a Compose file, a
+[template](../deploy/templates.md#container-security-in-a-template), CI or Aspire. The one exception is a copy of an
+app that has hardening off, see [What follows the setting](#what-follows-the-setting).
 
 ## What an app runs with
 
