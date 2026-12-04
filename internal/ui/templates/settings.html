@@ -46,7 +46,7 @@
 {{define "srow-open"}}<div class="cv-setrow{{with .Class}} {{.}}{{end}}">
   <div class="cv-setrow-text">
     {{if .For}}<label class="cv-setrow-label" for="{{.For}}">{{.Label}}</label>{{else}}<span class="cv-setrow-label">{{.Label}}</span>{{end}}
-    {{with .Hint}}<p class="cv-setrow-hint" id="{{$.For}}-hint">{{.}}</p>{{end}}
+    {{with .Hint}}<p class="cv-setrow-hint"{{with $.For}} id="{{.}}-hint"{{end}}>{{.}}</p>{{end}}
     {{range .Hints}}<p class="cv-setrow-hint {{.Class}}" id="{{$.For}}-hint-{{.Key}}">{{.Text}}</p>{{end}}
   </div>
   <div class="cv-setrow-ctl">{{end}}
