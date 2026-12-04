@@ -2,13 +2,13 @@
 
 This page covers how many copies of a service run, how much CPU and memory each reserves, how Caravana decides
 a copy is healthy, and the few settings that change how the container starts and resolves names. Most of them
-are on the app's **Configure** tab. **Configure › Services** opens with the app's **Container security** panel, then
-has one panel per service with **Copies & size** and **Health check**, and its placement, scaling and container
-security below them. The image and container port are on **Configure › Source**.
+are on the app's **Configure** tab. **Configure › Services** has one panel per service with **Copies & size** and
+**Health check**, and its placement, scaling and container security below them, then the app's **Container security**
+panel. The image and container port are on **Configure › Source**.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/app-configure-services-dark.png">
-  <img alt="Configure › Services for the web app: the Container security panel, which says the app is hardened, then a panel for the service with Copies, CPU, Memory and Ceiling, the health check path, interval, timeout and start-up time, its placement and scaling, and its container security, the default." src="../../images/app-configure-services-light.png" width="760">
+  <img alt="Configure › Services for the web app: a panel for the service with Copies, CPU, Memory and Ceiling, the health check path, interval, timeout and start-up time, its placement and scaling, and its container security, the default, then the Container security panel, which says the app is hardened." src="../../images/app-configure-services-light.png" width="760">
 </picture>
 
 Every save on **Configure** is a deploy, and each section saves on its own. On Services the button reads **Save and

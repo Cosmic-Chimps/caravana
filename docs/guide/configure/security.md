@@ -30,7 +30,7 @@ a copy of an app that has hardening off, see [What follows the setting](#what-fo
 
 ## What an app runs with
 
-**Configure › Services** opens with the **Container security** panel. For a hardened app it says "Hardened: services
+The **Container security** panel is at the end of **Configure › Services**, below the service panels. For a hardened app it says "Hardened: services
 run with the documented minimum (8 capabilities, no new privileges, a process limit)." For an app with hardening off
 it says "Docker's defaults: hardening is off for this app." Anyone who can see the app sees the panel. The button
 under it is for people who maintain the app, see [Apps from before hardening](#apps-from-before-hardening).
