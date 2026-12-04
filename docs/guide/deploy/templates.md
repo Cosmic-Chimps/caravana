@@ -29,7 +29,7 @@ template's title and version. Because the app is made from a Compose file, **Con
 
 ## What is in the catalog
 
-The console comes with a catalog of ten templates. Template versions are the upstream app's version, then a dash and
+The console comes with a catalog of eleven templates. Template versions are the upstream app's version, then a dash and
 the number of the template's own revision.
 
 | Template | What it is | What it makes |
@@ -44,6 +44,7 @@ the number of the template's own revision.
 | **Frunchy** | Your anime identity in numbers: Frunchy turns your Crunchyroll watch history into statistics you can share. | Frunchy and Postgres, Postgres backed up daily. |
 | **PeerTube** | Video hosting on your own domain, federated with the fediverse, with the videos in an S3-compatible bucket (R2). | PeerTube, Postgres and Redis; PeerTube's volume and Postgres backed up daily. |
 | **Wazuh** | A security platform: agents on your machines send events, Wazuh finds threats and shows them on a dashboard. | An indexer, a manager and a dashboard, reserving about 3.3 GB of memory and using up to 4.5 GB; the indexer and the manager backed up daily. |
+| **Weblate** | Web-based translation for your projects, connected to their Git repositories. | Weblate, Postgres and Valkey; Weblate's volume and Postgres backed up daily. |
 
 A template that makes a database, such as **PostgreSQL**, can be used by your other apps of the same environment. After
 **Create**, the notice on the **Deployments** tab says where each of its services answers, for example
@@ -96,7 +97,7 @@ backups on later.
 
 ## Keeping the catalog up to date
 
-At the bottom of the grid the page says which catalog is in use: *Catalog 2026.11.28, built in*, or *Catalog …,
+At the bottom of the grid the page says which catalog is in use: *Catalog 2026.12.04, built in*, or *Catalog …,
 fetched Nov 12 09:30 UTC*. Caravana checks for a newer one about a minute after it starts and then once a day. It asks
 the release page of the [templates repository](https://github.com/Cosmic-Chimps/caravana-templates/releases) for a checksum file first, downloads the catalog only if its checksum changed,
 verifies it, and runs every template through the same checks the built-in ones pass. The request carries Caravana's
