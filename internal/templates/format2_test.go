@@ -3,6 +3,7 @@ package templates
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -610,4 +611,51 @@ func TestTemplateJSONHealthDurations(t *testing.T) {
 			t.Errorf("marshal = %s, %v", b, err)
 		}
 	})
+}
+
+// TestOverlayDurationsAreConverted: every time.Duration a template's overlay
+// can set is one numberDurations turns from a string, so a duration field added
+// later can't silently take only nanoseconds.
+func TestOverlayDurationsAreConverted(t *testing.T) {
+	converted := map[string]bool{}
+	for _, f := range healthDurations {
+		converted["health."+f] = true
+	}
+	durationType := reflect.TypeFor[time.Duration]()
+	var walk func(typ reflect.Type, path string, seen map[reflect.Type]bool)
+	walk = func(typ reflect.Type, path string, seen map[reflect.Type]bool) {
+		for typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice || typ.Kind() == reflect.Map {
+			typ = typ.Elem()
+		}
+		if typ == durationType {
+			if !converted[path] {
+				t.Errorf("%s is a time.Duration a template can set: add it to numberDurations (healthDurations) so strings work", path)
+			}
+			return
+		}
+		if typ.Kind() != reflect.Struct || seen[typ] {
+			return
+		}
+		seen[typ] = true
+		defer delete(seen, typ)
+		for i := range typ.NumField() {
+			f := typ.Field(i)
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			if name == "-" || !f.IsExported() {
+				continue
+			}
+			if name == "" {
+				name = f.Name
+			}
+			p := name
+			if path != "" {
+				p = path + "." + name
+			}
+			walk(f.Type, p, seen)
+		}
+	}
+	walk(reflect.TypeFor[compose.Overlay](), "", map[reflect.Type]bool{})
+	if len(converted) != 3 {
+		t.Errorf("healthDurations = %v", healthDurations)
+	}
 }
