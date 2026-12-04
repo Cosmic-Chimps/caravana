@@ -161,7 +161,9 @@ func TestUpdateToANewerVersionRewritesTheImageAndTheKeptComposeFile(t *testing.T
 	if rec := waitFinal(t, e.store, first.Deployment.ID); rec.Status != store.StatusHealthy {
 		t.Fatalf("first deploy ended %s: %s", rec.Status, rec.Error)
 	}
-	if _, err := e.svc.SetImageUpdateSettings(ctx, "kept", ImageUpdateSettings{Auto: ImageAutoPatch, Versions: map[string]string{"web": ImageUpdatePatch}}); err != nil {
+	// Auto stays off: the end of the candidate's scan starts the automatic pass, which would make the update
+	// before the owner's.
+	if _, err := e.svc.SetImageUpdateSettings(ctx, "kept", ImageUpdateSettings{Auto: ImageAutoOff, Versions: map[string]string{"web": ImageUpdatePatch}}); err != nil {
 		t.Fatal(err)
 	}
 	checkAndScan(t, e, "kept", updNew)

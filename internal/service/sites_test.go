@@ -39,7 +39,8 @@ func newSiteLab(t *testing.T) *siteLab {
 	if _, err := l.svc.CreateEnvironment(ctx, "shop", "staging"); err != nil {
 		t.Fatal(err)
 	}
-	l.svc.siteGrace.Store(0) // the clean-up may delete what the test just uploaded
+	// The clean-up after each deployment keeps the default grace period: with none, one that read what to keep
+	// just before the next upload was saved would delete that upload. Tests of the clean-up run it themselves.
 	return l
 }
 
@@ -278,10 +279,8 @@ func TestDeploySiteKeepsTheStoredAppsOwnSettings(t *testing.T) {
 func TestSiteRollbackToAPrunedArchive(t *testing.T) {
 	ctx := context.Background()
 	l := newSiteLab(t)
-	// The clean-ups that run as each deployment ends keep everything while the versions are uploaded: one that
-	// read what to keep just before the next upload was saved would delete that upload (the grace period is what
-	// stops it outside tests). The test then cleans up itself, with what to keep read after the last upload.
-	l.svc.siteGrace.Store(int64(defaultSiteGrace))
+	// The clean-ups that run as each deployment ends keep everything while the versions are uploaded (the grace
+	// period). The test then cleans up itself, with what to keep read after the last upload.
 	var recs []store.DeploymentRecord
 	for _, n := range []string{"one", "two", "three", "four"} {
 		recs = append(recs, l.upload(t, ctx, siteID, page(n), SiteOptions{}))
@@ -340,7 +339,6 @@ func TestSitePruneTouchesOnlyArchives(t *testing.T) {
 	}
 
 	// A young archive is left alone: its deploy may be about to need it.
-	l.svc.siteGrace.Store(int64(defaultSiteGrace))
 	if err := l.svc.pruneSiteArchives(ctx, siteID); err != nil {
 		t.Fatal(err)
 	}
@@ -434,9 +432,7 @@ func TestSiteCopyAppCopiesTheArchive(t *testing.T) {
 func TestDeleteAppRemovesItsArchivesOnly(t *testing.T) {
 	ctx := context.Background()
 	l := newSiteLab(t)
-	// The clean-ups after each upload keep everything (see TestSiteRollbackToAPrunedArchive); deleting the app
-	// doesn't wait for the grace period.
-	l.svc.siteGrace.Store(int64(defaultSiteGrace))
+	// The clean-ups after each upload keep everything (the grace period); deleting the app doesn't wait for it.
 	l.upload(t, ctx, siteID, page("one"), SiteOptions{})
 	l.upload(t, ctx, siteID, page("two"), SiteOptions{})
 	l.upload(t, ctx, siteProdID, page("elsewhere"), SiteOptions{})
