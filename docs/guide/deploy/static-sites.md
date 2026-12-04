@@ -194,7 +194,7 @@ The `domain` is lowercased (`Docs.Example.com` is taken as `docs.example.com`). 
 `domain`: no value, two values or one that isn't a host name is `400 invalid_field`, a host another app has is
 `409 domain_taken`, a host under a [connected DNS zone](../../dns-providers.md) whose record points elsewhere is
 `409 dns_record_exists`, and adding a domain without maintain is `403 not_allowed`. Under a connected zone with no record,
-Caravana makes the record, so the site is reachable with no step of yours. A deploy token can upload for its own app, and
+Caravana makes the record, so the site is reachable with no step of yours. A deploy token can upload for an app in its scope, and
 make it with a domain when the person who made the token has maintain there. A domain sent to a site that has it changes
 nothing; to change or remove domains, use **Configure › Domains**, or send the app to `deployApp` with `domains` set.
 

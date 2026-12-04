@@ -53,9 +53,10 @@ For pull request 12 the action:
   `pr-12` (a second repository), the environment stays and that app's own close removes it.
 - keeps one comment on the pull request with the address, edited on every push.
 
-The action's README has every input. All it needs is a **deploy token** for the app (Settings › API tokens, "Only for
-one app"): Caravana lets that token open and close preview environments of its own project and delete its own app
-there, and nothing else. It can't touch `staging` or `production`, or another project.
+The action's README has every input. All it needs is a **deploy token** for the app or for the project (Settings › API
+tokens, **Deploy only**) whose **Deploy to** is every environment: a token for one environment opens no previews.
+Caravana lets that token open and close preview environments of its own project and delete an app it reaches there.
+It can't close `staging` or `production`, delete an app in them, or reach another project.
 
 A pull request from a fork gets no preview: GitHub gives such runs no secrets, so there is no token. The action ends
 with a notice and succeeds.

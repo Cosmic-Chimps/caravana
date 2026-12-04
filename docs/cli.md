@@ -53,14 +53,14 @@ process list would show it.
 | `CARAVANA_TOKEN_FILE` | A file that holds the token, instead of `CARAVANA_TOKEN`. Set only one of the two. |
 
 In CI, make the token a protected secret variable of the pipeline. For a deploying job, use a **deploy
-token**: it can deploy one app name in the environments of one project (and open and close its previews) and
-nothing else, so a leaked secret cannot reach your other apps. See
-[Deploy tokens](guide/deploy/ci.md#deploy-tokens) for how to make one (Settings › API tokens › Only for one
-app, or the app's Configure › Integrations).
+token**: it can deploy the apps of one project, or only one environment or one app name of it, and nothing
+else, so a leaked secret cannot reach your settings or your other projects. See
+[Deploy tokens](guide/deploy/ci.md#deploy-tokens) for what each kind reaches and how to make one (Settings ›
+API tokens › Deploy only, or the app's Configure › Integrations).
 
-A deploy token is enough for `app`, `deploy`, `redeploy` (without `--version`), `wait` and `promote`.
-`apps`, `status`, `logs` and `redeploy --version` need a full API token, and with a deploy token they answer
-`token_scope`.
+A deploy token is enough for `app`, `deploy`, `redeploy` (without `--version`), `wait` and `promote`, and for
+`apps` with `--project` naming the token's project. `apps` without `--project`, `status`, `logs` and
+`redeploy --version` need a full API token, and with a deploy token they answer `token_scope`.
 
 ## Output and exit codes
 
@@ -91,7 +91,8 @@ web                 healthy  2/2     ghcr.io/acme/web:1  healthy 2026-11-27 10:0
 shop--staging--web  healthy  1/1     ghcr.io/acme/web:2  healthy 2026-11-27 09:40:12Z
 ```
 
-`--project` and `--environment` keep only the apps there. The ID of an app is its name in project `default`,
+`--project` and `--environment` keep only the apps there. A deploy token must give `--project` with its own project,
+and gets only the apps it reaches. The ID of an app is its name in project `default`,
 environment `production`, and `project--environment--name` elsewhere.
 
 ### `caravana app`
@@ -167,7 +168,8 @@ deploy is refused (`no_backup_destination`): add one in Settings › Backup stor
 
 The upload is a deploy like any other, so `--wait`, `--timeout`, `--json` and `--no-origin` work as they do for
 `--image`. The same files again make no new version. Only the newest versions' files are kept, so
-`redeploy --version` of an old site version can answer `site_archive_missing`. A deploy token can upload for its own app.
+`redeploy --version` of an old site version can answer `site_archive_missing`. A deploy token can upload for an app
+in its scope.
 
 ### `caravana redeploy`
 

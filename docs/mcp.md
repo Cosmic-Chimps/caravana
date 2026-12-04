@@ -29,9 +29,9 @@ A binary downloaded with a browser is quarantined by macOS. Clear it with
 
 Make the token in the console under **Settings › API tokens**. It is shown once.
 
-- **A deploy token** ("Only for one app") limits the agent to that app. It can read the app,
-  its deployments and its Compose file, and deploy and promote it. Anything else is refused,
-  and the agent is told why.
+- **A deploy token** (**Deploy only**) limits the agent to the apps of one project, or to one
+  environment or one app name of it. It can read those apps, their deployments and their Compose
+  files, and deploy and promote them. Anything else is refused, and the agent is told why.
 - **A full API token** reaches the whole installation: every app, copies, logs, backups and the
   needs-you list.
 
@@ -66,8 +66,8 @@ loopback addresses, for a Caravana running on your machine.
 By default the agent can only read: this server offers no action tools unless you start it with
 `--allow-actions`. That limit is enforced by the server, not by the token. An agent that also has
 a shell runs as the same user, can read the token file and can call the API directly. What
-bounds such an agent is the token itself, so give it a deploy token scoped to one app (it can
-still deploy that app). It can see:
+bounds such an agent is the token itself, so give it a deploy token for one app or one project
+(it can still deploy what the token reaches). It can see:
 - projects and environments, and apps with their status and definition (never a secret's
   value);
 - deployments, with their warnings, where they came from and why they failed, and it can wait

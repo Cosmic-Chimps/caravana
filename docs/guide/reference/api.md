@@ -69,22 +69,41 @@ never get that error.
 
 ## Deploy tokens
 
-A deploy token is an API token limited to one app, for CI. Make it in **Settings › API tokens** by
-filling **Only for one app** (a project and an app name; the app does not have to exist yet), on the
-app's **Configure › Integrations** page with **Create a deploy token for this app**, or by sending a `scope` to
+A deploy token is an API token that can only deploy, for CI. It is limited to one project, and optionally
+to one environment and to one app name. Make it in **Settings › API tokens** by choosing **Deploy only**
+([Sign-in and tokens](../host/sign-in.md#deploy-tokens) shows the form), on the app's
+**Configure › Integrations** page with **Create a deploy token for this app**, or by sending a `scope` to
 `POST /v1/tokens`:
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer $CARAVANA_TOKEN" -H "Content-Type: application/json" \
-  -d '{"name":"web-ci","scope":{"project":"shop","app":"web"}}' "$CARAVANA_URL/v1/tokens"
+  -d '{"name":"shop-ci","scope":{"project":"shop"}}' "$CARAVANA_URL/v1/tokens"
 ```
 
-That token can deploy the app named `web` of project `shop`, in any environment of that project. It can
-read the app, its Compose file and its deployments, create the app, deploy it from a body or a Compose
-file, preview and make a promotion, and refresh its secrets. It can also create and delete the
-preview environments (`pr-<n>`) of its project, and delete its own app inside one. Everything else, and everything about another app, is refused before any work with `403`
-`token_scope`, and the message says what the token can do. [Deploy from CI](../deploy/ci.md) shows it in a
-workflow, and [Previews](../../previews.md) covers the preview environments.
+That token can deploy every app of project `shop`, also apps made later. The `scope` has three parts:
+
+| Field | Meaning |
+| --- | --- |
+| `project` | Required. The project must exist. |
+| `environment` | Optional. One environment of the project, never a preview. Without it: every environment, previews included. |
+| `app` | Optional. One app's name, which need not exist yet. Without it: every app of the project. |
+
+So `{"project":"shop","app":"web"}` is the app named `web` in any environment of `shop`, and
+`{"project":"shop","environment":"staging"}` is every app of `shop` in `staging`. A bad part is
+`400` `invalid_field` naming `scope.project`, `scope.environment` or `scope.app`. You need the deploy level
+or more on the environment, or on some environment of the project when the scope names none (`403`
+`not_allowed`). `GET /v1/tokens` and `GET /v1/me` return the scope.
+
+For the apps in its scope, a deploy token can read the app, its Compose file and its deployments, create
+the app, deploy it from a body, a Compose file or a static site's files, deploy a newer image Caravana found,
+preview and make a promotion into an environment in its scope, and refresh its secrets. It can list apps
+with `GET /v1/apps?project=shop` (and `&environment=staging`), and gets only the apps in its scope. A token
+with no environment can also create and delete the preview environments (`pr-<n>`) of its project, and
+delete an app in its scope inside one. Everything else, and everything outside its scope, is refused before
+any work with `403` `token_scope`, and the message says what the token can do.
+[Deploy from CI](../deploy/ci.md#deploy-tokens) has the rules of a token for one environment, among them the
+secret references it may use, and shows a token in a workflow. [Previews](../../previews.md) covers the
+preview environments.
 
 ## Errors
 
@@ -103,7 +122,7 @@ absent when no single field is.
 | --- | --- | --- |
 | 400 | `bad_request`, `invalid_field`, `unknown_field` | The request is invalid. Nothing was saved. Deploy bodies get 400 for a bad field. |
 | 401 | `unauthorized` | No valid token or session. |
-| 403 | `cross_origin`, `not_allowed`, `token_scope` | A cookie request from another site; a role that does not allow this (the message names the role and the one needed); a deploy token used outside its app. |
+| 403 | `cross_origin`, `not_allowed`, `token_scope` | A cookie request from another site; a role that does not allow this (the message names the role and the one needed); a deploy token used outside its scope. |
 | 404 | `not_found`, `project_not_found`, `environment_not_found` | No such thing, or one you may not see. |
 | 409 | `app_exists`, `job_conflict`, `app_stopped`, `app_busy`, `domain_taken` | The current state does not allow it. |
 | 412 | `app_changed` | `If-Match` was sent and the app changed since you read it. |
@@ -191,8 +210,8 @@ services whose copies it replaced, `[]` when it changed nothing. When two deploy
 last wins and the others end `superseded`, except a deploy that changes nothing compared with the one rolling out: it
 joins that rollout and ends with its result.
 
-`GET /v1/apps/{id}/deployments` lists an app's deployments, newest first. `POST
-/v1/apps/{id}/deployments/{deploymentId}/redeploy` deploys a past healthy version again, with its image
+`GET /v1/apps/{id}/deployments` lists an app's deployments, newest first.
+`POST /v1/apps/{id}/deployments/{deploymentId}/redeploy` deploys a past healthy version again, with its image
 digests, and `GET /v1/apps/{id}/jobspec` exports the app as a plain Nomad job. A deploy of an app with
 a service built from Git builds first, and answers `202` with the build queued.
 
