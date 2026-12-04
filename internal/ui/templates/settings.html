@@ -1071,13 +1071,13 @@
 {{end}}
 
 {{/* ----------------------------------------------------------------- API tokens
-     Full tokens and deploy tokens (feature 020). A token's value is shown once, in .NewToken,
+     Full tokens and deploy tokens (features 020 and 068). A token's value is shown once, in .NewToken,
      in the response of the post that made it; a list never has one. */}}
 {{define "settings-tokens"}}
 <header class="cv-sthead">
   <div class="cv-sthead-text">
     <h1 class="cv-headline">API tokens</h1>
-    <p class="cv-lede">For CI, scripts and <span class="cv-inline-mono">caravana mcp</span>. A token can do everything, or deploy one app.</p>
+    <p class="cv-lede">For CI, scripts and <span class="cv-inline-mono">caravana mcp</span>. A token can do everything you can, or only deploy.</p>
   </div>
   <a href="#new" class="cv-btn cv-btn-primary cv-btn-sm">{{icon "plus" 14}}New token</a>
 </header>
@@ -1089,12 +1089,9 @@
     <code class="cv-once-value" id="new-token-value">{{.Value}}</code>
     <button type="button" class="cv-btn cv-btn-secondary cv-btn-sm" data-copy="new-token-value" hidden>Copy token</button>
   </div>
-  {{if .ExampleID}}<code class="cv-cmd cv-cmd-quiet">curl \
+  <code class="cv-cmd cv-cmd-quiet">curl \
   -H "Authorization: Bearer {{.Value}}" \
-  {{$.Origin}}/v1/apps/{{.ExampleID}}</code>
-  {{else}}<code class="cv-cmd cv-cmd-quiet">curl \
-  -H "Authorization: Bearer {{.Value}}" \
-  {{$.Origin}}/v1/tokens</code>{{end}}
+  {{$.Origin}}{{.ExamplePath}}</code>
 </div>
 {{end}}
 
@@ -1148,24 +1145,32 @@
   <input class="cv-field cv-field-mono" type="date" id="token-expires" name="expires" value="{{.TokenExpires}}"{{if .ExpiresErr}} autofocus aria-invalid="true" aria-describedby="token-expires-error"{{else}} aria-describedby="token-expires-hint"{{end}}>
   {{with .ExpiresErr}}<span id="token-expires-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{.Text}}</span></span>{{end}}
   {{template "srow-close"}}
-  {{/* A deploy token (feature 020): an app name makes it one. */}}
-  {{template "srow-open" (srow "Only for one app" "A token for CI. It can deploy this app in every environment of its project, read its deployments and promote it, and nothing else. The app doesn't have to exist yet." "token-app")}}
+  {{/* A deploy token (features 020 and 068): "Deploy only" makes one, and the rows below say where. A
+       browser without :has() shows them all; the server reads them only when "deploy" is picked. */}}
+  {{template "srow-open" (srow "Can do" "A token acts as you." "")}}
+  <fieldset class="cv-radios">
+    <legend class="sr-only">Can do</legend>
+    <label class="cv-radio"><input type="radio" name="tokenKind" value="all"{{if ne .Scope.Kind "deploy"}} checked{{end}}><span>Everything you can do</span></label>
+    <label class="cv-radio"><input type="radio" name="tokenKind" value="deploy"{{if eq .Scope.Kind "deploy"}} checked{{end}}><span>Deploy only</span></label>
+  </fieldset>
+  {{template "srow-close"}}
+  {{template "srow-open" (srow "Deploy to" "For CI. It can create apps there, deploy them, read their deployments and promote them, and nothing else. A token for one environment promotes only into it." "token-to" "cv-tk-deploy")}}
   {{if .Scope.Projects}}
-  <label class="cv-fld">
-    <span class="cv-label">Project</span>
-    <select class="cv-field cv-select" name="scopeProject"{{if .Scope.ProjErr}} aria-invalid="true" aria-describedby="scope-project-error"{{end}}>
-      {{range .Scope.Projects}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
-    </select>
-    {{with .Scope.ProjErr}}<span id="scope-project-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{.Text}}</span></span>{{end}}
-  </label>
+  <select class="cv-field cv-select" id="token-to" name="scopeTo"{{if .Scope.ToErr}} aria-invalid="true" aria-describedby="scope-to-error"{{else}} aria-describedby="token-to-hint"{{end}}>
+    {{range .Scope.Projects}}<optgroup label="{{.Label}}">
+      {{range .Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+      {{end}}</optgroup>
+    {{end}}
+  </select>
+  {{with .Scope.ToErr}}<span id="scope-to-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{.Text}}</span></span>{{end}}
   {{end}}
   <label class="cv-fld">
-    <span class="cv-label">App name</span>
+    <span class="cv-label">App name (optional)</span>
     <input class="cv-field cv-field-mono" type="text" id="token-app" name="scopeApp" value="{{.Scope.App}}" maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false"{{if .Scope.AppErr}} aria-invalid="true" aria-describedby="scope-app-error"{{end}}>
-    {{with .Scope.AppErr}}<span id="scope-app-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{.Text}}</span></span>{{else}}<span class="cv-data-muted">The app's name, like <span class="cv-inline-mono">web</span>. Leave it empty for a token that can do everything.</span>{{end}}
+    {{with .Scope.AppErr}}<span id="scope-app-error" role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{.Text}}</span></span>{{else}}<span class="cv-data-muted">One app's name, like <span class="cv-inline-mono">web</span>. Leave it empty for every app of the project, also ones made later.</span>{{end}}
   </label>
-  <button type="submit" class="cv-btn cv-btn-primary cv-btn-sm">Create token</button>
   {{template "srow-close"}}
+  <div class="cv-sform-foot"><button type="submit" class="cv-btn cv-btn-primary cv-btn-sm">Create token</button></div>
 </form>
 {{end}}
 

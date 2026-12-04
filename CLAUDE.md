@@ -147,6 +147,7 @@ its history file and one line here.
 - The documentation site: history docs/history/documentation-site.md
 - Manual-only updates and signed releases: history docs/history/manual-updates-signed-releases.md
 - 067 Hardened container defaults: spec specs/067-hardened-defaults/, history specs/067-hardened-defaults/history.md
+- 068 Project deploy tokens: spec specs/068-project-deploy-tokens/, history specs/068-project-deploy-tokens/history.md
 
 ## Current phase: 2.5 — Running real apps day to day (single node)
 

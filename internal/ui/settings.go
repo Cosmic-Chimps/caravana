@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -40,34 +42,78 @@ type tokenRow struct {
 	Expiry     string
 	ExpiryWarn bool
 	Exact      string // the exact time behind Expiry, for a tooltip
-	// CanDo is "Everything" for a full token, or "Deploy · app web of project shop".
+	// CanDo is "Everything" for a full token, or "Deploy · " and the scope's Phrase: "Deploy · apps of
+	// project shop in staging".
 	CanDo string
 	// Notes are the sentences under a row marked with a warning (tokenNotes).
 	Notes []tokenNote
 }
 
-// newToken is the token just created, shown once. ExampleID is the app a deploy
-// token's example reads, "" for a full token.
+// newToken is the token just created, shown once. ExamplePath is the path the
+// curl example reads: the app of an app token, the project's apps for a project
+// token, and the token list for a full one.
 type newToken struct {
-	Name      string
-	Value     string
-	ExampleID string
+	Name        string
+	Value       string
+	ExamplePath string
 }
 
-// scopeForm is the "Only for one app" part of the new-token form: what was
-// typed, and what is wrong with it. Projects lists the projects to choose from.
+// scopeForm is the deploy-only part of the new-token form: what was typed, and
+// what is wrong with it. Kind is "deploy" or "all" ("" is "all"); To is the
+// select's value, "shop" for every environment of a project or "shop/staging".
+// Projects lists what the select offers.
 type scopeForm struct {
-	Project  string
+	Kind     string
+	To       string
 	App      string
 	Projects []scopeProject
 	AppErr   *fieldError
-	ProjErr  *fieldError
+	ToErr    *fieldError
 }
 
-// scopeProject is one project in the select.
+// scopeProject is one project in the select: an optgroup.
 type scopeProject struct {
-	ID, Label string
-	Selected  bool
+	Label   string
+	Options []scopeOption
+}
+
+// scopeOption is one choice of the select: a project's every environment, or one
+// of its environments (never a preview).
+type scopeOption struct {
+	Value, Label string
+	Selected     bool
+}
+
+// scopeProjects builds the select's groups from the projects. The first option of
+// each is "Every environment"; the one whose value is selected is marked.
+func scopeProjects(projects []service.Project, selected string) []scopeProject {
+	out := make([]scopeProject, 0, len(projects))
+	for _, pr := range projects {
+		g := scopeProject{Label: pr.DisplayName, Options: []scopeOption{{Value: pr.ID, Label: "Every environment", Selected: pr.ID == selected}}}
+		for _, e := range pr.Environments {
+			if app.IsPreviewEnvironment(e.Name) {
+				continue
+			}
+			value := pr.ID + "/" + e.Name
+			g.Options = append(g.Options, scopeOption{Value: value, Label: e.Name, Selected: value == selected})
+		}
+		out = append(out, g)
+	}
+	return out
+}
+
+// exampleOf is the curl example path of a new token: what its scope may read.
+func exampleOf(sc *service.TokenScope) string {
+	switch {
+	case sc == nil:
+		return "/v1/tokens"
+	case sc.App != "":
+		env := cmp.Or(sc.Environment, app.DefaultEnvironment)
+		return "/v1/apps/" + app.Place{Project: sc.Project, Environment: env, Name: sc.App}.ID()
+	case sc.Environment != "":
+		return "/v1/apps?project=" + url.QueryEscape(sc.Project) + "&environment=" + url.QueryEscape(sc.Environment)
+	}
+	return "/v1/apps?project=" + url.QueryEscape(sc.Project)
 }
 
 // settingsData is every Settings page: Entry says which, and the fields of the
@@ -316,10 +362,7 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, entry st
 				s.serverError(w, r, "list projects", err)
 				return
 			}
-			data.Scope.Projects = nil
-			for _, pr := range pl.Projects {
-				data.Scope.Projects = append(data.Scope.Projects, scopeProject{ID: pr.ID, Label: pr.DisplayName, Selected: pr.ID == data.Scope.Project})
-			}
+			data.Scope.Projects = scopeProjects(pl.Projects, data.Scope.To)
 		}
 	}
 	if data.Status != 0 {
@@ -351,7 +394,7 @@ func tokenRows(now time.Time, tokens []service.APITokenInfo, st entryState, all 
 			Notes:    tokenNotes(now, t),
 		}
 		if t.Scope != nil {
-			row.CanDo = "Deploy · app " + t.Scope.App + " of project " + t.Scope.Project
+			row.CanDo = "Deploy · " + t.Scope.Phrase()
 		}
 		var at time.Time
 		switch t.State {
@@ -429,16 +472,14 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request, session str
 	}
 	name, expires := strings.TrimSpace(r.PostFormValue("name")), r.PostFormValue("expires")
 	data := settingsData{TokenName: name, TokenExpires: expires}
-	// "Only for one app" (a deploy token): an app name makes it one, in the chosen
-	// project (Default's when the form had no select).
+	// "Deploy only" makes a deploy token for the chosen project, optionally one environment and one
+	// app (Default's project when the form had no select). The other choice is a full token, whatever
+	// the deploy fields hold.
 	var scope *service.TokenScope
-	data.Scope = scopeForm{Project: r.PostFormValue("scopeProject"), App: strings.TrimSpace(r.PostFormValue("scopeApp"))}
-	if data.Scope.App != "" {
-		project := data.Scope.Project
-		if project == "" {
-			project = app.DefaultProject
-		}
-		scope = &service.TokenScope{Project: project, App: data.Scope.App}
+	data.Scope = scopeForm{Kind: r.PostFormValue("tokenKind"), To: r.PostFormValue("scopeTo"), App: strings.TrimSpace(r.PostFormValue("scopeApp"))}
+	if data.Scope.Kind == "deploy" {
+		project, environment, _ := strings.Cut(data.Scope.To, "/")
+		scope = &service.TokenScope{Project: cmp.Or(project, app.DefaultProject), Environment: environment, App: data.Scope.App}
 	}
 
 	var expiresAt *time.Time
@@ -457,10 +498,7 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request, session str
 	var fieldErr *app.FieldError
 	switch {
 	case err == nil:
-		nt := &newToken{Name: created.Info.Name, Value: created.Token}
-		if scope != nil {
-			nt.ExampleID = app.Place{Project: scope.Project, Environment: app.DefaultEnvironment, Name: scope.App}.ID()
-		}
+		nt := &newToken{Name: created.Info.Name, Value: created.Token, ExamplePath: exampleOf(scope)}
 		s.renderSettings(w, r, entryTokens, settingsData{NewToken: nt})
 	case errors.Is(err, service.ErrTokenNameTaken):
 		data.NameErr = &fieldError{Text: "An active token already has that name."}
@@ -472,7 +510,10 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request, session str
 		data.ExpiresErr = &fieldError{Text: "The expiry " + fieldErr.Message + "."}
 		s.renderSettings(w, r, entryTokens, data)
 	case errors.As(err, &fieldErr) && fieldErr.Field == "scope.project":
-		data.Scope.ProjErr = &fieldError{Text: "The project " + strings.TrimPrefix(fieldErr.Message, "project ") + "."}
+		data.Scope.ToErr = &fieldError{Text: "The project " + strings.TrimPrefix(fieldErr.Message, "project ") + "."}
+		s.renderSettings(w, r, entryTokens, data)
+	case errors.As(err, &fieldErr) && fieldErr.Field == "scope.environment":
+		data.Scope.ToErr = &fieldError{Text: environmentRefusal(scope, fieldErr)}
 		s.renderSettings(w, r, entryTokens, data)
 	case errors.As(err, &fieldErr) && fieldErr.Field == "scope.app":
 		data.Scope.AppErr = &fieldError{Text: "The app name " + strings.TrimPrefix(fieldErr.Message, `"`+data.Scope.App+`" `) + "."}
@@ -480,6 +521,15 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request, session str
 	default:
 		s.serverError(w, r, "create api token", err)
 	}
+}
+
+// environmentRefusal is the sentence under the select for a refused environment: one the project
+// hasn't ("The environment staging isn't in project shop."), or a preview.
+func environmentRefusal(sc *service.TokenScope, fe *app.FieldError) string {
+	if strings.Contains(fe.Message, "preview") {
+		return "A preview environment can't be a token's scope."
+	}
+	return "The environment " + sc.Environment + " isn't in project " + sc.Project + "."
 }
 
 // revokeToken answers POST /settings/tokens/{tokenId}/revoke. The page asks

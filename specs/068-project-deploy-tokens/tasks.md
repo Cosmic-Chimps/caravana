@@ -22,12 +22,12 @@ Plan: [plan.md](plan.md). Decisions are referred to as D1–D8.
 
 ## Phase C: console (US3)
 
-- [ ] T010 Settings › API tokens: the new-token form per the console rulings, `createToken` builds the scope, field errors,
+- [x] T010 Settings › API tokens: the new-token form per the console rulings, `createToken` builds the scope, field errors,
   "Can do" words (D7); `tools/ui-css.sh build` if styles change
-- [ ] T011 `internal/ui` tests: each kind of token from the form, a bad environment, the table's words
+- [x] T011 `internal/ui` tests: each kind of token from the form, a bad environment, the table's words
 
 ## Phase D: finish
 
-- [ ] T012 `changelog.d/068-project-deploy-tokens.md` (Added), `specs/068-project-deploy-tokens/history.md`, CLAUDE.md feature line
-- [ ] T013 `go build`, `go vet`, staticcheck, `gofmt -l`, `go test ./...` (race on the touched packages), cross-compile,
+- [x] T012 `changelog.d/068-project-deploy-tokens.md` (Added), `specs/068-project-deploy-tokens/history.md`, CLAUDE.md feature line
+- [x] T013 `go build`, `go vet`, staticcheck, `gofmt -l`, `go test ./...` (race on the touched packages), cross-compile,
   `tools/ui-css.sh check`, `tools/ui-vendor.sh check`, `go mod tidy -diff`
