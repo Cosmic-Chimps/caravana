@@ -3,8 +3,10 @@ package templates
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/compose"
@@ -557,4 +559,103 @@ func TestTemplateJSONWhen(t *testing.T) {
 			t.Errorf("format-2 fields leaked into a format-1 template: %s", a)
 		}
 	})
+}
+
+func TestTemplateJSONHealthDurations(t *testing.T) {
+	manifest := func(health string) string {
+		return `{"name": "w", "title": "W", "version": "1", "description": "d", "upstream": "https://e.com", "appName": "w",
+  "services": {"web": {"domains": [{"host": "w.example.com"}], "health": ` + health + `}}}`
+	}
+	for _, tc := range []struct {
+		name, health string
+		want         compose.Health
+		err          string
+	}{
+		{name: "strings", health: `{"path": "/", "interval": "10s", "timeout": "2s", "startPeriod": "10m"}`,
+			want: compose.Health{Path: "/", Interval: 10 * time.Second, Timeout: 2 * time.Second, StartPeriod: 10 * time.Minute}},
+		{name: "numbers, in nanoseconds", health: `{"startPeriod": 600000000000, "interval": 10000000000}`,
+			want: compose.Health{Interval: 10 * time.Second, StartPeriod: 10 * time.Minute}},
+		{name: "a string and a number", health: `{"interval": "1m30s", "timeout": 2000000000}`,
+			want: compose.Health{Interval: 90 * time.Second, Timeout: 2 * time.Second}},
+		{name: "a bad string names the field", health: `{"startPeriod": "10 minutes"}`,
+			err: `services.web.health.startPeriod: "10 minutes" is not a duration`},
+		{name: "a string with no unit", health: `{"timeout": "30"}`,
+			err: `services.web.health.timeout: "30" is not a duration`},
+		{name: "another type is still refused", health: `{"interval": true}`, err: "health.interval"},
+		{name: "an unknown field is still refused", health: `{"intervall": "10s"}`, err: "unknown field"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var tpl Template
+			err := json.Unmarshal([]byte(manifest(tc.health)), &tpl)
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) {
+					t.Fatalf("err = %v, want %q", err, tc.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := tpl.Services["web"].Health; got == nil || *got != tc.want {
+				t.Errorf("health = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+	t.Run("what a template writes keeps the nanoseconds", func(t *testing.T) {
+		var tpl Template
+		if err := json.Unmarshal([]byte(manifest(`{"startPeriod": "10m"}`)), &tpl); err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(tpl)
+		if err != nil || !strings.Contains(string(b), `"startPeriod":600000000000`) {
+			t.Errorf("marshal = %s, %v", b, err)
+		}
+	})
+}
+
+// TestOverlayDurationsAreConverted: every time.Duration a template's overlay
+// can set is one numberDurations turns from a string, so a duration field added
+// later can't silently take only nanoseconds.
+func TestOverlayDurationsAreConverted(t *testing.T) {
+	converted := map[string]bool{}
+	for _, f := range healthDurations {
+		converted["health."+f] = true
+	}
+	durationType := reflect.TypeFor[time.Duration]()
+	var walk func(typ reflect.Type, path string, seen map[reflect.Type]bool)
+	walk = func(typ reflect.Type, path string, seen map[reflect.Type]bool) {
+		for typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice || typ.Kind() == reflect.Map {
+			typ = typ.Elem()
+		}
+		if typ == durationType {
+			if !converted[path] {
+				t.Errorf("%s is a time.Duration a template can set: add it to numberDurations (healthDurations) so strings work", path)
+			}
+			return
+		}
+		if typ.Kind() != reflect.Struct || seen[typ] {
+			return
+		}
+		seen[typ] = true
+		defer delete(seen, typ)
+		for i := range typ.NumField() {
+			f := typ.Field(i)
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			if name == "-" || !f.IsExported() {
+				continue
+			}
+			if name == "" {
+				name = f.Name
+			}
+			p := name
+			if path != "" {
+				p = path + "." + name
+			}
+			walk(f.Type, p, seen)
+		}
+	}
+	walk(reflect.TypeFor[compose.Overlay](), "", map[reflect.Type]bool{})
+	if len(converted) != 3 {
+		t.Errorf("healthDurations = %v", healthDurations)
+	}
 }

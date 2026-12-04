@@ -4,13 +4,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
-// A template's JSON (the manifest, the bundle and the API's answer) has two
+// A template's JSON (the manifest, the bundle and the API's answer) has three
 // features the plain struct tags can't say: an item of a service's lists may
 // carry "when" (format 2), which lives in Template.ItemWhens and not in the
-// compose.Overlay types, and a template is decoded strictly, so a field this
-// Caravana doesn't know is an error the catalog parser can tell apart.
+// compose.Overlay types; a health check's durations may be written as Go
+// duration strings ("10m"), which compose.Health, read as stored apps are,
+// takes only as nanoseconds; and a template is decoded strictly, so a field
+// this Caravana doesn't know is an error the catalog parser can tell apart.
+// What a template writes (a bundle, the API's answer) keeps the nanoseconds,
+// so every Caravana, older ones too, reads a bundle made from strings.
 
 // whenLists are the overlay's lists whose items may have a "when".
 var whenLists = []string{"domains", "secrets", "identities", "publish"}
@@ -29,6 +34,9 @@ func (t *Template) UnmarshalJSON(data []byte) error {
 		}
 		for name, ov := range services {
 			cleaned, w, err := splitWhens(ov)
+			if err == nil {
+				cleaned, err = numberDurations(cleaned)
+			}
 			if err != nil {
 				return fmt.Errorf("services.%s.%w", name, err)
 			}
@@ -121,6 +129,49 @@ func splitWhens(overlay json.RawMessage) (json.RawMessage, map[string][]Conditio
 	}
 	b, err := json.Marshal(m)
 	return b, out, err
+}
+
+// healthDurations are the fields of an overlay's health that hold a
+// time.Duration. They are the only durations an overlay has.
+var healthDurations = []string{"interval", "timeout", "startPeriod"}
+
+// numberDurations turns each health duration the overlay writes as a Go
+// duration string ("10m", "30s") into the nanoseconds compose.Health reads. A
+// number is left as it is, so templates written in nanoseconds keep working.
+func numberDurations(overlay json.RawMessage) (json.RawMessage, error) {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(overlay, &m); err != nil {
+		return overlay, nil // the strict decode reports it
+	}
+	var health map[string]json.RawMessage
+	if err := json.Unmarshal(m["health"], &health); err != nil || health == nil {
+		return overlay, nil // no health, or one the strict decode reports
+	}
+	changed := false
+	for _, field := range healthDurations {
+		var s string
+		if json.Unmarshal(health[field], &s) != nil {
+			continue // missing, a number, or a type the strict decode reports
+		}
+		d, err := time.ParseDuration(s)
+		if err != nil {
+			return nil, fmt.Errorf("health.%s: %q is not a duration; write a string such as \"30s\" or \"10m\"", field, s)
+		}
+		b, err := json.Marshal(int64(d))
+		if err != nil {
+			return nil, err
+		}
+		health[field], changed = b, true
+	}
+	if !changed {
+		return overlay, nil
+	}
+	b, err := json.Marshal(health)
+	if err != nil {
+		return nil, err
+	}
+	m["health"] = b
+	return json.Marshal(m)
 }
 
 // MarshalJSON writes the template with each item's "when" back in its list.
