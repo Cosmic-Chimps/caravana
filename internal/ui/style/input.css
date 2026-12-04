@@ -1018,6 +1018,11 @@
   .cv-addhead { margin: 0; padding: 16px 20px 0; }
   .cv-addhead + .cv-setrow { border-top: 0; }
 
+  /* Settings › API tokens' new-token form draws the deploy rows always, so it works without script; a
+     browser with :has() hides them while "Everything you can do" is picked (the server reads them only
+     when "Deploy only" is). */
+  #new:has(input[value=all]:checked) .cv-tk-deploy { display: none; }
+
   /* Settings › Notifications' add form draws the rows of every kind, so it works without
      script; a browser with :has() hides the rows the selected kind doesn't use (the server
      reads only the chosen kind's inputs either way). */

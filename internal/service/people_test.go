@@ -815,6 +815,41 @@ func TestScopedTokenNeedsDeployRights(t *testing.T) {
 			t.Errorf("token for %s = %v, want allowed", name, err)
 		}
 	}
+	// A token for one environment needs deploy there: a member with deploy only on staging may make
+	// one for staging and not for production, and a member with deploy on the project may make either.
+	forEnv := func(who, name, env string) error {
+		_, err := e.auth.CreateScopedAPIToken(ctx, who, name, nil, &TokenScope{Project: "shop", Environment: env})
+		return err
+	}
+	if err := forEnv(stagingDeployer, "stager-staging", "staging"); err != nil {
+		t.Errorf("deploy on staging, token for staging = %v, want allowed", err)
+	}
+	var na *NotAllowedError
+	if err := forEnv(stagingDeployer, "stager-production", "production"); !errors.As(err, &na) || na.Have != LevelView || na.Need != LevelDeploy {
+		t.Errorf("deploy on staging only, token for production = %v, want a refusal: have view, need deploy", err)
+	}
+	if err := forEnv(deployer, "deployer-production", "production"); err != nil {
+		t.Errorf("deploy on the project, token for production = %v, want allowed", err)
+	}
+	// A person who may deploy nowhere in the project learns nothing of its environments: a real one and a
+	// made-up one get the same refusal.
+	for _, env := range []string{"staging", "made-up"} {
+		if err := forEnv(viewer, "viewer-"+env, env); !errors.As(err, &na) || na.Have != LevelView {
+			t.Errorf("a viewer's token for environment %s = %v, want the same refusal for both: have view, need deploy", env, err)
+		}
+	}
+	// An environment the person can't see is answered as one that doesn't exist.
+	hidden := mk("hidden@example.com", OrgMember, ProjectRole{Project: "shop", Role: RoleDeploy, Environments: map[string]Role{"production": RoleNone}})
+	for _, env := range []string{"production", "made-up"} {
+		var fe *app.FieldError
+		if err := forEnv(hidden, "hidden-"+env, env); !errors.As(err, &fe) || fe.Field != "scope.environment" || fe.Message != `project "shop" has no environment "`+env+`"` {
+			t.Errorf("no role on production, token for environment %s = %v, want the refusal of a missing environment", env, err)
+		}
+	}
+	// A project token with no app is judged like an app token: deploy somewhere in the project.
+	if _, err := e.auth.CreateScopedAPIToken(ctx, stagingDeployer, "stager-project", nil, &TokenScope{Project: "shop"}); err != nil {
+		t.Errorf("deploy on staging, token for the project = %v, want allowed", err)
+	}
 	// A full token has no scope to judge: any active person may make one for themselves.
 	if _, err := e.auth.CreateAPIToken(ctx, viewer, "full", nil); err != nil {
 		t.Errorf("a full token for a viewer = %v, want allowed (it acts with their rights)", err)

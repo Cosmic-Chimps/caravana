@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.85.0
+  version: 0.87.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -43,12 +43,19 @@ info:
     the places they may see, and a project or app they can't see is 404 or 403 as one that doesn't
     exist. Removing a person ends their sessions and tokens at once: their next call is 401.
 
-    A token made with a `scope` (`createToken`) is a deploy token: it can only deploy one app
-    name of one project, in any environment. With it, only `getApp`, `getCompose`,
-    `listDeployments`, `getDeployment`, `deployApp`, `deployCompose`, `deploySite`, `previewPromotion`,
-    `promoteApp` and `refreshSecrets` (for that app's ID), `createApp` (for an ID in scope), and
-    `createEnvironmentApp` and `getEnvironmentApp` (for that project and app name) answer.
-    Every other request, and those about another app, is 403 `token_scope`, before any work.
+    A token made with a `scope` (`createToken`) is a deploy token: it can only deploy the apps of
+    one project, optionally only those in one environment and optionally only the one app name
+    (`TokenScope`). With it, only `getApp`, `getCompose`, `listDeployments`, `getDeployment`,
+    `deployApp`, `deployCompose`, `deploySite`, `previewPromotion`, `promoteApp`, `refreshSecrets`
+    and `updateImages` (for an app ID in scope), `createApp` (for an ID in scope),
+    `createEnvironmentApp` and `getEnvironmentApp` (for a project, environment and app name in
+    scope), and `listApps` and `listEnvironmentApps` (naming the token's project, and its
+    environment when it has one) answer. A promotion is in scope when the app is and the
+    environment it goes to is, so a token for staging can't promote into production. Every other
+    request, and those about a place outside the scope, is 403 `token_scope`, before any work.
+    A token for one environment may define or change an app only with the secret references (each
+    `from`, each template ref) that the apps of that environment already have, whoever made the
+    token; one more is `403 not_allowed` whose `field` names it.
 
     A secret may be a reference, `from: {provider, path}`, instead of a value: a deploy reads it
     from the secret provider (`putSecretProvider`) and keeps it in the cluster's secret store
@@ -203,6 +210,10 @@ paths:
         of the project, that doesn't exist is `404 project_not_found` or
         `404 environment_not_found`, not an empty list. An `environment` alone matches that
         name in every project. An empty value means no filter.
+
+        A deploy token (`createToken` with a `scope`) must name its own `project`, and its
+        `environment` when its scope has one: without `project`, or with another project or
+        environment, the answer is `403 token_scope`. The list holds only the apps its scope covers.
       tags: [apps]
       parameters:
         - name: project
@@ -224,6 +235,8 @@ paths:
                 $ref: "#/components/schemas/AppSummaryList"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenScope"
         "404":
           $ref: "#/components/responses/PlaceNotFound"
         "500":
@@ -1768,7 +1781,7 @@ paths:
         `422 invalid_field` on `name`. A preview environment counts against the project's
         preview limit (`getPreviews`, `putPreviewSettings`): beyond it the answer is
         `409 preview_limit` on `name`, whatever the token. A deploy token may call this for its
-        own project, and only with a preview name.
+        own project, and only with a preview name, and only when its scope has no environment.
       tags: [projects]
       requestBody:
         required: true
@@ -1812,7 +1825,7 @@ paths:
       description: |
         Refused while any app is in it (`409 not_empty`, the message names them), and for
         `production` of project `default` (`409 protected`). A deploy token may call this for a
-        preview environment (`pr-<n>`) of its own project.
+        preview environment (`pr-<n>`) of its own project, when its scope has no environment.
       tags: [projects]
       responses:
         "204":
@@ -1949,7 +1962,9 @@ paths:
       summary: List the apps of one environment, with their status, by ID.
       description: |
         As `listApps` with both filters, but a bare array. When Nomad can't be read, each
-        status is `unknown` and the stored data is still returned.
+        status is `unknown` and the stored data is still returned. A deploy token may call this
+        for its own project, and for its own environment when its scope has one; the list holds
+        only the apps its scope covers.
       tags: [projects]
       responses:
         "200":
@@ -1962,6 +1977,8 @@ paths:
                   $ref: "#/components/schemas/AppSummary"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenScope"
         "404":
           $ref: "#/components/responses/PlaceNotFound"
         "500":
@@ -2105,8 +2122,8 @@ paths:
         deployments and its webhook token. If Nomad can't stop the job or the secrets can't be
         deleted, the app is kept and the call can be made again. Not reversible; the ID can be used for a new app afterwards.
 
-        A deploy token may delete its own app only when the app is in a preview environment
-        (`pr-<n>`); in any other environment it is `403 token_scope`.
+        A deploy token may delete an app in its scope only when the app is in a preview
+        environment (`pr-<n>`); in any other environment it is `403 token_scope`.
       tags: [apps]
       responses:
         "204":
@@ -8940,11 +8957,15 @@ paths:
         admin, until it is revoked or its `expiresAt` passes. `name` must be unique among the
         tokens that are still active.
 
-        With a `scope` it is a deploy token for CI: it can only deploy the one app named
-        `scope.app` in project `scope.project` (in any of that project's environments), read
-        it and its deployments, create it without deploying, and promote it. Everything else is
-        `403 token_scope`. The project must exist (`400 invalid_field`, `scope.project`); the
-        app, a valid app name, need not exist yet (`scope.app`).
+        With a `scope` it is a deploy token for CI: it can only deploy the apps of project
+        `scope.project`, read them and their deployments, create them without deploying, and
+        promote them. With `scope.environment` it reaches only that environment; with `scope.app`
+        only the app of that name, which need not exist yet. Everything else is `403 token_scope`.
+        A token for one environment promotes only into it, and opens no previews. The project must
+        exist (`400 invalid_field`, `scope.project`); the environment, when given, must exist in
+        it and not be a preview environment (`scope.environment`); the app, when given, must be a
+        valid app name (`scope.app`). The person needs `deploy` on the environment when one is
+        named, else on some environment of the project (`403 not_allowed`).
       tags: [tokens]
       requestBody:
         required: true
@@ -17585,14 +17606,23 @@ components:
       type: object
       additionalProperties: false
       description: |
-        What a deploy token is limited to: the app named `app` in any environment of `project`.
-        Absent on a full token.
-      required: [project, app]
+        What a deploy token is limited to: the apps of `project`, only those in `environment`
+        when it is given, and only the app named `app` when it is given. Absent on a full token.
+      required: [project]
       properties:
         project:
           $ref: "#/components/schemas/Name"
+        environment:
+          allOf:
+            - $ref: "#/components/schemas/Name"
+          description: |
+            One environment of the project, never a preview. Absent: every environment, previews
+            included.
         app:
-          $ref: "#/components/schemas/Name"
+          allOf:
+            - $ref: "#/components/schemas/Name"
+          description: |
+            One app's name. Absent: every app of the project, also ones made later.
 
     CreatedToken:
       allOf:
@@ -18114,7 +18144,7 @@ components:
     TokenScope:
       description: |
         `token_scope`: the request was made with a deploy token (an API token with a `scope`)
-        and is not one that token may make, or is about another app than its own. `message`
+        and is not one that token may make, or is about a place outside its scope. `message`
         says what the token can do. Nothing was changed.
       content:
         application/json:

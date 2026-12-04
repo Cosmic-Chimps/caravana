@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
@@ -133,8 +134,8 @@ func (s *Service) allowSave(ctx context.Context, a app.App, m made) error {
 	have := p.LevelAt(project, environment, s.clock.Now())
 	configure := ConfigureLevel(environment)
 	if have >= configure {
-		// Nothing a deploy does needs more, except a preview's secret references (below).
-		return s.allowPreviewReferences(ctx, a)
+		// Nothing a deploy does needs more, except secret references (below).
+		return s.allowReferences(ctx, a)
 	}
 	refuse := func(need Level, field string) error {
 		return &NotAllowedError{Have: have, Need: need, Project: project, Environment: environment, Field: field}
@@ -155,6 +156,59 @@ func (s *Service) allowSave(ctx context.Context, a app.App, m made) error {
 	}
 	if have < LevelDeploy {
 		return refuse(LevelDeploy, "")
+	}
+	// An images-only change leaves the references as stored, so no rule about references is asked here.
+	return nil
+}
+
+// allowReferences is the rule about the secret references of an app a person or a token saves:
+// an environment-scoped token's (allowEnvironmentReferences) and a preview's (allowPreviewReferences).
+// Every path that defines or changes an app's services asks it.
+func (s *Service) allowReferences(ctx context.Context, a app.App) error {
+	if err := s.allowEnvironmentReferences(ctx, a); err != nil {
+		return err
+	}
+	return s.allowPreviewReferences(ctx, a)
+}
+
+// environmentReferencesReason is what a refusal of an environment-scoped token's new secret reference says.
+const environmentReferencesReason = "a deploy token for one environment may only use the secret references the apps of that environment already have; adding one needs a token for every environment of the project, or a maintainer signed in"
+
+// allowEnvironmentReferences keeps a deploy token that is limited to one environment from reaching
+// the secrets of another (feature 068). A secret provider the project may use is open to every app
+// of the project, so a staging token that could name a reference of production's would read
+// production's secrets by defining an app in staging with it. The token may define or change an
+// app only if every secret reference in it (each `from`, each template ref: provider and path) is
+// one the apps of the token's own environment already have; a reference that isn't is a
+// *NotAllowedError whose Field names it. The token is held to it whoever made it, as in a preview.
+// A token for every environment of its project, a person signed in and Caravana itself are not
+// held to it, and a preview environment keeps its own rule (allowPreviewReferences).
+func (s *Service) allowEnvironmentReferences(ctx context.Context, a app.App) error {
+	p, ok := PrincipalFrom(ctx)
+	if !ok || p.Scope == nil || p.Scope.Environment == "" || app.IsPreviewEnvironment(p.Scope.Environment) {
+		return nil
+	}
+	refs := referencesOf(a)
+	if len(refs) == 0 {
+		return nil
+	}
+	recs, err := s.store.ListAppsIn(ctx, p.Scope.Project, p.Scope.Environment)
+	if err != nil {
+		return fmt.Errorf("list the apps of %s › %s: %w", p.Scope.Project, p.Scope.Environment, err)
+	}
+	have := map[app.SecretRef]bool{}
+	for _, rec := range recs {
+		for _, r := range referencesOf(rec.App) {
+			have[r.ref] = true
+		}
+	}
+	for _, r := range refs {
+		if have[r.ref] {
+			continue
+		}
+		return &NotAllowedError{Have: min(p.LevelAt(p.Scope.Project, p.Scope.Environment, s.clock.Now()), LevelDeploy),
+			Need: LevelMaintain, Project: p.Scope.Project, Environment: p.Scope.Environment, Field: r.field,
+			Reason: environmentReferencesReason}
 	}
 	return nil
 }

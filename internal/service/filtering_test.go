@@ -86,6 +86,40 @@ func TestListAppsFilters(t *testing.T) {
 	}
 }
 
+// A deploy token lists only the apps its scope covers, on top of what its person may see (feature 068).
+func TestListAppsFiltersByTokenScope(t *testing.T) {
+	e := twoProjects(t)
+	owner := func(sc TokenScope) context.Context {
+		return asPerson(Principal{PersonID: "o", OrgRole: OrgOwner, Scope: &sc})
+	}
+	tests := []struct {
+		name  string
+		scope TokenScope
+		want  []string
+	}{
+		{"every app of the project", TokenScope{Project: "shop"}, []string{productionID, stagingID}},
+		{"one environment", TokenScope{Project: "shop", Environment: "staging"}, []string{stagingID}},
+		{"one app", TokenScope{Project: "shop", App: "web"}, []string{productionID, stagingID}},
+		{"an app that isn't there", TokenScope{Project: "shop", App: "worker"}, []string{}},
+		{"another project", TokenScope{Project: "blog"}, []string{blogID}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sums, err := e.svc.ListApps(owner(tt.scope))
+			if got := summaryIDs(sums); err != nil || !slices.Equal(append([]string{}, got...), tt.want) {
+				t.Errorf("ListApps = %v, %v; want %v", got, err, tt.want)
+			}
+		})
+	}
+	// The person's own role still applies: a token of a member who sees only staging never gets production.
+	member := shopMember()
+	member.Roles[0].Environments["production"] = RoleNone
+	member.Scope = &TokenScope{Project: "shop"}
+	if sums, _ := e.svc.ListApps(asPerson(member)); !slices.Equal(summaryIDs(sums), []string{stagingID}) {
+		t.Errorf("member with production hidden: ListApps = %v, want staging only", summaryIDs(sums))
+	}
+}
+
 func TestAllCopiesFilters(t *testing.T) {
 	e := twoProjects(t)
 	got, err := e.svc.AllCopies(asPerson(shopMember()))

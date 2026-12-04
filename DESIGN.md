@@ -917,6 +917,12 @@ and the content, in the shell's frame; the shell's own page padding is off for t
   Revoke; sorted active (problems first), expired, revoked, the last five expired or revoked and then a "Show
   older" link (`?older=1`). "never expires" is in the warning hue for a full
   token.
+- **New token form:** a Can do row (`cv-radios`: "Everything you can do", "Deploy only") and, for a deploy token,
+  a Deploy to row (`cv-tk-deploy`, hidden by `#new:has(input[value=all]:checked)` like the Notifications kinds)
+  that holds one select grouped by project: an `<optgroup>` per project, "Shop · Every environment" first, then each
+  environment that isn't a preview ("Shop · staging": every option's label names its project, since a closed select shows
+  only the label), then App name (optional). A grouped select is used only where one choice is a
+  pair (project, environment); its closed state shows only the option's label.
 - **Certificates** (feature 023, `/settings/certificates`; values in `specs/023-domains/contracts/domains-screen.md`):
   the head "Certificates" over "HTTPS certificates for every domain come from Let's Encrypt and renew 30 days
   before they expire." (without Let's Encrypt: "This caravana was installed without Let's Encrypt: Traefik serves

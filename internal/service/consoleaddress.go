@@ -295,7 +295,7 @@ func (s *Service) consoleDependents(ctx context.Context, domain string, now time
 		if t.RevokedAt != nil || (t.ExpiresAt != nil && !now.Before(*t.ExpiresAt)) {
 			continue
 		}
-		if t.ScopeApp != "" {
+		if t.ScopeProject != "" {
 			d.DeployTokens++
 		} else {
 			d.APITokens++

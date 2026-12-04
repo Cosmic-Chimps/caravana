@@ -209,6 +209,10 @@ func (s *Service) ListAppsIn(ctx context.Context, project, environment string) (
 	// A member sees the apps of the places where their role is view or more (feature 053).
 	v := s.visible(ctx)
 	recs = slices.DeleteFunc(recs, func(r store.AppRecord) bool { return !v.place(r.Place.Project, r.Place.Environment) })
+	// A deploy token sees only the apps its scope covers (feature 068).
+	if who, ok := PrincipalFrom(ctx); ok && who.Scope != nil {
+		recs = slices.DeleteFunc(recs, func(r store.AppRecord) bool { return !who.Scope.Covers(r.Place) })
+	}
 	latest, err := s.store.LatestDeployments(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list apps: %w", err)
@@ -350,7 +354,7 @@ func (s *Service) CreateApp(ctx context.Context, a app.App, trigger app.Trigger)
 	if err := s.allowCreate(ctx, a.ID); err != nil {
 		return store.DeploymentRecord{}, err
 	}
-	if err := s.allowPreviewReferences(ctx, a); err != nil {
+	if err := s.allowReferences(ctx, a); err != nil {
 		return store.DeploymentRecord{}, err
 	}
 	a = a.WithLowercaseHosts()
@@ -402,7 +406,7 @@ func (s *Service) CreateAppOnly(ctx context.Context, a app.App) (store.AppRecord
 	if err := s.allowCreate(ctx, a.ID); err != nil {
 		return store.AppRecord{}, err
 	}
-	if err := s.allowPreviewReferences(ctx, a); err != nil {
+	if err := s.allowReferences(ctx, a); err != nil {
 		return store.AppRecord{}, err
 	}
 	a = a.WithLowercaseHosts()

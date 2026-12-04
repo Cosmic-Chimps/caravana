@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
@@ -304,55 +305,157 @@ func TestSettingsDeployToken(t *testing.T) {
 	if _, err := e.Svc.CreateProject(ctx, "shop", ""); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := e.Svc.CreateEnvironment(ctx, "shop", "staging"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Svc.CreateEnvironment(ctx, "shop", "pr-4"); err != nil {
+		t.Fatal(err)
+	}
 
+	// The form (rulings R1 to R4): a choice of what the token can do, then where, grouped by project.
 	_, page := e.get(t, "/settings/tokens")
-	for _, want := range []string{"Only for one app", `name="scopeApp"`, `<option value="shop">`} {
+	pageText := text(page)
+	for _, want := range []string{
+		"Can do", "A token acts as you.", "Everything you can do", "Deploy only", "Deploy to", "Every environment",
+		"For CI. It can create apps there, deploy them, read their deployments and promote them, and nothing else. A token for one environment promotes only into it.",
+		"App name (optional)", "One app's name, like web. Leave it empty for every app of the project, also ones made later.",
+		"For CI, scripts and caravana mcp. A token can do everything you can, or only deploy.",
+	} {
+		if !strings.Contains(pageText, want) {
+			t.Errorf("API tokens lacks %q:\n%s", want, pageText)
+		}
+	}
+	for _, want := range []string{
+		`name="tokenKind" value="all" checked`, `name="tokenKind" value="deploy">`, `name="scopeApp"`,
+		`<optgroup label="shop">`, `<option value="shop">shop · Every environment</option>`, `<option value="shop/staging">shop · staging</option>`,
+		`<option value="shop/production">shop · production</option>`,
+	} {
 		if !strings.Contains(page, want) {
-			t.Errorf("API tokens lacks %q", want)
+			t.Errorf("API tokens lacks the markup %q", want)
+		}
+	}
+	if strings.Contains(page, "shop/pr-4") {
+		t.Error("the select lists a preview environment")
+	}
+	if strings.Contains(pageText, "Only for one app") {
+		t.Error("the old form's words are still there")
+	}
+
+	post := func(form url.Values) (scope *service.TokenScope, body string) {
+		t.Helper()
+		resp, body := e.postForm(t, "/settings/tokens", form)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("POST /settings/tokens %v = %d:\n%s", form, resp.StatusCode, body)
+		}
+		who, err := e.Auth.CheckAPIToken(ctx, tokenIn(t, body))
+		if err != nil {
+			t.Fatalf("the token doesn't work: %v", err)
+		}
+		return who.Scope, body
+	}
+
+	// An app token, as before: the example reads the app in the default environment.
+	scope, body := post(url.Values{"name": {"shop-web-ci"}, "tokenKind": {"deploy"}, "scopeTo": {"shop"}, "scopeApp": {"web"}})
+	if scope == nil || *scope != (service.TokenScope{Project: "shop", App: "web"}) {
+		t.Errorf("scope = %+v; want shop/web", scope)
+	}
+	if !strings.Contains(text(body), `/v1/apps/shop--production--web"`) {
+		t.Errorf("the example doesn't read the app:\n%s", text(body))
+	}
+	// An app token in one environment: the example reads that environment's app.
+	scope, body = post(url.Values{"name": {"shop-stg-web"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/staging"}, "scopeApp": {"web"}})
+	if scope == nil || *scope != (service.TokenScope{Project: "shop", Environment: "staging", App: "web"}) {
+		t.Errorf("scope = %+v; want shop/staging/web", scope)
+	}
+	if !strings.Contains(text(body), `/v1/apps/shop--staging--web"`) {
+		t.Errorf("the example doesn't read the staging app:\n%s", text(body))
+	}
+	// An app token for a project with no production: the example names an environment the project has
+	// (the first that isn't a preview), never one it lacks.
+	if _, err := e.Svc.CreateProject(ctx, "tools", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Svc.CreateEnvironment(ctx, "tools", "pr-9"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Svc.CreateEnvironment(ctx, "tools", "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Svc.DeleteEnvironment(ctx, "tools", "production"); err != nil {
+		t.Fatal(err)
+	}
+	_, body = post(url.Values{"name": {"tools-web-ci"}, "tokenKind": {"deploy"}, "scopeTo": {"tools"}, "scopeApp": {"web"}})
+	if got := text(body); !strings.Contains(got, `/v1/apps/tools--dev--web"`) || strings.Contains(got, "tools--production") {
+		t.Errorf("the example of an app token in a project with no production:\n%s", got)
+	}
+	// A project token, with and without an environment: the example lists the project's apps.
+	scope, body = post(url.Values{"name": {"shop-all"}, "tokenKind": {"deploy"}, "scopeTo": {"shop"}})
+	if scope == nil || *scope != (service.TokenScope{Project: "shop"}) {
+		t.Errorf("scope = %+v; want every app of shop", scope)
+	}
+	if got := text(body); !strings.Contains(got, `/v1/apps?project=shop"`) || strings.Contains(got, "environment=") {
+		t.Errorf("the example of a project token:\n%s", got)
+	}
+	scope, body = post(url.Values{"name": {"shop-staging"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/staging"}})
+	if scope == nil || *scope != (service.TokenScope{Project: "shop", Environment: "staging"}) {
+		t.Errorf("scope = %+v; want every app of shop in staging", scope)
+	}
+	// Quoted, so a shell neither globs the ? nor backgrounds at the &.
+	if !strings.Contains(text(body), `"http`) || !strings.Contains(text(body), `/v1/apps?project=shop&environment=staging"`) {
+		t.Errorf("the example of an environment token:\n%s", text(body))
+	}
+	// Everything you can do makes a full token, whatever the deploy fields hold.
+	for name, form := range map[string]url.Values{
+		"nothing else":      {"name": {"everything"}, "tokenKind": {"all"}},
+		"no choice posted":  {"name": {"everything-2"}},
+		"deploy fields set": {"name": {"everything-3"}, "tokenKind": {"all"}, "scopeTo": {"shop/staging"}, "scopeApp": {"web"}},
+	} {
+		scope, body = post(form)
+		if scope != nil {
+			t.Errorf("%s: scope = %+v, want a full token", name, scope)
+		}
+		if !strings.Contains(body, "/v1/tokens") {
+			t.Errorf("%s: the example of a full token:\n%s", name, text(body))
 		}
 	}
 
-	resp, body := e.postForm(t, "/settings/tokens", url.Values{"name": {"shop-web-ci"}, "scopeProject": {"shop"}, "scopeApp": {"web"}})
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /settings/tokens = %d:\n%s", resp.StatusCode, body)
-	}
-	token := tokenIn(t, body)
-	who, err := e.Auth.CheckAPIToken(ctx, token)
-	scope := who.Scope
-	if err != nil || scope == nil || scope.Project != "shop" || scope.App != "web" {
-		t.Errorf("scope = %+v, %v; want shop/web", scope, err)
-	}
-	if !strings.Contains(body, "/v1/apps/shop--production--web") {
-		t.Errorf("the example doesn't read the app:\n%s", text(body))
-	}
+	// The list says what each can do, in the words of the refusal.
 	_, list := e.get(t, "/settings/tokens")
-	if !strings.Contains(text(list), "Deploy · app web of project shop") || strings.Contains(list, token) {
-		t.Errorf("the token's row doesn't show its scope, or shows the token:\n%s", text(list))
+	for _, want := range []string{
+		"Deploy · app web of project shop", "Deploy · app web of project shop in staging",
+		"Deploy · apps of project shop", "Deploy · apps of project shop in staging", "Everything",
+	} {
+		if !strings.Contains(text(list), want) {
+			t.Errorf("the table lacks %q:\n%s", want, text(list))
+		}
 	}
-
-	// No app name: a full token, as before.
-	resp, body = e.postForm(t, "/settings/tokens", url.Values{"name": {"everything"}, "scopeProject": {"shop"}})
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("a full token = %d", resp.StatusCode)
-	}
-	if who, err := e.Auth.CheckAPIToken(ctx, tokenIn(t, body)); err != nil || who.Scope != nil {
-		t.Errorf("a token made without an app name has scope %+v, %v; want none", scope, err)
+	if deployTokenPattern.MatchString(list) {
+		t.Error("the list shows a token")
 	}
 
 	for name, tc := range map[string]struct {
 		form url.Values
 		want string
 	}{
-		"a project that doesn't exist": {url.Values{"name": {"a"}, "scopeProject": {"nope"}, "scopeApp": {"web"}}, `The project "nope" doesn't exist.`},
-		"an app name that isn't one":   {url.Values{"name": {"b"}, "scopeProject": {"shop"}, "scopeApp": {"Web App"}}, "The app name is not a lowercase DNS label"},
+		"a project that doesn't exist":       {url.Values{"name": {"a"}, "tokenKind": {"deploy"}, "scopeTo": {"nope"}, "scopeApp": {"web"}}, `The project "nope" doesn't exist.`},
+		"an environment it hasn't":           {url.Values{"name": {"c"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/qa"}}, "The environment qa isn't in project shop."},
+		"a preview environment":              {url.Values{"name": {"d"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/pr-4"}}, "A preview environment can't be a token's scope."},
+		"an environment name that isn't one": {url.Values{"name": {"e"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/Staging"}}, "The environment is not a lowercase DNS label"},
+		"a bad name that says preview":       {url.Values{"name": {"f"}, "tokenKind": {"deploy"}, "scopeTo": {"shop/my_preview"}}, "The environment is not a lowercase DNS label"},
+		"an app name that isn't one":         {url.Values{"name": {"b"}, "tokenKind": {"deploy"}, "scopeTo": {"shop"}, "scopeApp": {"Web App"}}, "The app name is not a lowercase DNS label"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			resp, body := e.postForm(t, "/settings/tokens", tc.form)
 			if resp.StatusCode != http.StatusOK || !strings.Contains(text(body), tc.want) {
 				t.Errorf("POST = %d, want the page saying %q:\n%s", resp.StatusCode, tc.want, text(body))
 			}
-			if !strings.Contains(body, `name="scopeApp" value="`) || deployTokenPattern.MatchString(body) {
+			// What was typed stays, with Deploy only still picked, and no token appears.
+			if !strings.Contains(body, `name="scopeApp" value="`) || !strings.Contains(body, `name="tokenKind" value="deploy" checked`) || deployTokenPattern.MatchString(body) {
 				t.Errorf("the page must keep what was typed, with no token:\n%s", body)
+			}
+			// A refused environment is no option of the select: it reopens on the project the sentence names.
+			if strings.HasPrefix(tc.form.Get("scopeTo"), "shop/") && !strings.Contains(body, `<option value="shop" selected>`) {
+				t.Errorf("the select must reopen on project shop:\n%s", body)
 			}
 		})
 	}

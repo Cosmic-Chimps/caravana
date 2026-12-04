@@ -917,6 +917,27 @@ func TestAuditNotesDeployTokens(t *testing.T) {
 	if strings.Contains(everyEntry(t, e.store), created.Token) {
 		t.Error("the token itself is in an entry")
 	}
+	// The scope's value says what it covers: the project, the environment when named, the app or *.
+	if _, err := e.store.InsertEnvironment(ctx, "shop", "staging"); err != nil {
+		t.Fatal(err)
+	}
+	for name, tt := range map[string]struct {
+		scope TokenScope
+		want  string
+	}{
+		"all-shop":     {TokenScope{Project: "shop"}, "shop/*"},
+		"staging-only": {TokenScope{Project: "shop", Environment: "staging"}, "shop/staging/*"},
+		"staging-web":  {TokenScope{Project: "shop", Environment: "staging", App: "web"}, "shop/staging/web"},
+	} {
+		got := notedOne(t, e.store, func() {
+			if _, err := e.auth.CreateScopedAPIToken(ctx, e.owner, name, nil, &tt.scope); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if c := change(got.Changes, "scope"); c == nil || c.To != tt.want {
+			t.Errorf("%s: scope = %+v, want %q", name, c, tt.want)
+		}
+	}
 	// A refused token notes nothing.
 	if n := len(noted(t, e.store, func() {
 		if _, err := e.auth.CreateScopedAPIToken(ctx, e.owner, "shop-web-ci", nil, &TokenScope{Project: "shop", App: "web"}); !errors.Is(err, ErrTokenNameTaken) {

@@ -321,7 +321,7 @@ func tokenNotes(now time.Time, t service.APITokenInfo) []tokenNote {
 	var notes []tokenNote
 	if t.Scope == nil && t.ExpiresAt == nil {
 		notes = append(notes, tokenNote{Kind: "noexpiry", Before: "A token that can do everything and never expires. ", Link: "Make one",
-			After: " with an end date, or one that only deploys an app, then revoke this one."})
+			After: " with an end date, or one that only deploys, then revoke this one."})
 	}
 	since := t.CreatedAt
 	if t.LastUsedAt != nil {

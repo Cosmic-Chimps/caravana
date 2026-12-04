@@ -1066,3 +1066,36 @@ func TestAppsRefuseConsoleDomains(t *testing.T) {
 		t.Errorf("after the cancel the domain is free again: %v", err)
 	}
 }
+
+// Every active token with a project is a deploy token (an app, an environment or the whole project);
+// the others are full tokens. A revoked one counts for neither (feature 068).
+func TestConsoleAddressCountsDeployTokens(t *testing.T) {
+	ctx := context.Background()
+	e := newConsoleEnv(t)
+	e.agent(t)
+	seedDomainApp(t, e.env, domainApp("shop"), true)
+	if err := e.store.CreatePerson(ctx, store.PersonRecord{ID: "owner", Email: "you@example.com", OrgRole: "owner", State: "active",
+		PasswordHash: "x", PasswordSignIn: true, CreatedAt: time.Now()}, nil); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for i, r := range []store.APITokenRecord{
+		{Name: "full"},
+		{Name: "app", ScopeProject: "shop", ScopeApp: "web"},
+		{Name: "env", ScopeProject: "shop", ScopeEnvironment: "staging"},
+		{Name: "project", ScopeProject: "shop"},
+		{Name: "revoked", ScopeProject: "shop", RevokedAt: &now},
+	} {
+		r.ID, r.PersonID, r.Hash, r.CreatedAt = "t"+string(rune('1'+i)), "owner", "h"+string(rune('1'+i)), now
+		if err := e.store.CreateAPIToken(ctx, r, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v, err := e.svc.ConsoleAddress(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Dependents.DeployTokens != 3 || v.Dependents.APITokens != 1 {
+		t.Errorf("dependents = %+v, want 3 deploy tokens and 1 full token", v.Dependents)
+	}
+}

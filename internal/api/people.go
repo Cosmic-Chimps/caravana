@@ -173,9 +173,7 @@ func (s *server) getMe(w http.ResponseWriter, r *http.Request) error {
 	out.InviteExpiresAt = nil
 	if me.TokenName != "" {
 		out.Token = &meTokenJSON{Name: me.TokenName}
-		if me.Scope != nil {
-			out.Token.Scope = &tokenScopeJSON{Project: me.Scope.Project, App: me.Scope.App}
-		}
+		out.Token.Scope = toTokenScopeJSON(me.Scope)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, out)
