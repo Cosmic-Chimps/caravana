@@ -10,7 +10,7 @@ policy change; one new setting, `CARAVANA_LINGER_IMAGE`.
   lost its output 3 times in 24; the same command followed by `sleep 1` or `sleep 2` lost nothing in 60. Hardening (067)
   only made it likelier (the lead measured 5 of 17 hardened, 2 of 17 unhardened).
 - Fix, in one place (`internal/nomadjob/linger.go`): the linger wrapper, a POSIX sh script that runs the command as a
-  child, forwards TERM and INT, sleeps 2 s after it ended and exits with its code. The script has no `${`: Nomad would
+  child, forwards TERM (Nomad's stop), sleeps 2 s after it ended and exits with its code. The script has no `${`: Nomad would
   interpolate it in the task's config.
 - Schedule runs: a prestart task `caravana-linger` copies a statically linked busybox (`busybox:1.37-musl`, pinned as
   `DefaultLingerImage`) to `/alloc/data/caravana/busybox`, and the run's task runs the wrapper with it, so a run works in
