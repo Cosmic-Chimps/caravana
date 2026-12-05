@@ -75,6 +75,10 @@ type Timing struct {
 	// VersionRetries are the waits between tries to read back the job
 	// version after registering. Default 0.5 s, then 1 s.
 	VersionRetries []time.Duration
+	// UnansweredWaits are the waits between the tries of an OpenSearch step that
+	// Nomad answered with an exit 0 and nothing else (runStepAgain), so one more
+	// than their number is the tries made. Default 1 s, 2 s, 4 s, then 8 s.
+	UnansweredWaits []time.Duration
 	// VolumeDeleteWait bounds retrying a volume delete that Nomad refuses
 	// because a stopping copy still uses it. Default 60 s.
 	VolumeDeleteWait time.Duration
@@ -142,6 +146,9 @@ func (t Timing) withDefaults() Timing {
 	}
 	if t.VersionRetries == nil {
 		t.VersionRetries = []time.Duration{500 * time.Millisecond, time.Second}
+	}
+	if t.UnansweredWaits == nil {
+		t.UnansweredWaits = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}
 	}
 	return t
 }

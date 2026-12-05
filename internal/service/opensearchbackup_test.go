@@ -78,6 +78,7 @@ func (l *volumeLab) openSearchOK(id string) openSearchReplies {
 	ts := strings.TrimPrefix(id, "web-")
 	return openSearchReplies{
 		prepare:  deploytest.ExecReply{Stdout: "caravana-opensearch-owner uid=1000 gid=1001\n"},
+		clean:    deploytest.ExecReply{Stdout: "caravana-opensearch-clean\n"},
 		snapshot: deploytest.ExecReply{Stdout: "caravana-opensearch-snapshot indices=2\n"},
 		upload: deploytest.ExecReply{Stdout: "caravana-backup key=backups/caravana/whoami/web/" + ts + ".opensearch.tar.gz bytes=5000\n" +
 			"caravana-expired 1700000000.opensearch.tar.gz\n"},

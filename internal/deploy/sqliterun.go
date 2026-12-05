@@ -202,7 +202,7 @@ func (d *Deployer) sqliteResult(ctx context.Context, copyID, file string, stdout
 
 func hasBytes(out nomadjob.SQLiteOutput) bool   { return out.Bytes > 0 }
 func hasObject(out nomadjob.SQLiteOutput) bool  { return out.Object != "" }
-func hasIndices(out nomadjob.SQLiteOutput) bool { return out.Indices > 0 }
+func hasIndices(out nomadjob.SQLiteOutput) bool { return out.IndicesRead }
 func hasFiles(out nomadjob.SQLiteOutput) bool   { return out.Files > 0 }
 
 // sqliteSteps are the steps the scripts name at the start of a failure's line.

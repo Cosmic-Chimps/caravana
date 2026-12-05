@@ -127,12 +127,26 @@ func TestParseOpenSearchOutput(t *testing.T) {
 	out := ParseSQLiteOutput("caravana-opensearch-snapshot indices=4\ncaravana-opensearch-restore indices=2\n" +
 		"caravana-opensearch-download files=17\ncaravana-backup key=b/x/1791.opensearch.tar.gz bytes=900\n" +
 		"caravana-expired 1700.opensearch.tar.gz\ncaravana-expired 1701.sqlite.gz\ncaravana-warning slow\n")
-	if out.Indices != 2 || out.Files != 17 || out.Object != "b/x/1791.opensearch.tar.gz" || out.Bytes != 900 ||
+	if out.Indices != 2 || !out.IndicesRead || out.Cleaned || out.Files != 17 || out.Object != "b/x/1791.opensearch.tar.gz" || out.Bytes != 900 ||
 		!slices.Equal(out.Expired, []string{"1700", "1701"}) || out.Warning != "slow" {
 		t.Errorf("output = %+v", out)
 	}
 	if got := ParseSQLiteOutput("caravana-opensearch-snapshot indices=x\ncaravana-opensearch-download files=-1\n"); got.Indices != 0 || got.Files != 0 {
 		t.Errorf("a marker without a number gave %+v", got)
+	}
+	if got := ParseSQLiteOutput("caravana-opensearch-snapshot indices=x\n"); got.IndicesRead {
+		t.Errorf("a marker without a number was read: %+v", got)
+	}
+	if got := ParseSQLiteOutput("caravana-opensearch-restore indices=0\n"); got.Indices != 0 || !got.IndicesRead {
+		t.Errorf("indices=0 gave %+v, want it read", got)
+	}
+	if got := ParseSQLiteOutput("caravana-opensearch-clean\n"); !got.Cleaned {
+		t.Errorf("the clean marker was not read: %+v", got)
+	}
+	for _, in := range []string{"", "caravana-opensearch-clean extra\n", "caravana-opensearch-cleaned\n"} {
+		if got := ParseSQLiteOutput(in); got.Cleaned {
+			t.Errorf("%q gave Cleaned", in)
+		}
 	}
 }
 
@@ -459,6 +473,9 @@ func TestOpenSearchCleanScript(t *testing.T) {
 		if res.code != 0 {
 			t.Fatalf("exit %d: %s", res.code, res.stderr)
 		}
+		if !ParseSQLiteOutput(res.stdout).Cleaned {
+			t.Errorf("stdout = %q, want the clean marker", res.stdout)
+		}
 		for _, gone := range []string{"caravana-old-1", "caravana-old-2"} {
 			if exists(filepath.Join(repo, gone)) {
 				t.Errorf("%s is still there", gone)
@@ -538,6 +555,9 @@ func TestOpenSearchCleanScript(t *testing.T) {
 		res := r.run(OpenSearchCleanScript, "", []string{"FAKE_FAIL_CHOWN=Operation not permitted"}, r.repoDir(), r.work, "fresh", osOwner)
 		if res.code == 0 || !strings.HasPrefix(res.lastLine(), "clean: could not give ") {
 			t.Errorf("exit %d, last line %q", res.code, res.lastLine())
+		}
+		if ParseSQLiteOutput(res.stdout).Cleaned {
+			t.Errorf("a failed clean printed its marker: %q", res.stdout)
 		}
 	})
 	t.Run("a path that isn't absolute is refused", func(t *testing.T) {

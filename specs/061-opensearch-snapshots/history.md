@@ -58,3 +58,20 @@ Migration 0048, API 0.67.0, no new module, no policy change, constitution unchan
   daily opensearch backup; it passes `caravana template check`, and a run against Wazuh's images is still the maintainer's.
 - Not in 061: an S3 repository, incremental snapshots, the cluster's global state or dot indices, data streams, a multi-node cluster's per-node
   folders (every node needs the same shared `path.repo`), an Elasticsearch image check by script beyond the hand check on 8.17.
+
+## An exec Nomad answered before it ran (task `hnjr`, 2026-12-05)
+
+- Found by the release lab runs for 0.27.0, after 067: `opensearch-snapshot` failed with "upload: there is no snapshot folder at …" in a
+  full gate, and with "prepare: the service's user could not be read" alone. It was not 067: on the lab the step passed alone hardened
+  (130 s), and failed with hardening off (CapBnd `a80405fb`, NoNewPrivs 0), where a restore restored nothing (the document stayed "B") and
+  the next snapshot came back as exit 0 with no output.
+- Cause: Nomad's Docker driver (`ExecTaskStreaming`) inspects an exec right after attaching to it. Before the process has started, Docker
+  says it isn't running, with exit code 0, so Nomad answers "exit 0" with no output and closes the streams: the script never ran, or ran
+  without its standard input (the login). Caravana took a snapshot or restore without its marker for a success (`indicesResult`), and
+  prepare gave up after three tries one second apart with a sentence about the user.
+- Fix: `Deployer.runStepAgain` runs prepare, clean, snapshot and restore again while their answer has no proof (prepare's owner marker,
+  clean's new `caravana-opensearch-clean` marker, snapshot's and restore's `indices=<n>` from the result file or stdout, 0 included:
+  `SQLiteOutput.IndicesRead`), after 1, 2, 4 and 8 s (`Timing.UnansweredWaits`). A script that failed is never run again. After five
+  tries the step fails with "<step>: no answer from the container after 5 tries: Nomad reported the command ended before it gave any
+  output or result". Upload and download move data, so they aren't run again; an exit 0 with no marker anywhere is the same sentence.
+  No capability changed: hardened OpenSearch apps and the Wazuh template need nothing new.

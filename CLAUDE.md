@@ -45,6 +45,9 @@ Picked from the feature histories (linked in the index below); each history keep
   `-- caravana: foreign_keys off`, or the rebuild cascades deletes (foreign keys are enforced since 054).
 - Secrets: no page, answer, error, log line, job, export or SQLite file holds a secret value; tests
   search for a sentinel (`s3cret-sentinel-…`). A new secret-bearing path gets such a test.
+- Exec: Nomad can answer an alloc exec with exit 0 and no output before the command ran at all (its Docker driver
+  inspects the exec before it starts), or before the output arrived. A step run by exec proves it ran with a marker
+  (stdout or a result file) and is run again or fails without one, never taken for a success (`runStepAgain`, 061 history).
 - Needs-you: a new attention kind gets its words in `service.ProblemParts`
   (`TestEveryKindSaysTheSameWordsEverywhere` walks `service.AttentionKinds`).
 - Docs: a change that alters what a user sees or does updates its guide page under `docs/` and its

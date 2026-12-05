@@ -89,6 +89,10 @@ const (
 	opensearchDownloadMarker = "caravana-opensearch-download"
 	// opensearchOwnerMarker starts "caravana-opensearch-owner uid=<n> gid=<n>".
 	opensearchOwnerMarker = "caravana-opensearch-owner"
+	// opensearchCleanMarker is the whole line "caravana-opensearch-clean": the
+	// clean step prints it right before its successful exit, so an exec that
+	// ended without running the script can be told from one that ran it.
+	opensearchCleanMarker = "caravana-opensearch-clean"
 )
 
 // OpenSearchLoginRefused is the reason of a run that OpenSearch answered 401. It
@@ -105,7 +109,9 @@ const OpenSearchLoginRefused = "OpenSearch refused the login: set OPENSEARCH_INI
 // writable, and prints "caravana-opensearch-owner uid=<n> gid=<n>", the user it
 // ran as. The steps that run as root in caravana-upload (clean and download) give
 // what they make to that user instead of making it world-writable. It writes no
-// result file: the work directory doesn't exist yet.
+// result file: the work directory doesn't exist yet, so after its marker it
+// lingers a second, and the marker is the proof that it ran (package deploy,
+// runStepAgain).
 const OpenSearchPrepareScript = `repo=$1
 ` + sqliteCommon + `
 case "$repo" in /?*) ;; *) fail "prepare: the repository's path is not usable" ;; esac
@@ -119,8 +125,9 @@ case "$uid" in ''|*[!0-9]*) fail "prepare: could not read the service's user" ;;
 case "$gid" in ''|*[!0-9]*) fail "prepare: could not read the service's group" ;; esac
 echo "` + opensearchOwnerMarker + ` uid=$uid gid=$gid"
 # Nomad's exec can report the exit of a command that ends at once before its
-# output arrives (lab, 2026-11-27: a restore's prepare came back empty twice), and
-# this step has no result file to fall back on, so it lingers a second.
+# output arrives or before it ran at all (lab, 2026-11-27: a restore's prepare
+# came back empty twice), and this step has no result file to fall back on, so it
+# lingers a second.
 sleep 1
 `
 
@@ -147,7 +154,10 @@ split_owner() {
 // "fresh" (the first clean of a run), and removes the "caravana-*" folders
 // earlier runs left in the repository. Only those: a folder of another name,
 // and a link, is never touched. It doesn't make the repository folder; a
-// missing one has nothing to remove.
+// missing one has nothing to remove. It writes no result file, so its last
+// act is to print "caravana-opensearch-clean" and wait a second, for the
+// reason OpenSearchPrepareScript gives: the marker proves the script ran
+// (package deploy, runStepAgain).
 const OpenSearchCleanScript = `repo=$1
 work=$2
 mode=$3
@@ -168,7 +178,11 @@ for old in "$repo"/caravana-*; do
   [ ! -L "$old" ] || continue
   rm -rf "$old" || fail "clean: could not remove $old"
 done
-exit 0
+echo "` + opensearchCleanMarker + `"
+# Nomad's exec can report the exit of a command that ends at once before its
+# output arrives (see the prepare script), and this step has no result file to
+# fall back on, so it lingers a second after its marker.
+sleep 1
 `
 
 // openSearchAPI is the start of the two scripts that call the cluster's API: the

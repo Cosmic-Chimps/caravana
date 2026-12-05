@@ -550,9 +550,21 @@ type SQLiteOutput struct {
 	// Indices is how many indices an opensearch snapshot or restore holds, and
 	// Files how many files an opensearch download extracted (feature 061).
 	Indices, Files int
+	// IndicesRead says the opensearch snapshot or restore marker was read:
+	// Indices is 0 both for an empty cluster and for a marker that is absent.
+	IndicesRead bool
 	// Owner is the "uid:gid" the opensearch prepare step ran as, digits only
 	// (feature 061).
 	Owner string
+	// Cleaned says the opensearch clean step's marker was read.
+	Cleaned bool
+}
+
+// HasMarker reports whether any marker was read: an output with none is a
+// script that printed nothing Caravana knows.
+func (o SQLiteOutput) HasMarker() bool {
+	return o.Bytes != 0 || o.Object != "" || len(o.Expired) > 0 || o.Warning != "" ||
+		o.IndicesRead || o.Files != 0 || o.Owner != "" || o.Cleaned
 }
 
 // ParseSQLiteOutput reads the markers of a script's standard output. Lines
@@ -587,7 +599,7 @@ func ParseSQLiteOutput(stdout string) SQLiteOutput {
 			}
 		case opensearchSnapshotMarker, opensearchRestoreMarker:
 			if n, ok := countOf(rest, "indices="); ok {
-				out.Indices = n
+				out.Indices, out.IndicesRead = n, true
 			}
 		case opensearchDownloadMarker:
 			if n, ok := countOf(rest, "files="); ok {
@@ -597,6 +609,8 @@ func ParseSQLiteOutput(stdout string) SQLiteOutput {
 			if owner, ok := ownerOf(rest); ok {
 				out.Owner = owner
 			}
+		case opensearchCleanMarker:
+			out.Cleaned = rest == ""
 		case sqliteWarningMarker:
 			out.Warning = rest
 		}
