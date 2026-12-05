@@ -64,7 +64,8 @@ type dumpGate struct {
 	command                          func(statement string) []string
 	prepare                          string // the database, the marker A and an empty writer table; prints "ready"
 	insert                           func(i int) string
-	change                           string // the marker A to B; prints "changed"
+	hasRow                           func(i int) string // prints the number of the writer's rows with value i
+	change                           string             // the marker A to B; prints "changed"
 	readMark, countRows              string
 }
 
@@ -80,6 +81,7 @@ func (g *gate) mysqlBackupRestoreStep(t *testing.T) {
 			"DELETE FROM gate046.marker; INSERT INTO gate046.marker VALUES ('A'); " +
 			"CREATE TABLE IF NOT EXISTS gate046.w(i INT); DELETE FROM gate046.w; SELECT 'ready'",
 		insert:    func(i int) string { return fmt.Sprintf("INSERT INTO gate046.w VALUES (%d); SELECT 'ok'", i) },
+		hasRow:    func(i int) string { return fmt.Sprintf("SELECT count(*) FROM gate046.w WHERE i = %d", i) },
 		change:    "UPDATE gate046.marker SET v = 'B'; SELECT 'changed'",
 		readMark:  "SELECT v FROM gate046.marker",
 		countRows: "SELECT count(*) FROM gate046.w",
@@ -96,6 +98,9 @@ func (g *gate) mongodbBackupRestoreStep(t *testing.T) {
 		prepare: `const d = db.getSiblingDB("gate046"); d.marker.deleteMany({}); d.marker.insertOne({v: "A"}); d.w.deleteMany({}); print("ready")`,
 		insert: func(i int) string {
 			return fmt.Sprintf(`db.getSiblingDB("gate046").w.insertOne({i: %d}); print("ok")`, i)
+		},
+		hasRow: func(i int) string {
+			return fmt.Sprintf(`print(db.getSiblingDB("gate046").w.countDocuments({i: %d}))`, i)
 		},
 		change:    `db.getSiblingDB("gate046").marker.updateOne({}, {$set: {v: "B"}}); print("changed")`,
 		readMark:  `print(db.getSiblingDB("gate046").marker.findOne().v)`,
@@ -253,6 +258,11 @@ func (g *gate) dumpBackupRestoreStep(t *testing.T, d dumpGate) {
 			default:
 			}
 			out, err := g.execAlloc(alloc, "db", d.command(d.insert(i)))
+			if err == nil && out == "" {
+				// Nomad's exec stream can lose the output of a short command that exited 0 (task pbvw): the
+				// insert may well have been written. The row tells; only a missing row is a failed insert.
+				out = g.confirmRow(alloc, d, i)
+			}
 			mu.Lock()
 			if err != nil || out != "ok" {
 				failed++
@@ -419,4 +429,22 @@ func (g *gate) dumpBackupRestoreStep(t *testing.T, d dumpGate) {
 		left, _, err := nomad.Jobs().List(&api.QueryOptions{Prefix: appID})
 		return err == nil && len(left) == 0
 	})
+}
+
+// confirmRow reads back the writer's row i after its insert answered nothing: "ok" when the row is there, else what
+// the reads answered. A read that comes back empty too is asked again, up to three times.
+func (g *gate) confirmRow(alloc *api.Allocation, d dumpGate, i int) string {
+	var out string
+	var err error
+	for range 3 {
+		out, err = g.execAlloc(alloc, "db", d.command(d.hasRow(i)))
+		switch {
+		case err == nil && out == "1":
+			return "ok"
+		case err == nil && out == "0":
+			return "no row after an empty answer"
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return fmt.Sprintf("empty answer, and reading the row back answered %q (%v)", out, err)
 }
