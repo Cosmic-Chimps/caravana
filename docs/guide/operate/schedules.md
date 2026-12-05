@@ -79,11 +79,15 @@ The strip of marks at the right of each row is the last 14 runs, oldest to newes
 - For a **new copy**, the output (the last 64 KiB of each of standard output and standard error) is kept for the schedule's last 100 runs. Caravana removes any of the service's secret values (six or more characters) from it before it is stored. The output is shown only on the run's own page, and the page is never cached.
 - For **the running copy**, the output is never kept: the run's page says "This run was in the running copy: its output isn't kept." It records the exit code and the outcome only. If you need the output, run the command with **Run a command** and read it there.
 
+A run in a new copy stays alive for two seconds after its command ends, and then ends with the command's own exit code. Without the wait, the output of a command that ends within milliseconds is sometimes lost. The run's time includes the wait, so a command that ends at once reads about two seconds, for example "Finished in 2 s."
+
 A run's page is a record, not a live view. If the run is still going it says "Still running: reload for more." **Logs of last run** opens the Logs page for the run's copy.
 
 ## What a run sees
 
 A run in a new copy has the live version's image and the service's variables and secrets, and the service-name addresses of the app's other services work as in the app. It runs with the [container security](../configure/security.md) the service's copies have. It has no volumes, no ports and takes no traffic. It reads the secrets from a copy Caravana makes for that run and deletes afterwards. It can't read anything the app itself can't.
+
+Caravana starts the command of such a run with a small BusyBox of its own, which a helper task named `caravana-linger` copies into the run before it starts. The image needs no shell for that, and the command is still the image's own program, found on the image's `PATH`. If the program isn't in the image, the run says "Couldn't start: no `rake` in the image." The BusyBox is one of Caravana's [helper images](../reference/settings.md#helper-images): it is pinned by digest, and a server pulls it from Docker Hub the first time a run needs it there.
 
 A run in the running copy is the same environment the service has, volumes included.
 

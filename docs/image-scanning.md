@@ -169,6 +169,7 @@ these, or one an earlier release pinned.
 | Caddy for static sites | Serves a static site. |
 | rclone for backups and sites | Uploads and downloads backups, and fetches a site's files. |
 | BusyBox for service names | Lets the services of an app reach each other by name. |
+| BusyBox for short runs' output | Starts the command of a schedule's run, so a command that ends at once keeps its output. |
 | SQLite for SQLite file backups | Makes copies of a SQLite database. |
 | Grype for image scanning | The scanner itself. |
 | BuildKit for builds from Git | Builds an image from a Git repository. |
