@@ -1,5 +1,17 @@
 <!--
 Sync Impact Report
+- Version change: 1.4.0 → 1.4.1 (2026-12-05, PATCH: II's list of helpers names the `caravana-linger`
+  prestart task of a schedule run, CodeAlta task z444, history docs/history/fast-exit-output.md; the rule
+  itself is unchanged). Approved by the maintainer 2026-12-05.
+- Modified principles: II. One Model, Many Inputs (the list only: the schedule run jobs' `caravana-linger`
+  prestart task, which copies a static busybox into the run's allocation so its command runs through the
+  linger wrapper and keeps its output when it ends at once)
+- Added sections: none
+- Removed sections: none
+- Templates: ✅ no change (plan, spec and tasks templates read this file); ✅ CLAUDE.md links here
+- Deferred TODOs: none
+
+Earlier report (1.4.0):
 - Version change: 1.3.1 → 1.4.0 (2026-12-03, MINOR: VII gains a rule, feature 067 hardened container
   defaults, GitHub #49, CodeAlta task 8g6t). Approved by the maintainer 2026-12-04.
 - Modified principles: VII. Secure by Default (a new bullet: every container starts from a documented
@@ -187,7 +199,8 @@ Rationale: the target user runs budget VMs; every extra moving part is a cost th
   service that serves an uploaded static site (064), the backup and restore jobs
   `<app>_<service>_backup` and `<app>_<service>_restore` (010) with the copy jobs
   `<app>_<service>_copy-<id>` that copy a backup to another destination (052), the schedule run jobs
-  `<app>_run-<id>` (022) and the build jobs `<app>_build-<id>` with each app's build cache, the host volume
+  `<app>_run-<id>` (022) with their `caravana-linger` prestart task, which copies a static busybox into
+  the run so its command keeps its output when it ends at once (fast-exit output), and the build jobs `<app>_build-<id>` with each app's build cache, the host volume
   `<app>_caravana-build` (050; app volumes may not take the `caravana-` prefix). Helpers that belong to no app are named so no app's ID or prefix can
   match them; today these are the image scanner's jobs `_scan-<id>` and its host volume
   `caravana-scanner` (044), which exist only while the owner has the scanner installed, and the
@@ -333,4 +346,4 @@ Rationale: the maintainer is learning Go; code must be easy to read, change and 
   section, or materially expands one; PATCH clarifies wording.
 - Reviews check compliance with this document; the plan's Constitution Check is the first gate.
 
-**Version**: 1.4.0 | **Ratified**: 2026-09-30 | **Last Amended**: 2026-12-03
+**Version**: 1.4.1 | **Ratified**: 2026-09-30 | **Last Amended**: 2026-12-05
