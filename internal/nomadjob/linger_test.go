@@ -154,7 +154,7 @@ func TestLingerScriptHasNoInterpolation(t *testing.T) {
 	if got := lingerArgs("sleep", "", "x"); !strings.Contains(got[0], "\nsleep 2\n") || strings.Contains(got[0], "@SLEEP@") {
 		t.Errorf("the sleep isn't in the script: %q", got[0])
 	}
-	if got := lingerArgs("/alloc/data/caravana-busybox sleep", "/m", "a", "b"); got[1] != "caravana" || got[2] != "/m" || got[3] != "a" || got[4] != "b" {
+	if got := lingerArgs(LingerBusybox+" sleep", "/m", "a", "b"); got[1] != "caravana" || got[2] != "/m" || got[3] != "a" || got[4] != "b" {
 		t.Errorf("args = %q", got[1:])
 	}
 }

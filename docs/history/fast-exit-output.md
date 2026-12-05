@@ -13,7 +13,7 @@ policy change; one new setting, `CARAVANA_LINGER_IMAGE`.
   child, forwards TERM and INT, sleeps 2 s after it ended and exits with its code. The script has no `${`: Nomad would
   interpolate it in the task's config.
 - Schedule runs: a prestart task `caravana-linger` copies a statically linked busybox (`busybox:1.37-musl`, pinned as
-  `DefaultLingerImage`) to `/alloc/data/caravana-busybox`, and the run's task runs the wrapper with it, so a run works in
+  `DefaultLingerImage`) to `/alloc/data/caravana/busybox`, and the run's task runs the wrapper with it, so a run works in
   an image with no shell or `sleep`. The names image's busybox is linked against glibc and doesn't run in other images.
   The wrapper first looks the program up on PATH: a missing one creates `/alloc/data/caravana-not-found` and exits 127, and
   `ScheduleRunState` turns that into `StartProgramNotFound` ("Couldn't start: no `x` in the image", as when Docker refused
@@ -27,7 +27,8 @@ policy change; one new setting, `CARAVANA_LINGER_IMAGE`.
   needs the image's entrypoint from the registry and a helper task in every service group (constitution II): the
   maintainer's decision.
 - Proof: `TestFastRunLab` (`cmd/caravana/fastrun_lab_test.go`, `CARAVANA_LAB=1`): 50 runs through `StartScheduleRun`, 25
-  hardened, five at a time, plus one run of a missing program; passed 2026-12-05. Ten at a time made the lab node miss
+  hardened, five at a time, plus one run of a missing program and one past its 32 MB ceiling (still OOMKilled with
+  the wrapper as the container's first process); passed 2026-12-05. Ten at a time made the lab node miss
   its heartbeats, and Nomad marked runs lost. `console-schedules` passed in three full `TestLab` runs (it had failed
   in every run on main). Those runs also passed the console steps that run wrapped helper jobs
   (`console-volumes`, `console-backup-daily`, `console-backup-destinations`: backups, backup checks and copies). They
