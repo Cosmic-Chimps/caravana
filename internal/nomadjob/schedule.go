@@ -35,8 +35,10 @@ const (
 	// LingerTask is the run's prestart task that copies a busybox into the allocation, so the run's own task can
 	// keep its output for a moment after its command ended, in any image.
 	LingerTask = "caravana-linger"
-	// LingerBusybox is where the busybox is, as the run's task sees it.
-	LingerBusybox = "/alloc/data/caravana-busybox"
+	// LingerBusybox is where the busybox is, as the run's task sees it. The file must be named busybox: busybox
+	// takes its first argument as the applet to run (`busybox sh`) only when it is called by that name.
+	LingerBusybox = lingerDir + "/busybox"
+	lingerDir     = "/alloc/data/caravana"
 	// LingerNotFound is the file the wrapper creates when the run's program isn't in the image (it exits 127);
 	// LingerNotFoundFile is its path in the allocation's file system, for Nomad's file API.
 	LingerNotFound     = "/alloc/data/caravana-not-found"
@@ -145,7 +147,8 @@ func lingerTask(s Settings) *api.Task {
 		Config: helperSecurity(map[string]any{
 			"image":      s.lingerImage(),
 			"entrypoint": []string{"/bin/sh", "-c"},
-			"args":       []string{"cp /bin/busybox " + LingerBusybox + " && chmod 0755 " + LingerBusybox},
+			"args": []string{"mkdir -p " + lingerDir + " && cp /bin/busybox " + LingerBusybox +
+				" && chmod 0755 " + lingerDir + " " + LingerBusybox},
 		}),
 		Resources: &api.Resources{
 			CPU:      new(lingerCPUMHz),
