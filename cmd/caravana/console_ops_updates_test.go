@@ -188,7 +188,10 @@ func (c *console) consoleOpsUpdates(t *testing.T) {
 	// now is the one by the setting, a kernel is a token that never breaks, and no line says who installed
 	// the kernel when no apt run names it.
 	for _, want := range []string{
-		`class="cv-upnote-b"`, `>Release notes on GitHub</a>`, `kernel <span class="cv-uptok">` + running + ` → 9.9.0-999</span>`,
+		// The release link leaves the console, so it is drawn by the "ext" template (4t2d): its last word sits
+		// with the external-link icon.
+		`class="cv-upnote-b"`, `class="cv-ext cv-upreleaselink"`,
+		`<span class="cv-ext-lead">Release notes on </span><span class="cv-ext-end">GitHub<`, `kernel <span class="cv-uptok">` + running + ` → 9.9.0-999</span>`,
 		`<span class="cv-inline-mono text-fg-1 cv-nowrap">9.9.0-999</span>`,
 		"Only the release and its files are fetched; nothing is sent about this server.",
 	} {
