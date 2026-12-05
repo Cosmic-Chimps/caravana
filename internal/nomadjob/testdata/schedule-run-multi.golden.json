@@ -25,8 +25,16 @@
           "User": "",
           "Lifecycle": null,
           "Config": {
-            "entrypoint": [
+            "args": [
+              "nf=$1; shift\nif [ -n \"$nf\" ]; then\n  p=\n  case $1 in\n  */*) [ -f \"$1\" ] \u0026\u0026 [ -x \"$1\" ] \u0026\u0026 p=$1 ;;\n  *) IFS=:; for d in $PATH; do [ -n \"$d\" ] || d=.; [ -f \"$d/$1\" ] \u0026\u0026 [ -x \"$d/$1\" ] \u0026\u0026 { p=$d/$1; break; }; done; unset IFS ;;\n  esac\n  if [ -z \"$p\" ]; then : \u003e\"$nf\"; exit 127; fi\n  shift; set -- \"$p\" \"$@\"\nfi\ntrap 'kill -TERM $child 2\u003e/dev/null' TERM\n\"$@\" \u0026\nchild=$!\nwait $child; code=$?\nwhile kill -0 $child 2\u003e/dev/null; do wait $child; code=$?; done\n/alloc/data/caravana/busybox sleep 2\nexit $code\n",
+              "caravana",
+              "/alloc/data/caravana-not-found",
               "rates-report"
+            ],
+            "entrypoint": [
+              "/alloc/data/caravana/busybox",
+              "sh",
+              "-c"
             ],
             "image": "acme/rates@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
           },
@@ -168,6 +176,68 @@
               "ErrMissingKey": null
             }
           ],
+          "DispatchPayload": null,
+          "VolumeMounts": null,
+          "Leader": false,
+          "ShutdownDelay": 0,
+          "KillSignal": "",
+          "Kind": "",
+          "ScalingPolicies": null,
+          "Secrets": null,
+          "Identity": null,
+          "Identities": null,
+          "Actions": null,
+          "Schedule": null
+        },
+        {
+          "Name": "caravana-linger",
+          "Driver": "docker",
+          "User": "",
+          "Lifecycle": {
+            "Hook": "prestart",
+            "Sidecar": false
+          },
+          "Config": {
+            "args": [
+              "mkdir -p /alloc/data/caravana \u0026\u0026 cp /bin/busybox /alloc/data/caravana/busybox \u0026\u0026 chmod 0755 /alloc/data/caravana /alloc/data/caravana/busybox"
+            ],
+            "cap_drop": [
+              "all"
+            ],
+            "entrypoint": [
+              "/bin/sh",
+              "-c"
+            ],
+            "image": "busybox@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478",
+            "pids_limit": 1024,
+            "security_opt": [
+              "no-new-privileges"
+            ]
+          },
+          "Constraints": null,
+          "Affinities": null,
+          "Env": null,
+          "Services": null,
+          "Resources": {
+            "CPU": 20,
+            "Cores": null,
+            "MemoryMB": 16,
+            "MemoryMaxMB": null,
+            "DiskMB": null,
+            "Networks": null,
+            "Devices": null,
+            "NUMA": null,
+            "SecretsMB": null,
+            "IOPS": null
+          },
+          "RestartPolicy": null,
+          "Meta": null,
+          "KillTimeout": null,
+          "LogConfig": null,
+          "Artifacts": null,
+          "Vault": null,
+          "Consul": null,
+          "Templates": null,
           "DispatchPayload": null,
           "VolumeMounts": null,
           "Leader": false,

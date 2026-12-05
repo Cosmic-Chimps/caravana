@@ -129,7 +129,7 @@ func BackupCheckJob(id, mode string, s Settings) *api.Job {
 	j.TaskGroups = []*api.TaskGroup{batchGroup("check", &api.Task{
 		Name:      BackupCheckTaskName,
 		Driver:    "docker",
-		Config:    helperSecurity(map[string]any{"image": s.backupImage(), "entrypoint": []string{"/bin/sh", "-c"}, "args": []string{BackupCheckScript}}),
+		Config:    helperSecurity(map[string]any{"image": s.backupImage(), "entrypoint": []string{"/bin/sh", "-c"}, "args": lingerShell("/bin/sh", BackupCheckScript)}),
 		Env:       map[string]string{"MODE": mode, "CHECK_ID": id},
 		Templates: []*api.Template{variableTemplate(jobID)},
 		Resources: smallResources(),

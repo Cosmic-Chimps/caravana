@@ -29,6 +29,11 @@
           },
           "Config": {
             "args": [
+              "nf=$1; shift\nif [ -n \"$nf\" ]; then\n  p=\n  case $1 in\n  */*) [ -f \"$1\" ] \u0026\u0026 [ -x \"$1\" ] \u0026\u0026 p=$1 ;;\n  *) IFS=:; for d in $PATH; do [ -n \"$d\" ] || d=.; [ -f \"$d/$1\" ] \u0026\u0026 [ -x \"$d/$1\" ] \u0026\u0026 { p=$d/$1; break; }; done; unset IFS ;;\n  esac\n  if [ -z \"$p\" ]; then : \u003e\"$nf\"; exit 127; fi\n  shift; set -- \"$p\" \"$@\"\nfi\ntrap 'kill -TERM $child 2\u003e/dev/null' TERM\n\"$@\" \u0026\nchild=$!\nwait $child; code=$?\nwhile kill -0 $child 2\u003e/dev/null; do wait $child; code=$?; done\nsleep 2\nexit $code\n",
+              "caravana",
+              "",
+              "/bin/sh",
+              "-c",
               "set -eu\numask 077\nnl='\n'\nfor v in \"$DB_HOST\" \"$DB_PORT\" \"$DB_USER\" \"$DB_PASSWORD\"; do\n  case \"$v\" in\n    *\"$nl\"*) echo \"a value the backup logs in with has a line break\" \u003e\u00262; exit 1 ;;\n  esac\ndone\nesc() { printf '%s' \"$1\" | sed 's/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g'; }\ncommand -v mongodump \u003e/dev/null 2\u003e\u00261 || { echo \"the image has no mongodump\" \u003e\u00262; exit 1; }\ncfg=\"$NOMAD_SECRETS_DIR/mongo.yaml\"\nprintf 'password: \"%s\"\\n' \"$(esc \"$DB_PASSWORD\")\" \u003e \"$cfg\"\nmongodump --config=\"$cfg\" --host=\"$DB_HOST\" --port=\"$DB_PORT\" --username=\"$DB_USER\" --authenticationDatabase=admin --archive=/alloc/data/backup.dump --gzip\n"
             ],
             "cap_add": [
@@ -137,6 +142,11 @@
           "Lifecycle": null,
           "Config": {
             "args": [
+              "nf=$1; shift\nif [ -n \"$nf\" ]; then\n  p=\n  case $1 in\n  */*) [ -f \"$1\" ] \u0026\u0026 [ -x \"$1\" ] \u0026\u0026 p=$1 ;;\n  *) IFS=:; for d in $PATH; do [ -n \"$d\" ] || d=.; [ -f \"$d/$1\" ] \u0026\u0026 [ -x \"$d/$1\" ] \u0026\u0026 { p=$d/$1; break; }; done; unset IFS ;;\n  esac\n  if [ -z \"$p\" ]; then : \u003e\"$nf\"; exit 127; fi\n  shift; set -- \"$p\" \"$@\"\nfi\ntrap 'kill -TERM $child 2\u003e/dev/null' TERM\n\"$@\" \u0026\nchild=$!\nwait $child; code=$?\nwhile kill -0 $child 2\u003e/dev/null; do wait $child; code=$?; done\nsleep 2\nexit $code\n",
+              "caravana",
+              "",
+              "/bin/sh",
+              "-c",
               "set -eu\nts=$(echo \"$NOMAD_JOB_ID\" | sed 's/.*periodic-//')\nkey=\"$BACKUP_PATH/$ts$BACKUP_EXT\"\nsrc=/alloc/data/backup.dump\nif [ \"$BACKUP_GZIP\" = 1 ]; then\n  gzip -c \"$src\" \u003e \"$src.gz\"\n  src=\"$src.gz\"\nfi\nrclone copyto \"$src\" \"dest:$key\"\necho \"caravana-backup key=$key bytes=$(stat -c %s \"$src\") dest=$(printenv BACKUP_DESTINATION || true)\"\npinned=$(printenv BACKUP_PINNED || true)\nif printf '%s' \"$pinned\" | grep -q '[^0-9 ]'; then\n  echo \"old backups were not removed: the list of pinned backups is not valid\" \u003e\u00262\n  exit 1\nfi\nfiles=$(rclone lsf --files-only \"dest:$BACKUP_PATH/\" | sort)\ncandidates=\nfor f in $files; do\n  case \"$f\" in\n    *\"$BACKUP_EXT\") ;;\n    *) continue ;;\n  esac\n  is_pinned=\n  for p in $pinned; do\n    [ \"$f\" != \"$p$BACKUP_EXT\" ] || is_pinned=1\n  done\n  [ -n \"$is_pinned\" ] || candidates=\"$candidates $f\"\ndone\nn=$(echo $candidates | wc -w)\nif [ \"$n\" -gt \"$BACKUP_KEEP\" ]; then\n  echo $candidates | tr ' ' '\\n' | head -n $((n - BACKUP_KEEP)) | while read -r f; do\n    [ \"$f\" != \"$ts$BACKUP_EXT\" ] || continue\n    rclone deletefile \"dest:$BACKUP_PATH/$f\"\n    echo \"caravana-expired $f\"\n  done\nfi\n"
             ],
             "cap_add": [

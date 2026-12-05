@@ -8,6 +8,7 @@ func TestOwnImagesListsEveryDefault(t *testing.T) {
 		"DefaultStaticImage":  DefaultStaticImage,
 		"DefaultBackupImage":  DefaultBackupImage,
 		"DefaultNamesImage":   DefaultNamesImage,
+		"DefaultLingerImage":  DefaultLingerImage,
 		"DefaultSQLiteImage":  DefaultSQLiteImage,
 		"DefaultScannerImage": DefaultScannerImage,
 		"DefaultBuilderImage": DefaultBuilderImage,

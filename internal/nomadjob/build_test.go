@@ -133,11 +133,11 @@ func TestBuildJobShape(t *testing.T) {
 				t.Errorf("%s/%s: entrypoint = %v", name, task.Name, task.Config["entrypoint"])
 			}
 		}
-		if got := source.Config["args"].([]string); len(got) != 1 || got[0] != BuildSourceScript {
-			t.Errorf("%s: source args are not BuildSourceScript", name)
+		if !equalStrings(source.Config["args"], lingerShell("sh", BuildSourceScript)) {
+			t.Errorf("%s: source args are not BuildSourceScript behind the linger wrapper", name)
 		}
-		if got := build.Config["args"].([]string); len(got) != 1 || got[0] != BuildScript {
-			t.Errorf("%s: build args are not BuildScript", name)
+		if !equalStrings(build.Config["args"], lingerShell("sh", BuildScript)) {
+			t.Errorf("%s: build args are not BuildScript behind the linger wrapper", name)
 		}
 		if !equalStrings(build.Config["security_opt"], []string{"seccomp=unconfined", "apparmor=unconfined"}) || build.Env["BUILDKITD_FLAGS"] != "--oci-worker-no-process-sandbox" {
 			t.Errorf("%s: rootless BuildKit needs security_opt and BUILDKITD_FLAGS: %v %v", name, build.Config["security_opt"], build.Env)

@@ -10,7 +10,7 @@ import "strings"
 
 // OwnImage is one image Caravana pins.
 type OwnImage struct {
-	// Role is what Caravana uses it for: "static", "backup", "names", "sqlite", "scanner", "builder" or "git".
+	// Role is what Caravana uses it for: "static", "backup", "names", "linger", "sqlite", "scanner", "builder" or "git".
 	Role string
 	// Name is what it is, in the console's words: "Caddy for static sites".
 	Name string
@@ -30,6 +30,7 @@ const (
 	OwnRoleStatic  = "static"
 	OwnRoleBackup  = "backup"
 	OwnRoleNames   = "names"
+	OwnRoleLinger  = "linger"
 	OwnRoleSQLite  = "sqlite"
 	OwnRoleScanner = "scanner"
 	OwnRoleBuilder = "builder"
@@ -53,6 +54,7 @@ func OwnImages() []OwnImage {
 				"rclone/rclone@sha256:3103526c506266a9ecdf064efe99bf3677d92ef6407af124d8c56b4f49cbaa51",
 			}},
 		{Role: OwnRoleNames, Name: "BusyBox for service names", Image: DefaultNamesImage, Follows: "busybox:latest"},
+		{Role: OwnRoleLinger, Name: "BusyBox for short runs' output", Image: DefaultLingerImage, Follows: "busybox:musl"},
 		{Role: OwnRoleSQLite, Name: "SQLite for SQLite file backups", Image: DefaultSQLiteImage, Follows: "alpine/sqlite:latest",
 			Past: []string{
 				// SQLite 3.53.4 on Alpine 3.24.3, the pin up to release 0.24.0.

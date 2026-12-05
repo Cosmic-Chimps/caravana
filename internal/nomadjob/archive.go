@@ -136,7 +136,7 @@ func VolumeArchiveJob(volume, appID, backupPath, ts string, s Settings) *api.Job
 	g := batchGroup("archive", &api.Task{
 		Name:   ArchiveTaskName,
 		Driver: "docker",
-		Config: helperSecurity(map[string]any{"image": s.backupImage(), "entrypoint": []string{"/bin/sh", "-c"}, "args": []string{ArchiveScript}}, filesCapabilities...),
+		Config: helperSecurity(map[string]any{"image": s.backupImage(), "entrypoint": []string{"/bin/sh", "-c"}, "args": lingerShell("/bin/sh", ArchiveScript)}, filesCapabilities...),
 		Env:    map[string]string{"VOLUME": volume, "BACKUP_PATH": backupPath, "TS": ts},
 		VolumeMounts: []*api.VolumeMount{{
 			Volume:      new(archiveVolumeName),

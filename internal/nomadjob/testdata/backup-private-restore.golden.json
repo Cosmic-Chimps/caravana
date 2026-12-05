@@ -29,6 +29,10 @@
           },
           "Config": {
             "args": [
+              "nf=$1; shift\nif [ -n \"$nf\" ]; then\n  p=\n  case $1 in\n  */*) [ -f \"$1\" ] \u0026\u0026 [ -x \"$1\" ] \u0026\u0026 p=$1 ;;\n  *) IFS=:; for d in $PATH; do [ -n \"$d\" ] || d=.; [ -f \"$d/$1\" ] \u0026\u0026 [ -x \"$d/$1\" ] \u0026\u0026 { p=$d/$1; break; }; done; unset IFS ;;\n  esac\n  if [ -z \"$p\" ]; then : \u003e\"$nf\"; exit 127; fi\n  shift; set -- \"$p\" \"$@\"\nfi\ntrap 'kill -TERM $child 2\u003e/dev/null' TERM\n\"$@\" \u0026\nchild=$!\nwait $child; code=$?\nwhile kill -0 $child 2\u003e/dev/null; do wait $child; code=$?; done\nsleep 2\nexit $code\n",
+              "caravana",
+              "",
+              "rclone",
               "copyto",
               "dest:${NOMAD_META_backup_key}",
               "/alloc/data/backup.dump"
@@ -41,6 +45,10 @@
             ],
             "cap_drop": [
               "all"
+            ],
+            "entrypoint": [
+              "/bin/sh",
+              "-c"
             ],
             "image": "rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466",
             "pids_limit": 1024,
@@ -112,6 +120,11 @@
           "Lifecycle": null,
           "Config": {
             "args": [
+              "nf=$1; shift\nif [ -n \"$nf\" ]; then\n  p=\n  case $1 in\n  */*) [ -f \"$1\" ] \u0026\u0026 [ -x \"$1\" ] \u0026\u0026 p=$1 ;;\n  *) IFS=:; for d in $PATH; do [ -n \"$d\" ] || d=.; [ -f \"$d/$1\" ] \u0026\u0026 [ -x \"$d/$1\" ] \u0026\u0026 { p=$d/$1; break; }; done; unset IFS ;;\n  esac\n  if [ -z \"$p\" ]; then : \u003e\"$nf\"; exit 127; fi\n  shift; set -- \"$p\" \"$@\"\nfi\ntrap 'kill -TERM $child 2\u003e/dev/null' TERM\n\"$@\" \u0026\nchild=$!\nwait $child; code=$?\nwhile kill -0 $child 2\u003e/dev/null; do wait $child; code=$?; done\nsleep 2\nexit $code\n",
+              "caravana",
+              "",
+              "/bin/sh",
+              "-c",
               "pg_restore --clean --if-exists --no-owner --single-transaction -d \"$PGDATABASE\" /alloc/data/backup.dump"
             ],
             "auth": [

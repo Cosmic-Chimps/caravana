@@ -734,6 +734,7 @@ func TestTranslateErrors(t *testing.T) {
 		{"default memory below minimum", func(a *app.App, d *app.Deployment, s *Settings) { s.DefaultMemoryMB = 9 }, "settings.defaultMemoryMB"},
 		{"default ceiling below the default reservation", func(a *app.App, d *app.Deployment, s *Settings) { s.DefaultMemoryMaxMB = 32 }, "settings.defaultMemoryMaxMB"},
 		{"names image with a tag", func(a *app.App, d *app.Deployment, s *Settings) { s.NamesImage = "busybox:1.37" }, "settings.namesImage"},
+		{"linger image with a tag", func(a *app.App, d *app.Deployment, s *Settings) { s.LingerImage = "busybox:1.37-musl" }, "settings.lingerImage"},
 		{"backup image with a tag", func(a *app.App, d *app.Deployment, s *Settings) { s.BackupImage = "rclone/rclone:latest" }, "settings.backupImage"},
 		{"sqlite image with a tag", func(a *app.App, d *app.Deployment, s *Settings) { s.SQLiteImage = "alpine/sqlite:latest" }, "settings.sqliteImage"},
 		{"scanner image with a tag", func(a *app.App, d *app.Deployment, s *Settings) { s.ScannerImage = "anchore/grype:v0.117.0" }, "settings.scannerImage"},
