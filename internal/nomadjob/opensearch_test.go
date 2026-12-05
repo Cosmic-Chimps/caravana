@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -1275,5 +1276,34 @@ func TestOpenSearchRoundTrip(t *testing.T) {
 	}
 	if res := r.run(OpenSearchCleanScript, "", nil, r.repoDir(), r.work, "keep", osOwner); res.code != 0 || exists(folder) {
 		t.Errorf("the last clean left the folder (exit %d)", res.code)
+	}
+}
+
+// TestHasMarkerSeesEveryField keeps HasMarker in step with SQLiteOutput: an output with any one field set has a
+// marker, so a field added later and left out of HasMarker fails here instead of turning an answer into "no
+// answer from the container".
+func TestHasMarkerSeesEveryField(t *testing.T) {
+	if (SQLiteOutput{}).HasMarker() {
+		t.Fatal("an empty output has a marker")
+	}
+	typ := reflect.TypeOf(SQLiteOutput{})
+	for i := range typ.NumField() {
+		var out SQLiteOutput
+		f := reflect.ValueOf(&out).Elem().Field(i)
+		switch f.Kind() {
+		case reflect.Bool:
+			f.SetBool(true)
+		case reflect.Int, reflect.Int64:
+			f.SetInt(1)
+		case reflect.String:
+			f.SetString("x")
+		case reflect.Slice:
+			f.Set(reflect.MakeSlice(f.Type(), 1, 1))
+		default:
+			t.Fatalf("field %s has kind %s: teach this test (and HasMarker) about it", typ.Field(i).Name, f.Kind())
+		}
+		if !out.HasMarker() {
+			t.Errorf("an output with only %s set has no marker", typ.Field(i).Name)
+		}
 	}
 }

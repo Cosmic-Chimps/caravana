@@ -72,6 +72,8 @@ Migration 0048, API 0.67.0, no new module, no policy change, constitution unchan
 - Fix: `Deployer.runStepAgain` runs prepare, clean, snapshot and restore again while their answer has no proof (prepare's owner marker,
   clean's new `caravana-opensearch-clean` marker, snapshot's and restore's `indices=<n>` from the result file or stdout, 0 included:
   `SQLiteOutput.IndicesRead`), after 1, 2, 4 and 8 s (`Timing.UnansweredWaits`). A script that failed is never run again. After five
-  tries the step fails with "<step>: no answer from the container after 5 tries: Nomad reported the command ended before it gave any
-  output or result". Upload and download move data, so they aren't run again; an exit 0 with no marker anywhere is the same sentence.
+  tries the step fails with "<step>: no answer from the container after 5 tries (Nomad reported the command ended before it gave any
+  output or result)". Upload and download move data, so they aren't run again; an exit 0 with no marker anywhere is the same sentence.
+  A try Nomad answered early may have been stopped part-way; a later try completes the work or fails loudly (a snapshot finished by an
+  earlier try is refused as already there; a restore closes and restores again).
   No capability changed: hardened OpenSearch apps and the Wazuh template need nothing new.

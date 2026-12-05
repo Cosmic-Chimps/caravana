@@ -87,7 +87,7 @@ func TestOpenSearchSteps(t *testing.T) {
 		})
 		_, err := d.OpenSearchPrepare(ctx, id, svc)
 		var se *SQLiteError
-		if !errors.As(err, &se) || se.Message != "prepare: no answer from the container after 5 tries: "+execNoAnswer || calls != 5 {
+		if !errors.As(err, &se) || se.Message != "prepare: no answer from the container after 5 tries ("+execNoAnswer+")" || calls != 5 {
 			t.Errorf("err = %v after %d calls", err, calls)
 		}
 	})
@@ -368,7 +368,7 @@ func TestOpenSearchStepsReadTheResultFile(t *testing.T) {
 		id := execCopy(nomad, "running")
 		_, err := d.OpenSearchUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
 		var se *SQLiteError
-		if !errors.As(err, &se) || se.Message != "upload: no answer from the container: "+execNoAnswer {
+		if !errors.As(err, &se) || se.Message != "upload: no answer from the container ("+execNoAnswer+")" {
 			t.Errorf("err = %v", err)
 		}
 		if got := len(nomad.Execs()); got != 1 {
@@ -394,7 +394,7 @@ func TestOpenSearchStepsReadTheResultFile(t *testing.T) {
 		id := execCopy(nomad, "running")
 		_, err := d.OpenSearchDownload(ctx, id, "web-2", "b/x/1791.opensearch.tar.gz", svc, sqliteDest(), "1000:0")
 		var se *SQLiteError
-		if !errors.As(err, &se) || se.Message != "download: no answer from the container: "+execNoAnswer {
+		if !errors.As(err, &se) || se.Message != "download: no answer from the container ("+execNoAnswer+")" {
 			t.Errorf("err = %v", err)
 		}
 		if got := len(nomad.Execs()); got != 1 {
@@ -441,7 +441,7 @@ func TestOpenSearchStepsReadTheResultFile(t *testing.T) {
 			before := len(nomad.Execs())
 			err := run()
 			var se *SQLiteError
-			if !errors.As(err, &se) || se.Message != step+": no answer from the container after 5 tries: "+execNoAnswer {
+			if !errors.As(err, &se) || se.Message != step+": no answer from the container after 5 tries ("+execNoAnswer+")" {
 				t.Errorf("%s: err = %v", step, err)
 			}
 			if got := len(nomad.Execs()) - before; got != 5 {
@@ -558,7 +558,7 @@ func TestOpenSearchStepsAskAgain(t *testing.T) {
 			id := execCopy(nomad, "running")
 			err := st.run(d, id)
 			var se *SQLiteError
-			want := st.name + ": no answer from the container after 5 tries: Nomad reported the command ended before it gave any output or result"
+			want := st.name + ": no answer from the container after 5 tries (Nomad reported the command ended before it gave any output or result)"
 			if !errors.As(err, &se) || se.Message != want {
 				t.Errorf("err = %v, want %q", err, want)
 			}
@@ -599,7 +599,7 @@ func TestOpenSearchStepsAskAgain(t *testing.T) {
 		d.Timing.UnansweredWaits = []time.Duration{}
 		id := execCopy(nomad, "running")
 		_, err := d.OpenSearchPrepare(ctx, id, svc)
-		if err == nil || !strings.Contains(err.Error(), "after 1 try:") || len(nomad.Execs()) != 1 {
+		if err == nil || !strings.Contains(err.Error(), "after 1 try (") || len(nomad.Execs()) != 1 {
 			t.Errorf("err = %v after %d execs", err, len(nomad.Execs()))
 		}
 	})

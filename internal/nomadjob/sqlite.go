@@ -564,7 +564,7 @@ type SQLiteOutput struct {
 // script that printed nothing Caravana knows.
 func (o SQLiteOutput) HasMarker() bool {
 	return o.Bytes != 0 || o.Object != "" || len(o.Expired) > 0 || o.Warning != "" ||
-		o.IndicesRead || o.Files != 0 || o.Owner != "" || o.Cleaned
+		o.Indices != 0 || o.IndicesRead || o.Files != 0 || o.Owner != "" || o.Cleaned
 }
 
 // ParseSQLiteOutput reads the markers of a script's standard output. Lines

@@ -232,21 +232,25 @@ const execNoAnswer = "Nomad reported the command ended before it gave any output
 func noAnswerError(step string, tries int) error {
 	switch tries {
 	case 0:
-		return &SQLiteError{Message: step + ": no answer from the container: " + execNoAnswer}
+		return &SQLiteError{Message: step + ": no answer from the container (" + execNoAnswer + ")"}
 	case 1:
-		return &SQLiteError{Message: step + ": no answer from the container after 1 try: " + execNoAnswer}
+		return &SQLiteError{Message: step + ": no answer from the container after 1 try (" + execNoAnswer + ")"}
 	}
-	return &SQLiteError{Message: fmt.Sprintf("%s: no answer from the container after %d tries: %s", step, tries, execNoAnswer)}
+	return &SQLiteError{Message: fmt.Sprintf("%s: no answer from the container after %d tries (%s)", step, tries, execNoAnswer)}
 }
 
 // runStepAgain runs a step that is safe to run again (prepare, clean, snapshot
 // and restore) until its answer proves that the script ran. Nomad's Docker
 // driver inspects an exec right after attaching to it, and before the process
 // has started Docker says it isn't running with exit code 0, so Nomad answers
-// "exit 0", with no output, and closes the streams: the script never ran, or
-// ran without its standard input (lab, 2026-12-05: a restore that restored nothing was
-// recorded as a success). An exit 0 alone proves
-// nothing. answer says whether the output holds what the step reports and
+// "exit 0", with no output, and closes the streams: the script never ran, ran
+// without its standard input, or was stopped part-way when Docker saw its
+// connection close (lab, 2026-12-05: a restore that restored nothing was
+// recorded as a success). An exit 0 alone proves nothing. The scripts are
+// written so that a later try either completes the work or fails loudly: the
+// snapshot reuses its timestamp, so a snapshot an earlier try finished is
+// refused as already there, and the restore closes indices that may already be
+// closed, then restores them again. answer says whether the output holds what the step reports and
 // gives the output to return (SQLiteOutput has more than one source, see
 // sqliteResult); an error of it is final.
 //
