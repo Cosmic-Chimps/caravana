@@ -793,6 +793,9 @@ func (g *gate) siteFollowsCaravanasImage(t *testing.T, page func(string) []byte)
 	if got := webImage(); nomadjob.ImageDigest(got) != nomadjob.ImageDigest(nomadjob.DefaultStaticImage) {
 		t.Fatalf("after Caravana's redeploy the site runs %s, want %s", got, nomadjob.DefaultStaticImage)
 	}
+	// The deployment's warnings are stored when it starts running, after its record appears in the list, so they
+	// are read again now that it has ended.
+	g.getJSON(t, "/v1/apps/"+id+"/deployments/"+moved.ID, &moved)
 	var said bool
 	for _, w := range moved.Warnings {
 		said = said || strings.Contains(w.Message, "Caravana moved the site to its updated image")
