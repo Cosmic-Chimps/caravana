@@ -27,4 +27,13 @@ policy change; one new setting, `CARAVANA_LINGER_IMAGE`.
   needs the image's entrypoint from the registry and a helper task in every service group (constitution II): the
   maintainer's decision.
 - Proof: `TestFastRunLab` (`cmd/caravana/fastrun_lab_test.go`, `CARAVANA_LAB=1`): 50 runs through `StartScheduleRun`, 25
-  hardened, ten at a time, plus one run of a missing program.
+  hardened, five at a time, plus one run of a missing program; passed 2026-12-05. Ten at a time made the lab node miss
+  its heartbeats, and Nomad marked runs lost. `console-schedules` passed in three full `TestLab` runs (it had failed
+  in every run on main). Those runs also passed the console steps that run wrapped helper jobs
+  (`console-volumes`, `console-backup-daily`, `console-backup-destinations`: backups, backup checks and copies). They
+  stopped at `console-ops-updates`, a stale expectation since `cdfcc88f` (task `shf7`), so the gate's build and
+  database dump steps didn't run with the wrapper. Run a command (020.5) reads its output through `alloc exec`, not the
+  task's log, and needs no change; `console-app-actions` passed.
+- Lessons: busybox runs `busybox sh` only when the file is named `busybox` (a copy named otherwise says "applet not
+  found"); the unit tests run the wrapper with the Mac's `/bin/sh`, so only the lab shows such a fault. Read a run's
+  output as `runOutput` does, up to three tries a second apart: the log's last bytes can come just after the run ends.

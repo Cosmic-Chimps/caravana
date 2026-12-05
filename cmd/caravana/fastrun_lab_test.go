@@ -25,7 +25,9 @@ import (
 // loses it otherwise, hashicorp/nomad#6931; the linger wrapper of internal/nomadjob/linger.go keeps the container
 // alive two seconds longer). It registers 50 runs of `echo probe-out; echo probe-err >&2`, 25 of them hardened and
 // 25 not, five at a time, and fails listing every run whose stdout lacks probe-out or whose stderr lacks probe-err.
-// Ten at a time overloads the lab VM: its node misses heartbeats and Nomad marks runs lost. One more run names a program that isn't in the image and must come back as StartProgramNotFound.
+// Ten at a time overloads the lab VM: its node misses heartbeats and Nomad marks runs lost. One more run passes its
+// memory ceiling and must come back OOMKilled; another names a program that isn't in the image and must come back as
+// StartProgramNotFound.
 //
 // It talks to the lab's Nomad directly (NOMAD_ADDR and NOMAD_TOKEN, from `deploy/dev/lab.sh env`) and registers
 // through Deployer.StartScheduleRun, so the job is what Caravana registers. Like every lab test it takes the lab lock:
@@ -53,9 +55,10 @@ func TestFastRunLab(t *testing.T) {
 	)
 	image := nomadjob.DefaultLingerImage // busybox 1.37 musl, the image the probe's commands run in
 	probe := app.App{
-		ID:       "fastrun",
-		Name:     "fastrun",
-		Services: []app.Service{{Name: service, Image: image}},
+		ID:   "fastrun",
+		Name: "fastrun",
+		// A 32 MB ceiling: the echo runs use far less, and the memory run below reaches it at once.
+		Services: []app.Service{{Name: service, Image: image, Resources: app.Resources{MemoryMB: 32, MemoryMaxMB: 32}}},
 	}
 
 	// run registers one run, waits until its allocation is terminal and returns its state, output and the task
@@ -152,6 +155,16 @@ func TestFastRunLab(t *testing.T) {
 	}
 
 	// A program that isn't in the image: the wrapper's marker makes it a start failure, as Docker's refusal was.
+	// A run that passes its memory ceiling: the kernel kills the command, a child of the wrapper and not the
+	// container's first process, and the run must still read as killed for memory.
+	oom, _, _, oomEvents, err := run(ctx, "oom", []string{"sh", "-c", "tail /dev/zero"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !oom.OOMKilled {
+		t.Errorf("a run past its memory ceiling: OOMKilled false, exit %s, events %s; want OOMKilled", exitWords(oom.ExitCode), oomEvents)
+	}
+
 	st, stdout, stderr, events, err := run(ctx, "nosuch", []string{"nosuch-program"}, false)
 	if err != nil {
 		t.Fatal(err)

@@ -263,8 +263,8 @@ func TestScheduleRunState(t *testing.T) {
 		nomad.FinishRunExit(testRunJob, 127)
 		nomad.WriteAllocFile(testRunJob+"-alloc", nomadjob.LingerNotFoundFile, "")
 		st, err := d.ScheduleRunState(ctx, testRunJob, "web")
-		if err != nil || !st.Terminal || !st.StartFailed || st.StartFailure != StartProgramNotFound || st.ExitCode != nil {
-			t.Errorf("state = %+v, %v; want a %s start failure with no exit code", st, err, StartProgramNotFound)
+		if err != nil || !st.Terminal || !st.StartFailed || st.StartFailure != StartProgramNotFound || st.ExitCode != nil || st.TaskStartedAt != nil {
+			t.Errorf("state = %+v, %v; want a %s start failure with no exit code and no start", st, err, StartProgramNotFound)
 		}
 	})
 

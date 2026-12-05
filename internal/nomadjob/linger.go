@@ -25,8 +25,9 @@ import (
 const lingerSeconds = 2
 
 // lingerScript is the wrapper, a POSIX sh script for `sh -c`. $0 is a name, $1 the "not found" marker path (or empty)
-// and the rest the command. The command runs as a child, so the wrapper can forward TERM and INT to it (Nomad's
-// stop), wait until it is really gone, sleep and exit with its code.
+// and the rest the command. The command runs as a child, so the wrapper can forward TERM to it (Nomad's stop),
+// wait until it is really gone, sleep and exit with its code. Only TERM is forwarded: a background job of a
+// non-interactive shell starts with INT and QUIT ignored, so forwarding them would do nothing.
 //
 // With a marker path the wrapper checks first that the program exists, looking on PATH like a shell would, and if
 // not creates the marker and exits 127: Docker would have refused to start such a container, and Caravana tells
@@ -47,7 +48,6 @@ if [ -n "$nf" ]; then
   shift; set -- "$p" "$@"
 fi
 trap 'kill -TERM $child 2>/dev/null' TERM
-trap 'kill -INT $child 2>/dev/null' INT
 "$@" &
 child=$!
 wait $child; code=$?

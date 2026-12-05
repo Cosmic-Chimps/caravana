@@ -35,7 +35,7 @@
           },
           "Config": {
             "args": [
-              "nf=$1; shift\nif [ -n \"$nf\" ]; then\n  p=\n  case $1 in\n  */*) [ -f \"$1\" ] \u0026\u0026 [ -x \"$1\" ] \u0026\u0026 p=$1 ;;\n  *) IFS=:; for d in $PATH; do [ -n \"$d\" ] || d=.; [ -f \"$d/$1\" ] \u0026\u0026 [ -x \"$d/$1\" ] \u0026\u0026 { p=$d/$1; break; }; done; unset IFS ;;\n  esac\n  if [ -z \"$p\" ]; then : \u003e\"$nf\"; exit 127; fi\n  shift; set -- \"$p\" \"$@\"\nfi\ntrap 'kill -TERM $child 2\u003e/dev/null' TERM\ntrap 'kill -INT $child 2\u003e/dev/null' INT\n\"$@\" \u0026\nchild=$!\nwait $child; code=$?\nwhile kill -0 $child 2\u003e/dev/null; do wait $child; code=$?; done\nsleep 2\nexit $code\n",
+              "nf=$1; shift\nif [ -n \"$nf\" ]; then\n  p=\n  case $1 in\n  */*) [ -f \"$1\" ] \u0026\u0026 [ -x \"$1\" ] \u0026\u0026 p=$1 ;;\n  *) IFS=:; for d in $PATH; do [ -n \"$d\" ] || d=.; [ -f \"$d/$1\" ] \u0026\u0026 [ -x \"$d/$1\" ] \u0026\u0026 { p=$d/$1; break; }; done; unset IFS ;;\n  esac\n  if [ -z \"$p\" ]; then : \u003e\"$nf\"; exit 127; fi\n  shift; set -- \"$p\" \"$@\"\nfi\ntrap 'kill -TERM $child 2\u003e/dev/null' TERM\n\"$@\" \u0026\nchild=$!\nwait $child; code=$?\nwhile kill -0 $child 2\u003e/dev/null; do wait $child; code=$?; done\nsleep 2\nexit $code\n",
               "caravana",
               "",
               "sh",
@@ -151,7 +151,7 @@
           "Lifecycle": null,
           "Config": {
             "args": [
-              "nf=$1; shift\nif [ -n \"$nf\" ]; then\n  p=\n  case $1 in\n  */*) [ -f \"$1\" ] \u0026\u0026 [ -x \"$1\" ] \u0026\u0026 p=$1 ;;\n  *) IFS=:; for d in $PATH; do [ -n \"$d\" ] || d=.; [ -f \"$d/$1\" ] \u0026\u0026 [ -x \"$d/$1\" ] \u0026\u0026 { p=$d/$1; break; }; done; unset IFS ;;\n  esac\n  if [ -z \"$p\" ]; then : \u003e\"$nf\"; exit 127; fi\n  shift; set -- \"$p\" \"$@\"\nfi\ntrap 'kill -TERM $child 2\u003e/dev/null' TERM\ntrap 'kill -INT $child 2\u003e/dev/null' INT\n\"$@\" \u0026\nchild=$!\nwait $child; code=$?\nwhile kill -0 $child 2\u003e/dev/null; do wait $child; code=$?; done\nsleep 2\nexit $code\n",
+              "nf=$1; shift\nif [ -n \"$nf\" ]; then\n  p=\n  case $1 in\n  */*) [ -f \"$1\" ] \u0026\u0026 [ -x \"$1\" ] \u0026\u0026 p=$1 ;;\n  *) IFS=:; for d in $PATH; do [ -n \"$d\" ] || d=.; [ -f \"$d/$1\" ] \u0026\u0026 [ -x \"$d/$1\" ] \u0026\u0026 { p=$d/$1; break; }; done; unset IFS ;;\n  esac\n  if [ -z \"$p\" ]; then : \u003e\"$nf\"; exit 127; fi\n  shift; set -- \"$p\" \"$@\"\nfi\ntrap 'kill -TERM $child 2\u003e/dev/null' TERM\n\"$@\" \u0026\nchild=$!\nwait $child; code=$?\nwhile kill -0 $child 2\u003e/dev/null; do wait $child; code=$?; done\nsleep 2\nexit $code\n",
               "caravana",
               "",
               "sh",

@@ -253,9 +253,10 @@ func (d *Deployer) ScheduleRunState(ctx context.Context, jobID, task string) (Ru
 		st.ExitCode = exitCodeOf(ts)
 	}
 	// A program that isn't in the image never ran: the run's wrapper left its marker and exited 127 (linger.go).
-	// That is the start failure Docker used to report before the wrapper, not an exit.
+	// That is the start failure Docker used to report before the wrapper, not an exit, so the run has no start
+	// either (no duration, no output to read).
 	if st.ExitCode != nil && *st.ExitCode == 127 && d.programNotFound(ctx, a.ID) {
-		st.StartFailed, st.StartFailure, st.ExitCode = true, StartProgramNotFound, nil
+		st.StartFailed, st.StartFailure, st.ExitCode, st.TaskStartedAt = true, StartProgramNotFound, nil, nil
 	}
 	return st, nil
 }
