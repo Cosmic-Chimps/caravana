@@ -32,9 +32,12 @@ policy change; one new setting, `CARAVANA_LINGER_IMAGE`.
   its heartbeats, and Nomad marked runs lost. `console-schedules` passed in three full `TestLab` runs (it had failed
   in every run on main). Those runs also passed the console steps that run wrapped helper jobs
   (`console-volumes`, `console-backup-daily`, `console-backup-destinations`: backups, backup checks and copies). They
-  stopped at `console-ops-updates`, a stale expectation since `cdfcc88f` (task `shf7`), so the gate's build and
-  database dump steps didn't run with the wrapper. Run a command (020.5) reads its output through `alloc exec`, not the
-  task's log, and needs no change; `console-app-actions` passed.
+  stopped at `console-ops-updates`, a stale expectation since `cdfcc88f` (task `shf7`), so the gate's steps ran on
+  their own: `backup-restore`, `volume-backup-restore`, `build-from-git`, `mysql-backup-restore` and
+  `mongodb-backup-restore` passed. The two dump steps fail now and then, on main too, when an `alloc exec` of their
+  writer answers exit 0 with no output (main 1 of 10 steps, this branch 4 of 13, then 4 of 4 when the two were run
+  turn about; task `pbvw`). Run a command (020.5) reads its output through `alloc exec`, not the task's log, and
+  needs no change; `console-app-actions` passed.
 - Lessons: busybox runs `busybox sh` only when the file is named `busybox` (a copy named otherwise says "applet not
   found"); the unit tests run the wrapper with the Mac's `/bin/sh`, so only the lab shows such a fault. Read a run's
   output as `runOutput` does, up to three tries a second apart: the log's last bytes can come just after the run ends.
