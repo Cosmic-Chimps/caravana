@@ -24,8 +24,8 @@ import (
 // TestFastRunLab probes task z444: a schedule run whose command ends at once keeps its output (Nomad's docker driver
 // loses it otherwise, hashicorp/nomad#6931; the linger wrapper of internal/nomadjob/linger.go keeps the container
 // alive two seconds longer). It registers 50 runs of `echo probe-out; echo probe-err >&2`, 25 of them hardened and
-// 25 not, ten at a time, and fails listing every run whose stdout lacks probe-out or whose stderr lacks probe-err.
-// One more run names a program that isn't in the image and must come back as StartProgramNotFound.
+// 25 not, five at a time, and fails listing every run whose stdout lacks probe-out or whose stderr lacks probe-err.
+// Ten at a time overloads the lab VM: its node misses heartbeats and Nomad marks runs lost. One more run names a program that isn't in the image and must come back as StartProgramNotFound.
 //
 // It talks to the lab's Nomad directly (NOMAD_ADDR and NOMAD_TOKEN, from `deploy/dev/lab.sh env`) and registers
 // through Deployer.StartScheduleRun, so the job is what Caravana registers. Like every lab test it takes the lab lock:
@@ -48,7 +48,7 @@ func TestFastRunLab(t *testing.T) {
 
 	const (
 		runs     = 50
-		parallel = 10
+		parallel = 5
 		service  = "probe"
 	)
 	image := nomadjob.DefaultLingerImage // busybox 1.37 musl, the image the probe's commands run in
