@@ -37,7 +37,8 @@ The **keep list** is the digests of:
   without pulling the image again;
 - every deployment that is pending or running, whatever its app's history;
 - every stored app's current definition, so a **stopped** app starts again without a pull;
-- Caravana's own helper images (the names, volume, SQLite and backup images).
+- Caravana's own helper images: the ones for service names, backups and volumes, SQLite copies, static sites and
+  schedule runs.
 
 A clean-up never touches an image a container uses, a volume an app declares, a volume a copy mounts, Traefik,
 Nomad's data, or anything on the host outside Docker's images and volumes and Nomad's host volume directories.

@@ -117,7 +117,7 @@ built-in one.
 | `CARAVANA_SCANNER_IMAGE` | `-scanner-image` | The vulnerability scanner of the optional image scanner. |
 | `CARAVANA_BUILDER_IMAGE` | `-builder-image` | The rootless BuildKit that builds an image from a Git repository. |
 | `CARAVANA_GIT_IMAGE` | `-git-image` | The image that clones a Git repository for a build. Built in: `alpine/git`. |
-| `CARAVANA_LINGER_IMAGE` | `-linger-image` | The busybox (musl) a schedule run copies into its image, to keep the output of a command that ends at once. |
+| `CARAVANA_LINGER_IMAGE` | `-linger-image` | The BusyBox that starts the command of a schedule's run in a new copy, so a command that ends at once keeps its output. Built in: `busybox` 1.37 (musl). An image of yours must be a BusyBox whose `/bin/busybox` is statically linked, as the musl ones are: see [What a run sees](../operate/schedules.md#what-a-run-sees). |
 | `CARAVANA_STATIC_IMAGE` | `-static-image` | The image that serves an uploaded static site, pinned by digest. Built in: Caddy. A site on Caravana's own image follows it, a site on an image of yours keeps it: see [The image that serves it](../deploy/static-sites.md#the-image-that-serves-it). |
 
 ## Notifications

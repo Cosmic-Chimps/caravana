@@ -207,10 +207,12 @@ field. See [The HTTP API](../reference/api.md).
 ## Caravana's own tasks
 
 Caravana runs small tasks of its own beside your services: the one that keeps service names up to date, the ones that
-prepare volumes and static sites, backups and restores, and image scans. They do not follow the app's setting. Each
-always runs with no new privileges, a limit of 1024 processes and only the capabilities its work needs:
+prepare volumes, static sites and the runs of a schedule, backups and restores, and image scans. They do not follow
+the app's setting. Each always runs with no new privileges, a limit of 1024 processes and only the capabilities its
+work needs:
 
-- none at all for service names, image scans, and the checks and copies of a backup destination;
+- none at all for service names, image scans, the task that prepares a [schedule's run](../operate/schedules.md#what-a-run-sees),
+  and the checks and copies of a backup destination;
 - the four that change the owner and mode of files (`chown`, `dac_override`, `fowner`, `fsetid`) for the tasks that
   copy files: volumes and their archives, static sites, SQLite copies, and the upload and download of a backup;
 - the default eight for a database dump or restore, which runs in the database's own image.
