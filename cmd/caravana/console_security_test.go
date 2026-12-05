@@ -162,7 +162,7 @@ func (c *console) consoleSecurity(t *testing.T) {
 	if !strings.Contains(page, `id="tab-security"`) || !strings.Contains(text, "Known vulnerabilities in the images the live version runs") {
 		t.Errorf("the app's Security tab is missing or has no lede:\n%s", text)
 	}
-	if !strings.Contains(text, "critical") || !strings.Contains(text, "zlib") || !strings.Contains(text, scanAdvisory) ||
+	if !strings.Contains(text, "critical") || !strings.Contains(text, "zlib") || !hasAdvisory(text, scanAdvisory) ||
 		!strings.Contains(text, "Fixable") || !regexp.MustCompile(`All \d+ findings`).MatchString(text) {
 		t.Errorf("the app's Security panel lacks the chips, the fixable list or the table:\n%s", text)
 	}
@@ -175,7 +175,7 @@ func (c *console) consoleSecurity(t *testing.T) {
 	if strings.Contains(page, "<script") && strings.Contains(page, "CVE-") && strings.Contains(page, "javascript:") {
 		t.Error("the Security panel draws a script link")
 	}
-	if part := get("/parts/apps/" + id + "/security"); !strings.Contains(part, scanAdvisory) {
+	if part := get("/parts/apps/" + id + "/security"); !hasAdvisory(pageText(part), scanAdvisory) {
 		t.Errorf("/parts/apps/%s/security lacks %s", id, scanAdvisory)
 	}
 	// The findings are quiet on the Apps home: one closed Security group at the end of the needs-you list,
@@ -257,4 +257,10 @@ func (c *console) consoleSecurity(t *testing.T) {
 	if _, rbody := c.get(t, "/ops/security/remove"); !strings.Contains(pageText(rbody), "isn't installed") {
 		t.Errorf("the confirmation page for a removed scanner doesn't say there is nothing to remove:\n%s", pageText(rbody))
 	}
+}
+
+// hasAdvisory says the page text holds advisory. A linked advisory is drawn by the "ext" template (4t2d), which sets
+// its last characters with the external-link icon in a span of their own, so the text reads "CVE-2022-3 7434".
+func hasAdvisory(text, advisory string) bool {
+	return strings.Contains(strings.ReplaceAll(text, " ", ""), advisory)
 }
