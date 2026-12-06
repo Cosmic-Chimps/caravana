@@ -97,3 +97,5 @@ Migration 0048, API 0.67.0, no new module, no policy change, constitution unchan
   (`SQLiteOutput.StartedTry`, `NoInputTry`). Prepare and clean, like snapshot and restore, fail when their answer lacks their own marker.
   Known limit, a decision for the maintainer: a script that marks no start within about 15 s is run again, so a command Nomad starts
   later than that runs beside the retry (seen nowhere on the lab, where a late start took well under a second).
+- Lab, 2026-12-06, f66f2089: `opensearch-snapshot` passed three times hardened (139, 99, 97 s) and once with hardening off (126 s), and
+  `opensearch` passed (32 s). Prepare and clean were answered early 3 times and ran again without harm.
