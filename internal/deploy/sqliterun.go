@@ -26,6 +26,14 @@ import (
 // nowhere else: not in the job, not in a variable or file, never in an
 // argument (the container's process list shows those). They are also kept out
 // of every error text this file makes, whatever a tool printed.
+//
+// Nomad can answer an exec before its command has started, with no output, and
+// the command then runs on, sometimes without its standard input. The four steps
+// that make or move a copy (copy, upload, download and stage) therefore keep a
+// result file and are told their try number; the input of the two that read one
+// ends with a line of its own (nomadjob.StepInput). steprun.go, shared with the
+// opensearch engine, runs them again only when the script never started or never
+// got its input, and follows the ones that did start in their result file.
 
 // sqliteOutputLimit is how much of each stream of a script Caravana reads.
 // The scripts print a line or two.
@@ -47,7 +55,9 @@ func (e *SQLiteError) Error() string { return e.Message }
 
 // SQLiteCopy makes a consistent copy of the service's database in the copy's
 // caravana-sqlite task and checks it, leaving it at nomadjob.SQLiteCopyPath
-// (request). The output has the copy's size.
+// (request). The output has the copy's size, which the script's marker gives on
+// its standard output and in its result file; a run with neither is followed in
+// its result file, and run again only when it never started (runStepAgain).
 func (d *Deployer) SQLiteCopy(ctx context.Context, copyID string, svc app.Service, request string) (nomadjob.SQLiteOutput, error) {
 	vol, inVolume, ok := svc.SQLiteFile()
 	if !ok {
@@ -56,11 +66,8 @@ func (d *Deployer) SQLiteCopy(ctx context.Context, copyID string, svc app.Servic
 	cmd := nomadjob.SQLiteCommand(nomadjob.SQLiteCopyScript,
 		nomadjob.SQLiteDatabasePath(vol.Name, inVolume), svc.Backup.File, nomadjob.SQLiteCopyPath(request), seconds(ctx),
 		nomadjob.SQLiteResultPath(request, "copy"))
-	out, err := d.runSQLite(ctx, copyID, app.SQLiteTaskName, "copy", cmd, nil, nil)
-	if err != nil {
-		return out, err
-	}
-	out, err = d.sqliteResult(ctx, copyID, nomadjob.SQLiteResultFile(request, "copy"), out, hasBytes)
+	out, err := d.runStepAgain(ctx, copyID, app.SQLiteTaskName, "copy", cmd, "", nil,
+		nomadjob.SQLiteResultFile(request, "copy"), hasBytes)
 	if err != nil {
 		return out, err
 	}
@@ -75,8 +82,11 @@ func (d *Deployer) SQLiteCopy(ctx context.Context, copyID string, svc app.Servic
 // task, then deletes the oldest backups beyond keep. The output has the
 // object, its size, the timestamps retention deleted and, when retention
 // failed after a good upload, the warning. The copy is removed whatever the
-// outcome. pinned lists the timestamps of the service's pinned backups, which
-// retention keeps and doesn't count against keep.
+// outcome once the script got its input. pinned lists the timestamps of the
+// service's pinned backups, which retention keeps and doesn't count against keep.
+// It moves data, so it is run again only when the script never started or never
+// got the destination's credentials, which is when it has done nothing
+// (runStepAgain).
 func (d *Deployer) SQLiteUpload(ctx context.Context, copyID, request, appID string, svc app.Service,
 	dest BackupDestination, ts string, keep int, pinned []string) (nomadjob.SQLiteOutput, error) {
 	stdin, err := destinationLines(dest)
@@ -86,11 +96,8 @@ func (d *Deployer) SQLiteUpload(ctx context.Context, copyID, request, appID stri
 	cmd := nomadjob.SQLiteCommand(nomadjob.SQLiteUploadScript,
 		nomadjob.SQLiteCopyPath(request), destinationItems(appID, svc.Name, dest)["BACKUP_PATH"], ts, keepArg(keep), seconds(ctx), pinList(pinned),
 		nomadjob.SQLiteResultPath(request, "upload"))
-	out, err := d.runSQLite(ctx, copyID, app.UploadTaskName, "upload", cmd, &dest, strings.NewReader(stdin))
-	if err != nil {
-		return out, err
-	}
-	out, err = d.sqliteResult(ctx, copyID, nomadjob.SQLiteResultFile(request, "upload"), out, hasObject)
+	out, err := d.runStepAgain(ctx, copyID, app.UploadTaskName, "upload", cmd, nomadjob.StepInput(stdin), destSecrets(&dest),
+		nomadjob.SQLiteResultFile(request, "upload"), hasObject)
 	if err != nil {
 		return out, err
 	}
@@ -103,7 +110,8 @@ func (d *Deployer) SQLiteUpload(ctx context.Context, copyID, request, appID stri
 // SQLiteDownload downloads the backup at object (its key in the destination,
 // as SQLiteUpload reported it) in the copy's caravana-upload task and
 // gunzips it to nomadjob.SQLiteCopyPath(request), which must start like a
-// SQLite database. The output has the file's size.
+// SQLite database. The output has the file's size. It is run again as
+// SQLiteUpload is.
 func (d *Deployer) SQLiteDownload(ctx context.Context, copyID, request, object string, dest BackupDestination) (nomadjob.SQLiteOutput, error) {
 	stdin, err := destinationLines(dest)
 	if err != nil {
@@ -111,11 +119,8 @@ func (d *Deployer) SQLiteDownload(ctx context.Context, copyID, request, object s
 	}
 	cmd := nomadjob.SQLiteCommand(nomadjob.SQLiteDownloadScript, object, nomadjob.SQLiteCopyPath(request), seconds(ctx),
 		nomadjob.SQLiteResultPath(request, "download"))
-	out, err := d.runSQLite(ctx, copyID, app.UploadTaskName, "download", cmd, &dest, strings.NewReader(stdin))
-	if err != nil {
-		return out, err
-	}
-	out, err = d.sqliteResult(ctx, copyID, nomadjob.SQLiteResultFile(request, "download"), out, hasBytes)
+	out, err := d.runStepAgain(ctx, copyID, app.UploadTaskName, "download", cmd, nomadjob.StepInput(stdin), destSecrets(&dest),
+		nomadjob.SQLiteResultFile(request, "download"), hasBytes)
 	if err != nil {
 		return out, err
 	}
@@ -128,26 +133,24 @@ func (d *Deployer) SQLiteDownload(ctx context.Context, copyID, request, object s
 // SQLiteStage checks the downloaded file in the copy's caravana-sqlite task
 // and stages it on the database's own volume, ready for the swap that a
 // restore-sqlite request (VolumeRequest.File) makes while the service is
-// stopped. The service is not touched. The download is removed.
+// stopped. The service is not touched. The download is removed. The script
+// prints a marker as its last act and keeps a result file, which is the proof
+// that it ran (runStepAgain): an exit 0 with neither is never a success.
 func (d *Deployer) SQLiteStage(ctx context.Context, copyID string, svc app.Service, request string) error {
 	vol, _, ok := svc.SQLiteFile()
 	if !ok {
 		return fmt.Errorf("service %s has no sqlite database file to restore", svc.Name)
 	}
 	cmd := nomadjob.SQLiteCommand(nomadjob.SQLiteStageScript,
-		nomadjob.SQLiteCopyPath(request), nomadjob.SQLiteVolumeDir(vol.Name), request, seconds(ctx))
-	_, err := d.runSQLite(ctx, copyID, app.SQLiteTaskName, "stage", cmd, nil, nil)
+		nomadjob.SQLiteCopyPath(request), nomadjob.SQLiteVolumeDir(vol.Name), request, seconds(ctx),
+		nomadjob.SQLiteResultPath(request, "stage"))
+	out, err := d.runStepAgain(ctx, copyID, app.SQLiteTaskName, "stage", cmd, "", nil,
+		nomadjob.SQLiteResultFile(request, "stage"), hasStaged)
+	if err == nil && !out.Staged {
+		// An answer with another marker but not this one: never a success.
+		return &SQLiteError{Message: "stage: the command gave no sign that it ran"}
+	}
 	return err
-}
-
-// runSQLite runs one script in task of the copy. A script that exits 0 gives
-// the markers of its standard output, which may be missing (sqliteResult). One
-// that exits otherwise is a *SQLiteError with its reason; one that ran out of
-// the context's time says so, and an answer with no exit status is a failed
-// call, never a success. dest, when not nil, is the destination to keep out of
-// the error text.
-func (d *Deployer) runSQLite(ctx context.Context, copyID, task, step string, cmd []string, dest *BackupDestination, stdin io.Reader) (nomadjob.SQLiteOutput, error) {
-	return d.runStep(ctx, copyID, task, step, cmd, stdin, destSecrets(dest))
 }
 
 // destSecrets is the secret a destination keeps out of error text.
@@ -158,9 +161,13 @@ func destSecrets(dest *BackupDestination) []string {
 	return []string{dest.SecretAccessKey}
 }
 
-// runStep is runSQLite for any script of the sqlite and opensearch engines:
-// secrets are the values (a destination's key, a cluster's password) that must
-// not reach an error text, whatever a tool printed.
+// runStep runs one script in task of the copy, for any step of the sqlite and
+// opensearch engines. A script that exits 0 gives the markers of its standard
+// output, which may be missing (runStepAgain follows it then). One that exits
+// otherwise is a *SQLiteError with its reason; one that ran out of the context's
+// time says so, and an answer with no exit status is a failed call, never a
+// success. secrets are the values (a destination's key, a cluster's password)
+// that must not reach an error text, whatever a tool printed.
 func (d *Deployer) runStep(ctx context.Context, copyID, task, step string, cmd []string, stdin io.Reader, secrets []string) (nomadjob.SQLiteOutput, error) {
 	res, err := d.Exec(ctx, copyID, task, cmd, stdin, sqliteOutputLimit)
 	if err != nil {
@@ -204,6 +211,7 @@ func hasBytes(out nomadjob.SQLiteOutput) bool   { return out.Bytes > 0 }
 func hasObject(out nomadjob.SQLiteOutput) bool  { return out.Object != "" }
 func hasIndices(out nomadjob.SQLiteOutput) bool { return out.IndicesRead }
 func hasFiles(out nomadjob.SQLiteOutput) bool   { return out.Files > 0 }
+func hasStaged(out nomadjob.SQLiteOutput) bool  { return out.Staged }
 
 // sqliteSteps are the steps the scripts name at the start of a failure's line.
 var sqliteSteps = []string{"copy", "check", "upload", "download", "stage", "clean", "prepare", "snapshot", "restore"}
@@ -218,7 +226,7 @@ func sqliteReason(step string, res ExecResult, code int, secrets []string) strin
 
 // stepReason words line, what a script said last when it failed, as sqliteReason
 // does for its standard error; code is the exit status it names when line is empty.
-// The result file of an opensearch step holds the same line ("caravana-failed").
+// The result file of a step that keeps one holds the same line ("caravana-failed").
 func stepReason(step, line string, code int, secrets []string) string {
 	line = strings.TrimSpace(line)
 	// Control characters are dropped: the text goes to records and pages.

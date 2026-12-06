@@ -73,6 +73,7 @@ func (l *volumeLab) sqliteOK(id string) sqliteReplies {
 		copy:     deploytest.ExecReply{Stdout: "caravana-sqlite-copy bytes=4096\n"},
 		upload:   deploytest.ExecReply{Stdout: "caravana-backup key=backups/caravana/whoami/web/" + ts + ".sqlite.gz bytes=1000\ncaravana-expired 1700000000.sqlite.gz\n"},
 		download: deploytest.ExecReply{Stdout: "caravana-sqlite-download bytes=4096\n"},
+		stage:    deploytest.ExecReply{Stdout: "caravana-sqlite-stage\n"},
 	}
 }
 

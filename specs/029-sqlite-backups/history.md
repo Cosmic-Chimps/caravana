@@ -23,3 +23,20 @@ Feature 029 (`specs/029-sqlite-backups`, from a CodeAlta task) is implemented on
 - Migration 0022 (engine CHECK), API 0.32.0 (`BackupPolicy.file`, engine `sqlite`), console (Compose
   form engine and Database file, Backups tab "A SQLite file instead"), gate step
   `sqlite-backup-restore`.
+
+## An exec Nomad answered before it ran (task kxgd, 2026-12-06)
+
+The sqlite engine had the race the OpenSearch steps had (061 history, "An exec Nomad answered before it ran"): a copy,
+upload or download answered early with exit 0 and no output was read once from its result file, so a script still
+running gave a false "the size of the copy is unreadable" or "the object of the backup is unreadable", and an upload
+could still land afterwards. Stage had no marker at all, so an early exit 0 was taken for a success.
+
+- The four scripts (copy, upload, download, stage) now take their result file and the try number as their last two
+  arguments, mark `caravana-started <try>` there, and leave `caravana-failed <message>` when they fail, as the
+  OpenSearch scripts do (`stepResultFail` in `nomadjob/sqlite.go`). Upload and download also need the end line of their
+  input (`nomadjob.StepInput`) and stop with `caravana-no-input <try>` before they change anything. Stage prints
+  `caravana-sqlite-stage` as its last act.
+- `deploy.runStepAgain` and `followStep` moved to `internal/deploy/steprun.go` and serve both engines. The shared
+  names lost their OpenSearch prefix (`StepInputEnd`, `StepInput`, `StepTryArg`, `StepNoInputReason`).
+- The upload sets its cleanup trap (it removes the copy) only after its input arrived, and the copy and download mark
+  their start after they emptied the work directory, which held the earlier try's result file.
