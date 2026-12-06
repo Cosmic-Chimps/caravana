@@ -852,6 +852,20 @@ func TestOpenSearchStepsFollowTheResultFile(t *testing.T) {
 		}
 	})
 
+	t.Run("upload: a followed file that stops before its done line times out, never returns the partial output", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.WriteAllocFile(id, nomadjob.OpenSearchResultFile("web-1", "upload"),
+			"caravana-started 1\ncaravana-backup key="+object+" bytes=900\ncaravana-expired 1700.opensearch.tar.gz\n")
+		tctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		defer cancel()
+		out, err := d.OpenSearchUpload(tctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
+		var se *SQLiteError
+		if !errors.As(err, &se) || se.Message != "upload: timed out" {
+			t.Fatalf("OpenSearchUpload = %+v, %v; want upload: timed out", out, err)
+		}
+	})
+
 	t.Run("upload: an exit 0 whose output has the object but no done line is refused", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")

@@ -102,4 +102,4 @@ Migration 0048, API 0.67.0, no new module, no policy change, constitution unchan
 - Review (2026-12-06, task z8pd): the OpenSearch upload had the gap kxgd closed for SQLite: a followed upload returned at its
   `caravana-backup` line, before retention, so `caravana-expired` and `caravana-warning` were lost. The upload script now ends with
   `caravana-upload-done` (the same marker, `uploadDoneMarker`, and `SQLiteOutput.Uploaded` as SQLite's), `OpenSearchUpload` needs it
-  (`hasUploaded`), and an answer with the object but no done line is "upload: the command gave no sign that it ended". Lab, 2026-12-06: `opensearch-snapshot` passed (158 s with `api-needs-token`).
+  (`hasUploaded`), and an answer with the object but no done line is "upload: the command gave no sign that it ended". Lab, 2026-12-06, on the code of 979fa279: `opensearch-snapshot` passed (158 s with `api-needs-token`).
