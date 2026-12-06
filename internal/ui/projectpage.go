@@ -265,20 +265,22 @@ func addressCount(sums []service.AppSummary) int {
 // promoteRowsOf is, for each other environment of the project, the apps of this one
 // that can be promoted there: the header's cheap test (promotable) and an app of the
 // same name in the target (promotion needs a target; Copy to is the app header's
-// job). The promotion plan is never run to draw a page.
-func promoteRowsOf(d projectData) []promoteRow {
+// job), offered only where the person may deploy on the target app. The promotion
+// plan is never run to draw a page.
+func (s *server) promoteRowsOf(ctx context.Context, d projectData) []promoteRow {
 	var rows []promoteRow
 	for _, env := range d.Project.Environments {
 		if env.Name == d.Env {
 			continue
 		}
-		there := map[string]bool{}
+		there := map[string]string{} // an app's name here to the ID of its counterpart in env
 		for _, sum := range d.ByEnv[env.Name] {
-			there[cmpName(sum)] = true
+			there[cmpName(sum)] = sum.App.ID
 		}
 		row := promoteRow{Env: env.Name}
 		for _, sum := range d.InEnv {
-			if promotable(sum) && there[cmpName(sum)] {
+			target, ok := there[cmpName(sum)]
+			if ok && promotable(sum) && s.can(ctx, "deploy", target) {
 				row.Apps = append(row.Apps, promoteLink{Name: cmpName(sum),
 					Href: "/apps/" + url.PathEscape(sum.App.ID) + "/promote?to=" + url.QueryEscape(env.Name)})
 			}
@@ -347,7 +349,7 @@ func (s *server) projectRailOf(r *http.Request, d projectData) (projectRail, map
 	} else {
 		rail.Addresses = "none"
 	}
-	rail.Promote = promoteRowsOf(d)
+	rail.Promote = s.promoteRowsOf(ctx, d)
 
 	recs, err := s.svc.RecentDeploymentsIn(ctx, project, env, projectDeploysLimit)
 	if err != nil {
