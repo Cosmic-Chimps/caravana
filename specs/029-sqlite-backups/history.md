@@ -40,3 +40,11 @@ could still land afterwards. Stage had no marker at all, so an early exit 0 was 
   names lost their OpenSearch prefix (`StepInputEnd`, `StepInput`, `StepTryArg`, `StepNoInputReason`).
 - The upload sets its cleanup trap (it removes the copy) only after its input arrived, and the copy and download mark
   their start after they emptied the work directory, which held the earlier try's result file.
+- Lab, 2026-12-06, 670f8675, one step at a time (`-run 'TestLab/^(api-needs-token|<step>)$'`): `sqlite-backup-restore`
+  passed three times (271, 301, 292 s; the step backs up and restores) and `opensearch-snapshot` once (186 s), so the shared
+  code keeps the OpenSearch steps working. These runs had no debug lines, so they don't show whether a sqlite step was answered
+  early; the early-answer, failed, never-started and no-input paths are proven by the unit and script tests.
+- Known limit, the 061 one, now also for copy, upload, download and stage (a decision for the maintainer): a script that marks
+  no start within about 15 s is run again, so a command Nomad starts later than that runs beside the retry. Here the two can
+  undo each other's work: copy and download empty the shared work directory, and stage's trap removes the download, so such a
+  step can fail. Seen nowhere on the lab, where a late start takes well under a second.
