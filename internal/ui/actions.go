@@ -559,9 +559,11 @@ func resultOf(line, copyID string, res service.CommandResult, svcName string) *r
 		out.Kind = "failed"
 		out.Outcome = sentence{plain("It couldn't be started. This is what Nomad said:")}
 	case res.TimedOut && res.OutputLost:
-		// Answered early, followed, and still running at the limit: there is no output to show.
+		// Answered early, followed, and still running at the limit: nothing stopped it (the exec had
+		// returned), and there is no output to show.
 		out.Kind, out.NoOutput = "failed", true
-		out.Outcome = sentence{plain("It didn't finish in time, so it was stopped. What it printed was lost: Nomad answered before the command started.")}
+		out.Outcome = sentence{plain("It didn't finish in time and may still be running: Nomad answered before the command started, " +
+			"so Caravana couldn't stop it, and what it printed was lost. Check whether it ended before you run it again.")}
 	case res.TimedOut:
 		out.Kind = "failed"
 		out.Outcome = sentence{plain("It didn't finish in time, so it was stopped. What it printed until then is below.")}

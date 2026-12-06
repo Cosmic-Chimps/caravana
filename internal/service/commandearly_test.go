@@ -261,3 +261,47 @@ func TestUnconfirmedWords(t *testing.T) {
 		}
 	}
 }
+
+// R14, R15, R16: a command Nomad answered early, followed and still running at the run's limit. Nothing stopped it,
+// so the run fails saying it may still be running, never "stopped at the limit", with no exit code.
+func TestCopyRunStillRunningAtTheLimit(t *testing.T) {
+	const limit = 200 * time.Millisecond
+	for _, tc := range []struct {
+		name string
+		all  bool
+		want string
+	}{
+		{"one copy", false, "its command didn't finish in " + durationWords(limit) +
+			" and may still be running: Nomad answered before the command started, so Caravana couldn't stop it"},
+		{"two copies", true, "its command in copy c2 didn't finish in " + durationWords(limit) +
+			" and may still be running: Nomad answered before the command started, so Caravana couldn't stop it"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newCopyLab(t)
+			l.svc.SetScheduleLimitForTests(limit)
+			l.svc.deployer.Timing.UnansweredWaits = []time.Duration{time.Second}
+			l.nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+				if req.Copy == "c1" && tc.all {
+					return deploytest.ExecReply{Stderr: "caravana-started 1\n"}
+				}
+				// Answered early; the wrapper started and the command runs on.
+				if _, _, ok := deploytest.UnwrapCommand(req); ok {
+					l.nomad.WriteAllocFile(req.Copy, req.Command[4], "caravana-started 1\n")
+				}
+				return deploytest.ExecReply{}
+			})
+			row := l.waitSettled(l.runNow(l.createCopy("purge", tc.all, "sleep", "99").ID).ID)
+			if row.Status != store.RunFailed || row.ExitCode != nil || row.Error != tc.want {
+				t.Errorf("row = %s exit %v %q; want failed, no exit code, %q", row.Status, row.ExitCode, row.Error, tc.want)
+			}
+			items := attentionKinds(t, l.svc, AttentionScheduleFailed)
+			if len(items) != 1 || items[0].ExitCode != nil || strings.Contains(items[0].Detail, "Stopped at the") ||
+				items[0].Detail != strings.ToUpper(tc.want[:1])+tc.want[1:]+"." {
+				t.Fatalf("attention = %+v", items)
+			}
+			if ev := problemEvent(items[0], "https://caravana.example.com", time.Now()); strings.Contains(ev.Title, "(exit") {
+				t.Errorf("notification title = %q", ev.Title)
+			}
+		})
+	}
+}

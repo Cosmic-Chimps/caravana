@@ -201,7 +201,8 @@ func TestTimedOutAfterAnEarlyAnswer(t *testing.T) {
 	if !r.NoOutput || r.Kind != "failed" {
 		t.Errorf("result = %+v, want failed with no output blocks", r)
 	}
-	want := "It didn't finish in time, so it was stopped. What it printed was lost: Nomad answered before the command started."
+	want := "It didn't finish in time and may still be running: Nomad answered before the command started, " +
+		"so Caravana couldn't stop it, and what it printed was lost. Check whether it ended before you run it again."
 	if got := r.Outcome.String(); got != want {
 		t.Errorf("outcome = %q, want %q", got, want)
 	}

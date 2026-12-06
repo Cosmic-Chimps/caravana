@@ -51,4 +51,7 @@ confirmed fails the run with no exit code: "its result couldn't be confirmed: No
 image has no shell to check with" or "... 5 times in a row, so it may not have run"; with several copies "its result in copy
 abcd1234 couldn't be confirmed: ..." for the first copy that was unconfirmed or failed. The run's page and its needs-you item
 read "Its result couldn't be confirmed: ....", and the notification's title has no "(exit N)". The copy's own action row is
-stored with the reason without the copy (`service.ActionResultUnknown`, shown "unknown").
+stored with the reason without the copy (`service.ActionResultUnknown`, shown "unknown"). A command answered early, followed and
+still running at the run's limit can't be stopped (its exec has returned), so the run fails with "its command didn't finish in
+<limit> and may still be running: Nomad answered before the command started, so Caravana couldn't stop it" (`stillRunningWords`),
+never "Stopped at the … limit"; it may overlap the schedule's next run (the maintainer's call, not handled).

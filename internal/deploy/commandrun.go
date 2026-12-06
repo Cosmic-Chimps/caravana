@@ -44,7 +44,9 @@ import (
 //
 // A command that was never marked as started after the last try, or when the caller's
 // deadline came first, has ExitCode nil and Unconfirmed UnconfirmedNotStarted, with
-// Tries; a command that started and outlived the deadline is TimedOut. Errors and TimedOut are Exec's. A
+// Tries; a command that started and outlived the deadline is TimedOut. A followed
+// command past the deadline is not stopped: its exec has already returned, so it runs
+// on in the copy (as an exec that times out does, once Nomad has closed its streams). Errors and TimedOut are Exec's. A
 // result file that can't be read is the error. The caller's context ends the wait.
 func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command []string, limit int, id string) (ExecResult, error) {
 	waits := d.Timing.withDefaults().UnansweredWaits
@@ -54,10 +56,18 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 	for try := 1; ; try++ {
 		args := nomadjob.CommandRunArgs(path, try, cutoff, command)
 		res, err := d.Exec(ctx, copyID, task, args, strings.NewReader(nomadjob.StepInput("")), limit)
-		if err != nil || res.TimedOut {
+		if err != nil {
 			return res, err
 		}
 		res.Tries = try
+		if res.TimedOut {
+			// The command ran past the limit: what it printed until then is its own,
+			// without the wrapper's marker.
+			if mark, rest := nomadjob.SplitCommandMark(string(res.Stderr), try); mark == nomadjob.MarkStarted {
+				res.Stderr = []byte(rest)
+			}
+			return res, nil
+		}
 		waited := false // followCommand waits for its window itself
 		switch mark, rest := nomadjob.SplitCommandMark(string(res.Stderr), try); {
 		case mark == nomadjob.MarkStarted:

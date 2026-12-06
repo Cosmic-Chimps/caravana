@@ -751,6 +751,9 @@ answer a command before it started, with exit 0 and no output; Caravana never ta
 - **A lost or uncaptured output leaves out the Output and Errors blocks** and the "This output is shown
   once; it isn't kept." footer: there is nothing to show once, and "Nothing." would say the command
   printed nothing.
+- **Never "stopped" about a command Caravana couldn't stop.** A command followed after an early answer that is still
+  running at its limit "didn't finish in time and may still be running", with what to check; a schedule run in that
+  state is a failed run, not "Stopped at the … limit".
 - **A schedule run that can't be confirmed is a failed run**, not a warning: nobody is watching, so it
   reaches the owner as the failed runs do, with no exit code in its title ("Its result couldn't be
   confirmed: ..." in the needs-you line). A run in several copies names the first copy with the problem.

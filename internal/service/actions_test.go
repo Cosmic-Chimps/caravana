@@ -303,6 +303,9 @@ func TestRunCommand(t *testing.T) {
 		if err != nil || !res.TimedOut || res.ExitCode != nil {
 			t.Fatalf("result = %+v, %v; want a timeout", res, err)
 		}
+		if strings.Contains(res.Stderr, "caravana-started") || res.Stdout != "partial" {
+			t.Errorf("stdout %q, stderr %q: want the command's own output, without the wrapper's marker", res.Stdout, res.Stderr)
+		}
 		acts, _ := l.svc.ListActions(ctx, "whoami", 1)
 		if len(acts) != 1 || acts[0].Status != store.ActionFailed || acts[0].ExitCode != nil ||
 			!strings.Contains(acts[0].Error, "timed out") || acts[0].Trigger != "console" {

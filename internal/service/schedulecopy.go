@@ -168,6 +168,14 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 		}
 		var failure *copyFailure
 		switch {
+		case err == nil && res.TimedOut && res.OutputLost:
+			// Answered early, followed, and still running at the limit: nothing stopped it, so the
+			// run fails saying it may still be running, never "stopped at the limit". It ends here.
+			short := ""
+			if len(copies) > 1 {
+				short = shortCopyID(c.ID)
+			}
+			first = &copyFailure{status: store.RunFailed, words: stillRunningWords(limit, short)}
 		case err == nil && res.TimedOut:
 			limitReached = true
 		case err == nil && res.Unconfirmed != "":
@@ -195,7 +203,7 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 			}
 			failure = &copyFailure{status: store.RunFailed, words: words}
 		}
-		if limitReached {
+		if limitReached || (res.TimedOut && res.OutputLost) {
 			break
 		}
 		if failure != nil && first == nil {
@@ -269,6 +277,18 @@ func (s *Service) execOnSchedule(ctx context.Context, run store.ScheduleRunRecor
 		s.log.Warn("a schedule's command didn't run in its copy", "run", run.ID, "copy", c.ID, "reason", execFailure(err))
 	}
 	return res, err
+}
+
+// stillRunningWords is the reason of a run whose command Nomad answered before it started,
+// that Caravana followed and that was still running at the run's limit: nothing could stop
+// it. shortCopy is the copy's short ID when the run went in several copies, else "".
+func stillRunningWords(limit time.Duration, shortCopy string) string {
+	subject := "its command"
+	if shortCopy != "" {
+		subject += " in copy " + shortCopy
+	}
+	return subject + " didn't finish in " + durationWords(limit) +
+		" and may still be running: Nomad answered before the command started, so Caravana couldn't stop it"
 }
 
 // forgetCopyRun takes a run of this process out of the books that keep the

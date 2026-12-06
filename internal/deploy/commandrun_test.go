@@ -289,6 +289,20 @@ func TestRunCommand(t *testing.T) {
 		}
 	})
 
+	t.Run("a command that times out in the exec keeps its output without the marker", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			return deploytest.ExecReply{Stderr: "caravana-started 1\npartial", Hold: true}
+		})
+		tctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		defer cancel()
+		res, err := d.RunCommand(tctx, id, "web", []string{"sleep", "9"}, 1024, "act_1")
+		if err != nil || !res.TimedOut || string(res.Stderr) != "partial" {
+			t.Errorf("result = %+v (stderr %q), err = %v; want timed out with stderr %q", res, res.Stderr, err, "partial")
+		}
+	})
+
 	t.Run("a command that times out in the exec is timed out", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")

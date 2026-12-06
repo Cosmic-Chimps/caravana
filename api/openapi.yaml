@@ -14140,7 +14140,8 @@ components:
           description: |
             True when Nomad answered before the command started: the command ran and
             `exitCode` is its real one, read afterwards, but `stdout` and `stderr` are empty
-            because what it printed is gone.
+            because what it printed is gone. With `timedOut`, the command was still running at the
+            limit and there is no `exitCode`; it isn't stopped and may still be running.
         unconfirmed:
           type: string
           enum: [no_shell, not_started]
