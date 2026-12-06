@@ -604,3 +604,144 @@ func TestOpenSearchStepsAskAgain(t *testing.T) {
 		}
 	})
 }
+
+// TestOpenSearchStepsFollowTheResultFile walks the four steps that mark their start in a result file
+// (snapshot, restore, upload, download). When Nomad answers their exec with an exit 0 and no output, the
+// script goes on running with its output lost: the step follows the file, and is run again only when the
+// script never started (snapshot and restore; upload and download move data and are never run again).
+func TestOpenSearchStepsFollowTheResultFile(t *testing.T) {
+	ctx := context.Background()
+	svc := openSearchSvc()
+	const object = "b/whoami/web/1791.opensearch.tar.gz"
+	steps := []struct {
+		name   string
+		file   string // the result file
+		done   string // what a script that finished wrote after its start
+		secret string // a value the failure line holds and the error must not
+		rerun  bool   // run again when it never started
+		run    func(ctx context.Context, d *Deployer, id string) (nomadjob.SQLiteOutput, error)
+		want   func(out nomadjob.SQLiteOutput) bool
+	}{
+		{"snapshot", nomadjob.OpenSearchResultFile("web-1", "snapshot"), "caravana-opensearch-snapshot indices=0\n", osPassword, true,
+			func(ctx context.Context, d *Deployer, id string) (nomadjob.SQLiteOutput, error) {
+				return d.OpenSearchSnapshot(ctx, id, svc, "web-1", "1", OpenSearchLogin{User: "admin", Password: osPassword})
+			},
+			func(out nomadjob.SQLiteOutput) bool { return out.IndicesRead && out.Indices == 0 }},
+		{"restore", nomadjob.OpenSearchResultFile("web-1", "restore"), "caravana-opensearch-restore indices=2\n", osPassword, true,
+			func(ctx context.Context, d *Deployer, id string) (nomadjob.SQLiteOutput, error) {
+				return d.OpenSearchRestore(ctx, id, svc, "web-1", OpenSearchLogin{User: "admin", Password: osPassword})
+			},
+			func(out nomadjob.SQLiteOutput) bool { return out.IndicesRead && out.Indices == 2 }},
+		{"upload", nomadjob.OpenSearchResultFile("web-1", "upload"),
+			"caravana-backup key=" + object + " bytes=900\ncaravana-expired 1700.opensearch.tar.gz\ncaravana-warning slow\n", sqliteSentinel, false,
+			func(ctx context.Context, d *Deployer, id string) (nomadjob.SQLiteOutput, error) {
+				return d.OpenSearchUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
+			},
+			func(out nomadjob.SQLiteOutput) bool {
+				return out.Object == object && out.Bytes == 900 && slices.Equal(out.Expired, []string{"1700"}) && out.Warning == "slow"
+			}},
+		{"download", nomadjob.OpenSearchResultFile("web-1", "download"), "caravana-opensearch-download files=9\n", sqliteSentinel, false,
+			func(ctx context.Context, d *Deployer, id string) (nomadjob.SQLiteOutput, error) {
+				return d.OpenSearchDownload(ctx, id, "web-1", object, svc, sqliteDest(), "1000:0")
+			},
+			func(out nomadjob.SQLiteOutput) bool { return out.Files == 9 }},
+	}
+	for _, st := range steps {
+		t.Run(st.name+": the script finished before the answer", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			nomad.WriteAllocFile(id, st.file, "caravana-started\n"+st.done)
+			out, err := st.run(ctx, d, id)
+			if err != nil || !st.want(out) || len(nomad.Execs()) != 1 {
+				t.Errorf("out = %+v, err = %v after %d execs; want the file's output after 1", out, err, len(nomad.Execs()))
+			}
+		})
+
+		t.Run(st.name+": still running, it finishes while the step watches", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			nomad.WriteAllocFile(id, st.file, "caravana-started\n")
+			time.AfterFunc(30*time.Millisecond, func() { nomad.WriteAllocFile(id, st.file, "caravana-started\n"+st.done) })
+			out, err := st.run(ctx, d, id)
+			if err != nil || !st.want(out) || len(nomad.Execs()) != 1 {
+				t.Errorf("out = %+v, err = %v after %d execs; want the file's output after 1", out, err, len(nomad.Execs()))
+			}
+		})
+
+		t.Run(st.name+": the script failed, its reason is read from the file", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			nomad.WriteAllocFile(id, st.file, "caravana-started\ncaravana-failed "+st.name+": boom "+st.secret+"\n")
+			_, err := st.run(ctx, d, id)
+			var se *SQLiteError
+			if !errors.As(err, &se) || se.Message != st.name+": boom ***" || len(nomad.Execs()) != 1 {
+				t.Errorf("err = %v after %d execs; want %q after 1", err, len(nomad.Execs()), st.name+": boom ***")
+			}
+		})
+
+		t.Run(st.name+": a failure line that names no step gets the step", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			nomad.WriteAllocFile(id, st.file, "caravana-started\ncaravana-failed no reason of the script's\n")
+			_, err := st.run(ctx, d, id)
+			var se *SQLiteError
+			if !errors.As(err, &se) || se.Message != st.name+": no reason of the script's" {
+				t.Errorf("err = %v; want the step named before the line", err)
+			}
+		})
+
+		t.Run(st.name+": a script that never started", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			_, err := st.run(ctx, d, id)
+			wantExecs, want := 1, noAnswerError(st.name, 0)
+			if st.rerun {
+				wantExecs, want = len(d.Timing.UnansweredWaits)+1, noAnswerError(st.name, len(d.Timing.UnansweredWaits)+1)
+			}
+			if err == nil || err.Error() != want.Error() || len(nomad.Execs()) != wantExecs {
+				t.Errorf("err = %v after %d execs; want %v after %d", err, len(nomad.Execs()), want, wantExecs)
+			}
+		})
+
+		t.Run(st.name+": started and never finished, until the context's deadline", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			nomad.WriteAllocFile(id, st.file, "caravana-started\n")
+			tctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+			defer cancel()
+			_, err := st.run(tctx, d, id)
+			var se *SQLiteError
+			if !errors.As(err, &se) || se.Message != st.name+": timed out" || len(nomad.Execs()) != 1 {
+				t.Errorf("err = %v after %d execs; want %q after 1", err, len(nomad.Execs()), st.name+": timed out")
+			}
+		})
+
+		t.Run(st.name+": started, and the context is cancelled", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			nomad.WriteAllocFile(id, st.file, "caravana-started\n")
+			cctx, cancel := context.WithCancel(ctx)
+			time.AfterFunc(100*time.Millisecond, cancel)
+			if _, err := st.run(cctx, d, id); !errors.Is(err, context.Canceled) {
+				t.Errorf("err = %v, want the context's error", err)
+			}
+		})
+	}
+
+	t.Run("snapshot: runs again when the first exec never started, then follows the second", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		file := nomadjob.OpenSearchResultFile("web-1", "snapshot")
+		calls := 0
+		nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+			if calls++; calls == 2 {
+				nomad.WriteAllocFile(id, file, "caravana-started\ncaravana-opensearch-snapshot indices=3\n")
+			}
+			return deploytest.ExecReply{}
+		})
+		out, err := d.OpenSearchSnapshot(ctx, id, svc, "web-1", "1", OpenSearchLogin{})
+		if err != nil || out.Indices != 3 || calls != 2 {
+			t.Errorf("out = %+v, err = %v after %d execs; want 3 indices after 2", out, err, calls)
+		}
+	})
+}

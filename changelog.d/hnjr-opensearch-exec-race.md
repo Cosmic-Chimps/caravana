@@ -1,5 +1,6 @@
 ### Fixed
-- **OpenSearch backups and restores no longer report success when their command never ran.** Nomad sometimes says a
-  command in the container ended before it started, with no output at all. Caravana used to take that for a good
-  snapshot or restore, so a backup could end with no snapshot to upload and a restore could restore nothing. It now asks
-  again, up to five times, and says "no answer from the container" when it never gets one.
+- **OpenSearch backups and restores no longer report success for a command that never gave an answer.** Nomad sometimes
+  reports that a command in the container ended before it started, while it in fact runs on with its output lost.
+  Caravana took that for a good snapshot or restore, so a backup could end with no snapshot to upload and a restore
+  could restore nothing. It now follows such a step in its result file until it ends, runs a step again only when it
+  never started, and says "no answer from the container" when it never gets one.

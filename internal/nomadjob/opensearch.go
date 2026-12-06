@@ -93,7 +93,38 @@ const (
 	// clean step prints it right before its successful exit, so an exec that
 	// ended without running the script can be told from one that ran it.
 	opensearchCleanMarker = "caravana-opensearch-clean"
+	// opensearchStartedMarker is the whole line "caravana-started", the first
+	// line of the result file of snapshot, restore, upload and download: it says
+	// the script is running even when Nomad lost its output. It is written to
+	// the file only, never to the standard output.
+	opensearchStartedMarker = "caravana-started"
+	// opensearchFailedMarker starts "caravana-failed <message>", the line a failed
+	// script of those four steps adds to its result file, with the message it
+	// printed last on its standard error.
+	opensearchFailedMarker = "caravana-failed"
 )
+
+// openSearchResultFail is what the snapshot, restore, upload and download
+// scripts add to sqliteCommon: mark <line> appends a line to RESULT, ignoring a
+// file that can't be written (the service's task may not be able to write it),
+// and fail also leaves its message there as "caravana-failed <message>", so
+// Caravana can read how a script ended when Nomad answered its exec before it
+// ran and lost the output (package deploy, followStep). The message is also
+// the last line on stderr, as before, and the file holds nothing more than
+// that line: Caravana redacts it wherever it reads it (package deploy,
+// stepReason).
+const openSearchResultFail = `
+# mark <line> appends a line to the result file, if it can be written.
+mark() {
+  [ -z "$RESULT" ] || { echo "$1" >> "$RESULT"; } 2>/dev/null || true
+}
+
+fail() {
+  mark "` + opensearchFailedMarker + ` $1"
+  echo "$1" >&2
+  exit 1
+}
+`
 
 // OpenSearchLoginRefused is the reason of a run that OpenSearch answered 401. It
 // names the variables app.FindDumpLogin reads (a test keeps the two equal).
@@ -199,7 +230,7 @@ sleep 1
 // certificate unchecked (loopback, inside the copy's own network namespace,
 // where the security plugin's certificates are self-signed) and http only when
 // the TLS handshake itself fails.
-const openSearchAPI = sqliteCommon + `
+const openSearchAPI = sqliteCommon + openSearchResultFail + `
 # The service's task may not be able to write RESULT; the markers are on
 # stdout as well.
 say() {
@@ -336,6 +367,7 @@ LIMIT=$5
 RESULT=$6
 STEP=snapshot
 ` + openSearchAPI + `
+mark "` + opensearchStartedMarker + `"
 set_deadline
 case "$ts" in ''|*[!0-9]*) fail "snapshot: the request has no timestamp" ;; esac
 case "$request" in ''|*[!A-Za-z0-9_-]*) fail "snapshot: the request ID is not usable" ;; esac
@@ -397,6 +429,7 @@ LIMIT=$4
 RESULT=$5
 STEP=restore
 ` + openSearchAPI + `
+mark "` + opensearchStartedMarker + `"
 set_deadline
 case "$request" in ''|*[!A-Za-z0-9_-]*) fail "restore: the request ID is not usable" ;; esac
 case "$PORT" in ''|*[!0-9]*) fail "restore: the service's port is not usable" ;; esac
@@ -488,13 +521,14 @@ keep=$4
 LIMIT=$5
 pinned=$6
 RESULT=$7
-` + sqliteCommon + sqliteDestination + `
+` + sqliteCommon + openSearchResultFail + sqliteDestination + `
 set_deadline
 [ -n "$RESULT" ] || fail "upload: the request names no result file"
 case "$(basename "$folder")" in caravana-?*) ;; *) fail "upload: the snapshot folder's path is not usable" ;; esac
 tmp="$RESULT.work"
 trap 'rm -rf "$folder" "$tmp"' EXIT
 rm -f "$RESULT"
+mark "` + opensearchStartedMarker + `"
 read_destination
 case "$ts" in ''|*[!0-9]*) fail "upload: the request has no timestamp" ;; esac
 [ -n "$path" ] || fail "upload: the request has no backup destination"
@@ -561,9 +595,11 @@ folder=$2
 LIMIT=$3
 RESULT=$4
 owner=$5
-` + sqliteCommon + sqliteDestination + openSearchOwner + `
+` + sqliteCommon + openSearchResultFail + sqliteDestination + openSearchOwner + `
 set_deadline
 [ -n "$RESULT" ] || fail "download: the request names no result file"
+rm -f "$RESULT"
+mark "` + opensearchStartedMarker + `"
 split_owner download "$owner"
 read_destination
 [ -n "$object" ] || fail "download: the request names no backup to restore"

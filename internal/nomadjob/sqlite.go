@@ -558,13 +558,19 @@ type SQLiteOutput struct {
 	Owner string
 	// Cleaned says the opensearch clean step's marker was read.
 	Cleaned bool
+	// Started says the result file of an opensearch snapshot, restore, upload or
+	// download has its "caravana-started" line: the script is, or was, running.
+	Started bool
+	// Failed is what the "caravana-failed" line of that result file says: why the
+	// script ended with an error. Empty when there is none.
+	Failed string
 }
 
 // HasMarker reports whether any marker was read: an output with none is a
 // script that printed nothing Caravana knows.
 func (o SQLiteOutput) HasMarker() bool {
 	return o.Bytes != 0 || o.Object != "" || len(o.Expired) > 0 || o.Warning != "" ||
-		o.Indices != 0 || o.IndicesRead || o.Files != 0 || o.Owner != "" || o.Cleaned
+		o.Indices != 0 || o.IndicesRead || o.Files != 0 || o.Owner != "" || o.Cleaned || o.Started || o.Failed != ""
 }
 
 // ParseSQLiteOutput reads the markers of a script's standard output. Lines
@@ -611,6 +617,10 @@ func ParseSQLiteOutput(stdout string) SQLiteOutput {
 			}
 		case opensearchCleanMarker:
 			out.Cleaned = rest == ""
+		case opensearchStartedMarker:
+			out.Started = rest == ""
+		case opensearchFailedMarker:
+			out.Failed = rest
 		case sqliteWarningMarker:
 			out.Warning = rest
 		}

@@ -62,18 +62,19 @@ Migration 0048, API 0.67.0, no new module, no policy change, constitution unchan
 ## An exec Nomad answered before it ran (task `hnjr`, 2026-12-05)
 
 - Found by the release lab runs for 0.27.0, after 067: `opensearch-snapshot` failed with "upload: there is no snapshot folder at …" in a
-  full gate, and with "prepare: the service's user could not be read" alone. It was not 067: on the lab the step passed alone hardened
-  (130 s), and failed with hardening off (CapBnd `a80405fb`, NoNewPrivs 0), where a restore restored nothing (the document stayed "B") and
-  the next snapshot came back as exit 0 with no output.
+  full gate, and with "prepare: the service's user could not be read" alone. It was not 067: the step passed alone hardened (130 s), and
+  the race below happened with and without hardening. (A first run "with hardening off" redeployed the app after its document was written;
+  OpenSearch's data is not on a volume, so that cluster was empty and its restore proved nothing.)
 - Cause: Nomad's Docker driver (`ExecTaskStreaming`) inspects an exec right after attaching to it. Before the process has started, Docker
-  says it isn't running, with exit code 0, so Nomad answers "exit 0" with no output and closes the streams: the script never ran, or ran
-  without its standard input (the login). Caravana took a snapshot or restore without its marker for a success (`indicesResult`), and
-  prepare gave up after three tries one second apart with a sentence about the user.
-- Fix: `Deployer.runStepAgain` runs prepare, clean, snapshot and restore again while their answer has no proof (prepare's owner marker,
-  clean's new `caravana-opensearch-clean` marker, snapshot's and restore's `indices=<n>` from the result file or stdout, 0 included:
-  `SQLiteOutput.IndicesRead`), after 1, 2, 4 and 8 s (`Timing.UnansweredWaits`). A script that failed is never run again. After five
-  tries the step fails with "<step>: no answer from the container after 5 tries (Nomad reported the command ended before it gave any
-  output or result)". Upload and download move data, so they aren't run again; an exit 0 with no marker anywhere is the same sentence.
-  A try Nomad answered early may have been stopped part-way; a later try completes the work or fails loudly (a snapshot finished by an
-  earlier try is refused as already there; a restore closes and restores again).
-  No capability changed: hardened OpenSearch apps and the Wazuh template need nothing new.
+  says it isn't running, with exit code 0, so Nomad answers "exit 0" with no output and closes the streams. The command is not killed: it
+  runs on in the background and its output is lost. Caravana took a snapshot or restore without its marker for a success
+  (`indicesResult`), and went on to the upload while the snapshot was still being taken; prepare gave up after three empty answers.
+- A first fix ran such a step again (1, 2, 4, 8 s apart). On the lab (2026-12-05, 692900a4) that broke: an early-answered snapshot had
+  run, and the second try failed with "snapshot with the same name already exists" (1 run of 3).
+- Fix: snapshot, restore, upload and download write `caravana-started` to their result file as they start and `caravana-failed <reason>`
+  when they fail. An early-answered one is followed there (`Deployer.followStep`) until it succeeds, fails with its own reason or runs
+  out of time; only a snapshot or restore that never marked its start within about 15 s (`Timing.UnansweredWaits`) is run again, and
+  upload and download never are. Prepare and clean have no result file, are quick and idempotent, and are run again (clean got the marker
+  `caravana-opensearch-clean`). A step that never answers fails with "<step>: no answer from the container after 5 tries (Nomad reported
+  the command ended before it gave any output or result)". No capability changed: hardened OpenSearch apps and the Wazuh template need
+  nothing new.

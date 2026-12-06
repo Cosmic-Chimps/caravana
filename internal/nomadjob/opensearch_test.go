@@ -141,6 +141,14 @@ func TestParseOpenSearchOutput(t *testing.T) {
 	if got := ParseSQLiteOutput("caravana-opensearch-restore indices=0\n"); got.Indices != 0 || !got.IndicesRead {
 		t.Errorf("indices=0 gave %+v, want it read", got)
 	}
+	if got := ParseSQLiteOutput("caravana-started\ncaravana-failed snapshot: boom: it broke\n"); !got.Started || got.Failed != "snapshot: boom: it broke" {
+		t.Errorf("the started and failed lines gave %+v", got)
+	}
+	for _, in := range []string{"", "caravana-started extra\n", "caravana-startedx\n", "caravana-failed\n"} {
+		if got := ParseSQLiteOutput(in); got.Started || got.Failed != "" {
+			t.Errorf("%q gave Started or Failed: %+v", in, got)
+		}
+	}
 	if got := ParseSQLiteOutput("caravana-opensearch-clean\n"); !got.Cleaned {
 		t.Errorf("the clean marker was not read: %+v", got)
 	}
@@ -608,8 +616,8 @@ func TestOpenSearchSnapshotScript(t *testing.T) {
 		if out := ParseSQLiteOutput(res.stdout); out.Indices != 2 {
 			t.Errorf("output = %+v, want 2 indices", out)
 		}
-		if got := r.read(filepath.Join(r.work, "indexer-1.snapshot.result")); got != res.stdout {
-			t.Errorf("result file = %q, want stdout %q", got, res.stdout)
+		if got := r.read(filepath.Join(r.work, "indexer-1.snapshot.result")); got != "caravana-started\n"+res.stdout {
+			t.Errorf("result file = %q, want its start and then stdout %q", got, res.stdout)
 		}
 		if strings.Contains(r.callLog(), "timeout") {
 			t.Error("the service's script used timeout, which its image may not have")
@@ -967,8 +975,8 @@ func TestOpenSearchUploadScript(t *testing.T) {
 		if got := r.workFiles(); !slices.Equal(got, []string{"indexer-1.upload.result"}) {
 			t.Errorf("work dir = %v, want only the result", got)
 		}
-		if got := r.read(filepath.Join(r.work, "indexer-1.upload.result")); got != res.stdout {
-			t.Errorf("result file = %q, want stdout %q", got, res.stdout)
+		if got := r.read(filepath.Join(r.work, "indexer-1.upload.result")); got != "caravana-started\n"+res.stdout {
+			t.Errorf("result file = %q, want its start and then stdout %q", got, res.stdout)
 		}
 		for _, prog := range []string{"tar", "rclone"} {
 			if len(r.timeouts(prog)) == 0 {
@@ -1277,6 +1285,76 @@ func TestOpenSearchRoundTrip(t *testing.T) {
 	if res := r.run(OpenSearchCleanScript, "", nil, r.repoDir(), r.work, "keep", osOwner); res.code != 0 || exists(folder) {
 		t.Errorf("the last clean left the folder (exit %d)", res.code)
 	}
+}
+
+// TestOpenSearchResultFileMarkers: snapshot, restore, upload and download say in their result file that they
+// started, and why they failed, so Caravana can follow a script whose output Nomad lost (package deploy,
+// followStep). The failure line is the last line of stderr, which stays as it was; the start is never on stdout.
+func TestOpenSearchResultFileMarkers(t *testing.T) {
+	t.Run("snapshot and restore start, and finish with their own marker", func(t *testing.T) {
+		r := newOpenSearchRun(t)
+		for _, step := range []struct {
+			name string
+			run  func() execResult
+		}{
+			{"snapshot", func() execResult { return r.snapshot("") }},
+			{"restore", func() execResult { return r.restore("") }},
+		} {
+			r.snapshotFolder("indexer-1")
+			res := step.run()
+			if res.code != 0 {
+				t.Fatalf("%s: exit %d: %s", step.name, res.code, res.stderr)
+			}
+			file := ParseSQLiteOutput(r.read(filepath.Join(r.work, "indexer-1."+step.name+".result")))
+			if !file.Started || !file.IndicesRead || file.Failed != "" {
+				t.Errorf("%s: result file = %+v, want started and its indices", step.name, file)
+			}
+			if ParseSQLiteOutput(res.stdout).Started {
+				t.Errorf("%s: the start is on stdout: %q", step.name, res.stdout)
+			}
+		}
+	})
+
+	t.Run("a failed snapshot leaves its reason in the result file, and on stderr", func(t *testing.T) {
+		r := newOpenSearchRun(t)
+		r.rule("PUT", "/_snapshot/caravana", "400", `{"error":{"reason":"bad setting"},"status":400}`)
+		res := r.snapshot("")
+		file := ParseSQLiteOutput(r.read(filepath.Join(r.work, "indexer-1.snapshot.result")))
+		if res.code == 0 || res.lastLine() != "snapshot: bad setting" || !file.Started || file.Failed != "snapshot: bad setting" || file.IndicesRead {
+			t.Errorf("exit %d, last line %q, result file %+v", res.code, res.lastLine(), file)
+		}
+	})
+
+	t.Run("a failed restore leaves its reason in the result file", func(t *testing.T) {
+		r := newOpenSearchRun(t)
+		r.rule("PUT", "/_snapshot/caravana", "400", `{"error":{"reason":"bad setting"},"status":400}`)
+		res := r.restore("")
+		file := ParseSQLiteOutput(r.read(filepath.Join(r.work, "indexer-1.restore.result")))
+		if res.code == 0 || !file.Started || file.Failed != res.lastLine() || !strings.HasPrefix(file.Failed, "restore: ") {
+			t.Errorf("exit %d, last line %q, result file %+v", res.code, res.lastLine(), file)
+		}
+	})
+
+	t.Run("a failed upload leaves its reason in the result file", func(t *testing.T) {
+		r := newOpenSearchRun(t)
+		folder := filepath.Join(r.repoDir(), "caravana-indexer-1")
+		r.write(filepath.Join(folder, "stray"), "x")
+		res := r.upload(folder, "1791", "3", "")
+		file := ParseSQLiteOutput(r.read(filepath.Join(r.work, "indexer-1.upload.result")))
+		want := "upload: the snapshot folder has no snapshot in it"
+		if res.code == 0 || res.lastLine() != want || !file.Started || file.Failed != want || file.Object != "" {
+			t.Errorf("exit %d, last line %q, result file %+v", res.code, res.lastLine(), file)
+		}
+	})
+
+	t.Run("a failed download leaves its reason in the result file", func(t *testing.T) {
+		r := newOpenSearchRun(t)
+		res := r.download("b/logs/indexer/9999.opensearch.tar.gz", filepath.Join(r.repoDir(), "caravana-indexer-2"))
+		file := ParseSQLiteOutput(r.read(filepath.Join(r.work, "indexer-2.download.result")))
+		if res.code == 0 || !file.Started || file.Failed != res.lastLine() || !strings.HasPrefix(file.Failed, "download: ") {
+			t.Errorf("exit %d, last line %q, result file %+v", res.code, res.lastLine(), file)
+		}
+	})
 }
 
 // TestHasMarkerSeesEveryField keeps HasMarker in step with SQLiteOutput: an output with any one field set has a
