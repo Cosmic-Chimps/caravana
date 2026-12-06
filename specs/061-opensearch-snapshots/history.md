@@ -91,3 +91,9 @@ Migration 0048, API 0.67.0, no new module, no policy change, constitution unchan
     redeploys before writing its document), and `opensearch` passed (43 s). Prepare and clean were answered early 5 times and ran
     again without harm. No snapshot, restore, upload or download was answered early in these runs, so the no-input path is proven
     by the unit and script tests and by the db2c6e24 failure it answers, not yet by a lab run that hit it.
+- Review (2026-12-06): a no-input line left by an earlier try was read as the current try's answer, so a third try could start beside
+  a second one that was answered early. Each try now gets its number as the scripts' last argument (`nomadjob.OpenSearchTryArg`), the
+  scripts write `caravana-started <try>` and `caravana-no-input <try>`, and `followStep` counts only the current try's lines
+  (`SQLiteOutput.StartedTry`, `NoInputTry`). Prepare and clean, like snapshot and restore, fail when their answer lacks their own marker.
+  Known limit, a decision for the maintainer: a script that marks no start within about 15 s is run again, so a command Nomad starts
+  later than that runs beside the retry (seen nowhere on the lab, where a late start took well under a second).

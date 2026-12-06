@@ -141,25 +141,33 @@ func TestParseOpenSearchOutput(t *testing.T) {
 	if got := ParseSQLiteOutput("caravana-opensearch-restore indices=0\n"); got.Indices != 0 || !got.IndicesRead {
 		t.Errorf("indices=0 gave %+v, want it read", got)
 	}
-	if got := ParseSQLiteOutput("caravana-started\ncaravana-failed snapshot: boom: it broke\n"); !got.Started || got.Failed != "snapshot: boom: it broke" {
+	if got := ParseSQLiteOutput("caravana-started 1\ncaravana-failed snapshot: boom: it broke\n"); got.StartedTry != 1 || got.Failed != "snapshot: boom: it broke" {
 		t.Errorf("the started and failed lines gave %+v", got)
 	}
-	for _, in := range []string{"", "caravana-started extra\n", "caravana-startedx\n", "caravana-failed\n"} {
-		if got := ParseSQLiteOutput(in); got.Started || got.Failed != "" {
-			t.Errorf("%q gave Started or Failed: %+v", in, got)
+	// A line without a valid try number is ignored: the old words, no number, a sign, a space, a second word.
+	for _, in := range []string{"", "caravana-started\n", "caravana-started \n", "caravana-started extra\n", "caravana-started 1 2\n", "caravana-started -1\n",
+		"caravana-started +1\n", "caravana-started 0\n", "caravana-started 1x\n", "caravana-started 99999999999999999999\n", "caravana-startedx\n", "caravana-failed\n"} {
+		if got := ParseSQLiteOutput(in); got.StartedTry != 0 || got.Failed != "" || got.HasMarker() {
+			t.Errorf("%q gave a start or a failure: %+v", in, got)
 		}
 	}
-	if got := ParseSQLiteOutput("caravana-started\ncaravana-no-input\n"); !got.Started || !got.NoInput {
-		t.Errorf("a result file that ends without its input = %+v, want started and no input", got)
-	}
-	// A later start is the step run again: the earlier word on its input is stale.
-	if got := ParseSQLiteOutput("caravana-started\ncaravana-no-input\ncaravana-started\n"); !got.Started || got.NoInput {
-		t.Errorf("a result file of a step run again = %+v, want started and no no-input", got)
-	}
-	for _, in := range []string{"caravana-no-input x\n", "caravana-no-inputs\n"} {
-		if got := ParseSQLiteOutput(in); got.NoInput {
-			t.Errorf("%q read as no input", in)
+	for _, in := range []string{"caravana-no-input\n", "caravana-no-input x\n", "caravana-no-input 1 2\n", "caravana-no-input -2\n", "caravana-no-input 0\n", "caravana-no-inputs 1\n"} {
+		if got := ParseSQLiteOutput(in); got.NoInputTry != 0 {
+			t.Errorf("%q read as no input: %+v", in, got)
 		}
+	}
+	if got := ParseSQLiteOutput("caravana-started 1\ncaravana-no-input 1\n"); got.StartedTry != 1 || got.NoInputTry != 1 {
+		t.Errorf("a result file that ends without its input = %+v, want try 1 started and without input", got)
+	}
+	// The step run again: the words of each try keep their own number, and the last line of each kind is kept.
+	if got := ParseSQLiteOutput("caravana-started 1\ncaravana-no-input 1\ncaravana-started 2\n"); got.StartedTry != 2 || got.NoInputTry != 1 {
+		t.Errorf("a result file of a step run again = %+v, want try 2 started, and no input only for try 1", got)
+	}
+	if got := ParseSQLiteOutput("caravana-started 1\ncaravana-no-input 1\ncaravana-started 2\ncaravana-no-input 2\n"); got.StartedTry != 2 || got.NoInputTry != 2 {
+		t.Errorf("a result file of two runs without input = %+v, want try 2 for both", got)
+	}
+	if got := ParseSQLiteOutput("caravana-started 12\n"); got.StartedTry != 12 {
+		t.Errorf("try 12 gave %+v", got)
 	}
 	if got := ParseSQLiteOutput("caravana-opensearch-clean\n"); !got.Cleaned {
 		t.Errorf("the clean marker was not read: %+v", got)
@@ -594,12 +602,12 @@ const sentinelPassword = `pw-sentinel-061 "quoted" back\slash $HOME $(id) 'q'`
 // snapshot runs the snapshot script for request "indexer-1", ts 1791, port 9200.
 func (r *osRun) snapshot(stdin string, env ...string) execResult {
 	return r.run(OpenSearchSnapshotScript, OpenSearchInput(stdin), env, "/usr/share/opensearch/snapshots", "indexer-1", "1791", "9200", "600",
-		filepath.Join(r.work, "indexer-1.snapshot.result"))
+		filepath.Join(r.work, "indexer-1.snapshot.result"), "1")
 }
 
 func (r *osRun) restore(stdin string, env ...string) execResult {
 	return r.run(OpenSearchRestoreScript, OpenSearchInput(stdin), env, "/usr/share/opensearch/snapshots", "indexer-1", "9200", "600",
-		filepath.Join(r.work, "indexer-1.restore.result"))
+		filepath.Join(r.work, "indexer-1.restore.result"), "1")
 }
 
 func TestOpenSearchSnapshotScript(t *testing.T) {
@@ -628,7 +636,7 @@ func TestOpenSearchSnapshotScript(t *testing.T) {
 		if out := ParseSQLiteOutput(res.stdout); out.Indices != 2 {
 			t.Errorf("output = %+v, want 2 indices", out)
 		}
-		if got := r.read(filepath.Join(r.work, "indexer-1.snapshot.result")); got != "caravana-started\n"+res.stdout {
+		if got := r.read(filepath.Join(r.work, "indexer-1.snapshot.result")); got != "caravana-started 1\n"+res.stdout {
 			t.Errorf("result file = %q, want its start and then stdout %q", got, res.stdout)
 		}
 		if strings.Contains(r.callLog(), "timeout") {
@@ -785,10 +793,10 @@ func TestOpenSearchSnapshotScript(t *testing.T) {
 	t.Run("the inputs are checked", func(t *testing.T) {
 		r := newOpenSearchRun(t)
 		for name, args := range map[string][]string{
-			"timestamp": {"/r", "indexer-1", "17x91", "9200", "600", ""},
-			"request":   {"/r", "../x", "1791", "9200", "600", ""},
+			"timestamp": {"/r", "indexer-1", "17x91", "9200", "600", "", "1"},
+			"request":   {"/r", "../x", "1791", "9200", "600", "", "1"},
 			"port":      {"/r", "indexer-1", "1791", "92 00", "600", ""},
-			"path":      {"r", "indexer-1", "1791", "9200", "600", ""},
+			"path":      {"r", "indexer-1", "1791", "9200", "600", "", "1"},
 		} {
 			res := r.run(OpenSearchSnapshotScript, "", nil, args...)
 			if res.code == 0 || !strings.HasPrefix(res.lastLine(), "snapshot: ") {
@@ -955,12 +963,12 @@ func osDest() string { return OpenSearchInput(osDestLines()) }
 
 func (r *osRun) upload(folder, ts, keep, pinned string, env ...string) execResult {
 	env = append(slices.Clone(env), "FAKE_SECRET="+osKey)
-	return r.run(OpenSearchUploadScript, osDest(), env, folder, "b/logs/indexer", ts, keep, "600", pinned, filepath.Join(r.work, "indexer-1.upload.result"))
+	return r.run(OpenSearchUploadScript, osDest(), env, folder, "b/logs/indexer", ts, keep, "600", pinned, filepath.Join(r.work, "indexer-1.upload.result"), "1")
 }
 
 func (r *osRun) download(object, folder string, env ...string) execResult {
 	env = append(slices.Clone(env), "FAKE_SECRET="+osKey)
-	return r.run(OpenSearchDownloadScript, osDest(), env, object, folder, "600", filepath.Join(r.work, "indexer-2.download.result"), osOwner)
+	return r.run(OpenSearchDownloadScript, osDest(), env, object, folder, "600", filepath.Join(r.work, "indexer-2.download.result"), osOwner, "1")
 }
 
 func TestOpenSearchUploadScript(t *testing.T) {
@@ -990,7 +998,7 @@ func TestOpenSearchUploadScript(t *testing.T) {
 		if got := r.workFiles(); !slices.Equal(got, []string{"indexer-1.upload.result"}) {
 			t.Errorf("work dir = %v, want only the result", got)
 		}
-		if got := r.read(filepath.Join(r.work, "indexer-1.upload.result")); got != "caravana-started\n"+res.stdout {
+		if got := r.read(filepath.Join(r.work, "indexer-1.upload.result")); got != "caravana-started 1\n"+res.stdout {
 			t.Errorf("result file = %q, want its start and then stdout %q", got, res.stdout)
 		}
 		for _, prog := range []string{"tar", "rclone"} {
@@ -1199,7 +1207,7 @@ func TestOpenSearchDownloadScript(t *testing.T) {
 		folder := filepath.Join(r.repoDir(), "caravana-indexer-2")
 		for _, owner := range []string{"", "root", "1000:", "1:2:3", "1000:$(id)"} {
 			res := r.run(OpenSearchDownloadScript, osDest(), []string{"FAKE_SECRET=" + osKey}, object, folder, "600",
-				filepath.Join(r.work, "indexer-2.download.result"), owner)
+				filepath.Join(r.work, "indexer-2.download.result"), owner, "1")
 			if res.code == 0 || !strings.HasPrefix(res.lastLine(), "download: ") || exists(folder) {
 				t.Errorf("owner %q: exit %d, last line %q, folder made: %v", owner, res.code, res.lastLine(), exists(folder))
 			}
@@ -1276,7 +1284,7 @@ func TestOpenSearchRoundTrip(t *testing.T) {
 	}
 	// The fake cluster makes the folder at the path it is told, which in a copy is the
 	// service's view; here that is the sidecar's.
-	res := r.run(OpenSearchSnapshotScript, OpenSearchInput(""), nil, r.repoDir(), "indexer-1", "1791", "9200", "600", filepath.Join(r.work, "indexer-1.snapshot.result"))
+	res := r.run(OpenSearchSnapshotScript, OpenSearchInput(""), nil, r.repoDir(), "indexer-1", "1791", "9200", "600", filepath.Join(r.work, "indexer-1.snapshot.result"), "1")
 	if res.code != 0 {
 		t.Fatalf("snapshot: exit %d: %s", res.code, res.stderr)
 	}
@@ -1288,10 +1296,10 @@ func TestOpenSearchRoundTrip(t *testing.T) {
 	}
 	folder := filepath.Join(r.repoDir(), "caravana-indexer-1")
 	if res := r.run(OpenSearchDownloadScript, osDest(), []string{"FAKE_SECRET=" + osKey}, "b/logs/indexer/1791.opensearch.tar.gz", folder, "600",
-		filepath.Join(r.work, "indexer-1.download.result"), osOwner); res.code != 0 {
+		filepath.Join(r.work, "indexer-1.download.result"), osOwner, "1"); res.code != 0 {
 		t.Fatalf("download: exit %d: %s", res.code, res.stderr)
 	}
-	if res := r.run(OpenSearchRestoreScript, OpenSearchInput(""), nil, r.repoDir(), "indexer-1", "9200", "600", filepath.Join(r.work, "indexer-1.restore.result")); res.code != 0 {
+	if res := r.run(OpenSearchRestoreScript, OpenSearchInput(""), nil, r.repoDir(), "indexer-1", "9200", "600", filepath.Join(r.work, "indexer-1.restore.result"), "1"); res.code != 0 {
 		t.Fatalf("restore: exit %d: %s", res.code, res.stderr)
 	}
 	if got := r.read(filepath.Join(folder, "indices", "abc", "0", "__1")); got != "shard\n" {
@@ -1321,10 +1329,10 @@ func TestOpenSearchResultFileMarkers(t *testing.T) {
 				t.Fatalf("%s: exit %d: %s", step.name, res.code, res.stderr)
 			}
 			file := ParseSQLiteOutput(r.read(filepath.Join(r.work, "indexer-1."+step.name+".result")))
-			if !file.Started || !file.IndicesRead || file.Failed != "" {
+			if file.StartedTry != 1 || !file.IndicesRead || file.Failed != "" {
 				t.Errorf("%s: result file = %+v, want started and its indices", step.name, file)
 			}
-			if ParseSQLiteOutput(res.stdout).Started {
+			if ParseSQLiteOutput(res.stdout).StartedTry != 0 {
 				t.Errorf("%s: the start is on stdout: %q", step.name, res.stdout)
 			}
 		}
@@ -1335,7 +1343,7 @@ func TestOpenSearchResultFileMarkers(t *testing.T) {
 		r.rule("PUT", "/_snapshot/caravana", "400", `{"error":{"reason":"bad setting"},"status":400}`)
 		res := r.snapshot("")
 		file := ParseSQLiteOutput(r.read(filepath.Join(r.work, "indexer-1.snapshot.result")))
-		if res.code == 0 || res.lastLine() != "snapshot: bad setting" || !file.Started || file.Failed != "snapshot: bad setting" || file.IndicesRead {
+		if res.code == 0 || res.lastLine() != "snapshot: bad setting" || file.StartedTry != 1 || file.Failed != "snapshot: bad setting" || file.IndicesRead {
 			t.Errorf("exit %d, last line %q, result file %+v", res.code, res.lastLine(), file)
 		}
 	})
@@ -1345,7 +1353,7 @@ func TestOpenSearchResultFileMarkers(t *testing.T) {
 		r.rule("PUT", "/_snapshot/caravana", "400", `{"error":{"reason":"bad setting"},"status":400}`)
 		res := r.restore("")
 		file := ParseSQLiteOutput(r.read(filepath.Join(r.work, "indexer-1.restore.result")))
-		if res.code == 0 || !file.Started || file.Failed != res.lastLine() || !strings.HasPrefix(file.Failed, "restore: ") {
+		if res.code == 0 || file.StartedTry != 1 || file.Failed != res.lastLine() || !strings.HasPrefix(file.Failed, "restore: ") {
 			t.Errorf("exit %d, last line %q, result file %+v", res.code, res.lastLine(), file)
 		}
 	})
@@ -1357,7 +1365,7 @@ func TestOpenSearchResultFileMarkers(t *testing.T) {
 		res := r.upload(folder, "1791", "3", "")
 		file := ParseSQLiteOutput(r.read(filepath.Join(r.work, "indexer-1.upload.result")))
 		want := "upload: the snapshot folder has no snapshot in it"
-		if res.code == 0 || res.lastLine() != want || !file.Started || file.Failed != want || file.Object != "" {
+		if res.code == 0 || res.lastLine() != want || file.StartedTry != 1 || file.Failed != want || file.Object != "" {
 			t.Errorf("exit %d, last line %q, result file %+v", res.code, res.lastLine(), file)
 		}
 	})
@@ -1366,7 +1374,7 @@ func TestOpenSearchResultFileMarkers(t *testing.T) {
 		r := newOpenSearchRun(t)
 		res := r.download("b/logs/indexer/9999.opensearch.tar.gz", filepath.Join(r.repoDir(), "caravana-indexer-2"))
 		file := ParseSQLiteOutput(r.read(filepath.Join(r.work, "indexer-2.download.result")))
-		if res.code == 0 || !file.Started || file.Failed != res.lastLine() || !strings.HasPrefix(file.Failed, "download: ") {
+		if res.code == 0 || file.StartedTry != 1 || file.Failed != res.lastLine() || !strings.HasPrefix(file.Failed, "download: ") {
 			t.Errorf("exit %d, last line %q, result file %+v", res.code, res.lastLine(), file)
 		}
 	})
@@ -1386,19 +1394,19 @@ func TestOpenSearchScriptsNeedTheEndOfTheirInput(t *testing.T) {
 	}{
 		{"snapshot", "indexer-1.snapshot.result", func(r *osRun, input string) execResult {
 			return r.run(OpenSearchSnapshotScript, input, nil, "/usr/share/opensearch/snapshots", "indexer-1", "1791", "9200", "600",
-				filepath.Join(r.work, "indexer-1.snapshot.result"))
+				filepath.Join(r.work, "indexer-1.snapshot.result"), "1")
 		}},
 		{"restore", "indexer-1.restore.result", func(r *osRun, input string) execResult {
 			return r.run(OpenSearchRestoreScript, input, nil, "/usr/share/opensearch/snapshots", "indexer-1", "9200", "600",
-				filepath.Join(r.work, "indexer-1.restore.result"))
+				filepath.Join(r.work, "indexer-1.restore.result"), "1")
 		}},
 		{"upload", "indexer-1.upload.result", func(r *osRun, input string) execResult {
 			return r.run(OpenSearchUploadScript, input, []string{"FAKE_SECRET=" + osKey}, r.snapshotFolder("indexer-1"), "b/logs/indexer", "1791", "3", "600", "",
-				filepath.Join(r.work, "indexer-1.upload.result"))
+				filepath.Join(r.work, "indexer-1.upload.result"), "1")
 		}},
 		{"download", "indexer-2.download.result", func(r *osRun, input string) execResult {
 			return r.run(OpenSearchDownloadScript, input, []string{"FAKE_SECRET=" + osKey}, "b/logs/indexer/9999.opensearch.tar.gz",
-				filepath.Join(r.repoDir(), "caravana-indexer-2"), "600", filepath.Join(r.work, "indexer-2.download.result"), osOwner)
+				filepath.Join(r.repoDir(), "caravana-indexer-2"), "600", filepath.Join(r.work, "indexer-2.download.result"), osOwner, "1")
 		}},
 	}
 	reason := OpenSearchNoInputReason
@@ -1415,8 +1423,8 @@ func TestOpenSearchScriptsNeedTheEndOfTheirInput(t *testing.T) {
 					t.Errorf("exit %d, last line %q, want exit 1 with %q", res.code, res.lastLine(), st.name+": "+reason)
 				}
 				file := ParseSQLiteOutput(r.read(filepath.Join(r.work, st.file)))
-				if !file.Started || !file.NoInput || file.Failed != "" {
-					t.Errorf("result file = %+v, want started and no input, and no failure", file)
+				if file.StartedTry != 1 || file.NoInputTry != 1 || file.Failed != "" {
+					t.Errorf("result file = %+v, want try 1 started and without input, and no failure", file)
 				}
 				if len(r.calls()) != 0 {
 					t.Errorf("calls were made: %v", r.calls())
@@ -1440,7 +1448,7 @@ func TestOpenSearchScriptsNeedTheEndOfTheirInput(t *testing.T) {
 		t.Run(st.name+": with the end line it goes on", func(t *testing.T) {
 			r := newOpenSearchRun(t)
 			res := st.run(r, OpenSearchInput(input))
-			if res.lastLine() == st.name+": "+reason || ParseSQLiteOutput(r.read(filepath.Join(r.work, st.file))).NoInput {
+			if res.lastLine() == st.name+": "+reason || ParseSQLiteOutput(r.read(filepath.Join(r.work, st.file))).NoInputTry != 0 {
 				t.Errorf("exit %d, last line %q: it stopped for its input", res.code, res.lastLine())
 			}
 		})
@@ -1448,17 +1456,77 @@ func TestOpenSearchScriptsNeedTheEndOfTheirInput(t *testing.T) {
 
 	t.Run("a step run again after a run without input ends as the second run does", func(t *testing.T) {
 		r := newOpenSearchRun(t)
-		if res := r.run(OpenSearchSnapshotScript, "", nil, "/usr/share/opensearch/snapshots", "indexer-1", "1791", "9200", "600",
-			filepath.Join(r.work, "indexer-1.snapshot.result")); res.code != 1 {
+		result := filepath.Join(r.work, "indexer-1.snapshot.result")
+		if res := r.run(OpenSearchSnapshotScript, "", nil, "/usr/share/opensearch/snapshots", "indexer-1", "1791", "9200", "600", result, "1"); res.code != 1 {
 			t.Fatalf("first run: exit %d", res.code)
 		}
-		if res := r.snapshot(""); res.code != 0 {
+		if res := r.run(OpenSearchSnapshotScript, OpenSearchInput(""), nil, "/usr/share/opensearch/snapshots", "indexer-1", "1791", "9200", "600", result, "2"); res.code != 0 {
 			t.Fatalf("second run: exit %d: %s", res.code, res.stderr)
 		}
-		if file := ParseSQLiteOutput(r.read(filepath.Join(r.work, "indexer-1.snapshot.result"))); !file.Started || file.NoInput || !file.IndicesRead {
-			t.Errorf("result file = %+v, want started, its indices and no no-input", file)
+		// The words of the first run stay in the file, tagged with its try: they are not the second's.
+		if file := ParseSQLiteOutput(r.read(result)); file.StartedTry != 2 || file.NoInputTry != 1 || !file.IndicesRead {
+			t.Errorf("result file = %+v, want try 2 started with its indices, and no input only for try 1", file)
 		}
 	})
+}
+
+// TestOpenSearchScriptsTagTheirMarksWithTheTry: snapshot, restore, upload and download take their try number as the
+// last argument and tag "caravana-started" and "caravana-no-input" with it, so that Caravana never reads the marks of
+// an earlier try as the current one's (package deploy, followStep). A try that is no number is refused before the
+// script marks a start or touches anything.
+func TestOpenSearchScriptsTagTheirMarksWithTheTry(t *testing.T) {
+	steps := []struct {
+		name  string
+		file  string
+		input string // a complete input
+		// run runs the step with input and try.
+		run func(r *osRun, input, try string) execResult
+	}{
+		{"snapshot", "indexer-1.snapshot.result", OpenSearchInput(""), func(r *osRun, input, try string) execResult {
+			return r.run(OpenSearchSnapshotScript, input, nil, "/usr/share/opensearch/snapshots", "indexer-1", "1791", "9200", "600",
+				filepath.Join(r.work, "indexer-1.snapshot.result"), try)
+		}},
+		{"restore", "indexer-1.restore.result", OpenSearchInput(""), func(r *osRun, input, try string) execResult {
+			return r.run(OpenSearchRestoreScript, input, nil, "/usr/share/opensearch/snapshots", "indexer-1", "9200", "600",
+				filepath.Join(r.work, "indexer-1.restore.result"), try)
+		}},
+		{"upload", "indexer-1.upload.result", osDest(), func(r *osRun, input, try string) execResult {
+			return r.run(OpenSearchUploadScript, input, []string{"FAKE_SECRET=" + osKey}, r.snapshotFolder("indexer-1"), "b/logs/indexer", "1791", "3", "600", "",
+				filepath.Join(r.work, "indexer-1.upload.result"), try)
+		}},
+		{"download", "indexer-2.download.result", osDest(), func(r *osRun, input, try string) execResult {
+			return r.run(OpenSearchDownloadScript, input, []string{"FAKE_SECRET=" + osKey}, "b/logs/indexer/9999.opensearch.tar.gz",
+				filepath.Join(r.repoDir(), "caravana-indexer-2"), "600", filepath.Join(r.work, "indexer-2.download.result"), osOwner, try)
+		}},
+	}
+	for _, st := range steps {
+		t.Run(st.name+": the marks carry the try", func(t *testing.T) {
+			r := newOpenSearchRun(t)
+			// Without its input the script marks its start and its missing input, both tagged with the try.
+			st.run(r, "", "7")
+			file := ParseSQLiteOutput(r.read(filepath.Join(r.work, st.file)))
+			if file.StartedTry != 7 || file.NoInputTry != 7 || file.Failed != "" {
+				t.Errorf("result file = %+v, want try 7 started and without input", file)
+			}
+		})
+		for _, try := range []string{"", "x", "1x", "-1", "1 2", "$(id)", "1;touch PWNED"} {
+			t.Run(st.name+": the try "+try+" is refused", func(t *testing.T) {
+				r := newOpenSearchRun(t)
+				res := st.run(r, st.input, try)
+				want := st.name + ": the try number is not usable"
+				if res.code == 0 || res.lastLine() != want {
+					t.Errorf("exit %d, last line %q, want %q", res.code, res.lastLine(), want)
+				}
+				file := ParseSQLiteOutput(r.read(filepath.Join(r.work, st.file)))
+				if file.StartedTry != 0 || file.NoInputTry != 0 || file.Failed != want {
+					t.Errorf("result file = %+v, want only the failure %q", file, want)
+				}
+				if len(r.calls()) != 0 || len(r.bucketFiles()) != 0 {
+					t.Errorf("the script went on: calls %v, bucket %v", r.calls(), r.bucketFiles())
+				}
+			})
+		}
+	}
 }
 
 // The scripts are built from the end line and the reason of this package, which package deploy sends and reads.

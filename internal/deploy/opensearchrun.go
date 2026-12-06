@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,7 +24,9 @@ import (
 // standard input and nowhere else. Neither is in any error text this file makes.
 // The input of the four steps that read it ends with a line of its own
 // (nomadjob.OpenSearchInput), which tells a script that got its input from one
-// that was started without it (runStepAgain).
+// that was started without it. The four steps that keep a result file are also
+// told which try they are (nomadjob.OpenSearchTryArg), so that what a try wrote
+// there is never read as the answer of another (runStepAgain).
 
 // OpenSearchLogin is the account the snapshot and restore calls log in with.
 // Both empty means no login: a cluster with its security plugin off.
@@ -79,6 +82,10 @@ func (d *Deployer) OpenSearchPrepare(ctx context.Context, copyID string, svc app
 	cmd := nomadjob.OpenSearchCommand(nomadjob.OpenSearchPrepareScript, svc.Backup.Repository)
 	out, err := d.runStepAgain(ctx, copyID, svc.Name, "prepare", cmd, "", nil, "",
 		func(out nomadjob.SQLiteOutput) bool { return out.Owner != "" })
+	if err == nil && out.Owner == "" {
+		// An answer with another marker but not this one: never a success.
+		return "", &SQLiteError{Message: "prepare: the service's user could not be read"}
+	}
 	return out.Owner, err
 }
 
@@ -102,8 +109,12 @@ func (d *Deployer) OpenSearchClean(ctx context.Context, copyID string, svc app.S
 		mode = "fresh"
 	}
 	cmd := nomadjob.OpenSearchCommand(nomadjob.OpenSearchCleanScript, nomadjob.OpenSearchRepositoryDir(vol.Name, in), nomadjob.OpenSearchWorkDir, mode, owner)
-	_, err = d.runStepAgain(ctx, copyID, app.UploadTaskName, "clean", cmd, "", nil, "",
+	out, err := d.runStepAgain(ctx, copyID, app.UploadTaskName, "clean", cmd, "", nil, "",
 		func(out nomadjob.SQLiteOutput) bool { return out.Cleaned })
+	if err == nil && !out.Cleaned {
+		// An answer with another marker but not this one: never a success.
+		return &SQLiteError{Message: "clean: the command gave no sign that it ran"}
+	}
 	return err
 }
 
@@ -249,24 +260,32 @@ func noAnswerError(step string, tries int) error {
 //     again after the next of Timing.UnansweredWaits;
 //   - snapshot, restore, upload and download (file is their result file) mark
 //     their start there, so followStep watches the file and never runs them twice
-//     at once. A script that never marked its start, or that marked that its
-//     input never arrived (nomadjob.OpenSearchInputEnd was missing; it changed
-//     nothing), did nothing and is run again, up to one more than the number of
-//     UnansweredWaits tries, and then the step fails with noAnswerError. A script
-//     that exits with that reason as its error is the same case, answered
-//     normally.
+//     at once. Each try gets its number as the command's last argument
+//     (nomadjob.OpenSearchTryArg, 1, 2, ...) and its script tags its marks with
+//     it, so a mark of an earlier try, left in the file, is never read as the
+//     current try's. A script that never marked its start, or that marked that
+//     its input never arrived (nomadjob.OpenSearchInputEnd was missing; it
+//     changed nothing), did nothing and is run again, up to one more than the
+//     number of UnansweredWaits tries, and then the step fails with
+//     noAnswerError. A script that exits with that reason as its error is the
+//     same case, answered normally.
 //
 // Any other outcome is as it is: an answer with markers that aren't the proof is
 // returned for the caller to word, a script that started is followed until it
 // ends, and a step that failed (a *SQLiteError from its exit status or time, a
 // copy that is gone, Nomad refusing) is returned at once and never run again.
 // A context that ends during a wait ends the step with its error. stdin is a
-// string so that each try can send it again.
+// string so that each try can send it again; cmd is the command without its try
+// number, which runStepAgain adds when file is set.
 func (d *Deployer) runStepAgain(ctx context.Context, copyID, task, step string, cmd []string, stdin string, secrets []string,
 	file string, has func(nomadjob.SQLiteOutput) bool) (nomadjob.SQLiteOutput, error) {
 	waits := d.Timing.withDefaults().UnansweredWaits
 	for tries := 1; ; tries++ {
-		out, err := d.runStep(ctx, copyID, task, step, cmd, strings.NewReader(stdin), secrets)
+		run := cmd
+		if file != "" {
+			run = append(slices.Clone(cmd), nomadjob.OpenSearchTryArg(tries))
+		}
+		out, err := d.runStep(ctx, copyID, task, step, run, strings.NewReader(stdin), secrets)
 		waited := false // followStep waits for its window itself
 		switch {
 		case isNoInput(step, err):
@@ -287,11 +306,11 @@ func (d *Deployer) runStepAgain(ctx context.Context, copyID, task, step string, 
 			}
 			if file != "" {
 				var started bool
-				out, started, err = d.followStep(ctx, copyID, step, file, has, secrets)
+				out, started, err = d.followStep(ctx, copyID, step, file, tries, has, secrets)
 				if started || err != nil {
 					return out, err
 				}
-				waited = !out.NoInput
+				waited = out.NoInputTry != tries
 			}
 		}
 		if tries > len(waits) {
@@ -316,11 +335,12 @@ func isNoInput(step string, err error) bool {
 // output once has says the script finished, an error worded as runStep words it
 // when the file says the script failed or the context ends (a deadline is
 // "timed out"), and started false, without waiting any longer, when the file
-// says the script never got its input (the output then has NoInput), or when the
-// script marked no start within the sum of Timing.UnansweredWaits: it never ran.
-// A script that marked its start is watched until the context ends. A file that
-// can't be read is an error.
-func (d *Deployer) followStep(ctx context.Context, copyID, step, file string, has func(nomadjob.SQLiteOutput) bool,
+// says the script never got its input (the output then has NoInputTry set), or
+// when the script marked no start within the sum of Timing.UnansweredWaits: it
+// never ran. A script that marked its start is watched until the context ends.
+// Only the marks of the try numbered try count as started or without input: the
+// file may hold those of earlier tries. A file that can't be read is an error.
+func (d *Deployer) followStep(ctx context.Context, copyID, step, file string, try int, has func(nomadjob.SQLiteOutput) bool,
 	secrets []string) (out nomadjob.SQLiteOutput, started bool, err error) {
 	timing := d.Timing.withDefaults()
 	var window time.Duration
@@ -343,9 +363,9 @@ func (d *Deployer) followStep(ctx context.Context, copyID, step, file string, ha
 				return out, true, nil
 			case out.Failed != "":
 				return out, true, &SQLiteError{Message: stepReason(step, out.Failed, 1, secrets)}
-			case out.NoInput:
+			case out.NoInputTry == try:
 				return out, false, nil
-			case out.Started:
+			case out.StartedTry == try:
 				started = true
 			}
 		}

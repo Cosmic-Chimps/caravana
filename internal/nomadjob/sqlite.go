@@ -563,13 +563,16 @@ type SQLiteOutput struct {
 	Owner string
 	// Cleaned says the opensearch clean step's marker was read.
 	Cleaned bool
-	// Started says the result file of an opensearch snapshot, restore, upload or
-	// download has its "caravana-started" line: the script is, or was, running.
-	Started bool
-	// NoInput says the result file's last word is "caravana-no-input": the script
-	// never got its standard input and changed nothing, so it is as good as one
-	// that never started. A later "caravana-started" (the step run again) clears it.
-	NoInput bool
+	// StartedTry is the try number on the last "caravana-started <try>" line of
+	// the result file of an opensearch snapshot, restore, upload or download: that
+	// try's script is, or was, running. 0 when there is no such line.
+	StartedTry int
+	// NoInputTry is the try number on the last "caravana-no-input <try>" line: that
+	// try's script never got its standard input and changed nothing, so it is as
+	// good as one that never started. 0 when there is no such line. Each try has its
+	// own number (nomadjob.OpenSearchTryArg), so a line of an earlier try is never
+	// taken for the answer of the current one.
+	NoInputTry int
 	// Failed is what the "caravana-failed" line of that result file says: why the
 	// script ended with an error. Empty when there is none.
 	Failed string
@@ -579,7 +582,7 @@ type SQLiteOutput struct {
 // script that printed nothing Caravana knows.
 func (o SQLiteOutput) HasMarker() bool {
 	return o.Bytes != 0 || o.Object != "" || len(o.Expired) > 0 || o.Warning != "" ||
-		o.Indices != 0 || o.IndicesRead || o.Files != 0 || o.Owner != "" || o.Cleaned || o.Started || o.NoInput || o.Failed != ""
+		o.Indices != 0 || o.IndicesRead || o.Files != 0 || o.Owner != "" || o.Cleaned || o.StartedTry != 0 || o.NoInputTry != 0 || o.Failed != ""
 }
 
 // ParseSQLiteOutput reads the markers of a script's standard output. Lines
@@ -627,11 +630,13 @@ func ParseSQLiteOutput(stdout string) SQLiteOutput {
 		case opensearchCleanMarker:
 			out.Cleaned = rest == ""
 		case opensearchStartedMarker:
-			if rest == "" {
-				out.Started, out.NoInput = true, false
+			if n, ok := tryOf(rest); ok {
+				out.StartedTry = n
 			}
 		case opensearchNoInputMarker:
-			out.NoInput = rest == ""
+			if n, ok := tryOf(rest); ok {
+				out.NoInputTry = n
+			}
 		case opensearchFailedMarker:
 			out.Failed = rest
 		case sqliteWarningMarker:
@@ -639,6 +644,16 @@ func ParseSQLiteOutput(stdout string) SQLiteOutput {
 		}
 	}
 	return out
+}
+
+// tryOf reads the try number of a "caravana-started" or "caravana-no-input" line:
+// digits only, 1 or more.
+func tryOf(s string) (int, bool) {
+	if s == "" || strings.Trim(s, "0123456789") != "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(s)
+	return n, err == nil && n > 0
 }
 
 // countOf reads "<key><n>".
