@@ -149,6 +149,18 @@ func TestParseOpenSearchOutput(t *testing.T) {
 			t.Errorf("%q gave Started or Failed: %+v", in, got)
 		}
 	}
+	if got := ParseSQLiteOutput("caravana-started\ncaravana-no-input\n"); !got.Started || !got.NoInput {
+		t.Errorf("a result file that ends without its input = %+v, want started and no input", got)
+	}
+	// A later start is the step run again: the earlier word on its input is stale.
+	if got := ParseSQLiteOutput("caravana-started\ncaravana-no-input\ncaravana-started\n"); !got.Started || got.NoInput {
+		t.Errorf("a result file of a step run again = %+v, want started and no no-input", got)
+	}
+	for _, in := range []string{"caravana-no-input x\n", "caravana-no-inputs\n"} {
+		if got := ParseSQLiteOutput(in); got.NoInput {
+			t.Errorf("%q read as no input", in)
+		}
+	}
 	if got := ParseSQLiteOutput("caravana-opensearch-clean\n"); !got.Cleaned {
 		t.Errorf("the clean marker was not read: %+v", got)
 	}
@@ -581,12 +593,12 @@ const sentinelPassword = `pw-sentinel-061 "quoted" back\slash $HOME $(id) 'q'`
 
 // snapshot runs the snapshot script for request "indexer-1", ts 1791, port 9200.
 func (r *osRun) snapshot(stdin string, env ...string) execResult {
-	return r.run(OpenSearchSnapshotScript, stdin, env, "/usr/share/opensearch/snapshots", "indexer-1", "1791", "9200", "600",
+	return r.run(OpenSearchSnapshotScript, OpenSearchInput(stdin), env, "/usr/share/opensearch/snapshots", "indexer-1", "1791", "9200", "600",
 		filepath.Join(r.work, "indexer-1.snapshot.result"))
 }
 
 func (r *osRun) restore(stdin string, env ...string) execResult {
-	return r.run(OpenSearchRestoreScript, stdin, env, "/usr/share/opensearch/snapshots", "indexer-1", "9200", "600",
+	return r.run(OpenSearchRestoreScript, OpenSearchInput(stdin), env, "/usr/share/opensearch/snapshots", "indexer-1", "9200", "600",
 		filepath.Join(r.work, "indexer-1.restore.result"))
 }
 
@@ -931,12 +943,15 @@ func TestOpenSearchRestoreScript(t *testing.T) {
 
 const osKey = "sk-sentinel-061"
 
-func osDest() string {
+// osDestLines is the destination's settings as a script reads them; osDest adds the end line.
+func osDestLines() string {
 	return strings.Join([]string{
 		"RCLONE_CONFIG_DEST_TYPE=s3",
 		"RCLONE_CONFIG_DEST_SECRET_ACCESS_KEY=" + osKey,
 	}, "\n") + "\n"
 }
+
+func osDest() string { return OpenSearchInput(osDestLines()) }
 
 func (r *osRun) upload(folder, ts, keep, pinned string, env ...string) execResult {
 	env = append(slices.Clone(env), "FAKE_SECRET="+osKey)
@@ -1261,7 +1276,7 @@ func TestOpenSearchRoundTrip(t *testing.T) {
 	}
 	// The fake cluster makes the folder at the path it is told, which in a copy is the
 	// service's view; here that is the sidecar's.
-	res := r.run(OpenSearchSnapshotScript, "", nil, r.repoDir(), "indexer-1", "1791", "9200", "600", filepath.Join(r.work, "indexer-1.snapshot.result"))
+	res := r.run(OpenSearchSnapshotScript, OpenSearchInput(""), nil, r.repoDir(), "indexer-1", "1791", "9200", "600", filepath.Join(r.work, "indexer-1.snapshot.result"))
 	if res.code != 0 {
 		t.Fatalf("snapshot: exit %d: %s", res.code, res.stderr)
 	}
@@ -1276,7 +1291,7 @@ func TestOpenSearchRoundTrip(t *testing.T) {
 		filepath.Join(r.work, "indexer-1.download.result"), osOwner); res.code != 0 {
 		t.Fatalf("download: exit %d: %s", res.code, res.stderr)
 	}
-	if res := r.run(OpenSearchRestoreScript, "", nil, r.repoDir(), "indexer-1", "9200", "600", filepath.Join(r.work, "indexer-1.restore.result")); res.code != 0 {
+	if res := r.run(OpenSearchRestoreScript, OpenSearchInput(""), nil, r.repoDir(), "indexer-1", "9200", "600", filepath.Join(r.work, "indexer-1.restore.result")); res.code != 0 {
 		t.Fatalf("restore: exit %d: %s", res.code, res.stderr)
 	}
 	if got := r.read(filepath.Join(folder, "indices", "abc", "0", "__1")); got != "shard\n" {
@@ -1355,6 +1370,117 @@ func TestOpenSearchResultFileMarkers(t *testing.T) {
 			t.Errorf("exit %d, last line %q, result file %+v", res.code, res.lastLine(), file)
 		}
 	})
+}
+
+// TestOpenSearchScriptsNeedTheEndOfTheirInput: Nomad's exec can start a command without its standard input (lab,
+// 2026-12-06), and an empty input is no error by itself, so the snapshot, restore, upload and download scripts
+// require the end line after their input. Without it a script changes nothing, adds "caravana-no-input" to its
+// result file, ends with the reason as its last line of stderr, and writes no failure line. With it, all goes on.
+func TestOpenSearchScriptsNeedTheEndOfTheirInput(t *testing.T) {
+	login := "OPENSEARCH_USER=admin\nOPENSEARCH_PASSWORD=" + sentinelPassword + "\n"
+	steps := []struct {
+		name string
+		file string
+		// run runs the step with input, which it sends as it is.
+		run func(r *osRun, input string) execResult
+	}{
+		{"snapshot", "indexer-1.snapshot.result", func(r *osRun, input string) execResult {
+			return r.run(OpenSearchSnapshotScript, input, nil, "/usr/share/opensearch/snapshots", "indexer-1", "1791", "9200", "600",
+				filepath.Join(r.work, "indexer-1.snapshot.result"))
+		}},
+		{"restore", "indexer-1.restore.result", func(r *osRun, input string) execResult {
+			return r.run(OpenSearchRestoreScript, input, nil, "/usr/share/opensearch/snapshots", "indexer-1", "9200", "600",
+				filepath.Join(r.work, "indexer-1.restore.result"))
+		}},
+		{"upload", "indexer-1.upload.result", func(r *osRun, input string) execResult {
+			return r.run(OpenSearchUploadScript, input, []string{"FAKE_SECRET=" + osKey}, r.snapshotFolder("indexer-1"), "b/logs/indexer", "1791", "3", "600", "",
+				filepath.Join(r.work, "indexer-1.upload.result"))
+		}},
+		{"download", "indexer-2.download.result", func(r *osRun, input string) execResult {
+			return r.run(OpenSearchDownloadScript, input, []string{"FAKE_SECRET=" + osKey}, "b/logs/indexer/9999.opensearch.tar.gz",
+				filepath.Join(r.repoDir(), "caravana-indexer-2"), "600", filepath.Join(r.work, "indexer-2.download.result"), osOwner)
+		}},
+	}
+	reason := OpenSearchNoInputReason
+	for _, st := range steps {
+		input := login
+		if st.name == "upload" || st.name == "download" {
+			input = osDestLines()
+		}
+		for name, without := range map[string]string{"empty input": "", "settings but no end line": input} {
+			t.Run(st.name+": "+name, func(t *testing.T) {
+				r := newOpenSearchRun(t)
+				res := st.run(r, without)
+				if res.code != 1 || res.lastLine() != st.name+": "+reason {
+					t.Errorf("exit %d, last line %q, want exit 1 with %q", res.code, res.lastLine(), st.name+": "+reason)
+				}
+				file := ParseSQLiteOutput(r.read(filepath.Join(r.work, st.file)))
+				if !file.Started || !file.NoInput || file.Failed != "" {
+					t.Errorf("result file = %+v, want started and no input, and no failure", file)
+				}
+				if len(r.calls()) != 0 {
+					t.Errorf("calls were made: %v", r.calls())
+				}
+				if len(r.bucketFiles()) != 0 {
+					t.Errorf("the bucket changed: %v", r.bucketFiles())
+				}
+				if st.name == "upload" && !exists(filepath.Join(r.snapshotFolder("indexer-1"), "index.latest")) {
+					t.Error("the snapshot folder was removed by a run that never got its input")
+				}
+				if st.name == "download" && exists(filepath.Join(r.repoDir(), "caravana-indexer-2")) {
+					t.Error("download made its folder without its input")
+				}
+				for _, text := range []string{res.stdout, res.stderr, r.callLog()} {
+					if strings.Contains(text, osKey) || strings.Contains(text, "pw-sentinel-061") {
+						t.Error("a secret is in an output or an argument")
+					}
+				}
+			})
+		}
+		t.Run(st.name+": with the end line it goes on", func(t *testing.T) {
+			r := newOpenSearchRun(t)
+			res := st.run(r, OpenSearchInput(input))
+			if res.lastLine() == st.name+": "+reason || ParseSQLiteOutput(r.read(filepath.Join(r.work, st.file))).NoInput {
+				t.Errorf("exit %d, last line %q: it stopped for its input", res.code, res.lastLine())
+			}
+		})
+	}
+
+	t.Run("a step run again after a run without input ends as the second run does", func(t *testing.T) {
+		r := newOpenSearchRun(t)
+		if res := r.run(OpenSearchSnapshotScript, "", nil, "/usr/share/opensearch/snapshots", "indexer-1", "1791", "9200", "600",
+			filepath.Join(r.work, "indexer-1.snapshot.result")); res.code != 1 {
+			t.Fatalf("first run: exit %d", res.code)
+		}
+		if res := r.snapshot(""); res.code != 0 {
+			t.Fatalf("second run: exit %d: %s", res.code, res.stderr)
+		}
+		if file := ParseSQLiteOutput(r.read(filepath.Join(r.work, "indexer-1.snapshot.result"))); !file.Started || file.NoInput || !file.IndicesRead {
+			t.Errorf("result file = %+v, want started, its indices and no no-input", file)
+		}
+	})
+}
+
+// The scripts are built from the end line and the reason of this package, which package deploy sends and reads.
+func TestOpenSearchInputEndsTheScripts(t *testing.T) {
+	if got := OpenSearchInput("A=1\n"); got != "A=1\n"+OpenSearchInputEnd+"\n" {
+		t.Errorf("OpenSearchInput = %q", got)
+	}
+	if got := OpenSearchInput(""); got != OpenSearchInputEnd+"\n" {
+		t.Errorf("OpenSearchInput of nothing = %q", got)
+	}
+	for name, text := range map[string]string{
+		"OpenSearchSnapshotScript": OpenSearchSnapshotScript,
+		"OpenSearchRestoreScript":  OpenSearchRestoreScript,
+		"OpenSearchUploadScript":   OpenSearchUploadScript,
+		"OpenSearchDownloadScript": OpenSearchDownloadScript,
+	} {
+		for _, want := range []string{OpenSearchInputEnd + ") INPUT_END=1", "require_input", OpenSearchNoInputReason, "caravana-no-input"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s doesn't contain %q", name, want)
+			}
+		}
+	}
 }
 
 // TestHasMarkerSeesEveryField keeps HasMarker in step with SQLiteOutput: an output with any one field set has a

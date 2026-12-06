@@ -48,7 +48,8 @@ Picked from the feature histories (linked in the index below); each history keep
 - Exec: Nomad can answer an alloc exec with exit 0 and no output while the command goes on running (its Docker driver
   inspects the exec before it starts), so its output is lost. A step run by exec proves it ran with a marker (stdout or
   a result file); an early-answered step is followed in its result file, never run twice at once, never taken for a
-  success (`followStep`, 061 history).
+  success (`followStep`, 061 history). It can also start without its standard input, so a step's input ends with a line
+  (`nomadjob.OpenSearchInputEnd`) and a script that doesn't find it does nothing and is run again.
 - Needs-you: a new attention kind gets its words in `service.ProblemParts`
   (`TestEveryKindSaysTheSameWordsEverywhere` walks `service.AttentionKinds`).
 - Docs: a change that alters what a user sees or does updates its guide page under `docs/` and its

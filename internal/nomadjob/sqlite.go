@@ -247,12 +247,17 @@ say() {
 // sqliteDestination reads the destination's credentials from the standard
 // input: lines "RCLONE_CONFIG_DEST_<NAME>=<value>", which it exports for
 // rclone. It reads nothing else and runs nothing: any other line is ignored,
-// and a name with a character outside letters, digits and "_" too. After it
-// the standard input is closed, so no later command reads it.
+// and a name with a character outside letters, digits and "_" too. It stops at
+// the line OpenSearchInputEnd and sets INPUT_END when it read it: the sqlite
+// engine sends no such line and ignores the variable, the opensearch scripts
+// stop on it (require_input). After it the standard input is closed, so no later
+// command reads it.
 const sqliteDestination = `
 read_destination() {
+  INPUT_END=
   while IFS= read -r line; do
     case "$line" in
+      ` + OpenSearchInputEnd + `) INPUT_END=1; break ;;
       RCLONE_CONFIG_DEST_*=*)
         name=$(printf '%s' "$line" | cut -d= -f1)
         case "$name" in *[!A-Za-z0-9_]*) continue ;; esac
@@ -561,6 +566,10 @@ type SQLiteOutput struct {
 	// Started says the result file of an opensearch snapshot, restore, upload or
 	// download has its "caravana-started" line: the script is, or was, running.
 	Started bool
+	// NoInput says the result file's last word is "caravana-no-input": the script
+	// never got its standard input and changed nothing, so it is as good as one
+	// that never started. A later "caravana-started" (the step run again) clears it.
+	NoInput bool
 	// Failed is what the "caravana-failed" line of that result file says: why the
 	// script ended with an error. Empty when there is none.
 	Failed string
@@ -570,7 +579,7 @@ type SQLiteOutput struct {
 // script that printed nothing Caravana knows.
 func (o SQLiteOutput) HasMarker() bool {
 	return o.Bytes != 0 || o.Object != "" || len(o.Expired) > 0 || o.Warning != "" ||
-		o.Indices != 0 || o.IndicesRead || o.Files != 0 || o.Owner != "" || o.Cleaned || o.Started || o.Failed != ""
+		o.Indices != 0 || o.IndicesRead || o.Files != 0 || o.Owner != "" || o.Cleaned || o.Started || o.NoInput || o.Failed != ""
 }
 
 // ParseSQLiteOutput reads the markers of a script's standard output. Lines
@@ -618,7 +627,11 @@ func ParseSQLiteOutput(stdout string) SQLiteOutput {
 		case opensearchCleanMarker:
 			out.Cleaned = rest == ""
 		case opensearchStartedMarker:
-			out.Started = rest == ""
+			if rest == "" {
+				out.Started, out.NoInput = true, false
+			}
+		case opensearchNoInputMarker:
+			out.NoInput = rest == ""
 		case opensearchFailedMarker:
 			out.Failed = rest
 		case sqliteWarningMarker:

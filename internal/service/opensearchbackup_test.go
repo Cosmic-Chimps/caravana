@@ -146,7 +146,7 @@ func TestOpenSearchBackupRun(t *testing.T) {
 			switch e.Command[2] {
 			case nomadjob.OpenSearchSnapshotScript:
 				// The login is on the standard input, the folder and port are arguments.
-				if e.Stdin != "OPENSEARCH_USER=admin\nOPENSEARCH_PASSWORD="+osSentinel+"\n" ||
+				if e.Stdin != "OPENSEARCH_USER=admin\nOPENSEARCH_PASSWORD="+osSentinel+"\n"+nomadjob.OpenSearchInputEnd+"\n" ||
 					e.Command[4] != "/data/snaps" || e.Command[5] != id || e.Command[7] != "80" {
 					t.Errorf("snapshot exec = args %q, stdin %q", e.Command[4:], e.Stdin)
 				}
@@ -312,8 +312,8 @@ func TestOpenSearchBackupRun(t *testing.T) {
 			t.Fatalf("record = %+v", got)
 		}
 		for _, e := range l.nomad.Execs() {
-			if e.Command[2] == nomadjob.OpenSearchSnapshotScript && e.Stdin != "" {
-				t.Errorf("stdin = %q, want none", e.Stdin)
+			if e.Command[2] == nomadjob.OpenSearchSnapshotScript && e.Stdin != nomadjob.OpenSearchInputEnd+"\n" {
+				t.Errorf("stdin = %q, want the end line only", e.Stdin)
 			}
 		}
 		l.released()

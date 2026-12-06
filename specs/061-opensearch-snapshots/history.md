@@ -73,8 +73,13 @@ Migration 0048, API 0.67.0, no new module, no policy change, constitution unchan
   run, and the second try failed with "snapshot with the same name already exists" (1 run of 3).
 - Fix: snapshot, restore, upload and download write `caravana-started` to their result file as they start and `caravana-failed <reason>`
   when they fail. An early-answered one is followed there (`Deployer.followStep`) until it succeeds, fails with its own reason or runs
-  out of time; only a snapshot or restore that never marked its start within about 15 s (`Timing.UnansweredWaits`) is run again, and
-  upload and download never are. Prepare and clean have no result file, are quick and idempotent, and are run again (clean got the marker
-  `caravana-opensearch-clean`). A step that never answers fails with "<step>: no answer from the container after 5 tries (Nomad reported
-  the command ended before it gave any output or result)". No capability changed: hardened OpenSearch apps and the Wazuh template need
-  nothing new.
+  out of time; only a step that never marked its start within about 15 s (`Timing.UnansweredWaits`) is run again. Prepare and clean have
+  no result file, are quick and idempotent, and are run again (clean got the marker `caravana-opensearch-clean`). A step that never answers
+  fails with "<step>: no answer from the container after 5 tries (Nomad reported the command ended before it gave any output or result)".
+  No capability changed: hardened OpenSearch apps and the Wazuh template need nothing new.
+- The same race can start the command without its standard input (lab, 2026-12-06: an early-answered download ran without the
+  destination's credentials and failed with "didn't find section in config file"). An empty input is no error by itself (a cluster with
+  no login sends none), so the input of snapshot, restore, upload and download now ends with the line `CARAVANA_INPUT_END`
+  (`nomadjob.OpenSearchInput`). A script that reads its input without finding that line adds `caravana-no-input` to its result file and
+  exits 1 with "<step>: the command's input did not arrive" before it changes anything (upload sets its folder cleanup only after the
+  check), and Caravana runs the step again, upload and download included, like one that never started.
