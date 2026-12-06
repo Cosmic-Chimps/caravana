@@ -103,3 +103,14 @@ Migration 0048, API 0.67.0, no new module, no policy change, constitution unchan
   `caravana-backup` line, before retention, so `caravana-expired` and `caravana-warning` were lost. The upload script now ends with
   `caravana-upload-done` (the same marker, `uploadDoneMarker`, and `SQLiteOutput.Uploaded` as SQLite's), `OpenSearchUpload` needs it
   (`hasUploaded`), and an answer with the object but no done line is "upload: the command gave no sign that it ended". Lab, 2026-12-06, on the code of 979fa279: `opensearch-snapshot` passed (158 s with `api-needs-token`).
+- Task 3gbb (2026-12-06): on main at 131d4fc6 `opensearch-snapshot` failed once with "prepare: no answer from the container after 5
+  tries": every try of a step that had no result file was answered early. Prepare and clean now keep one, as the other four steps
+  do, and are followed in it (`followStep`), never run again blindly; the second-long linger of their scripts went. The files are
+  directly in `/alloc/data`, as `caravana-opensearch-<request>.{prepare,clean-fresh,clean-keep}.result`
+  (`nomadjob.OpenSearchStepResultPath`): prepare runs as the cluster's user before the work directory exists, and
+  `/alloc/data/caravana` is root's (the `caravana-volumes` task makes it), while Nomad makes `/alloc/data` mode 0777 (lab). The fresh
+  clean removes the files of earlier runs there, and nothing else. A longer window for the two steps was the other option; it only
+  makes the false alarm rarer, where a result file reads the first try that ran. Every `runStepAgain` caller now has a result file.
+  Lab, 2026-12-06, on the code of 293292d8: `opensearch-snapshot` passed three times (130, 95, 85 s), no step answered early; a fourth
+  run (103 s) read the files back through Nomad's file API (debug lines through `go test -overlay`, not committed): the hardened
+  service's prepare, as uid 1000, wrote `caravana-started 1` and its owner line, and each clean its own file.
