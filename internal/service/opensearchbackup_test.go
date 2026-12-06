@@ -81,7 +81,7 @@ func (l *volumeLab) openSearchOK(id string) openSearchReplies {
 		clean:    deploytest.ExecReply{Stdout: "caravana-opensearch-clean\n"},
 		snapshot: deploytest.ExecReply{Stdout: "caravana-opensearch-snapshot indices=2\n"},
 		upload: deploytest.ExecReply{Stdout: "caravana-backup key=backups/caravana/whoami/web/" + ts + ".opensearch.tar.gz bytes=5000\n" +
-			"caravana-expired 1700000000.opensearch.tar.gz\n"},
+			"caravana-expired 1700000000.opensearch.tar.gz\ncaravana-upload-done\n"},
 		download: deploytest.ExecReply{Stdout: "caravana-opensearch-download files=17\n"},
 		restore:  deploytest.ExecReply{Stdout: "caravana-opensearch-restore indices=2\n"},
 	}
@@ -203,7 +203,7 @@ func TestOpenSearchBackupRun(t *testing.T) {
 		l := newOpenSearchLab(t)
 		id := l.id(0)
 		r := l.openSearchOK(id)
-		r.upload.Stdout = "caravana-backup key=b/whoami/web/1.opensearch.tar.gz bytes=10\ncaravana-warning the backup is kept, but old backups were not removed: listing: denied\n"
+		r.upload.Stdout = "caravana-backup key=b/whoami/web/1.opensearch.tar.gz bytes=10\ncaravana-warning the backup is kept, but old backups were not removed: listing: denied\ncaravana-upload-done\n"
 		l.onOpenSearch(r)
 		if _, err := l.svc.BackUpNow(ctx, "whoami", "web"); err != nil {
 			t.Fatal(err)

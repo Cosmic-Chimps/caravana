@@ -992,6 +992,9 @@ func TestOpenSearchUploadScript(t *testing.T) {
 		if out.Object != "b/logs/indexer/1791.opensearch.tar.gz" || out.Bytes != info.Size() {
 			t.Errorf("output = %+v, want the object and its size %d", out, info.Size())
 		}
+		if !out.Uploaded || !strings.HasSuffix(res.stdout, "\ncaravana-upload-done\n") {
+			t.Errorf("output = %q, want the done line as its last line", res.stdout)
+		}
 		if exists(folder) {
 			t.Error("the snapshot folder is still there")
 		}
@@ -1000,6 +1003,9 @@ func TestOpenSearchUploadScript(t *testing.T) {
 		}
 		if got := r.read(filepath.Join(r.work, "indexer-1.upload.result")); got != "caravana-started 1\n"+res.stdout {
 			t.Errorf("result file = %q, want its start and then stdout %q", got, res.stdout)
+		}
+		if got := r.read(filepath.Join(r.work, "indexer-1.upload.result")); !strings.HasSuffix(got, "\ncaravana-upload-done\n") {
+			t.Errorf("result file = %q, want the done line as its last line", got)
 		}
 		for _, prog := range []string{"tar", "rclone"} {
 			if len(r.timeouts(prog)) == 0 {
@@ -1025,6 +1031,9 @@ func TestOpenSearchUploadScript(t *testing.T) {
 		}
 		if exists(folder) {
 			t.Error("the snapshot folder is still there")
+		}
+		if got := r.read(filepath.Join(r.work, "indexer-1.upload.result")); strings.Contains(got, "caravana-upload-done") {
+			t.Errorf("a failed upload printed the done line: %q", got)
 		}
 	})
 
@@ -1118,7 +1127,16 @@ func TestOpenSearchUploadRetention(t *testing.T) {
 			if res.code != 0 {
 				t.Fatalf("exit %d: %s", res.code, res.stderr)
 			}
+			// The done line is the last one, in the output and in the result file,
+			// also when retention ended with a warning.
+			got := r.read(filepath.Join(r.work, "indexer-1.upload.result"))
+			if !strings.HasSuffix(res.stdout, "\ncaravana-upload-done\n") || !strings.HasSuffix(got, "\ncaravana-upload-done\n") {
+				t.Errorf("stdout = %q, result = %q; want the done line last in both", res.stdout, got)
+			}
 			out := ParseSQLiteOutput(res.stdout)
+			if !out.Uploaded {
+				t.Errorf("output = %+v, want Uploaded", out)
+			}
 			if !slices.Equal(out.Expired, tt.wantExpired) || out.Warning != tt.wantWarning {
 				t.Errorf("expired = %v, warning = %q; want %v and %q", out.Expired, out.Warning, tt.wantExpired, tt.wantWarning)
 			}

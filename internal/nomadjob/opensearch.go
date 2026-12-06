@@ -491,7 +491,8 @@ say "` + opensearchRestoreMarker + ` indices=$(count_of "$indices")"
 // upload does: the oldest unpinned backups beyond <keep>, only names like
 // <digits>.opensearch.tar.gz, never this run's. A failed upload deletes the
 // object it started; a failed retention is a warning. The folder is always
-// removed.
+// removed. Its last act is the line "caravana-upload-done", after retention, so
+// a reader that follows the result file knows the run has ended.
 const OpenSearchUploadScript = `folder=$1
 path=$2
 ts=$3
@@ -558,6 +559,7 @@ fi
 say "` + BackupDoneMarker + ` key=$object bytes=$bytes"
 ` + uploadRetention + `
 retain
+say "` + uploadDoneMarker + `"
 exit 0
 `
 

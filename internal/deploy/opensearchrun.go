@@ -149,7 +149,10 @@ func (d *Deployer) OpenSearchSnapshot(ctx context.Context, copyID string, svc ap
 // its size, what retention deleted and its warning. The folder is removed
 // when the upload ends, whatever the outcome. It moves data, so it is run
 // again only when the script never started or never got its destination's
-// credentials, which is when it has done nothing (runStepAgain).
+// credentials, which is when it has done nothing (runStepAgain). An upload is
+// read only once the script printed its done line, after retention
+// (nomadjob.OpenSearchUploadScript): an answer with the object but no done line
+// is refused, never taken for a finished upload.
 func (d *Deployer) OpenSearchUpload(ctx context.Context, copyID, request, appID string, svc app.Service,
 	dest BackupDestination, ts string, keep int, pinned []string) (nomadjob.SQLiteOutput, error) {
 	vol, in, _, err := openSearchRepository(svc)
@@ -165,12 +168,17 @@ func (d *Deployer) OpenSearchUpload(ctx context.Context, copyID, request, appID 
 		folder, destinationItems(appID, svc.Name, dest)["BACKUP_PATH"], ts, keepArg(keep), seconds(ctx), pinList(pinned),
 		nomadjob.OpenSearchResultPath(request, "upload"))
 	out, err := d.runStepAgain(ctx, copyID, app.UploadTaskName, "upload", cmd, nomadjob.StepInput(stdin), destSecrets(&dest),
-		nomadjob.OpenSearchResultFile(request, "upload"), hasObject)
+		nomadjob.OpenSearchResultFile(request, "upload"), hasUploaded)
 	if err != nil {
 		return out, err
 	}
 	if out.Object == "" {
 		return out, &SQLiteError{Message: "upload: the object of the backup is unreadable"}
+	}
+	if !out.Uploaded {
+		// The object line comes before retention: without the done line the run
+		// may not have ended, and its expired lines would be lost.
+		return out, &SQLiteError{Message: "upload: the command gave no sign that it ended"}
 	}
 	return out, nil
 }

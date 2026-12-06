@@ -536,7 +536,7 @@ say "` + BackupDoneMarker + ` key=$object bytes=$bytes"
 
 ` + uploadRetention + `
 retain
-say "` + sqliteUploadDoneMarker + `"
+say "` + uploadDoneMarker + `"
 exit 0
 `
 
@@ -660,11 +660,11 @@ const (
 	// script prints it as its last act, so an exec that ended without running the
 	// script can be told from one that ran it.
 	sqliteStageMarker = "caravana-sqlite-stage"
-	// sqliteUploadDoneMarker is the whole line "caravana-upload-done": the upload
-	// script prints it as its last act, after retention, so a followed upload
-	// (one Nomad answered early) is read only once it has ended: the object line
-	// comes before retention and would be read too soon.
-	sqliteUploadDoneMarker = "caravana-upload-done"
+	// uploadDoneMarker is the whole line "caravana-upload-done": an upload
+	// script (sqlite or opensearch) prints it as its last act, after retention,
+	// so a followed upload (one Nomad answered early) is read only once it has
+	// ended: the object line comes before retention and would be read too soon.
+	uploadDoneMarker = "caravana-upload-done"
 	// stepStartedMarker starts "caravana-started <try>", the first line a script
 	// that keeps a result file adds to it (mark): it says that try's script is
 	// running even when Nomad lost its output. It is written to the file only,
@@ -705,7 +705,8 @@ type SQLiteOutput struct {
 	Cleaned bool
 	// Staged says the sqlite stage step's marker was read.
 	Staged bool
-	// Uploaded says the sqlite upload's done marker was read: retention has ended.
+	// Uploaded says an upload's (sqlite or opensearch) done marker was read:
+	// retention has ended.
 	Uploaded bool
 	// StartedTry is the try number on the last "caravana-started <try>" line of
 	// the result file of a sqlite copy, upload, download or stage, or an opensearch
@@ -776,7 +777,7 @@ func ParseSQLiteOutput(stdout string) SQLiteOutput {
 			out.Cleaned = rest == ""
 		case sqliteStageMarker:
 			out.Staged = rest == ""
-		case sqliteUploadDoneMarker:
+		case uploadDoneMarker:
 			out.Uploaded = rest == ""
 		case stepStartedMarker:
 			if n, ok := tryOf(rest); ok {
