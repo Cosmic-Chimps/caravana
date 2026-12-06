@@ -83,3 +83,11 @@ Migration 0048, API 0.67.0, no new module, no policy change, constitution unchan
   (`nomadjob.OpenSearchInput`). A script that reads its input without finding that line adds `caravana-no-input` to its result file and
   exits 1 with "<step>: the command's input did not arrive" before it changes anything (upload sets its folder cleanup only after the
   check), and Caravana runs the step again, upload and download included, like one that never started.
+- Lab, 2026-12-06, one step at a time from this branch (`-run 'TestLab/^(api-needs-token|<step>)$'`, debug lines through a `go test
+  -overlay` that wasn't committed):
+  - db2c6e24: an early-answered snapshot was followed in its result file and passed; an early-answered download ran without its
+    input and failed (the case the end line fixes). 4 of 5 runs passed.
+  - 143a4d19: `opensearch-snapshot` passed three times hardened (232, 115, 124 s) and once with hardening off (208 s; that run
+    redeploys before writing its document), and `opensearch` passed (43 s). Prepare and clean were answered early 5 times and ran
+    again without harm. No snapshot, restore, upload or download was answered early in these runs, so the no-input path is proven
+    by the unit and script tests and by the db2c6e24 failure it answers, not yet by a lab run that hit it.
