@@ -90,8 +90,20 @@ traefik_exec() {
   done
 }
 # traefik_conf: Traefik's static configuration as its task rendered it. Without a custom issuer it holds
-# no secret.
-traefik_conf() { traefik_exec cat /secrets/traefik.yml; }
+# no secret. Nomad's exec can answer exit 0 with no output before the command ran (Docker inspects the exec
+# before it starts; see CLAUDE.md "Exec"), and the file is never empty, so an empty answer is asked again.
+traefik_conf() {
+  local conf try
+  for try in 1 2 3 4 5; do
+    conf="$(traefik_exec cat /secrets/traefik.yml)"
+    if [ -n "$conf" ]; then
+      printf '%s\n' "$conf"
+      return 0
+    fi
+    sleep "$try"
+  done
+  printf '%s\n' "$conf"
+}
 
 # conf_has KEY PATTERN TEXT: whether a line of TEXT that matches KEY, or the line after it, matches PATTERN
 # (both grep patterns). The lines are read into a variable before grep -q reads them: under pipefail, a
