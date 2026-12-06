@@ -2240,7 +2240,8 @@ paths:
         the command through a small wrapper (when the image has a shell) that marks its start
         and exit in a file, and follows the file: the answer then has the command's real
         `exitCode` and `outputLost` (the command ran, what it printed is gone). When the image
-        has no shell, or Nomad answered early on every one of five tries, the answer has no
+        has no shell, or Nomad answered early on every try until the command's time ran out (up to
+        five), the answer has no
         `exitCode` and `unconfirmed` says why: Caravana can't tell whether the command ran. The
         action is recorded `failed` with that reason, so `listAppActions` never shows it as
         a success.
@@ -14147,8 +14148,8 @@ components:
             Absent unless Caravana can't confirm the command's result; `exitCode` is then absent
             too. Nomad answered before the command started, with exit 0 and no output, and nothing
             says whether it ran. `no_shell`: the image has no shell to check with. `not_started`:
-            the answer came early on every try and the command never marked its start, so it may
-            not have run. Check whether it did what it should before running it again.
+            the answer came early on every try (up to five, within the command's time) and the command
+            never marked its start, so it may not have run. Check whether it did what it should before running it again.
 
     Copy:
       type: object

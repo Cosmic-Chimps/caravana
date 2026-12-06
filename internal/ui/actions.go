@@ -209,8 +209,11 @@ type actionRow struct {
 	// Duration is how long a terminal session lasted ("4 min"); "" for the other actions.
 	Duration string
 	Error    string // why it failed, in Caravana's words
-	Trigger  string // "from the console", "through the API"
-	When     when
+	// ErrorProse draws Error in sans: a whole sentence of Caravana's (a result that couldn't be
+	// confirmed), not a short reason, so it must not read as output (DESIGN.md, Mono-Is-Real).
+	ErrorProse bool
+	Trigger    string // "from the console", "through the API"
+	When       when
 	// A scale step (feature 043) names its service and the counts it went between, "1 → 2", and
 	// says why under the row.
 	Service, Counts, Reason string
@@ -281,7 +284,7 @@ func actionRowOf(now time.Time, a store.ActionRecord, viewer ...string) actionRo
 		// A command whose result couldn't be confirmed is stored failed (the API's status), and the
 		// row says what Caravana knows: not that it failed, but that it can't tell.
 		row.Status = statusView{"warning", "unknown"}
-		row.Error = upperFirst(strings.TrimSuffix(a.Error, ".")) + "."
+		row.Error, row.ErrorProse = upperFirst(strings.TrimSuffix(a.Error, "."))+".", true
 	case a.Status == store.ActionFailed:
 		row.Status = statusView{"failed", "failed"}
 	case a.ExitCode != nil && *a.ExitCode != 0:
@@ -555,6 +558,10 @@ func resultOf(line, copyID string, res service.CommandResult, svcName string) *r
 	case res.FailedToStart:
 		out.Kind = "failed"
 		out.Outcome = sentence{plain("It couldn't be started. This is what Nomad said:")}
+	case res.TimedOut && res.OutputLost:
+		// Answered early, followed, and still running at the limit: there is no output to show.
+		out.Kind, out.NoOutput = "failed", true
+		out.Outcome = sentence{plain("It didn't finish in time, so it was stopped. What it printed was lost: Nomad answered before the command started.")}
 	case res.TimedOut:
 		out.Kind = "failed"
 		out.Outcome = sentence{plain("It didn't finish in time, so it was stopped. What it printed until then is below.")}

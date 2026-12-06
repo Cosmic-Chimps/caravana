@@ -193,3 +193,29 @@ func TestScheduleRunNotConfirmedWords(t *testing.T) {
 		t.Errorf("needs-you = %q, want %q", row.Text.String(), want)
 	}
 }
+
+// A command answered early, followed and still running at the limit: no output to show (R2), and the
+// sentence says it was lost, not that it is below.
+func TestTimedOutAfterAnEarlyAnswer(t *testing.T) {
+	r := resultOf("sleep 99", "abcdef0123456789", service.CommandResult{TimedOut: true, OutputLost: true}, "web")
+	if !r.NoOutput || r.Kind != "failed" {
+		t.Errorf("result = %+v, want failed with no output blocks", r)
+	}
+	want := "It didn't finish in time, so it was stopped. What it printed was lost: Nomad answered before the command started."
+	if got := r.Outcome.String(); got != want {
+		t.Errorf("outcome = %q, want %q", got, want)
+	}
+}
+
+// The reason of an unknown run is Caravana's sentence, drawn in sans (Mono-Is-Real); other reasons stay as they are.
+func TestUnknownRowReasonIsProse(t *testing.T) {
+	unknown := store.ActionRecord{ID: "a1", Action: store.ActionRun, Status: store.ActionFailed, Program: "true",
+		Error: "its result couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with"}
+	if row := actionRowOf(time.Now(), unknown); !row.ErrorProse {
+		t.Errorf("unknown row = %+v, want ErrorProse", row)
+	}
+	failed := store.ActionRecord{ID: "a2", Action: store.ActionRun, Status: store.ActionFailed, Program: "true", Error: "failed to start"}
+	if row := actionRowOf(time.Now(), failed); row.ErrorProse {
+		t.Errorf("failed row = %+v, want no ErrorProse", row)
+	}
+}
