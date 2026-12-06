@@ -267,10 +267,9 @@ const StepInputEnd = "CARAVANA_INPUT_END"
 // ending in a line break, or nothing), with the end line after them.
 func StepInput(lines string) string { return lines + StepInputEnd + "\n" }
 
-// StepTryArg is the try number that the steps that keep a result file take as
-// their last argument: 1 for the first run of a step, 2 for the next, and so on
-// (package deploy, runStepAgain). These are the sqlite copy, upload, download and
-// stage and the opensearch snapshot, restore, upload and download. Their scripts
+// StepTryArg is the try number that every step of the sqlite and opensearch
+// engines takes as its last argument: 1 for the first run of a step, 2 for the
+// next, and so on (package deploy, runStepAgain). Their scripts
 // tag their "caravana-started" and "caravana-no-input" lines with it, so a line
 // left by an earlier try that ran without its input is never read as the answer of
 // a later one that Nomad answered early and that is still starting.
@@ -280,9 +279,8 @@ func StepTryArg(try int) string { return strconv.Itoa(try) }
 // input. Caravana runs the step again on that sentence (package deploy).
 const StepNoInputReason = "the command's input did not arrive"
 
-// stepResultFail is what the scripts that keep a result file add to sqliteCommon
-// (sqlite copy, upload, download and stage; opensearch snapshot, restore, upload
-// and download): mark <line> appends a line to RESULT, ignoring a file that can't
+// stepResultFail is what every script of the sqlite and opensearch steps adds to
+// sqliteCommon: mark <line> appends a line to RESULT, ignoring a file that can't
 // be written (the service's task may not be able to write it), and fail also
 // leaves its message there as "caravana-failed <message>", so Caravana can read how
 // a script ended when Nomad answered its exec before it ran and lost the output

@@ -122,12 +122,12 @@ func (s *Service) driveOpenSearchBackup(run openSearchRun, rec store.BackupRecor
 		}
 	}
 
-	owner, err := s.deployer.OpenSearchPrepare(ctx, run.copyID, run.svc)
+	owner, err := s.deployer.OpenSearchPrepare(ctx, run.copyID, run.svc, run.req.ID)
 	if err != nil {
 		fail(err)
 		return
 	}
-	if err := s.deployer.OpenSearchClean(ctx, run.copyID, run.svc, owner, true); err != nil {
+	if err := s.deployer.OpenSearchClean(ctx, run.copyID, run.svc, run.req.ID, owner, true); err != nil {
 		fail(err)
 		return
 	}
@@ -155,7 +155,7 @@ func (s *Service) cleanOpenSearchFolder(base context.Context, run openSearchRun,
 	}
 	ctx, cancel := context.WithTimeout(base, time.Minute)
 	defer cancel()
-	if err := s.deployer.OpenSearchClean(ctx, run.copyID, run.svc, owner, false); err != nil {
+	if err := s.deployer.OpenSearchClean(ctx, run.copyID, run.svc, run.req.ID, owner, false); err != nil {
 		s.log.Warn("clean the opensearch snapshot folder; the next run does", "app", run.app.ID, "service", run.svc.Name, "error", err)
 	}
 }
@@ -206,12 +206,12 @@ func (s *Service) driveOpenSearchRestore(run openSearchRun, rec store.RestoreRec
 	defer cancel()
 	failed := func(err error) { settle(failedOutcome(s.sidecarFailure(ctx, run.sidecarRun, err), nil)) }
 
-	owner, err := s.deployer.OpenSearchPrepare(ctx, run.copyID, run.svc)
+	owner, err := s.deployer.OpenSearchPrepare(ctx, run.copyID, run.svc, run.req.ID)
 	if err != nil {
 		failed(err)
 		return
 	}
-	if err := s.deployer.OpenSearchClean(ctx, run.copyID, run.svc, owner, true); err != nil {
+	if err := s.deployer.OpenSearchClean(ctx, run.copyID, run.svc, run.req.ID, owner, true); err != nil {
 		failed(err)
 		return
 	}

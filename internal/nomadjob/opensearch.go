@@ -24,8 +24,9 @@ import (
 //
 // The scripts share the sqlite ones' shape and helpers (SQLiteCommand,
 // sqliteCommon, sqliteDestination, uploadRetention): positional arguments, a
-// result file under OpenSearchWorkDir that repeats the markers, a failure that
-// is one last line of stderr starting with the step. The destination's keys
+// result file that repeats the markers (under OpenSearchWorkDir; prepare and
+// clean have OpenSearchStepResultPath), a failure that is one last line of
+// stderr starting with the step. The destination's keys
 // and the cluster's login travel on the standard input only.
 //
 // Like Translate, everything here is pure.
@@ -71,6 +72,31 @@ func OpenSearchResultFile(request, step string) string {
 	return strings.TrimPrefix(OpenSearchResultPath(request, step), "/")
 }
 
+// OpenSearchStepResultPath is where the prepare and clean steps write their
+// result file: <request> is the run's request ID and step is "prepare",
+// "clean-fresh" or "clean-keep" (a run cleans twice, first fresh and last keep).
+// It is directly in /alloc/data, not in OpenSearchWorkDir: prepare runs in the
+// service's own task as the cluster's user before the work directory exists, and
+// /alloc/data/caravana belongs to root (the caravana-volumes task made it), but
+// /alloc/data itself is world-writable. The first, fresh clean removes the files
+// of earlier runs beside it.
+func OpenSearchStepResultPath(request, step string) string {
+	return stepResultDir + "/" + stepResultPrefix + request + "." + step + ".result"
+}
+
+// OpenSearchStepResultFile is OpenSearchStepResultPath as Caravana reads it
+// through the allocation's file system.
+func OpenSearchStepResultFile(request, step string) string {
+	return strings.TrimPrefix(OpenSearchStepResultPath(request, step), "/")
+}
+
+// stepResultDir and stepResultPrefix name the result files of the prepare and
+// clean steps: the clean script finds the earlier runs' files by this prefix.
+const (
+	stepResultDir    = "/alloc/data"
+	stepResultPrefix = "caravana-opensearch-"
+)
+
 // OpenSearchCommand is the argv that runs script with args, as SQLiteCommand.
 func OpenSearchCommand(script string, args ...string) []string { return SQLiteCommand(script, args...) }
 
@@ -99,21 +125,38 @@ const (
 // names the variables app.FindDumpLogin reads (a test keeps the two equal).
 const OpenSearchLoginRefused = "OpenSearch refused the login: set OPENSEARCH_INITIAL_ADMIN_PASSWORD, INDEXER_PASSWORD or ELASTIC_PASSWORD"
 
+// openSearchSay is the say function of the scripts that print markers: it
+// prints the line and adds it to RESULT, ignoring a file that can't be written
+// (the service's task may not be able to write it; the marker is on stdout too).
+// It needs stepResultFail's mark.
+const openSearchSay = `
+say() {
+  echo "$1"
+  mark "$1"
+}
+`
+
 // OpenSearchPrepareScript is run in the service's own task as
 //
-//	sh -c <script> sh <repository>
+//	sh -c <script> sh <repository> <result> <try>
 //
 // as the cluster's own user, which is the point: it makes the repository folder
 // when it is missing (mkdir -p, so the folder belongs to that user and nothing on
 // the host can write into it but the cluster and root), requires it to be
 // writable, and prints "caravana-opensearch-owner uid=<n> gid=<n>", the user it
 // ran as. The steps that run as root in caravana-upload (clean and download) give
-// what they make to that user instead of making it world-writable. It writes no
-// result file: the work directory doesn't exist yet, so after its marker it
-// lingers a second, and the marker is the proof that it ran (package deploy,
-// runStepAgain).
+// what they make to that user instead of making it world-writable. <result> is
+// OpenSearchStepResultPath and <try> the try number (StepTryArg): the script marks
+// "caravana-started <try>" in the file first, repeats its marker there and leaves
+// "caravana-failed <message>" when it fails, so Caravana can follow it when Nomad
+// answered its exec before it ran (package deploy, runStepAgain).
 const OpenSearchPrepareScript = `repo=$1
-` + sqliteCommon + `
+RESULT=$2
+TRY=$3
+` + sqliteCommon + stepResultFail + openSearchSay + `
+[ -n "$RESULT" ] || fail "prepare: the request names no result file"
+need_try prepare
+mark "` + stepStartedMarker + ` $TRY"
 case "$repo" in /?*) ;; *) fail "prepare: the repository's path is not usable" ;; esac
 mkdir -p "$repo" 2>/dev/null || fail "prepare: could not make the repository folder $repo"
 if [ ! -w "$repo" ] || [ ! -x "$repo" ]; then
@@ -123,12 +166,7 @@ uid=$(id -u 2>/dev/null)
 gid=$(id -g 2>/dev/null)
 case "$uid" in ''|*[!0-9]*) fail "prepare: could not read the service's user" ;; esac
 case "$gid" in ''|*[!0-9]*) fail "prepare: could not read the service's group" ;; esac
-echo "` + opensearchOwnerMarker + ` uid=$uid gid=$gid"
-# Nomad's exec can report the exit of a command that ends at once before its
-# output arrives or before it ran at all (lab, 2026-11-27: a restore's prepare
-# came back empty twice), and this step has no result file to fall back on, so it
-# lingers a second.
-sleep 1
+say "` + opensearchOwnerMarker + ` uid=$uid gid=$gid"
 `
 
 // openSearchOwner is the helper that clean and download share: split_owner
@@ -146,7 +184,7 @@ split_owner() {
 
 // OpenSearchCleanScript is run in caravana-upload as
 //
-//	sh -c <script> sh <repository> <work dir> <fresh|keep> <uid:gid>
+//	sh -c <script> sh <repository> <work dir> <fresh|keep> <uid:gid> <result> <try>
 //
 // <uid:gid> is the service's user, from the prepare step. It makes the work dir,
 // owned by that user with mode 0770 (the service's own task writes its result
@@ -154,17 +192,26 @@ split_owner() {
 // "fresh" (the first clean of a run), and removes the "caravana-*" folders
 // earlier runs left in the repository. Only those: a folder of another name,
 // and a link, is never touched. It doesn't make the repository folder; a
-// missing one has nothing to remove. It writes no result file, so its last
-// act is to print "caravana-opensearch-clean" and wait a second, for the
-// reason OpenSearchPrepareScript gives: the marker proves the script ran
-// (package deploy, runStepAgain).
+// missing one has nothing to remove. A fresh clean also removes the
+// "caravana-opensearch-*.result" files that earlier runs left beside <result>
+// (OpenSearchStepResultPath) and nothing else there: the files whose name starts
+// with this run's own prefix, the one of <result> up to its first dot, stay.
+// <result> and <try> are used as the prepare script uses them: the script marks
+// its start there, and its marker "caravana-opensearch-clean", printed as its
+// last act, proves that it ran (package deploy, runStepAgain).
 const OpenSearchCleanScript = `repo=$1
 work=$2
 mode=$3
 owner=$4
-` + sqliteCommon + openSearchOwner + `
+RESULT=$5
+TRY=$6
+` + sqliteCommon + stepResultFail + openSearchSay + openSearchOwner + `
+[ -n "$RESULT" ] || fail "clean: the request names no result file"
+need_try clean
+mark "` + stepStartedMarker + ` $TRY"
 case "$repo" in /?*) ;; *) fail "clean: the repository's path is not usable" ;; esac
 case "$work" in /?*) ;; *) fail "clean: the work directory's path is not usable" ;; esac
+results=$(work_dir_of "$RESULT") || fail "clean: the result file's path is not usable"
 split_owner clean "$owner"
 mkdir -p "$work" || fail "clean: could not prepare $work"
 chown "$OWNER_UID:$OWNER_GID" "$work" || fail "clean: could not give $work to the service's user"
@@ -172,17 +219,18 @@ chmod 770 "$work" || fail "clean: could not set the mode of $work"
 if [ "$mode" = fresh ]; then
   rm -f "$work"/*.result
   rm -rf "$work"/*.work
+  mine=$(basename "$RESULT" | cut -d. -f1)
+  for old in "$results"/` + stepResultPrefix + `*.result; do
+    [ -f "$old" ] || continue
+    case "$(basename "$old")" in "$mine".*) ;; *) rm -f "$old" ;; esac
+  done
 fi
 for old in "$repo"/caravana-*; do
   [ -d "$old" ] || continue
   [ ! -L "$old" ] || continue
   rm -rf "$old" || fail "clean: could not remove $old"
 done
-echo "` + opensearchCleanMarker + `"
-# Nomad's exec can report the exit of a command that ends at once before its
-# output arrives (see the prepare script), and this step has no result file to
-# fall back on, so it lingers a second after its marker.
-sleep 1
+say "` + opensearchCleanMarker + `"
 `
 
 // openSearchAPI is the start of the two scripts that call the cluster's API: the
@@ -200,14 +248,7 @@ sleep 1
 // certificate unchecked (loopback, inside the copy's own network namespace,
 // where the security plugin's certificates are self-signed) and http only when
 // the TLS handshake itself fails.
-const openSearchAPI = sqliteCommon + stepResultFail + `
-# The service's task may not be able to write RESULT; the markers are on
-# stdout as well.
-say() {
-  echo "$1"
-  [ -z "$RESULT" ] || echo "$1" >> "$RESULT" 2>/dev/null || true
-}
-
+const openSearchAPI = sqliteCommon + stepResultFail + openSearchSay + `
 read_login() {
   OS_USER=
   OS_PASSWORD=

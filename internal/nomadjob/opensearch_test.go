@@ -81,6 +81,8 @@ func TestOpenSearchPaths(t *testing.T) {
 		"repo in":  {OpenSearchRepositoryDir("data", "snaps/os"), "/caravana-volumes/data/snaps/os"},
 		"result":   {OpenSearchResultPath("indexer-3", "snapshot"), "/alloc/data/caravana/opensearch/indexer-3.snapshot.result"},
 		"fs":       {OpenSearchResultFile("indexer-3", "upload"), "alloc/data/caravana/opensearch/indexer-3.upload.result"},
+		"prepare":  {OpenSearchStepResultPath("indexer-3", "prepare"), "/alloc/data/caravana-opensearch-indexer-3.prepare.result"},
+		"clean fs": {OpenSearchStepResultFile("indexer-3", "clean-fresh"), "alloc/data/caravana-opensearch-indexer-3.clean-fresh.result"},
 		"login":    {OpenSearchLoginRefused, "OpenSearch refused the login: set OPENSEARCH_INITIAL_ADMIN_PASSWORD, INDEXER_PASSWORD or ELASTIC_PASSWORD"},
 		"command":  {strings.Join(OpenSearchCommand("echo $1", "a"), "|"), "/bin/sh|-c|echo $1|sh|a"},
 		"ext only": {OpenSearchObjectExt, ".opensearch.tar.gz"},
@@ -393,11 +395,32 @@ func (r *osRun) snapshotFolder(request string) string {
 	return folder
 }
 
+// dataDir is /alloc/data of the run: the folder the prepare and clean steps' result files are in.
+func (r *osRun) dataDir() string { return filepath.Dir(filepath.Dir(r.work)) }
+
+// stepResult is the result file of the prepare or clean step of request "indexer-1"
+// (OpenSearchStepResultPath).
+func (r *osRun) stepResult(step string) string {
+	return filepath.Join(r.dataDir(), "caravana-opensearch-indexer-1."+step+".result")
+}
+
+// prepare runs the prepare script for repo, as try 1 of request "indexer-1".
+func (r *osRun) prepare(repo string, env ...string) execResult {
+	r.t.Helper()
+	return r.run(OpenSearchPrepareScript, "", env, repo, r.stepResult("prepare"), "1")
+}
+
+// clean runs the clean script as try 1 of request "indexer-1"; mode is "fresh" or "keep".
+func (r *osRun) clean(repo, work, mode, owner string, env ...string) execResult {
+	r.t.Helper()
+	return r.run(OpenSearchCleanScript, "", env, repo, work, mode, owner, r.stepResult("clean-"+mode), "1")
+}
+
 func TestOpenSearchPrepareScript(t *testing.T) {
 	t.Run("makes a missing repository folder and prints the user", func(t *testing.T) {
 		r := newOpenSearchRun(t)
 		repo := filepath.Join(r.dir, "snaps", "deep", "repo")
-		res := r.run(OpenSearchPrepareScript, "", nil, repo)
+		res := r.prepare(repo)
 		if res.code != 0 {
 			t.Fatalf("exit %d: %s", res.code, res.stderr)
 		}
@@ -422,7 +445,7 @@ func TestOpenSearchPrepareScript(t *testing.T) {
 	t.Run("an existing folder is left as it is", func(t *testing.T) {
 		r := newOpenSearchRun(t)
 		r.write(filepath.Join(r.repoDir(), "mine"), "keep")
-		if res := r.run(OpenSearchPrepareScript, "", nil, r.repoDir()); res.code != 0 {
+		if res := r.prepare(r.repoDir()); res.code != 0 {
 			t.Fatalf("exit %d: %s", res.code, res.stderr)
 		}
 		if got := r.read(filepath.Join(r.repoDir(), "mine")); got != "keep" {
@@ -431,7 +454,7 @@ func TestOpenSearchPrepareScript(t *testing.T) {
 	})
 	t.Run("a path that isn't absolute is refused", func(t *testing.T) {
 		r := newOpenSearchRun(t)
-		res := r.run(OpenSearchPrepareScript, "", nil, "relative/path")
+		res := r.prepare("relative/path")
 		if res.code == 0 || res.lastLine() != "prepare: the repository's path is not usable" {
 			t.Errorf("exit %d, last line %q", res.code, res.lastLine())
 		}
@@ -442,7 +465,7 @@ func TestOpenSearchPrepareScript(t *testing.T) {
 	t.Run("a folder it can't make is a prepare failure", func(t *testing.T) {
 		r := newOpenSearchRun(t)
 		r.write(filepath.Join(r.dir, "afile"), "x")
-		res := r.run(OpenSearchPrepareScript, "", nil, filepath.Join(r.dir, "afile", "repo"))
+		res := r.prepare(filepath.Join(r.dir, "afile", "repo"))
 		if res.code == 0 || !strings.HasPrefix(res.lastLine(), "prepare: could not make the repository folder ") {
 			t.Errorf("exit %d, last line %q", res.code, res.lastLine())
 		}
@@ -457,11 +480,61 @@ func TestOpenSearchPrepareScript(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer os.Chmod(locked, 0o755)
-		res := r.run(OpenSearchPrepareScript, "", nil, locked)
+		res := r.prepare(locked)
 		if res.code == 0 || !strings.HasPrefix(res.lastLine(), "prepare: the repository folder ") || !strings.HasSuffix(res.lastLine(), " is not writable by the service's user") {
 			t.Errorf("exit %d, last line %q", res.code, res.lastLine())
 		}
 	})
+	t.Run("the result file has the start and the owner line", func(t *testing.T) {
+		r := newOpenSearchRun(t)
+		res := r.prepare(r.repoDir())
+		if res.code != 0 {
+			t.Fatalf("exit %d: %s", res.code, res.stderr)
+		}
+		file := ParseSQLiteOutput(r.read(r.stepResult("prepare")))
+		if file.StartedTry != 1 || file.Owner != ParseSQLiteOutput(res.stdout).Owner || file.Owner == "" || file.Failed != "" {
+			t.Errorf("result file = %+v, want try 1 started and the owner", file)
+		}
+		if ParseSQLiteOutput(res.stdout).StartedTry != 0 {
+			t.Errorf("the start is on stdout: %q", res.stdout)
+		}
+	})
+	t.Run("a result file it can't write is no failure, the marker is on stdout", func(t *testing.T) {
+		r := newOpenSearchRun(t)
+		res := r.run(OpenSearchPrepareScript, "", nil, r.repoDir(), filepath.Join(r.dir, "no-such-dir", "prepare.result"), "1")
+		if res.code != 0 || ParseSQLiteOutput(res.stdout).Owner == "" {
+			t.Errorf("exit %d, stdout %q, stderr %q; want the owner on stdout", res.code, res.stdout, res.stderr)
+		}
+	})
+	t.Run("a failure is left in the result file", func(t *testing.T) {
+		r := newOpenSearchRun(t)
+		res := r.prepare("relative/path")
+		want := "prepare: the repository's path is not usable"
+		file := ParseSQLiteOutput(r.read(r.stepResult("prepare")))
+		if res.code == 0 || res.lastLine() != want || file.StartedTry != 1 || file.Failed != want || file.Owner != "" {
+			t.Errorf("exit %d, last line %q, result file %+v", res.code, res.lastLine(), file)
+		}
+	})
+	t.Run("a request without a result file is refused", func(t *testing.T) {
+		r := newOpenSearchRun(t)
+		repo := filepath.Join(r.dir, "new-repo")
+		res := r.run(OpenSearchPrepareScript, "", nil, repo, "", "1")
+		if res.code == 0 || res.lastLine() != "prepare: the request names no result file" || exists(repo) {
+			t.Errorf("exit %d, last line %q", res.code, res.lastLine())
+		}
+	})
+	for _, try := range []string{"", "x", "1x", "-1", "$(id)"} {
+		t.Run("the try "+try+" is refused", func(t *testing.T) {
+			r := newOpenSearchRun(t)
+			repo := filepath.Join(r.dir, "new-repo")
+			res := r.run(OpenSearchPrepareScript, "", nil, repo, r.stepResult("prepare"), try)
+			want := "prepare: the try number is not usable"
+			file := ParseSQLiteOutput(r.read(r.stepResult("prepare")))
+			if res.code == 0 || res.lastLine() != want || file.StartedTry != 0 || file.Failed != want || exists(repo) {
+				t.Errorf("exit %d, last line %q, result file %+v, repository made %v", res.code, res.lastLine(), file, exists(repo))
+			}
+		})
+	}
 }
 
 func TestParseOpenSearchOwner(t *testing.T) {
@@ -498,7 +571,7 @@ func TestOpenSearchCleanScript(t *testing.T) {
 		if err := os.Symlink(filepath.Join(repo, "mine"), filepath.Join(repo, "caravana-link")); err != nil {
 			t.Fatal(err)
 		}
-		res := r.run(OpenSearchCleanScript, "", nil, repo, r.work, "fresh", osOwner)
+		res := r.clean(repo, r.work, "fresh", osOwner)
 		if res.code != 0 {
 			t.Fatalf("exit %d: %s", res.code, res.stderr)
 		}
@@ -523,11 +596,11 @@ func TestOpenSearchCleanScript(t *testing.T) {
 		r := newOpenSearchRun(t)
 		r.write(filepath.Join(r.work, "old.snapshot.result"), "x")
 		r.write(filepath.Join(r.work, "old.upload.result.work", "tar.err"), "x")
-		r.run(OpenSearchCleanScript, "", nil, r.repoDir(), r.work, "keep", osOwner)
+		r.clean(r.repoDir(), r.work, "keep", osOwner)
 		if got := r.workFiles(); len(got) != 2 {
 			t.Fatalf("work after a keep clean = %v, want both kept", got)
 		}
-		res := r.run(OpenSearchCleanScript, "", nil, r.repoDir(), r.work, "fresh", osOwner)
+		res := r.clean(r.repoDir(), r.work, "fresh", osOwner)
 		if res.code != 0 {
 			t.Fatalf("exit %d: %s", res.code, res.stderr)
 		}
@@ -539,7 +612,7 @@ func TestOpenSearchCleanScript(t *testing.T) {
 		r := newOpenSearchRun(t)
 		fresh := filepath.Join(r.dir, "new", "work")
 		repo := filepath.Join(r.dir, "no-such-repo", "snapshots")
-		res := r.run(OpenSearchCleanScript, "", nil, repo, fresh, "fresh", osOwner)
+		res := r.clean(repo, fresh, "fresh", osOwner)
 		if res.code != 0 {
 			t.Fatalf("exit %d: %s", res.code, res.stderr)
 		}
@@ -559,7 +632,7 @@ func TestOpenSearchCleanScript(t *testing.T) {
 		if err := os.Chmod(r.work, 0o777); err != nil {
 			t.Fatal(err)
 		}
-		if res := r.run(OpenSearchCleanScript, "", nil, r.repoDir(), r.work, "keep", osOwner); res.code != 0 {
+		if res := r.clean(r.repoDir(), r.work, "keep", osOwner); res.code != 0 {
 			t.Fatalf("exit %d: %s", res.code, res.stderr)
 		}
 		if info, err := os.Stat(r.work); err != nil || info.Mode().Perm() != 0o770 {
@@ -570,7 +643,7 @@ func TestOpenSearchCleanScript(t *testing.T) {
 		for _, owner := range []string{"", "1000", "root:root", "1000:", ":1000", "1000:1000:0", "1000:$(id)", "-1:5", "1000;touch PWNED:1"} {
 			r := newOpenSearchRun(t)
 			fresh := filepath.Join(r.dir, "new", "work")
-			res := r.run(OpenSearchCleanScript, "", nil, r.repoDir(), fresh, "fresh", owner)
+			res := r.clean(r.repoDir(), fresh, "fresh", owner)
 			if res.code == 0 || !strings.HasPrefix(res.lastLine(), "clean: ") {
 				t.Errorf("owner %q: exit %d, last line %q", owner, res.code, res.lastLine())
 			}
@@ -581,7 +654,7 @@ func TestOpenSearchCleanScript(t *testing.T) {
 	})
 	t.Run("a chown that fails fails the step", func(t *testing.T) {
 		r := newOpenSearchRun(t)
-		res := r.run(OpenSearchCleanScript, "", []string{"FAKE_FAIL_CHOWN=Operation not permitted"}, r.repoDir(), r.work, "fresh", osOwner)
+		res := r.clean(r.repoDir(), r.work, "fresh", osOwner, "FAKE_FAIL_CHOWN=Operation not permitted")
 		if res.code == 0 || !strings.HasPrefix(res.lastLine(), "clean: could not give ") {
 			t.Errorf("exit %d, last line %q", res.code, res.lastLine())
 		}
@@ -591,9 +664,91 @@ func TestOpenSearchCleanScript(t *testing.T) {
 	})
 	t.Run("a path that isn't absolute is refused", func(t *testing.T) {
 		r := newOpenSearchRun(t)
-		if res := r.run(OpenSearchCleanScript, "", nil, "relative", r.work, "fresh", osOwner); res.code == 0 || !strings.HasPrefix(res.lastLine(), "clean: ") {
+		if res := r.clean("relative", r.work, "fresh", osOwner); res.code == 0 || !strings.HasPrefix(res.lastLine(), "clean: ") {
 			t.Errorf("exit %d, last line %q", res.code, res.lastLine())
 		}
+	})
+	t.Run("the result file has the start and the marker", func(t *testing.T) {
+		r := newOpenSearchRun(t)
+		for _, mode := range []string{"fresh", "keep"} {
+			res := r.clean(r.repoDir(), r.work, mode, osOwner)
+			if res.code != 0 {
+				t.Fatalf("%s: exit %d: %s", mode, res.code, res.stderr)
+			}
+			file := ParseSQLiteOutput(r.read(r.stepResult("clean-" + mode)))
+			if file.StartedTry != 1 || !file.Cleaned || file.Failed != "" {
+				t.Errorf("%s: result file = %+v, want try 1 started and the marker", mode, file)
+			}
+			if out := ParseSQLiteOutput(res.stdout); !out.Cleaned || out.StartedTry != 0 {
+				t.Errorf("%s: stdout = %q, want the marker and no start", mode, res.stdout)
+			}
+		}
+	})
+	t.Run("a result file it can't write is no failure, the marker is on stdout", func(t *testing.T) {
+		r := newOpenSearchRun(t)
+		res := r.run(OpenSearchCleanScript, "", nil, r.repoDir(), r.work, "keep", osOwner, filepath.Join(r.dir, "no-such-dir", "clean.result"), "1")
+		if res.code != 0 || !ParseSQLiteOutput(res.stdout).Cleaned {
+			t.Errorf("exit %d, stdout %q, stderr %q; want the marker on stdout", res.code, res.stdout, res.stderr)
+		}
+	})
+	t.Run("a failure is left in the result file", func(t *testing.T) {
+		r := newOpenSearchRun(t)
+		res := r.clean(r.repoDir(), r.work, "fresh", osOwner, "FAKE_FAIL_CHOWN=Operation not permitted")
+		file := ParseSQLiteOutput(r.read(r.stepResult("clean-fresh")))
+		if res.code == 0 || file.StartedTry != 1 || file.Cleaned || file.Failed != res.lastLine() || !strings.HasPrefix(file.Failed, "clean: could not give ") {
+			t.Errorf("exit %d, last line %q, result file %+v", res.code, res.lastLine(), file)
+		}
+	})
+	t.Run("a request without a result file is refused", func(t *testing.T) {
+		r := newOpenSearchRun(t)
+		fresh := filepath.Join(r.dir, "new", "work")
+		res := r.run(OpenSearchCleanScript, "", nil, r.repoDir(), fresh, "fresh", osOwner, "", "1")
+		if res.code == 0 || res.lastLine() != "clean: the request names no result file" || exists(fresh) {
+			t.Errorf("exit %d, last line %q, work made %v", res.code, res.lastLine(), exists(fresh))
+		}
+	})
+	for _, try := range []string{"", "x", "1x", "-1", "$(id)"} {
+		t.Run("the try "+try+" is refused", func(t *testing.T) {
+			r := newOpenSearchRun(t)
+			fresh := filepath.Join(r.dir, "new", "work")
+			res := r.run(OpenSearchCleanScript, "", nil, r.repoDir(), fresh, "fresh", osOwner, r.stepResult("clean-fresh"), try)
+			want := "clean: the try number is not usable"
+			file := ParseSQLiteOutput(r.read(r.stepResult("clean-fresh")))
+			if res.code == 0 || res.lastLine() != want || file.StartedTry != 0 || file.Failed != want || exists(fresh) {
+				t.Errorf("exit %d, last line %q, result file %+v, work made %v", res.code, res.lastLine(), file, exists(fresh))
+			}
+		})
+	}
+	// The step result files are beside each other in /alloc/data. The first clean of a run removes the ones of
+	// earlier runs, and nothing else there.
+	t.Run("only a fresh clean removes the step result files of earlier runs, and only those", func(t *testing.T) {
+		earlier := []string{
+			"caravana-opensearch-old-1.prepare.result",
+			"caravana-opensearch-old-1.clean-keep.result",
+			"caravana-opensearch-indexer-10.prepare.result", // a request ID that starts like this run's
+		}
+		ours := []string{"caravana-opensearch-indexer-1.prepare.result"}
+		others := []string{"caravana-not-found", "backup.dump", "scan.txt", "caravana-opensearch-notes.txt", "other-opensearch-x.prepare.result"}
+		setup := func() *osRun {
+			r := newOpenSearchRun(t)
+			for _, name := range slices.Concat(earlier, ours, others) {
+				r.write(filepath.Join(r.dataDir(), name), "x")
+			}
+			return r
+		}
+		check := func(r *osRun, mode string, gone []string) {
+			t.Helper()
+			if res := r.clean(r.repoDir(), r.work, mode, osOwner); res.code != 0 {
+				t.Fatalf("%s: exit %d: %s", mode, res.code, res.stderr)
+			}
+			for _, name := range slices.Concat(earlier, ours, others, []string{"caravana-opensearch-indexer-1.clean-" + mode + ".result"}) {
+				if want := !slices.Contains(gone, name); exists(filepath.Join(r.dataDir(), name)) != want {
+					t.Errorf("%s: %s present = %v, want %v", mode, name, !want, want)
+				}
+			}
+		}
+		check(setup(), "fresh", earlier)
+		check(setup(), "keep", nil)
 	})
 }
 
@@ -1293,11 +1448,11 @@ func TestOpenSearchDownloadScript(t *testing.T) {
 // script is given the same folder name it would find.
 func TestOpenSearchRoundTrip(t *testing.T) {
 	r := newOpenSearchRun(t)
-	prepared := r.run(OpenSearchPrepareScript, "", nil, r.repoDir())
+	prepared := r.prepare(r.repoDir())
 	if prepared.code != 0 || ParseSQLiteOutput(prepared.stdout).Owner == "" {
 		t.Fatalf("prepare: exit %d: %s%s", prepared.code, prepared.stdout, prepared.stderr)
 	}
-	if res := r.run(OpenSearchCleanScript, "", nil, r.repoDir(), r.work, "fresh", ParseSQLiteOutput(prepared.stdout).Owner); res.code != 0 {
+	if res := r.clean(r.repoDir(), r.work, "fresh", ParseSQLiteOutput(prepared.stdout).Owner); res.code != 0 {
 		t.Fatalf("clean: exit %d: %s", res.code, res.stderr)
 	}
 	// The fake cluster makes the folder at the path it is told, which in a copy is the
@@ -1309,7 +1464,7 @@ func TestOpenSearchRoundTrip(t *testing.T) {
 	if res := r.upload(filepath.Join(r.repoDir(), "caravana-indexer-1"), "1791", "3", ""); res.code != 0 {
 		t.Fatalf("upload: exit %d: %s", res.code, res.stderr)
 	}
-	if res := r.run(OpenSearchCleanScript, "", nil, r.repoDir(), r.work, "keep", osOwner); res.code != 0 {
+	if res := r.clean(r.repoDir(), r.work, "keep", osOwner); res.code != 0 {
 		t.Fatalf("clean: exit %d: %s", res.code, res.stderr)
 	}
 	folder := filepath.Join(r.repoDir(), "caravana-indexer-1")
@@ -1323,7 +1478,7 @@ func TestOpenSearchRoundTrip(t *testing.T) {
 	if got := r.read(filepath.Join(folder, "indices", "abc", "0", "__1")); got != "shard\n" {
 		t.Errorf("the extracted shard file = %q", got)
 	}
-	if res := r.run(OpenSearchCleanScript, "", nil, r.repoDir(), r.work, "keep", osOwner); res.code != 0 || exists(folder) {
+	if res := r.clean(r.repoDir(), r.work, "keep", osOwner); res.code != 0 || exists(folder) {
 		t.Errorf("the last clean left the folder (exit %d)", res.code)
 	}
 }

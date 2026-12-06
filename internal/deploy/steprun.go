@@ -40,21 +40,16 @@ func noAnswerError(step string, tries int) error {
 // the snapshot was already there), and sometimes without its standard input (lab,
 // 2026-12-06: a download answered early ran without the destination's credentials
 // and failed for the lack of them). An exit 0 alone proves nothing, so an answer
-// without the proof is handled by what the step leaves behind:
-//   - the opensearch prepare and clean (file is "") are quick and idempotent: they
-//     are run again after the next of Timing.UnansweredWaits;
-//   - the sqlite copy, upload, download and stage and the opensearch snapshot,
-//     restore, upload and download (file is their result file) mark their start
-//     there, so followStep watches the file and never runs them twice at once.
-//     Each try gets its number as the command's last argument
-//     (nomadjob.StepTryArg, 1, 2, ...) and its script tags its marks with
-//     it, so a mark of an earlier try, left in the file, is never read as the
-//     current try's. A script that never marked its start, or that marked that
-//     its input never arrived (nomadjob.StepInputEnd was missing; it
-//     changed nothing), did nothing and is run again, up to one more than the
-//     number of UnansweredWaits tries, and then the step fails with
-//     noAnswerError. A script that exits with that reason as its error is the
-//     same case, answered normally.
+// without the proof is handled by what the step leaves behind: every step marks
+// its start in its result file (file), so followStep watches the file and never
+// runs a step twice at once. Each try gets its number as the command's last
+// argument (nomadjob.StepTryArg, 1, 2, ...) and its script tags its marks with
+// it, so a mark of an earlier try, left in the file, is never read as the
+// current try's. A script that never marked its start, or that marked that its
+// input never arrived (nomadjob.StepInputEnd was missing; it changed nothing),
+// did nothing and is run again, up to one more than the number of
+// UnansweredWaits tries, and then the step fails with noAnswerError. A script
+// that exits with that reason as its error is the same case, answered normally.
 //
 // Any other outcome is as it is: an answer with markers that aren't the proof is
 // returned for the caller to word, a script that started is followed until it
@@ -62,15 +57,12 @@ func noAnswerError(step string, tries int) error {
 // copy that is gone, Nomad refusing) is returned at once and never run again.
 // A context that ends during a wait ends the step with its error. stdin is a
 // string so that each try can send it again; cmd is the command without its try
-// number, which runStepAgain adds when file is set.
+// number, which runStepAgain adds.
 func (d *Deployer) runStepAgain(ctx context.Context, copyID, task, step string, cmd []string, stdin string, secrets []string,
 	file string, has func(nomadjob.SQLiteOutput) bool) (nomadjob.SQLiteOutput, error) {
 	waits := d.Timing.withDefaults().UnansweredWaits
 	for tries := 1; ; tries++ {
-		run := cmd
-		if file != "" {
-			run = append(slices.Clone(cmd), nomadjob.StepTryArg(tries))
-		}
+		run := append(slices.Clone(cmd), nomadjob.StepTryArg(tries))
 		out, err := d.runStep(ctx, copyID, task, step, run, strings.NewReader(stdin), secrets)
 		waited := false // followStep waits for its window itself
 		switch {
@@ -79,25 +71,18 @@ func (d *Deployer) runStepAgain(ctx context.Context, copyID, task, step string, 
 		case err != nil:
 			return out, err
 		default:
-			if file != "" {
-				if out, err = d.sqliteResult(ctx, copyID, file, out, has); err != nil {
-					return out, err
-				}
+			if out, err = d.sqliteResult(ctx, copyID, file, out, has); err != nil {
+				return out, err
 			}
-			if has(out) {
+			if has(out) || out.HasMarker() {
 				return out, nil
 			}
-			if out.HasMarker() {
-				return out, nil
+			var started bool
+			out, started, err = d.followStep(ctx, copyID, step, file, tries, has, secrets)
+			if started || err != nil {
+				return out, err
 			}
-			if file != "" {
-				var started bool
-				out, started, err = d.followStep(ctx, copyID, step, file, tries, has, secrets)
-				if started || err != nil {
-					return out, err
-				}
-				waited = out.NoInputTry != tries
-			}
+			waited = out.NoInputTry != tries
 		}
 		if tries > len(waits) {
 			return nomadjob.SQLiteOutput{}, noAnswerError(step, tries)

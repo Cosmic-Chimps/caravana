@@ -21,10 +21,10 @@ import (
 // standard input and nowhere else. Neither is in any error text this file makes.
 // The input of the four steps that read it ends with a line of its own
 // (nomadjob.StepInput), which tells a script that got its input from one
-// that was started without it. The four steps that keep a result file are also
-// told which try they are (nomadjob.StepTryArg), so that what a try wrote
-// there is never read as the answer of another. runStepAgain, which does this
-// for the sqlite engine too, is in steprun.go.
+// that was started without it. Every step keeps a result file and is told which
+// try it is (nomadjob.StepTryArg), so that what a try wrote there is never read
+// as the answer of another. runStepAgain, which does this for the sqlite engine
+// too, is in steprun.go.
 
 // OpenSearchLogin is the account the snapshot and restore calls log in with.
 // Both empty means no login: a cluster with its security plugin off.
@@ -69,16 +69,17 @@ func openSearchRepository(svc app.Service) (volume app.Volume, inVolume string, 
 // task, as the cluster's own user, and returns that user as "uid:gid" (digits
 // only). The steps that run as root in caravana-upload give what they make to
 // it, so no folder on the volume is world-writable (feature 061, plan
-// "Deviations (review)"). There is no result file at this point (the work
-// directory doesn't exist yet), so the user's marker on the standard output is
-// the proof that the script ran (runStepAgain); the script is idempotent and
-// lingers a second after its marker.
-func (d *Deployer) OpenSearchPrepare(ctx context.Context, copyID string, svc app.Service) (string, error) {
+// "Deviations (review)"). Its result file is beside the work directory, which
+// doesn't exist yet (nomadjob.OpenSearchStepResultPath); the script is
+// idempotent, and runStepAgain follows the file as it does for every step.
+func (d *Deployer) OpenSearchPrepare(ctx context.Context, copyID string, svc app.Service, request string) (string, error) {
 	if _, _, _, err := openSearchRepository(svc); err != nil {
 		return "", err
 	}
-	cmd := nomadjob.OpenSearchCommand(nomadjob.OpenSearchPrepareScript, svc.Backup.Repository)
-	out, err := d.runStepAgain(ctx, copyID, svc.Name, "prepare", cmd, "", nil, "",
+	cmd := nomadjob.OpenSearchCommand(nomadjob.OpenSearchPrepareScript, svc.Backup.Repository,
+		nomadjob.OpenSearchStepResultPath(request, "prepare"))
+	out, err := d.runStepAgain(ctx, copyID, svc.Name, "prepare", cmd, "", nil,
+		nomadjob.OpenSearchStepResultFile(request, "prepare"),
 		func(out nomadjob.SQLiteOutput) bool { return out.Owner != "" })
 	if err == nil && out.Owner == "" {
 		// An answer with another marker but not this one: never a success.
@@ -90,11 +91,12 @@ func (d *Deployer) OpenSearchPrepare(ctx context.Context, copyID string, svc app
 // OpenSearchClean empties the "caravana-*" folders earlier runs left in the
 // snapshot repository, in the copy's caravana-upload task, and gives the work
 // directory to owner, the user OpenSearchPrepare reported. fresh is the first
-// clean of a run, which also empties the work directory of its result files;
-// the last clean of a restore passes false so the results stay readable. The
-// script prints a marker as its last act, which is the proof that it ran
+// clean of a run, which also empties the work directory of its result files and
+// removes the step result files of earlier runs; the last clean of a restore
+// passes false so the results stay readable. The two cleans of a run have result
+// files of their own, and the script's marker is the proof that it ran
 // (runStepAgain).
-func (d *Deployer) OpenSearchClean(ctx context.Context, copyID string, svc app.Service, owner string, fresh bool) error {
+func (d *Deployer) OpenSearchClean(ctx context.Context, copyID string, svc app.Service, request, owner string, fresh bool) error {
 	if !nomadjob.ValidOwner(owner) {
 		return &SQLiteError{Message: "clean: the service's user is not usable"}
 	}
@@ -106,8 +108,10 @@ func (d *Deployer) OpenSearchClean(ctx context.Context, copyID string, svc app.S
 	if fresh {
 		mode = "fresh"
 	}
-	cmd := nomadjob.OpenSearchCommand(nomadjob.OpenSearchCleanScript, nomadjob.OpenSearchRepositoryDir(vol.Name, in), nomadjob.OpenSearchWorkDir, mode, owner)
-	out, err := d.runStepAgain(ctx, copyID, app.UploadTaskName, "clean", cmd, "", nil, "",
+	result := nomadjob.OpenSearchStepResultPath(request, "clean-"+mode)
+	file := nomadjob.OpenSearchStepResultFile(request, "clean-"+mode)
+	cmd := nomadjob.OpenSearchCommand(nomadjob.OpenSearchCleanScript, nomadjob.OpenSearchRepositoryDir(vol.Name, in), nomadjob.OpenSearchWorkDir, mode, owner, result)
+	out, err := d.runStepAgain(ctx, copyID, app.UploadTaskName, "clean", cmd, "", nil, file,
 		func(out nomadjob.SQLiteOutput) bool { return out.Cleaned })
 	if err == nil && !out.Cleaned {
 		// An answer with another marker but not this one: never a success.
