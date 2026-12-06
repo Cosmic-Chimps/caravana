@@ -111,9 +111,20 @@ func (g *gate) openSearchSnapshotStep(t *testing.T) {
 		if body != "" {
 			script += ` --data-binary "$3"`
 		}
-		out, err := g.exec(t, appID, "search", d.ID, "sh", "-c", script, "sh", method, path, body)
-		if err != nil {
-			t.Fatalf("%s %s: %v", method, path, err)
+		// Nomad can answer an exec with exit 0 and no output before curl ran (CLAUDE.md "Exec"),
+		// and the cluster always answers something, so an empty answer is asked again. Every call
+		// here is a GET or a PUT of a fixed document, so running one twice changes nothing.
+		var out string
+		for try := 1; try <= 5; try++ {
+			var err error
+			out, err = g.exec(t, appID, "search", d.ID, "sh", "-c", script, "sh", method, path, body)
+			if err != nil {
+				t.Fatalf("%s %s: %v", method, path, err)
+			}
+			if out != "" {
+				break
+			}
+			time.Sleep(time.Duration(try) * time.Second)
 		}
 		return out
 	}
