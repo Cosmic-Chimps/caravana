@@ -497,6 +497,44 @@ func TestProjectPagePromoteRows(t *testing.T) {
 	}
 }
 
+// The Promote to row offers an app only where the person may deploy on the target app.
+func TestProjectPagePromoteRowsNeedDeployOnTheTarget(t *testing.T) {
+	e := shopConsole(t)
+	for _, env := range []string{"staging", "production"} {
+		a := shopWeb(env, "latest")
+		e.seed(t, a, seedDeploy{ID: "d-" + env, Trigger: app.TriggerManual, Status: store.StatusHealthy, Version: 1, Definition: &a})
+	}
+	person := func(email string, environments map[string]string) *http.Cookie {
+		return e.personCookie(t, email, "member", nil, []store.ProjectRoleRecord{{Project: "shop", Role: "view", Environments: environments}})
+	}
+	panelFor := func(cookie *http.Cookie) string {
+		t.Helper()
+		resp, body := e.do(t, request{path: "/projects/shop?env=staging", cookies: []*http.Cookie{cookie}})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET the project page = %d:\n%s", resp.StatusCode, text(body))
+		}
+		return between(t, body, `<dl class="cv-panel cv-pj-env">`, "</dl>")
+	}
+
+	// Deploy on staging only: production is view, so no row and no link.
+	panel := panelFor(person("sam@example.com", map[string]string{"staging": "deploy"}))
+	if strings.Contains(text(panel), "Promote to") || strings.Contains(panel, "promote?to=") {
+		t.Errorf("a person who can't deploy to production is offered a promotion:\n%s", panel)
+	}
+
+	// Deploy on production: the row is there for a member too.
+	panel = panelFor(person("pat@example.com", map[string]string{"production": "deploy"}))
+	if !strings.Contains(text(panel), "Promote to production") || !strings.Contains(panel, `/apps/shop--staging--web/promote?to=production`) {
+		t.Errorf("a person who can deploy to production isn't offered the promotion:\n%s", panel)
+	}
+
+	// The owner still sees it.
+	_, body := e.get(t, "/projects/shop?env=staging")
+	if !strings.Contains(text(between(t, body, `<dl class="cv-panel cv-pj-env">`, "</dl>")), "Promote to production") {
+		t.Errorf("the owner isn't offered the promotion:\n%s", text(body))
+	}
+}
+
 func TestProjectPageDeploysRowWords(t *testing.T) {
 	e := shopConsole(t)
 	a := shopWeb("staging", "latest")
