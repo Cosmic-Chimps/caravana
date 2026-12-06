@@ -86,7 +86,9 @@ func (d *Deployer) SQLiteCopy(ctx context.Context, copyID string, svc app.Servic
 // service's pinned backups, which retention keeps and doesn't count against keep.
 // It moves data, so it is run again only when the script never started or never
 // got the destination's credentials, which is when it has done nothing
-// (runStepAgain).
+// (runStepAgain). An upload is read only once the script printed its done line,
+// after retention (nomadjob.SQLiteUploadScript): an answer with the object but no
+// done line is refused, never taken for a finished upload.
 func (d *Deployer) SQLiteUpload(ctx context.Context, copyID, request, appID string, svc app.Service,
 	dest BackupDestination, ts string, keep int, pinned []string) (nomadjob.SQLiteOutput, error) {
 	stdin, err := destinationLines(dest)
@@ -97,12 +99,17 @@ func (d *Deployer) SQLiteUpload(ctx context.Context, copyID, request, appID stri
 		nomadjob.SQLiteCopyPath(request), destinationItems(appID, svc.Name, dest)["BACKUP_PATH"], ts, keepArg(keep), seconds(ctx), pinList(pinned),
 		nomadjob.SQLiteResultPath(request, "upload"))
 	out, err := d.runStepAgain(ctx, copyID, app.UploadTaskName, "upload", cmd, nomadjob.StepInput(stdin), destSecrets(&dest),
-		nomadjob.SQLiteResultFile(request, "upload"), hasObject)
+		nomadjob.SQLiteResultFile(request, "upload"), hasUploaded)
 	if err != nil {
 		return out, err
 	}
 	if out.Object == "" {
 		return out, &SQLiteError{Message: "upload: the object of the backup is unreadable"}
+	}
+	if !out.Uploaded {
+		// The object line comes before retention: without the done line the run
+		// may not have ended, and its expired lines would be lost.
+		return out, &SQLiteError{Message: "upload: the command gave no sign that it ended"}
 	}
 	return out, nil
 }
@@ -212,6 +219,10 @@ func hasObject(out nomadjob.SQLiteOutput) bool  { return out.Object != "" }
 func hasIndices(out nomadjob.SQLiteOutput) bool { return out.IndicesRead }
 func hasFiles(out nomadjob.SQLiteOutput) bool   { return out.Files > 0 }
 func hasStaged(out nomadjob.SQLiteOutput) bool  { return out.Staged }
+
+// hasUploaded is the sqlite upload's proof: the object and the done line the
+// script prints after retention, so a followed upload loses no expired line.
+func hasUploaded(out nomadjob.SQLiteOutput) bool { return out.Object != "" && out.Uploaded }
 
 // sqliteSteps are the steps the scripts name at the start of a failure's line.
 var sqliteSteps = []string{"copy", "check", "upload", "download", "stage", "clean", "prepare", "snapshot", "restore"}

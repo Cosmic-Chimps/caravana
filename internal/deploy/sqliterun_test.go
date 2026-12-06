@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -89,7 +90,7 @@ func TestSQLiteSteps(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
 		nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
-			return deploytest.ExecReply{Stdout: "caravana-backup key=backups/caravana/whoami/web/1791.sqlite.gz bytes=900\ncaravana-expired 1700.sqlite.gz\ncaravana-warning slow\n"}
+			return deploytest.ExecReply{Stdout: "caravana-backup key=backups/caravana/whoami/web/1791.sqlite.gz bytes=900\ncaravana-expired 1700.sqlite.gz\ncaravana-warning slow\ncaravana-upload-done\n"}
 		})
 		out, err := d.SQLiteUpload(ctx, id, "web-1791", "whoami", svc, sqliteDest(), "1791", 4, []string{"1700", "1750"})
 		if err != nil {
@@ -139,7 +140,7 @@ func TestSQLiteSteps(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
 		nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
-			return deploytest.ExecReply{Stdout: "caravana-backup key=b/x.sqlite.gz bytes=1\n"}
+			return deploytest.ExecReply{Stdout: "caravana-backup key=b/x.sqlite.gz bytes=1\ncaravana-upload-done\n"}
 		})
 		if _, err := d.SQLiteUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1", 0, nil); err != nil {
 			t.Fatal(err)
@@ -383,7 +384,7 @@ func TestSQLiteStepsReadTheResultFile(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
 		nomad.WriteAllocFile(id, "alloc/data/caravana/sqlite/web-1.upload.result",
-			"caravana-backup key=b/x/1791.sqlite.gz bytes=900\ncaravana-expired 1700.sqlite.gz\ncaravana-warning slow\n")
+			"caravana-backup key=b/x/1791.sqlite.gz bytes=900\ncaravana-expired 1700.sqlite.gz\ncaravana-warning slow\ncaravana-upload-done\n")
 		out, err := d.SQLiteUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
 		if err != nil || out.Object != "b/x/1791.sqlite.gz" || out.Bytes != 900 ||
 			!slices.Equal(out.Expired, []string{"1700"}) || out.Warning != "slow" {
@@ -398,10 +399,41 @@ func TestSQLiteStepsReadTheResultFile(t *testing.T) {
 			return deploytest.ExecReply{Stdout: "caravana-backup key=b/x/1791.sqlite.gz bytes=900\n"}
 		})
 		nomad.WriteAllocFile(id, nomadjob.SQLiteResultFile("web-1", "upload"),
-			"caravana-backup key=b/x/1791.sqlite.gz bytes=900\ncaravana-expired 1700.sqlite.gz\n")
+			"caravana-backup key=b/x/1791.sqlite.gz bytes=900\ncaravana-expired 1700.sqlite.gz\ncaravana-upload-done\n")
 		out, err := d.SQLiteUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
 		if err != nil || !slices.Equal(out.Expired, []string{"1700"}) {
 			t.Fatalf("SQLiteUpload = %+v, %v; want the expired backup the output lost", out, err)
+		}
+	})
+
+	t.Run("upload: the result file is written in two stages, retention comes last", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		file := nomadjob.SQLiteResultFile("web-1", "upload")
+		nomad.WriteAllocFile(id, file, "caravana-started 1\ncaravana-backup key=b/x/1791.sqlite.gz bytes=900\n")
+		time.AfterFunc(60*time.Millisecond, func() {
+			nomad.WriteAllocFile(id, file, "caravana-started 1\ncaravana-backup key=b/x/1791.sqlite.gz bytes=900\n"+
+				"caravana-expired 1700.sqlite.gz\ncaravana-expired 1701.sqlite.gz\ncaravana-warning slow\ncaravana-upload-done\n")
+		})
+		out, err := d.SQLiteUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
+		if err != nil || out.Object != "b/x/1791.sqlite.gz" || !slices.Equal(out.Expired, []string{"1700", "1701"}) || out.Warning != "slow" || !out.Uploaded {
+			t.Fatalf("SQLiteUpload = %+v, %v; want the expired list and the warning of retention, which ended after the object line", out, err)
+		}
+		if len(nomad.Execs()) != 1 {
+			t.Errorf("%d execs, want 1", len(nomad.Execs()))
+		}
+	})
+
+	t.Run("upload: an exit 0 whose output has the object but no done line is refused", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+			return deploytest.ExecReply{Stdout: "caravana-backup key=b/x/1791.sqlite.gz bytes=900\ncaravana-expired 1700.sqlite.gz\n"}
+		})
+		out, err := d.SQLiteUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
+		var se *SQLiteError
+		if !errors.As(err, &se) || se.Message != "upload: the command gave no sign that it ended" {
+			t.Fatalf("SQLiteUpload = %+v, %v; want a refusal: no done line is no finished upload", out, err)
 		}
 	})
 
@@ -579,13 +611,14 @@ func TestRegisterKeepsTheDestinationOutOfASQLiteVariable(t *testing.T) {
 // sqliteStepCase is one of the four sqlite steps that keep a result file, for the
 // tests of what a step does with an exec Nomad answered before it ran.
 type sqliteStepCase struct {
-	name   string
-	file   string // the result file
-	done   string // what a script that finished wrote after its start
-	secret string // a value a failure line may hold that the error must not (empty: none is passed in)
-	reads  bool   // the step sends its input, which ends with the end line
-	run    func(ctx context.Context, d *Deployer, id string) (nomadjob.SQLiteOutput, error)
-	want   func(out nomadjob.SQLiteOutput) bool
+	name    string
+	file    string // the result file
+	done    string // what a script that finished wrote after its start
+	partial string // what the file holds while the script still runs, when that is more than its start line
+	secret  string // a value a failure line may hold that the error must not (empty: none is passed in)
+	reads   bool   // the step sends its input, which ends with the end line
+	run     func(ctx context.Context, d *Deployer, id string) (nomadjob.SQLiteOutput, error)
+	want    func(out nomadjob.SQLiteOutput) bool
 }
 
 func sqliteStepCases() []sqliteStepCase {
@@ -598,7 +631,9 @@ func sqliteStepCases() []sqliteStepCase {
 			},
 			want: func(out nomadjob.SQLiteOutput) bool { return out.Bytes == 8192 }},
 		{name: "upload", file: nomadjob.SQLiteResultFile("web-1", "upload"), secret: sqliteSentinel, reads: true,
-			done: "caravana-backup key=" + object + " bytes=900\ncaravana-expired 1700.sqlite.gz\ncaravana-warning slow\n",
+			done: "caravana-backup key=" + object + " bytes=900\ncaravana-expired 1700.sqlite.gz\ncaravana-warning slow\ncaravana-upload-done\n",
+			// The object line comes before retention: a file that holds only that is not the end.
+			partial: "caravana-started 1\ncaravana-backup key=" + object + " bytes=900\n",
 			run: func(ctx context.Context, d *Deployer, id string) (nomadjob.SQLiteOutput, error) {
 				return d.SQLiteUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
 			},
@@ -643,6 +678,18 @@ func TestSQLiteStepsFollowTheResultFile(t *testing.T) {
 			out, err := st.run(ctx, d, id)
 			if err != nil || !st.want(out) || len(nomad.Execs()) != 1 {
 				t.Errorf("out = %+v, err = %v after %d execs; want the file's output after 1", out, err, len(nomad.Execs()))
+			}
+		})
+
+		t.Run(st.name+": the file holds the start first and the whole output later", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			first := cmp.Or(st.partial, "caravana-started 1\n")
+			nomad.WriteAllocFile(id, st.file, first)
+			time.AfterFunc(60*time.Millisecond, func() { nomad.WriteAllocFile(id, st.file, "caravana-started 1\n"+st.done) })
+			out, err := st.run(ctx, d, id)
+			if err != nil || !st.want(out) || len(nomad.Execs()) != 1 {
+				t.Errorf("out = %+v, err = %v after %d execs; want the whole output, read after 1", out, err, len(nomad.Execs()))
 			}
 		})
 

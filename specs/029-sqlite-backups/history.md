@@ -48,3 +48,8 @@ could still land afterwards. Stage had no marker at all, so an early exit 0 was 
   no start within about 15 s is run again, so a command Nomad starts later than that runs beside the retry. Here the two can
   undo each other's work: copy and download empty the shared work directory, and stage's trap removes the download, so such a
   step can fail. Seen nowhere on the lab, where a late start takes well under a second.
+- Review (2026-12-06): a followed upload returned at its `caravana-backup` line, which comes before retention, so the
+  `caravana-expired` and `caravana-warning` lines were lost and deleted backups stayed listed. The upload script now prints
+  `caravana-upload-done` as its last act (`SQLiteOutput.Uploaded`), and `SQLiteUpload` needs it (`hasUploaded`); an answer
+  without it is "upload: the command gave no sign that it ended". The OpenSearch upload has the same gap; it is task `z8pd`,
+  because kxgd keeps the OpenSearch steps as they are.

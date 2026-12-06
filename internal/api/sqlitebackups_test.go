@@ -55,7 +55,7 @@ func TestSQLiteBackupEndpoints(t *testing.T) {
 		case nomadjob.SQLiteCopyScript:
 			return deploytest.ExecReply{Stdout: "caravana-sqlite-copy bytes=4096\n"}
 		case nomadjob.SQLiteUploadScript:
-			return deploytest.ExecReply{Stdout: "caravana-backup key=backups/gate/shop/kuma/1.sqlite.gz bytes=900\n"}
+			return deploytest.ExecReply{Stdout: "caravana-backup key=backups/gate/shop/kuma/1.sqlite.gz bytes=900\ncaravana-upload-done\n"}
 		}
 		return deploytest.ExecReply{ExitCode: 99}
 	})

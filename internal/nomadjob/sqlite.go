@@ -457,7 +457,9 @@ retain() {
 // disk), with both exit codes checked (a pipeline's status is its last
 // command's, and an archive cut short would otherwise upload as good), prints
 // "caravana-backup key=<object> bytes=<n>", then deletes the oldest backups
-// beyond <keep> and prints "caravana-expired <ts>.sqlite.gz" for each.
+// beyond <keep> and prints "caravana-expired <ts>.sqlite.gz" for each. Its last
+// act is the line "caravana-upload-done", after retention, so a reader that
+// follows the result file knows the run has ended.
 //
 // A failed upload deletes the object it started. Retention comes after the
 // upload is safe, so its failure doesn't fail the run: it prints
@@ -534,6 +536,7 @@ say "` + BackupDoneMarker + ` key=$object bytes=$bytes"
 
 ` + uploadRetention + `
 retain
+say "` + sqliteUploadDoneMarker + `"
 exit 0
 `
 
@@ -657,6 +660,11 @@ const (
 	// script prints it as its last act, so an exec that ended without running the
 	// script can be told from one that ran it.
 	sqliteStageMarker = "caravana-sqlite-stage"
+	// sqliteUploadDoneMarker is the whole line "caravana-upload-done": the upload
+	// script prints it as its last act, after retention, so a followed upload
+	// (one Nomad answered early) is read only once it has ended: the object line
+	// comes before retention and would be read too soon.
+	sqliteUploadDoneMarker = "caravana-upload-done"
 	// stepStartedMarker starts "caravana-started <try>", the first line a script
 	// that keeps a result file adds to it (mark): it says that try's script is
 	// running even when Nomad lost its output. It is written to the file only,
@@ -697,6 +705,8 @@ type SQLiteOutput struct {
 	Cleaned bool
 	// Staged says the sqlite stage step's marker was read.
 	Staged bool
+	// Uploaded says the sqlite upload's done marker was read: retention has ended.
+	Uploaded bool
 	// StartedTry is the try number on the last "caravana-started <try>" line of
 	// the result file of a sqlite copy, upload, download or stage, or an opensearch
 	// snapshot, restore, upload or download: that try's script is, or was,
@@ -717,7 +727,7 @@ type SQLiteOutput struct {
 // script that printed nothing Caravana knows.
 func (o SQLiteOutput) HasMarker() bool {
 	return o.Bytes != 0 || o.Object != "" || len(o.Expired) > 0 || o.Warning != "" ||
-		o.Indices != 0 || o.IndicesRead || o.Files != 0 || o.Owner != "" || o.Cleaned || o.Staged || o.StartedTry != 0 || o.NoInputTry != 0 || o.Failed != ""
+		o.Indices != 0 || o.IndicesRead || o.Files != 0 || o.Owner != "" || o.Cleaned || o.Staged || o.Uploaded || o.StartedTry != 0 || o.NoInputTry != 0 || o.Failed != ""
 }
 
 // ParseSQLiteOutput reads the markers of a script's standard output. Lines
@@ -766,6 +776,8 @@ func ParseSQLiteOutput(stdout string) SQLiteOutput {
 			out.Cleaned = rest == ""
 		case sqliteStageMarker:
 			out.Staged = rest == ""
+		case sqliteUploadDoneMarker:
+			out.Uploaded = rest == ""
 		case stepStartedMarker:
 			if n, ok := tryOf(rest); ok {
 				out.StartedTry = n

@@ -207,6 +207,11 @@ func TestParseSQLiteOutput(t *testing.T) {
 	}{
 		{"a copy", "caravana-sqlite-copy bytes=4096\n", SQLiteOutput{Bytes: 4096}},
 		{"a stage", "caravana-sqlite-stage\n", SQLiteOutput{Staged: true}},
+		{"an upload's done line", "caravana-upload-done\n", SQLiteOutput{Uploaded: true}},
+		{"an upload's done line with anything after it is not it", "caravana-upload-done now\n", SQLiteOutput{}},
+		{"a finished upload: the object, retention and the done line last",
+			"caravana-backup key=b/x/1.sqlite.gz bytes=5\ncaravana-expired 1700.sqlite.gz\ncaravana-upload-done\n",
+			SQLiteOutput{Bytes: 5, Object: "b/x/1.sqlite.gz", Expired: []string{"1700"}, Uploaded: true}},
 		{"a stage marker with anything after it is not it", "caravana-sqlite-stage done\n", SQLiteOutput{}},
 		{"a start, a missing input and a failure of try 2",
 			"caravana-started 2\ncaravana-no-input 2\ncaravana-failed upload: boom\n",
@@ -758,6 +763,9 @@ func TestSQLiteUploadScript(t *testing.T) {
 		if got := r.read(filepath.Join(r.work, "web-1.upload.result")); got != "caravana-started 1\n"+res.stdout {
 			t.Errorf("result file = %q, want the start and stdout %q", got, res.stdout)
 		}
+		if !out.Uploaded || !strings.HasSuffix(res.stdout, "\ncaravana-upload-done\n") {
+			t.Errorf("output = %q, want the done line as its last line", res.stdout)
+		}
 		for _, prog := range []string{"gzip", "rclone"} {
 			if len(r.timeouts(prog)) == 0 {
 				t.Errorf("no call to %s ran under timeout", prog)
@@ -850,6 +858,9 @@ func TestSQLiteUploadScript(t *testing.T) {
 			if got := r.read(filepath.Join(r.work, "web-1.upload.result")); got != "caravana-started 1\ncaravana-failed "+tt.wantMsg+"\n" {
 				t.Errorf("result file = %q, want the start and the failure %q", got, tt.wantMsg)
 			}
+			if got := r.read(filepath.Join(r.work, "web-1.upload.result")); strings.Contains(got, "caravana-upload-done") {
+				t.Errorf("a failed upload printed the done line: %q", got)
+			}
 		})
 	}
 
@@ -937,10 +948,19 @@ func TestSQLiteUploadRetention(t *testing.T) {
 			if res.code != 0 {
 				t.Fatalf("exit %d: %s", res.code, res.stderr)
 			}
-			if got := r.read(result); got != "caravana-started 1\n"+res.stdout {
+			got := r.read(result)
+			if got != "caravana-started 1\n"+res.stdout {
 				t.Errorf("result file = %q, want the start and stdout %q", got, res.stdout)
 			}
+			// The done line is the last one, in the output and in the result file,
+			// also when retention ended with a warning.
+			if !strings.HasSuffix(res.stdout, "\ncaravana-upload-done\n") || !strings.HasSuffix(got, "\ncaravana-upload-done\n") {
+				t.Errorf("stdout = %q, result = %q; want the done line last in both", res.stdout, got)
+			}
 			out := ParseSQLiteOutput(res.stdout)
+			if !out.Uploaded {
+				t.Errorf("output = %+v, want Uploaded", out)
+			}
 			if !slices.Equal(out.Expired, tt.wantExpired) || out.Warning != tt.wantWarning {
 				t.Errorf("expired = %v, warning = %q; want %v and %q", out.Expired, out.Warning, tt.wantExpired, tt.wantWarning)
 			}

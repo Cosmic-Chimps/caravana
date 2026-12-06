@@ -71,7 +71,7 @@ func (l *volumeLab) sqliteOK(id string) sqliteReplies {
 	ts := strings.TrimPrefix(id, "web-")
 	return sqliteReplies{
 		copy:     deploytest.ExecReply{Stdout: "caravana-sqlite-copy bytes=4096\n"},
-		upload:   deploytest.ExecReply{Stdout: "caravana-backup key=backups/caravana/whoami/web/" + ts + ".sqlite.gz bytes=1000\ncaravana-expired 1700000000.sqlite.gz\n"},
+		upload:   deploytest.ExecReply{Stdout: "caravana-backup key=backups/caravana/whoami/web/" + ts + ".sqlite.gz bytes=1000\ncaravana-expired 1700000000.sqlite.gz\ncaravana-upload-done\n"},
 		download: deploytest.ExecReply{Stdout: "caravana-sqlite-download bytes=4096\n"},
 		stage:    deploytest.ExecReply{Stdout: "caravana-sqlite-stage\n"},
 	}
@@ -156,7 +156,7 @@ func TestSQLiteBackupRun(t *testing.T) {
 		l := newSQLiteLab(t)
 		id := l.id(0)
 		r := l.sqliteOK(id)
-		r.upload.Stdout = "caravana-backup key=b/whoami/web/1.sqlite.gz bytes=10\ncaravana-warning the backup is kept, but old backups were not removed: listing: denied\n"
+		r.upload.Stdout = "caravana-backup key=b/whoami/web/1.sqlite.gz bytes=10\ncaravana-warning the backup is kept, but old backups were not removed: listing: denied\ncaravana-upload-done\n"
 		l.onSQLite(r)
 		if _, err := l.svc.BackUpNow(ctx, "whoami", "web"); err != nil {
 			t.Fatal(err)
