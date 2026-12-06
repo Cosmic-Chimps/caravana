@@ -206,7 +206,7 @@ func TestOpenSearchSteps(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
 		nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
-			return deploytest.ExecReply{Stdout: "caravana-backup key=b/whoami/web/1791.opensearch.tar.gz bytes=900\ncaravana-expired 1700.opensearch.tar.gz\n"}
+			return deploytest.ExecReply{Stdout: "caravana-backup key=b/whoami/web/1791.opensearch.tar.gz bytes=900\ncaravana-expired 1700.opensearch.tar.gz\ncaravana-upload-done\n"}
 		})
 		out, err := d.OpenSearchUpload(ctx, id, "web-1791", "whoami", svc, sqliteDest(), "1791", 4, []string{"1700", "1750"})
 		if err != nil || out.Object != "b/whoami/web/1791.opensearch.tar.gz" || out.Bytes != 900 || !slices.Equal(out.Expired, []string{"1700"}) {
@@ -357,7 +357,7 @@ func TestOpenSearchStepsReadTheResultFile(t *testing.T) {
 		id := execCopy(nomad, "running")
 		nomad.OnExec(exitedFirst("caravana-backup key=b/x/1791.opensearch.tar.gz bytes=900\n"))
 		nomad.WriteAllocFile(id, nomadjob.OpenSearchResultFile("web-1", "upload"),
-			"caravana-backup key=b/x/1791.opensearch.tar.gz bytes=900\ncaravana-expired 1700.opensearch.tar.gz\n")
+			"caravana-backup key=b/x/1791.opensearch.tar.gz bytes=900\ncaravana-expired 1700.opensearch.tar.gz\ncaravana-upload-done\n")
 		out, err := d.OpenSearchUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
 		if err != nil || out.Object != "b/x/1791.opensearch.tar.gz" || !slices.Equal(out.Expired, []string{"1700"}) {
 			t.Fatalf("OpenSearchUpload = %+v, %v; want everything the result file says", out, err)
@@ -633,7 +633,7 @@ func TestOpenSearchStepsFollowTheResultFile(t *testing.T) {
 			},
 			func(out nomadjob.SQLiteOutput) bool { return out.IndicesRead && out.Indices == 2 }},
 		{"upload", nomadjob.OpenSearchResultFile("web-1", "upload"),
-			"caravana-backup key=" + object + " bytes=900\ncaravana-expired 1700.opensearch.tar.gz\ncaravana-warning slow\n", sqliteSentinel,
+			"caravana-backup key=" + object + " bytes=900\ncaravana-expired 1700.opensearch.tar.gz\ncaravana-warning slow\ncaravana-upload-done\n", sqliteSentinel,
 			func(ctx context.Context, d *Deployer, id string) (nomadjob.SQLiteOutput, error) {
 				return d.OpenSearchUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
 			},
@@ -833,6 +833,51 @@ func TestOpenSearchStepsFollowTheResultFile(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("upload: Nomad answered early and the file is written in two stages, retention comes last", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		file := nomadjob.OpenSearchResultFile("web-1", "upload")
+		head := "caravana-started 1\ncaravana-backup key=" + object + " bytes=900\ncaravana-expired 1700.opensearch.tar.gz\n"
+		nomad.WriteAllocFile(id, file, head)
+		time.AfterFunc(60*time.Millisecond, func() {
+			nomad.WriteAllocFile(id, file, head+"caravana-expired 1701.opensearch.tar.gz\ncaravana-warning slow\ncaravana-upload-done\n")
+		})
+		out, err := d.OpenSearchUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
+		if err != nil || out.Object != object || !slices.Equal(out.Expired, []string{"1700", "1701"}) || out.Warning != "slow" || !out.Uploaded {
+			t.Fatalf("OpenSearchUpload = %+v, %v; want the expired list and the warning of retention, which ended after the object line", out, err)
+		}
+		if len(nomad.Execs()) != 1 {
+			t.Errorf("%d execs, want 1", len(nomad.Execs()))
+		}
+	})
+
+	t.Run("upload: a followed file that stops before its done line times out, never returns the partial output", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.WriteAllocFile(id, nomadjob.OpenSearchResultFile("web-1", "upload"),
+			"caravana-started 1\ncaravana-backup key="+object+" bytes=900\ncaravana-expired 1700.opensearch.tar.gz\n")
+		tctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		defer cancel()
+		out, err := d.OpenSearchUpload(tctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
+		var se *SQLiteError
+		if !errors.As(err, &se) || se.Message != "upload: timed out" {
+			t.Fatalf("OpenSearchUpload = %+v, %v; want upload: timed out", out, err)
+		}
+	})
+
+	t.Run("upload: an exit 0 whose output has the object but no done line is refused", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+			return deploytest.ExecReply{Stdout: "caravana-backup key=" + object + " bytes=900\ncaravana-expired 1700.opensearch.tar.gz\n"}
+		})
+		out, err := d.OpenSearchUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
+		var se *SQLiteError
+		if !errors.As(err, &se) || se.Message != "upload: the command gave no sign that it ended" {
+			t.Fatalf("OpenSearchUpload = %+v, %v; want a refusal: no done line is no finished upload", out, err)
+		}
+	})
 
 	t.Run("snapshot: runs again when the first exec never started, then follows the second", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)

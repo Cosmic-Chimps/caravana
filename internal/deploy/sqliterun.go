@@ -215,13 +215,13 @@ func (d *Deployer) sqliteResult(ctx context.Context, copyID, file string, stdout
 }
 
 func hasBytes(out nomadjob.SQLiteOutput) bool   { return out.Bytes > 0 }
-func hasObject(out nomadjob.SQLiteOutput) bool  { return out.Object != "" }
 func hasIndices(out nomadjob.SQLiteOutput) bool { return out.IndicesRead }
 func hasFiles(out nomadjob.SQLiteOutput) bool   { return out.Files > 0 }
 func hasStaged(out nomadjob.SQLiteOutput) bool  { return out.Staged }
 
-// hasUploaded is the sqlite upload's proof: the object and the done line the
-// script prints after retention, so a followed upload loses no expired line.
+// hasUploaded is an upload's (sqlite or opensearch) proof: the object and the
+// done line the script prints after retention, so a followed upload loses no
+// expired line.
 func hasUploaded(out nomadjob.SQLiteOutput) bool { return out.Object != "" && out.Uploaded }
 
 // sqliteSteps are the steps the scripts name at the start of a failure's line.
