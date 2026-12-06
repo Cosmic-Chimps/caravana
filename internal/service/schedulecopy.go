@@ -170,6 +170,14 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 		switch {
 		case err == nil && res.TimedOut:
 			limitReached = true
+		case err == nil && res.Unconfirmed != "":
+			// Nomad answered before the command started and nothing says it ran: a failed run
+			// with no exit code, never ok.
+			short := ""
+			if len(copies) > 1 {
+				short = shortCopyID(c.ID)
+			}
+			failure = &copyFailure{status: store.RunFailed, words: unconfirmedRunWords(res.Unconfirmed, res.Tries, short)}
 		case err == nil && res.ExitCode != nil && *res.ExitCode == 0:
 			// ok
 		case err == nil && res.ExitCode != nil:
@@ -240,13 +248,15 @@ func (s *Service) execOnSchedule(ctx context.Context, run store.ScheduleRunRecor
 		s.actionsChanged(run.AppID)
 	}
 
-	res, err := s.deployer.Exec(ctx, c.ID, run.Service, run.Command, nil, commandOutputLimit)
+	res, err := s.deployer.RunCommand(ctx, c.ID, run.Service, run.Command, commandOutputLimit, id)
 	// Whatever came back, only what is below is used: the streams end here.
 	res.Stdout, res.Stderr = nil, nil
 
 	switch {
 	case err == nil && res.TimedOut:
 		s.finishAction(rec.ID, run.AppID, store.ActionFailed, nil, "timed out after "+durationWords(limit))
+	case err == nil && res.Unconfirmed != "":
+		s.finishAction(rec.ID, run.AppID, store.ActionFailed, nil, unconfirmedReason(res.Unconfirmed, res.Tries))
 	case err == nil:
 		s.finishAction(rec.ID, run.AppID, store.ActionSucceeded, res.ExitCode, "")
 	case errors.Is(err, deploy.ErrExecFailed):

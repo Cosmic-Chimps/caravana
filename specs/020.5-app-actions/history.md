@@ -52,3 +52,40 @@ Restart per app.
   same job shape, delete) and `TestConsoleLab` a step `console-app-actions`
   (`console_actions_test.go`). Both passed in the lab (`TestLab` on 2026-10-18; the QA pass ran it green again at
   v0.12.0 on 2026-10-24: `app-actions` 42 s, `console-app-actions` 31 s).
+
+## An early answer is never a result (task jjg7, 2026-12-06)
+
+Cause. Nomad's Docker driver can answer an alloc exec "exit 0, no output" before the process has started, and the command
+goes on running with its output lost, or with the exit code of another command (CLAUDE.md "Exec"). `RunCommand` recorded that
+answer as `succeeded` with exit 0, so a command that was still running, or that was going to fail, looked finished. Measured on
+the lab (2026-12-06, `TestExecEarlyLab` in `cmd/caravana/execearly_lab_test.go`): 8 of 320 busybox execs, one at a time, were
+answered early (7 of them unhardened); 2 of them were `sh -c 'exit 3'` answered "exit 0"; all 4 early answers of a command that
+marks a file had run; 0 of 80 five at a time. An image with no shell answers an exec of `sh` with exit 127 and Docker's OCI
+text. Early answers took 1018-1037 ms against about 1127 ms for real ones, but a real Docker refusal took 1048 ms: timing can't
+tell them apart.
+
+Fix. Any output, or an exit code other than 0, proves an answer is real; only "exit 0 and nothing at all" is ambiguous. The
+command now runs through a POSIX sh wrapper (`nomadjob/commandrun.go`) in the way the backup steps do (hnjr, kxgd, z8pd, 3gbb):
+it reads the input end line (`StepInputEnd`), marks "caravana-started <try>" in `/alloc/data/caravana-run-<unix>-<action>.result`
+and as the first line on stderr, runs the command as a child with no input, and marks "caravana-exit <try> <code>". The
+wrapper removes the result files older than a day. `Deployer.RunCommand` (`deploy/commandrun.go`) runs it: a marker first on
+stderr means the answer is real (the line is taken off); an answer with output or an exit code and no marker is real when the
+file shows the try started (Nomad closed the streams before the marker was copied: `OutputLost` when nothing came, and the command
+is never run again), else it means no shell in the image, and the command runs once more bare; exit 0 with nothing is followed in the file to its exit code (`OutputLost`) or,
+when the start was never marked within `Timing.UnansweredWaits`, run again, up to five tries or the command's time limit
+(`Unconfirmed` "not started", worded with the tries made); a bare answer that is again exit 0 with nothing is `Unconfirmed` "no shell". An exec, not a helper task: principle II's list does
+not change. A program the wrapper can't find is exit 127 from `sh`, as Docker's own refusal was (the API had said `failedToStart`,
+which only a refusal of Nomad's gives). Known limit, the maintainer's call: in an image with no shell every command that exits 0
+without printing anything is "unknown", the real successes included (about 39 in 40).
+
+What the user sees. A followed run: "It finished with exit code 3. What it printed was lost: Nomad answered before the command
+started." with no output blocks and no "shown once" footer. An unconfirmed run: the warning pill "unknown" and "Its result
+couldn't be confirmed: ... Check whether it did what it should before running it again."; the action is stored `failed` (the
+API's status) with the reason, `service.ActionResultUnknown` tells it, and its row says "unknown" with the reason as detail.
+API 0.88.0: `CommandResult.outputLost` and `unconfirmed` (`no_shell`, `not_started`).
+
+Lab, 2026-12-06, from this branch, one run at a time: `TestExecEarlyLab` passed (338 s). In the same copies, `sh -c 'exit 3'` by
+`Exec` was answered "exit 0" 2 times in 40 (unhardened); through `RunCommand`, 160 runs of `sh -c 'echo out; exit 3'` (80 hardened)
+all ended exit 3, one of them followed after an early answer (output lost); `echo`, a missing program (exit 127, "not found")
+and whoami's bare `--help` came back as they should. `app-actions` (60 s), `schedule-in-copy` (161 s), `console-app-actions`
+(44 s) and `console-schedule-in-copy` (27 s) passed.

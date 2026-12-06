@@ -92,6 +92,8 @@ func newDeployerAt(t *testing.T, endpoints map[string]string, nomad *deploytest.
 		VersionRetries: []time.Duration{time.Millisecond, time.Millisecond},
 		RenderGap:      time.Millisecond,
 		RenderWait:     120 * time.Millisecond,
+		// Five tries of a command Nomad answered early, with short waits between them.
+		UnansweredWaits: []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond},
 	}
 	return d
 }

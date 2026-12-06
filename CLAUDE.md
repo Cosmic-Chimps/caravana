@@ -50,7 +50,8 @@ Picked from the feature histories (linked in the index below); each history keep
   a result file); an early-answered step is followed in its result file, run again only when it marked no start within
   `Timing.UnansweredWaits` (about 15 s), never taken for a success (`followStep`, 061 history). It can also start without its standard input, so a step's input ends with a line
   (`nomadjob.StepInputEnd`) and a script that doesn't find it does nothing and is run again. The sqlite engine's
-  copy, upload, download and stage steps and the opensearch engine's follow the same rule (`deploy/steprun.go`).
+  copy, upload, download and stage steps and the opensearch engine's follow the same rule (`deploy/steprun.go`); so do Run a
+  command and a schedule in a copy, whose command runs through a marking wrapper (`Deployer.RunCommand`, `deploy/commandrun.go`).
 - Needs-you: a new attention kind gets its words in `service.ProblemParts`
   (`TestEveryKindSaysTheSameWordsEverywhere` walks `service.AttentionKinds`).
 - Docs: a change that alters what a user sees or does updates its guide page under `docs/` and its

@@ -40,3 +40,15 @@ fresh one, so a service with volumes can have a timed maintenance command.
   'TestConsoleLab/^console-(sign-in|schedule-in-copy)$'`). The lab stops every run at 40 s (`SetScheduleLimitForTests`), so the
   gate step lifts it with `gateTarget.SetScheduleLimit` while it runs; `scheduleLimit` is atomic for that. One earlier run saw
   an exit 3 read as 0 once (Docker's exec-inspect race, as for Run a command) and did not repeat.
+
+## An early answer is never a run's end (task jjg7, 2026-12-06)
+
+`execOnSchedule` took Nomad's early answer (exit 0, no output, before the command started; see 020.5's history for the
+measurements and the wrapper) as the command's end and settled the run `ok`: the command could still be running, and fail
+unseen, so no needs-you item or notification followed. A copy run now goes through `Deployer.RunCommand`, with the action's ID
+for its result file. A followed exit code is any exit code (`exit 3`, `exit 3 in copy abcd1234`). A result that can't be
+confirmed fails the run with no exit code: "its result couldn't be confirmed: Nomad answered before the command started, and the
+image has no shell to check with" or "... 5 times in a row, so it may not have run"; with several copies "its result in copy
+abcd1234 couldn't be confirmed: ..." for the first copy that was unconfirmed or failed. The run's page and its needs-you item
+read "Its result couldn't be confirmed: ....", and the notification's title has no "(exit N)". The copy's own action row is
+stored with the reason without the copy (`service.ActionResultUnknown`, shown "unknown").

@@ -738,6 +738,23 @@ box. Wherever it appears it is the same:
   entry only: "Deploy again", or "Change the image" when the image wasn't found. The action links to
   the deploy form above it.
 
+### Run a command (feature 020.5, and 040's schedules in a copy)
+The result of a command says only what Caravana knows. Its pill has four outcomes: **finished** (healthy
+for exit 0, warning for another code), **failed**, **not started** and **unknown** (warning). Nomad can
+answer a command before it started, with exit 0 and no output; Caravana never takes that for a result.
+- **A real exit code stays the outcome.** When the command was followed to it, the page says "It finished
+  with exit code `N`. What it printed was lost: Nomad answered before the command started."
+- **Unknown** is a result that couldn't be confirmed, for an image with no shell or a command that never
+  marked its start: a warning pill, "unknown", and "Its result couldn't be confirmed: ..." with what to do
+  (check whether it did what it should before running it again). The recent actions row is quiet, kind
+  warning, "unknown", with the same reason as its detail line; there is no exit chip.
+- **A lost or uncaptured output leaves out the Output and Errors blocks** and the "This output is shown
+  once; it isn't kept." footer: there is nothing to show once, and "Nothing." would say the command
+  printed nothing.
+- **A schedule run that can't be confirmed is a failed run**, not a warning: nobody is watching, so it
+  reaches the owner as the failed runs do, with no exit code in its title ("Its result couldn't be
+  confirmed: ..." in the needs-you line). A run in several copies names the first copy with the problem.
+
 ### Log view
 The Logs tab: a toolbar, then a panel of mono lines. (Feature 024 replaces this with the Logs page below; the
 `.cv-log*` rules stay until its template lands.)

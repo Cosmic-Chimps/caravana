@@ -71,7 +71,7 @@ func TestOperatorPagesKeepSecretsAndOutputOut(t *testing.T) {
 	}
 	e.waitDeploy(t, rec.Deployment.ID)
 	e.Nomad.SetCopies("whoami", api.AllocationListStub{ID: "c1", TaskGroup: "web", ClientStatus: "running", JobVersion: 0})
-	e.Nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+	e.Nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 		return deploytest.ExecReply{Stdout: uiOpsOutput + "\n", Stderr: uiOpsOutput + "-err\n"}
 	})
 	res, err := e.Svc.RunCommand(ctx, "whoami", "c1", []string{"echo", uiOpsOutput}, app.TriggerConsole)

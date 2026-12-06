@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.87.1
+  version: 0.88.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -2221,17 +2221,29 @@ paths:
       operationId: runCommand
       summary: Run one command in a running copy and answer with what it printed.
       description: |
-        Runs the program and its arguments in the copy's service container, without a shell, a
-        terminal or input (for a shell, send `["sh", "-c", "…"]`). It stops after 60 seconds
+        Runs the program and its arguments in the copy's service container as given: no shell
+        interprets the arguments (for one, send `["sh", "-c", "…"]`), and the command has no terminal
+        or input. It stops after 60 seconds
         (`timedOut`), and each of `stdout` and `stderr` is cut at 64 KiB (`stdoutTruncated`,
-        `stderrTruncated`). A program the image doesn't have answers 200 with `failedToStart`
-        and Nomad's reason in `stderr`.
+        `stderrTruncated`). A program the image doesn't have ends with exit code 127 and says it
+        wasn't found in its output; `failedToStart`, with Nomad's reason in `stderr`, is a command
+        Nomad refused to run.
 
         The output may hold a secret, so it is shown in this answer and nowhere else: it is
         never stored, logged, cached (the answer has `Cache-Control: no-store`) or put in a
         live notice. What Caravana keeps, and `listAppActions` shows, is when the command ran,
         in which copy, how it was asked for, its first word and its exit code, never the
         arguments or the output. A command doesn't change the app, so it needs no lock.
+
+        Nomad can answer a command before it has started, with exit 0 and no output, and the
+        command then runs on. Caravana never reports that answer as the command's end. It runs
+        the command through a small wrapper (when the image has a shell) that marks its start
+        and exit in a file, and follows the file: the answer then has the command's real
+        `exitCode` and `outputLost` (the command ran, what it printed is gone). When the image
+        has no shell, or Nomad answered early on every one of five tries, the answer has no
+        `exitCode` and `unconfirmed` says why: Caravana can't tell whether the command ran. The
+        action is recorded `failed` with that reason, so `listAppActions` never shows it as
+        a success.
       tags: [apps]
       requestBody:
         required: true
@@ -14122,6 +14134,21 @@ components:
         failedToStart:
           type: boolean
           description: The program couldn't be started (it isn't in the image, say).
+        outputLost:
+          type: boolean
+          description: |
+            True when Nomad answered before the command started: the command ran and
+            `exitCode` is its real one, read afterwards, but `stdout` and `stderr` are empty
+            because what it printed is gone.
+        unconfirmed:
+          type: string
+          enum: [no_shell, not_started]
+          description: |
+            Absent unless Caravana can't confirm the command's result; `exitCode` is then absent
+            too. Nomad answered before the command started, with exit 0 and no output, and nothing
+            says whether it ran. `no_shell`: the image has no shell to check with. `not_started`:
+            the answer came early on every try and the command never marked its start, so it may
+            not have run. Check whether it did what it should before running it again.
 
     Copy:
       type: object

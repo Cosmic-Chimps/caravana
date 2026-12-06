@@ -70,6 +70,64 @@ type CommandResult struct {
 	StdoutTruncated, StderrTruncated bool
 	TimedOut                         bool
 	FailedToStart                    bool
+	// OutputLost says Nomad answered before the command started: the command ran and
+	// ExitCode is its real one, read afterwards, but what it printed is gone.
+	OutputLost bool
+	// Unconfirmed says the command's result couldn't be confirmed, and why: Nomad
+	// answered before it started and nothing says whether it ran. ExitCode is nil.
+	Unconfirmed deploy.Unconfirmed
+	// Tries is how many times the command was tried when Unconfirmed is
+	// deploy.UnconfirmedNotStarted.
+	Tries int
+}
+
+// The words of a command whose result couldn't be confirmed (an answer of Nomad's
+// that came before the command started and proves nothing, deploy.RunCommand). They
+// are stored in the action's record and in a schedule's run, so they are ours, in
+// lower case like every stored reason; the pages capitalize them.
+const (
+	// resultUnconfirmed starts the reason of an action (and of a run in one copy).
+	// ActionResultUnknown tells such an action by it.
+	resultUnconfirmed = "its result couldn't be confirmed: "
+	noShellWords      = "Nomad answered before the command started, and the image has no shell to check with"
+)
+
+// notStartedWords says Nomad answered before the command started on every one of tries tries.
+// One try is a command whose time ran out before a second.
+func notStartedWords(tries int) string {
+	if tries <= 1 {
+		return "Nomad answered before the command started, so it may not have run"
+	}
+	return fmt.Sprintf("Nomad answered before the command started, %d times in a row, so it may not have run", tries)
+}
+
+// UnconfirmedWords is the part of the reason after "its result couldn't be confirmed: ", for the pages that
+// say it again in their own sentence (the Run a command result).
+func UnconfirmedWords(u deploy.Unconfirmed, tries int) string {
+	if u == deploy.UnconfirmedNoShell {
+		return noShellWords
+	}
+	return notStartedWords(tries)
+}
+
+// unconfirmedReason is the reason an action is stored with.
+func unconfirmedReason(u deploy.Unconfirmed, tries int) string {
+	return resultUnconfirmed + UnconfirmedWords(u, tries)
+}
+
+// unconfirmedRunWords is the reason of a schedule's run whose result in copy couldn't be
+// confirmed; shortCopy is the copy's short ID when the run went in several copies, else "".
+func unconfirmedRunWords(u deploy.Unconfirmed, tries int, shortCopy string) string {
+	if shortCopy == "" {
+		return unconfirmedReason(u, tries)
+	}
+	return "its result in copy " + shortCopy + " couldn't be confirmed: " + UnconfirmedWords(u, tries)
+}
+
+// ActionResultUnknown says whether the action is a command whose result couldn't be
+// confirmed: it is recorded failed (the API's status), and the console says "unknown".
+func ActionResultUnknown(a store.ActionRecord) bool {
+	return a.Action == store.ActionRun && a.Status == store.ActionFailed && strings.HasPrefix(a.Error, resultUnconfirmed)
 }
 
 // checkCommand applies the limits of a command: one to 64 items, each at most
@@ -114,8 +172,15 @@ func truncateBytes(s string, n int) string {
 
 // RunCommand runs one command in a copy of the app and returns what it
 // printed, its exit code, or that it timed out (60 s) or couldn't start. The
-// command is the program and its arguments, run without a shell, a terminal or
-// input, in the copy's service task. Each stream is cut at 64 KiB and says so.
+// command is the program and its arguments, run with no shell reading them, no
+// terminal and no input, in the copy's service task. Each stream is cut at 64 KiB
+// and says so.
+//
+// Nomad can answer a command before it has started, with exit 0 and no output (CLAUDE.md,
+// "Exec"). That answer is never taken for a result: deploy.RunCommand follows the command
+// to its real exit code (OutputLost: it ran, what it printed is gone), or says its result
+// couldn't be confirmed (Unconfirmed, no exit code), which the record keeps as a failed
+// action with its reason (ActionResultUnknown).
 //
 // What is recorded is that a command ran, in which copy and service, how it
 // was asked for (trigger), its first word and its exit code, or "timed out" or
@@ -164,7 +229,7 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 
 	runCtx, cancel := context.WithTimeout(ctx, s.commandTimeout)
 	defer cancel()
-	res, err := s.deployer.Exec(runCtx, copyID, c.Service, command, nil, commandOutputLimit)
+	res, err := s.deployer.RunCommand(runCtx, copyID, c.Service, command, commandOutputLimit, rec.ID)
 
 	// The record says how it ended in words of ours, never the output and
 	// never Nomad's text (which could repeat an argument).
@@ -172,6 +237,8 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 	switch {
 	case err == nil && res.TimedOut:
 		s.finishAction(rec.ID, appID, store.ActionFailed, nil, fmt.Sprintf("timed out after %s", s.commandTimeout))
+	case err == nil && res.Unconfirmed != "":
+		s.finishAction(rec.ID, appID, store.ActionFailed, nil, unconfirmedReason(res.Unconfirmed, res.Tries))
 	case err == nil:
 		s.finishAction(rec.ID, appID, store.ActionSucceeded, res.ExitCode, "")
 	case errors.Is(err, deploy.ErrExecFailed):
@@ -189,6 +256,9 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 		StdoutTruncated: res.StdoutTruncated,
 		StderrTruncated: res.StderrTruncated,
 		TimedOut:        res.TimedOut,
+		OutputLost:      res.OutputLost,
+		Unconfirmed:     res.Unconfirmed,
+		Tries:           res.Tries,
 	}
 	return out, nil
 }

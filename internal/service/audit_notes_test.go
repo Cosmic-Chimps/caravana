@@ -266,7 +266,7 @@ func TestAuditNotesCreateCopyAndPromote(t *testing.T) {
 func TestAuditNotesTheActions(t *testing.T) {
 	ctx := context.Background()
 	l := newActionLab(t)
-	l.nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+	l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 		return deploytest.ExecReply{Stdout: "out-" + sentinel, Stderr: "err-" + sentinel}
 	})
 

@@ -72,7 +72,7 @@ func TestOperatorAnswersKeepSecretsAndOutputOut(t *testing.T) {
 	d := deployOK(t, e, "whoami", body)
 	waitHealthy(t, e, "whoami", d.ID)
 	e.Nomad.SetCopies("whoami", api.AllocationListStub{ID: "c1", TaskGroup: "web", ClientStatus: "running", JobVersion: 0})
-	e.Nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+	e.Nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 		return deploytest.ExecReply{Stdout: apiOpsOutput + "\n", Stderr: apiOpsOutput + "-err\n"}
 	})
 	status, _, raw := call(t, http.MethodPost, e.URL+"/v1/apps/whoami/copies/c1/run", "application/json",

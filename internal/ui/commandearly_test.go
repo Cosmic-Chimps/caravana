@@ -1,0 +1,195 @@
+package ui
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cosmic-chimps/caravana/internal/deploy/deploytest"
+	"github.com/cosmic-chimps/caravana/internal/service"
+	"github.com/cosmic-chimps/caravana/internal/store"
+)
+
+// Task jjg7: Nomad can answer a command "exit 0, no output" before it has started. The console says what Caravana
+// knows (design rulings R1 to R10): a followed exit code with the output lost, or a result that couldn't be confirmed.
+
+const (
+	// The sentences, word for word.
+	wantLostOutput = "It finished with exit code 3. What it printed was lost: Nomad answered before the command started."
+	wantNoShellMsg = "Its result couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with. " +
+		"Check whether it did what it should before running it again."
+	wantNotStartedMsg = "Its result couldn't be confirmed: Nomad answered before the command started, 5 times in a row, so it may not have run. " +
+		"Check whether it did what it should before running it again."
+)
+
+// outputBlocks are what a result with no output leaves out (R2, R5).
+var outputBlocks = []string{"Output (stdout)", "Errors (stderr)", "Nothing.", "This output is shown once", `<pre class="cv-output"`}
+
+func TestRunCommandEarlyAnswerInTheConsole(t *testing.T) {
+	e := actionsEnv(t)
+
+	t.Run("R1, R2: followed to its exit code, the output is lost and the blocks are left out", func(t *testing.T) {
+		e.Nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if _, _, ok := deploytest.UnwrapCommand(req); ok {
+				e.Nomad.WriteAllocFile(req.Copy, req.Command[4], "caravana-started 1\ncaravana-exit 1 3\n")
+			}
+			return deploytest.ExecReply{}
+		})
+		resp, body := e.runIn(t, actCopy1, `sh -c 'exit 3'`)
+		body = resultRegion(t, body)
+		got := text(body)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(got, wantLostOutput) {
+			t.Fatalf("run = %d, want %q in: %s", resp.StatusCode, wantLostOutput, got)
+		}
+		if !strings.Contains(body, "cv-pill-warning") || !strings.Contains(got, "finished") {
+			t.Errorf("a followed non-zero exit isn't the warning 'finished' pill: %s", got)
+		}
+		for _, bad := range outputBlocks {
+			if strings.Contains(body, bad) || strings.Contains(got, bad) {
+				t.Errorf("the answer has %q", bad)
+			}
+		}
+	})
+
+	t.Run("R3, R5: no shell, unknown, no blocks", func(t *testing.T) {
+		e.Nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if _, _, ok := deploytest.UnwrapCommand(req); ok {
+				return deploytest.ExecReply{Stdout: "OCI runtime exec failed\n", ExitCode: 127}
+			}
+			return deploytest.ExecReply{}
+		})
+		resp, body := e.runIn(t, actCopy1, "true")
+		checkUnknown(t, resp, body, wantNoShellMsg)
+	})
+
+	t.Run("R4, R5: never started, unknown, no blocks", func(t *testing.T) {
+		e.Nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{} })
+		resp, body := e.runIn(t, actCopy1, "true")
+		checkUnknown(t, resp, body, wantNotStartedMsg)
+	})
+
+	t.Run("R6: the unknown run is a warning row with its reason, the followed one a plain exit chip", func(t *testing.T) {
+		// The three runs above, newest first.
+		acts := e.waitActions(t, "whoami", 3)
+		var rows []actionRow
+		for _, a := range acts {
+			if a.Action == store.ActionRun && a.Trigger == "console" && a.Program != "" {
+				rows = append(rows, actionRowOf(time.Now(), a))
+			}
+		}
+		var unknown, followed int
+		for _, r := range rows {
+			switch r.Status.Word {
+			case "unknown":
+				unknown++
+				if r.Status.Kind != "warning" || r.Error == "" || !strings.HasPrefix(r.Error, "Its result couldn't be confirmed: Nomad answered before the command started, ") ||
+					!strings.HasSuffix(r.Error, ".") || strings.Contains(r.Error, " in copy ") {
+					t.Errorf("unknown row = %+v", r)
+				}
+			case "exit 3":
+				followed++
+				if r.Status.Kind != "warning" || r.Error != "" {
+					t.Errorf("followed row = %+v; want the exit chip and no detail line (R7)", r)
+				}
+			}
+		}
+		if unknown != 2 || followed != 1 {
+			t.Errorf("%d unknown rows and %d followed rows, want 2 and 1", unknown, followed)
+		}
+		_, page := e.get(t, "/apps/whoami")
+		pt := text(page)
+		if strings.Contains(pt, "failed Run") || !strings.Contains(pt, "unknown Run") {
+			t.Errorf("the recent actions: %s", pt)
+		}
+		if strings.Contains(pt, "exit 0") {
+			t.Errorf("an early answer is listed as exit 0: %s", pt)
+		}
+	})
+}
+
+// resultRegion is the part of the answer that draws the result: the page also lists the copies, whose "Up for" says "not started".
+func resultRegion(t *testing.T, body string) string {
+	t.Helper()
+	i := strings.Index(body, `aria-label="Command result"`)
+	if i < 0 {
+		t.Fatalf("the answer has no result:\n%s", text(body))
+	}
+	region := body[i:]
+	if j := strings.Index(region, "<form"); j >= 0 {
+		region = region[:j]
+	}
+	return region
+}
+
+// checkUnknown checks the answer to a run whose result couldn't be confirmed.
+func checkUnknown(t *testing.T, resp *http.Response, body, want string) {
+	t.Helper()
+	region := resultRegion(t, body)
+	got := text(region)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(got, want) {
+		t.Fatalf("run = %d, want %q in: %s", resp.StatusCode, want, got)
+	}
+	if !strings.Contains(region, "cv-pill-warning") || !strings.Contains(region, "cv-mark-warning") || !strings.Contains(got, "unknown") {
+		t.Errorf("the pill isn't the warning 'unknown': %s", got)
+	}
+	for _, bad := range append(outputBlocks, "exit code 0", "not started") {
+		if strings.Contains(region, bad) || strings.Contains(got, bad) {
+			t.Errorf("the result has %q", bad)
+		}
+	}
+}
+
+// R6: an action that is a result nobody could confirm is the "unknown" row; the same row with any other failure is "failed".
+func TestActionRowOfAnUnknownResult(t *testing.T) {
+	now := time.Now()
+	run := store.ActionRecord{Action: store.ActionRun, Status: store.ActionFailed, Program: "echo",
+		Error: "its result couldn't be confirmed: Nomad answered before the command started, 5 times in a row, so it may not have run"}
+	row := actionRowOf(now, run)
+	if row.Status != (statusView{"warning", "unknown"}) ||
+		row.Error != "Its result couldn't be confirmed: Nomad answered before the command started, 5 times in a row, so it may not have run." {
+		t.Errorf("row = %+v", row)
+	}
+	run.Error = "timed out after 1m"
+	if row := actionRowOf(now, run); row.Status != (statusView{"failed", "failed"}) || row.Error != "timed out after 1m" {
+		t.Errorf("a timeout = %+v", row)
+	}
+	// The same words on an action that isn't a run are no unknown result.
+	run.Action, run.Error = store.ActionRestart, "its result couldn't be confirmed: x"
+	if row := actionRowOf(now, run); row.Status.Word != "failed" {
+		t.Errorf("a restart = %+v", row)
+	}
+}
+
+// R8, R9: the run's sentence and the needs-you line; no exit code is named.
+func TestScheduleRunNotConfirmedWords(t *testing.T) {
+	now := time.Now()
+	sc := service.Schedule{Name: "nightly"}
+	for _, tc := range []struct{ stored, want string }{
+		{"its result couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with",
+			"Its result couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with."},
+		{"its result couldn't be confirmed: Nomad answered before the command started, 5 times in a row, so it may not have run",
+			"Its result couldn't be confirmed: Nomad answered before the command started, 5 times in a row, so it may not have run."},
+		{"its result in copy abcd1234 couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with",
+			"Its result in copy abcd1234 couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with."},
+	} {
+		got := runSentence(now, sc, service.ScheduleRun{Status: store.RunFailed, Error: tc.stored}).String()
+		if got != tc.want {
+			t.Errorf("runSentence = %q, want %q", got, tc.want)
+		}
+		if strings.Contains(got, "Exited with code") || strings.Contains(got, "(exit") {
+			t.Errorf("runSentence names an exit code: %q", got)
+		}
+	}
+
+	// The needs-you line.
+	e := newConsoleEnv(t)
+	row := e.Server.attentionRow(now, service.AttentionItem{Kind: service.AttentionScheduleFailed, AppID: "blog", Service: "web",
+		Schedule: "nightly", ScheduleID: "abc123", When: now,
+		Detail: "Its result couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with."},
+		places{}, nil)
+	want := "blog: the last run of nightly failed. Its result couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with."
+	if row.Text.String() != want {
+		t.Errorf("needs-you = %q, want %q", row.Text.String(), want)
+	}
+}

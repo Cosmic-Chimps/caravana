@@ -38,7 +38,7 @@ func deployedWithCopies(t *testing.T) *testEnv {
 func TestRunCommand(t *testing.T) {
 	e := deployedWithCopies(t)
 	doc := loadContract(t)
-	e.Nomad.OnExec(func(r deploytest.ExecRequest) deploytest.ExecReply {
+	e.Nomad.OnCommand(func(r deploytest.ExecRequest) deploytest.ExecReply {
 		switch r.Command[0] {
 		case "nope":
 			return deploytest.ExecReply{Fail: "exec: nope: not found"}
@@ -95,6 +95,52 @@ func TestRunCommand(t *testing.T) {
 		}
 	})
 
+	// Nomad's early answer (exit 0, no output, before the command started) is never the command's end: the answer says
+	// what Caravana knows (task jjg7).
+	t.Run("an early answer followed to its exit code says the output is lost", func(t *testing.T) {
+		e.Nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if _, _, ok := deploytest.UnwrapCommand(req); ok {
+				e.Nomad.WriteAllocFile(req.Copy, req.Command[4], "caravana-started 1\ncaravana-exit 1 3\n")
+			}
+			return deploytest.ExecReply{}
+		})
+		_, _, raw := run("c1", `{"command": ["sh", "-c", "exit 3"]}`)
+		checkSchema(t, doc, raw, "CommandResult")
+		got := decodeAs[struct {
+			ExitCode    *int   `json:"exitCode"`
+			OutputLost  bool   `json:"outputLost"`
+			Unconfirmed string `json:"unconfirmed"`
+			Stdout      string `json:"stdout"`
+		}](t, raw)
+		if got.ExitCode == nil || *got.ExitCode != 3 || !got.OutputLost || got.Unconfirmed != "" || got.Stdout != "" {
+			t.Errorf("answer = %s", raw)
+		}
+	})
+
+	t.Run("a result that can't be confirmed has no exit code and says why", func(t *testing.T) {
+		e.Nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{} })
+		_, _, raw := run("c1", `{"command": ["true"]}`)
+		checkSchema(t, doc, raw, "CommandResult")
+		got := decodeAs[struct {
+			ExitCode    *int   `json:"exitCode"`
+			OutputLost  bool   `json:"outputLost"`
+			Unconfirmed string `json:"unconfirmed"`
+		}](t, raw)
+		if got.ExitCode != nil || got.OutputLost || got.Unconfirmed != "not_started" {
+			t.Errorf("answer = %s", raw)
+		}
+		status, _, list := call(t, http.MethodGet, e.URL+"/v1/apps/whoami/actions", "", "")
+		acts := decodeAs[[]struct {
+			Status   string `json:"status"`
+			ExitCode *int   `json:"exitCode"`
+			Error    string `json:"error"`
+		}](t, list)
+		if status != http.StatusOK || len(acts) == 0 || acts[0].Status != "failed" || acts[0].ExitCode != nil ||
+			!strings.HasPrefix(acts[0].Error, "its result couldn't be confirmed: ") {
+			t.Errorf("actions = %d %s; want the newest failed with the reason and no exit code", status, list)
+		}
+	})
+
 	t.Run("refusals", func(t *testing.T) {
 		tests := []struct {
 			name, copyID, contentType, body string
@@ -131,7 +177,7 @@ func TestRunCommand(t *testing.T) {
 
 	t.Run("the output and arguments are in no later answer and no log line", func(t *testing.T) {
 		e.Nomad.SetCopies("whoami", api.AllocationListStub{ID: "c1", TaskGroup: "web", ClientStatus: "running", JobVersion: 0})
-		e.Nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+		e.Nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 			return deploytest.ExecReply{Stdout: cmdSentinel, Stderr: cmdSentinel}
 		})
 		run("c1", `{"command": ["echo", "`+cmdArgSentinel+`"]}`)

@@ -229,7 +229,7 @@ func newDocsDemo(t *testing.T) *docsDemo {
 	attrs := deploytest.X86NodeAttributes()
 	attrs["cpu.numcores"], attrs["cpu.totalcompute"] = "2", "4800"
 	nomad.SetNodeFacts(attrs, "default", []*api.NodeEvent{{Subsystem: "Cluster", Message: "Node registered", Timestamp: now.Add(-23 * 24 * time.Hour)}})
-	nomad.OnExec(func(r deploytest.ExecRequest) deploytest.ExecReply {
+	nomad.OnCommand(func(r deploytest.ExecRequest) deploytest.ExecReply {
 		if r.TTY {
 			return deploytest.ExecReply{Shell: true}
 		}

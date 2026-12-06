@@ -41,7 +41,8 @@ var (
 // ExecResult is what one command did. Output is bytes as the program wrote
 // them, each stream cut at the caller's limit.
 type ExecResult struct {
-	// ExitCode is the program's exit status; nil when it timed out.
+	// ExitCode is the program's exit status; nil when it timed out or when its
+	// result couldn't be confirmed (Unconfirmed).
 	ExitCode *int
 	Stdout   []byte
 	Stderr   []byte
@@ -50,7 +51,30 @@ type ExecResult struct {
 	StdoutTruncated, StderrTruncated bool
 	// TimedOut says the caller's context ran out before the program ended.
 	TimedOut bool
+	// OutputLost says Nomad answered before the command started and the exit code was
+	// read from the command's result file: the command ran, its output is gone
+	// (RunCommand).
+	OutputLost bool
+	// Unconfirmed says why no result could be given for a command that Nomad answered
+	// with exit 0 and no output (RunCommand): the answer proves nothing, and the
+	// command may or may not have run. It is set only with a nil ExitCode.
+	Unconfirmed Unconfirmed
+	// Tries is how many times RunCommand ran the command's wrapper.
+	Tries int
 }
+
+// Unconfirmed is why the result of a command couldn't be confirmed. The words are
+// the API's (schema CommandResult, unconfirmed).
+type Unconfirmed string
+
+const (
+	// UnconfirmedNoShell: Nomad answered before the command started, and the image
+	// has no shell to run the command's wrapper, which would tell.
+	UnconfirmedNoShell Unconfirmed = "no_shell"
+	// UnconfirmedNotStarted: Nomad answered before the command started on every
+	// try, and the wrapper never marked a start: the command may not have run.
+	UnconfirmedNotStarted Unconfirmed = "not_started"
+)
 
 // cappedWriter keeps the first limit bytes written to it and counts that
 // there was more. It is safe for concurrent use: after a timeout the Nomad

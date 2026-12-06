@@ -128,7 +128,8 @@ func newTestEnvWith(t *testing.T, nomadToken string, setup func(*service.Service
 	d := deploy.New(client, &registry.Client{Endpoints: e.Registry.Endpoints()},
 		nomadjob.Settings{Entrypoint: "websecure", DefaultCPUMHz: 100, DefaultMemoryMB: 64, DefaultMemoryMaxMB: 256})
 	d.Timing = deploy.Timing{PollGap: time.Millisecond, BackoffStart: time.Millisecond, BackoffMax: 5 * time.Millisecond,
-		VersionRetries: []time.Duration{time.Millisecond}}
+		VersionRetries:  []time.Duration{time.Millisecond},
+		UnansweredWaits: []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond}}
 	svc := service.New(st, d, deploy.NewVariables(client), log)
 	e.Service, e.log = svc, log
 
