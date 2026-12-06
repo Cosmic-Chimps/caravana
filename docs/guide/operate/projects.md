@@ -109,8 +109,12 @@ what the target runs now to what it will run), the **Digest**, and what is **Rep
 deploy will carry, and a sentence saying what the target keeps.
 
 The preview asks for what the promotion asks for: view on the source and the deploy level on the target
-environment (see [People and roles](../../people.md)). An app's header offers **Promote to <environment>** only
-when you have the deploy level there.
+environment (see [People and roles](../../people.md)). The console offers a promotion only where you have the
+deploy level on the app in the target environment. That holds in both places it is offered: the app's header,
+with **Promote to <environment>** beside the environment under **Other environments**, and the project's page,
+whose **Environment** panel has a **Promote to <environment>** row with one button, named after the app, for
+each app that can go there. An app you may only view in the target has no button, and a row with no app left is
+not shown.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/promote-preview-dark.png">
