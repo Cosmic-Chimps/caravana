@@ -53,3 +53,5 @@ could still land afterwards. Stage had no marker at all, so an early exit 0 was 
   `caravana-upload-done` as its last act (`SQLiteOutput.Uploaded`), and `SQLiteUpload` needs it (`hasUploaded`); an answer
   without it is "upload: the command gave no sign that it ended". The OpenSearch upload has the same gap; it is task `z8pd`,
   because kxgd keeps the OpenSearch steps as they are.
+- Lab, 2026-12-06, cba98ff2: `sqlite-backup-restore` passed again (271 s) with the done line, so BusyBox sh in the real
+  caravana-upload image prints it.
