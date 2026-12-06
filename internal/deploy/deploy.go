@@ -78,11 +78,9 @@ type Timing struct {
 	// UnansweredWaits are the waits of a step of the sqlite or opensearch engine
 	// that Nomad answered with an exit 0 and nothing else (runStepAgain): the step
 	// is run again after each, so one more than their number is the tries made.
-	// The opensearch prepare and clean are run again whatever they left; the
-	// sqlite copy, upload, download and stage and the opensearch snapshot, restore,
-	// upload and download watch their result file for their sum for a sign that
-	// the script started, and are run again when there is none, or when the script
-	// says its input never arrived. Default 1 s, 2 s, 4 s, then 8 s.
+	// Each step watches its result file for their sum for a sign that the script
+	// started, and is run again when there is none, or when the script says its
+	// input never arrived. Default 1 s, 2 s, 4 s, then 8 s.
 	UnansweredWaits []time.Duration
 	// VolumeDeleteWait bounds retrying a volume delete that Nomad refuses
 	// because a stopping copy still uses it. Default 60 s.

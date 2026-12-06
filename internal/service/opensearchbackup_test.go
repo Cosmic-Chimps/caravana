@@ -161,7 +161,7 @@ func TestOpenSearchBackupRun(t *testing.T) {
 				if e.Stdin != "" {
 					t.Errorf("clean got a standard input: %q", e.Stdin)
 				}
-				if owner := e.Command[len(e.Command)-1]; owner != "1000:1001" {
+				if owner := e.Command[len(e.Command)-3]; owner != "1000:1001" {
 					t.Errorf("clean's owner = %q, want the one prepare reported", owner)
 				}
 			case nomadjob.OpenSearchPrepareScript:
@@ -380,8 +380,8 @@ func TestOpenSearchRestoreRun(t *testing.T) {
 				t.Errorf("the download = %v (stdin has the key: %v)", e.Command[4:], strings.Contains(e.Stdin, marker))
 			}
 			if e.Command[2] == nomadjob.OpenSearchDownloadScript || e.Command[2] == nomadjob.OpenSearchCleanScript {
-				// Clean's last argument is the owner; download's is its try, after the owner.
-				owner := e.Command[len(e.Command)-1]
+				// Clean's owner is followed by its result file and try; download's by its try.
+				owner := e.Command[len(e.Command)-3]
 				if e.Command[2] == nomadjob.OpenSearchDownloadScript {
 					owner = e.Command[len(e.Command)-2]
 				}
