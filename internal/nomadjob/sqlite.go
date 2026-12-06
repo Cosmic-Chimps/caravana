@@ -247,12 +247,17 @@ say() {
 // sqliteDestination reads the destination's credentials from the standard
 // input: lines "RCLONE_CONFIG_DEST_<NAME>=<value>", which it exports for
 // rclone. It reads nothing else and runs nothing: any other line is ignored,
-// and a name with a character outside letters, digits and "_" too. After it
-// the standard input is closed, so no later command reads it.
+// and a name with a character outside letters, digits and "_" too. It stops at
+// the line OpenSearchInputEnd and sets INPUT_END when it read it: the sqlite
+// engine sends no such line and ignores the variable, the opensearch scripts
+// stop on it (require_input). After it the standard input is closed, so no later
+// command reads it.
 const sqliteDestination = `
 read_destination() {
+  INPUT_END=
   while IFS= read -r line; do
     case "$line" in
+      ` + OpenSearchInputEnd + `) INPUT_END=1; break ;;
       RCLONE_CONFIG_DEST_*=*)
         name=$(printf '%s' "$line" | cut -d= -f1)
         case "$name" in *[!A-Za-z0-9_]*) continue ;; esac
@@ -550,9 +555,34 @@ type SQLiteOutput struct {
 	// Indices is how many indices an opensearch snapshot or restore holds, and
 	// Files how many files an opensearch download extracted (feature 061).
 	Indices, Files int
+	// IndicesRead says the opensearch snapshot or restore marker was read:
+	// Indices is 0 both for an empty cluster and for a marker that is absent.
+	IndicesRead bool
 	// Owner is the "uid:gid" the opensearch prepare step ran as, digits only
 	// (feature 061).
 	Owner string
+	// Cleaned says the opensearch clean step's marker was read.
+	Cleaned bool
+	// StartedTry is the try number on the last "caravana-started <try>" line of
+	// the result file of an opensearch snapshot, restore, upload or download: that
+	// try's script is, or was, running. 0 when there is no such line.
+	StartedTry int
+	// NoInputTry is the try number on the last "caravana-no-input <try>" line: that
+	// try's script never got its standard input and changed nothing, so it is as
+	// good as one that never started. 0 when there is no such line. Each try has its
+	// own number (nomadjob.OpenSearchTryArg), so a line of an earlier try is never
+	// taken for the answer of the current one.
+	NoInputTry int
+	// Failed is what the "caravana-failed" line of that result file says: why the
+	// script ended with an error. Empty when there is none.
+	Failed string
+}
+
+// HasMarker reports whether any marker was read: an output with none is a
+// script that printed nothing Caravana knows.
+func (o SQLiteOutput) HasMarker() bool {
+	return o.Bytes != 0 || o.Object != "" || len(o.Expired) > 0 || o.Warning != "" ||
+		o.Indices != 0 || o.IndicesRead || o.Files != 0 || o.Owner != "" || o.Cleaned || o.StartedTry != 0 || o.NoInputTry != 0 || o.Failed != ""
 }
 
 // ParseSQLiteOutput reads the markers of a script's standard output. Lines
@@ -587,7 +617,7 @@ func ParseSQLiteOutput(stdout string) SQLiteOutput {
 			}
 		case opensearchSnapshotMarker, opensearchRestoreMarker:
 			if n, ok := countOf(rest, "indices="); ok {
-				out.Indices = n
+				out.Indices, out.IndicesRead = n, true
 			}
 		case opensearchDownloadMarker:
 			if n, ok := countOf(rest, "files="); ok {
@@ -597,11 +627,33 @@ func ParseSQLiteOutput(stdout string) SQLiteOutput {
 			if owner, ok := ownerOf(rest); ok {
 				out.Owner = owner
 			}
+		case opensearchCleanMarker:
+			out.Cleaned = rest == ""
+		case opensearchStartedMarker:
+			if n, ok := tryOf(rest); ok {
+				out.StartedTry = n
+			}
+		case opensearchNoInputMarker:
+			if n, ok := tryOf(rest); ok {
+				out.NoInputTry = n
+			}
+		case opensearchFailedMarker:
+			out.Failed = rest
 		case sqliteWarningMarker:
 			out.Warning = rest
 		}
 	}
 	return out
+}
+
+// tryOf reads the try number of a "caravana-started" or "caravana-no-input" line:
+// digits only, 1 or more.
+func tryOf(s string) (int, bool) {
+	if s == "" || strings.Trim(s, "0123456789") != "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(s)
+	return n, err == nil && n > 0
 }
 
 // countOf reads "<key><n>".

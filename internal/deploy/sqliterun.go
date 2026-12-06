@@ -202,7 +202,7 @@ func (d *Deployer) sqliteResult(ctx context.Context, copyID, file string, stdout
 
 func hasBytes(out nomadjob.SQLiteOutput) bool   { return out.Bytes > 0 }
 func hasObject(out nomadjob.SQLiteOutput) bool  { return out.Object != "" }
-func hasIndices(out nomadjob.SQLiteOutput) bool { return out.Indices > 0 }
+func hasIndices(out nomadjob.SQLiteOutput) bool { return out.IndicesRead }
 func hasFiles(out nomadjob.SQLiteOutput) bool   { return out.Files > 0 }
 
 // sqliteSteps are the steps the scripts name at the start of a failure's line.
@@ -213,7 +213,14 @@ var sqliteSteps = []string{"copy", "check", "upload", "download", "stage", "clea
 // that said nothing, or whose line isn't usable, gets the exit status.
 func sqliteReason(step string, res ExecResult, code int, secrets []string) string {
 	lines := strings.Split(strings.TrimRight(string(res.Stderr), "\r\n"), "\n")
-	line := strings.TrimSpace(lines[len(lines)-1])
+	return stepReason(step, lines[len(lines)-1], code, secrets)
+}
+
+// stepReason words line, what a script said last when it failed, as sqliteReason
+// does for its standard error; code is the exit status it names when line is empty.
+// The result file of an opensearch step holds the same line ("caravana-failed").
+func stepReason(step, line string, code int, secrets []string) string {
+	line = strings.TrimSpace(line)
 	// Control characters are dropped: the text goes to records and pages.
 	line = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {

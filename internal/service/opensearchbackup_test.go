@@ -78,6 +78,7 @@ func (l *volumeLab) openSearchOK(id string) openSearchReplies {
 	ts := strings.TrimPrefix(id, "web-")
 	return openSearchReplies{
 		prepare:  deploytest.ExecReply{Stdout: "caravana-opensearch-owner uid=1000 gid=1001\n"},
+		clean:    deploytest.ExecReply{Stdout: "caravana-opensearch-clean\n"},
 		snapshot: deploytest.ExecReply{Stdout: "caravana-opensearch-snapshot indices=2\n"},
 		upload: deploytest.ExecReply{Stdout: "caravana-backup key=backups/caravana/whoami/web/" + ts + ".opensearch.tar.gz bytes=5000\n" +
 			"caravana-expired 1700000000.opensearch.tar.gz\n"},
@@ -145,7 +146,7 @@ func TestOpenSearchBackupRun(t *testing.T) {
 			switch e.Command[2] {
 			case nomadjob.OpenSearchSnapshotScript:
 				// The login is on the standard input, the folder and port are arguments.
-				if e.Stdin != "OPENSEARCH_USER=admin\nOPENSEARCH_PASSWORD="+osSentinel+"\n" ||
+				if e.Stdin != "OPENSEARCH_USER=admin\nOPENSEARCH_PASSWORD="+osSentinel+"\n"+nomadjob.OpenSearchInputEnd+"\n" ||
 					e.Command[4] != "/data/snaps" || e.Command[5] != id || e.Command[7] != "80" {
 					t.Errorf("snapshot exec = args %q, stdin %q", e.Command[4:], e.Stdin)
 				}
@@ -311,8 +312,8 @@ func TestOpenSearchBackupRun(t *testing.T) {
 			t.Fatalf("record = %+v", got)
 		}
 		for _, e := range l.nomad.Execs() {
-			if e.Command[2] == nomadjob.OpenSearchSnapshotScript && e.Stdin != "" {
-				t.Errorf("stdin = %q, want none", e.Stdin)
+			if e.Command[2] == nomadjob.OpenSearchSnapshotScript && e.Stdin != nomadjob.OpenSearchInputEnd+"\n" {
+				t.Errorf("stdin = %q, want the end line only", e.Stdin)
 			}
 		}
 		l.released()
@@ -379,7 +380,12 @@ func TestOpenSearchRestoreRun(t *testing.T) {
 				t.Errorf("the download = %v (stdin has the key: %v)", e.Command[4:], strings.Contains(e.Stdin, marker))
 			}
 			if e.Command[2] == nomadjob.OpenSearchDownloadScript || e.Command[2] == nomadjob.OpenSearchCleanScript {
-				if owner := e.Command[len(e.Command)-1]; owner != "1000:1001" {
+				// Clean's last argument is the owner; download's is its try, after the owner.
+				owner := e.Command[len(e.Command)-1]
+				if e.Command[2] == nomadjob.OpenSearchDownloadScript {
+					owner = e.Command[len(e.Command)-2]
+				}
+				if owner != "1000:1001" {
 					t.Errorf("%s's owner = %q, want the one prepare reported", e.Task, owner)
 				}
 			}

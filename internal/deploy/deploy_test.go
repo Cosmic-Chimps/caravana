@@ -26,6 +26,8 @@ var fastTiming = Timing{
 	BackoffStart:   time.Millisecond,
 	BackoffMax:     5 * time.Millisecond,
 	VersionRetries: []time.Duration{time.Millisecond, time.Millisecond},
+	// Five tries, as the default, with short waits between them.
+	UnansweredWaits: []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond},
 }
 
 // newTestDeployer returns a Deployer wired to a fake registry and a fake

@@ -58,3 +58,44 @@ Migration 0048, API 0.67.0, no new module, no policy change, constitution unchan
   daily opensearch backup; it passes `caravana template check`, and a run against Wazuh's images is still the maintainer's.
 - Not in 061: an S3 repository, incremental snapshots, the cluster's global state or dot indices, data streams, a multi-node cluster's per-node
   folders (every node needs the same shared `path.repo`), an Elasticsearch image check by script beyond the hand check on 8.17.
+
+## An exec Nomad answered before it ran (task `hnjr`, 2026-12-05)
+
+- Found by the release lab runs for 0.27.0, after 067: `opensearch-snapshot` failed with "upload: there is no snapshot folder at …" in a
+  full gate, and with "prepare: the service's user could not be read" alone. It was not 067: the step passed alone hardened (130 s), and
+  the race below happened with and without hardening. (A first run "with hardening off" redeployed the app after its document was written;
+  OpenSearch's data is not on a volume, so that cluster was empty and its restore proved nothing.)
+- Cause: Nomad's Docker driver (`ExecTaskStreaming`) inspects an exec right after attaching to it. Before the process has started, Docker
+  says it isn't running, with exit code 0, so Nomad answers "exit 0" with no output and closes the streams. The command is not killed: it
+  runs on in the background and its output is lost. Caravana took a snapshot or restore without its marker for a success
+  (`indicesResult`), and went on to the upload while the snapshot was still being taken; prepare gave up after three empty answers.
+- A first fix ran such a step again (1, 2, 4, 8 s apart). On the lab (2026-12-05, 692900a4) that broke: an early-answered snapshot had
+  run, and the second try failed with "snapshot with the same name already exists" (1 run of 3).
+- Fix: snapshot, restore, upload and download write `caravana-started` to their result file as they start and `caravana-failed <reason>`
+  when they fail. An early-answered one is followed there (`Deployer.followStep`) until it succeeds, fails with its own reason or runs
+  out of time; only a step that never marked its start within about 15 s (`Timing.UnansweredWaits`) is run again. Prepare and clean have
+  no result file, are quick and idempotent, and are run again (clean got the marker `caravana-opensearch-clean`). A step that never answers
+  fails with "<step>: no answer from the container after 5 tries (Nomad reported the command ended before it gave any output or result)".
+  No capability changed: hardened OpenSearch apps and the Wazuh template need nothing new.
+- The same race can start the command without its standard input (lab, 2026-12-06: an early-answered download ran without the
+  destination's credentials and failed with "didn't find section in config file"). An empty input is no error by itself (a cluster with
+  no login sends none), so the input of snapshot, restore, upload and download now ends with the line `CARAVANA_INPUT_END`
+  (`nomadjob.OpenSearchInput`). A script that reads its input without finding that line adds `caravana-no-input` to its result file and
+  exits 1 with "<step>: the command's input did not arrive" before it changes anything (upload sets its folder cleanup only after the
+  check), and Caravana runs the step again, upload and download included, like one that never started.
+- Lab, 2026-12-06, one step at a time from this branch (`-run 'TestLab/^(api-needs-token|<step>)$'`, debug lines through a `go test
+  -overlay` that wasn't committed):
+  - db2c6e24: an early-answered snapshot was followed in its result file and passed; an early-answered download ran without its
+    input and failed (the case the end line fixes). 4 of 5 runs passed.
+  - 143a4d19: `opensearch-snapshot` passed three times hardened (232, 115, 124 s) and once with hardening off (208 s; that run
+    redeploys before writing its document), and `opensearch` passed (43 s). Prepare and clean were answered early 5 times and ran
+    again without harm. No snapshot, restore, upload or download was answered early in these runs, so the no-input path is proven
+    by the unit and script tests and by the db2c6e24 failure it answers, not yet by a lab run that hit it.
+- Review (2026-12-06): a no-input line left by an earlier try was read as the current try's answer, so a third try could start beside
+  a second one that was answered early. Each try now gets its number as the scripts' last argument (`nomadjob.OpenSearchTryArg`), the
+  scripts write `caravana-started <try>` and `caravana-no-input <try>`, and `followStep` counts only the current try's lines
+  (`SQLiteOutput.StartedTry`, `NoInputTry`). Prepare and clean, like snapshot and restore, fail when their answer lacks their own marker.
+  Known limit, a decision for the maintainer: a script that marks no start within about 15 s is run again, so a command Nomad starts
+  later than that runs beside the retry (seen nowhere on the lab, where a late start took well under a second).
+- Lab, 2026-12-06, f66f2089: `opensearch-snapshot` passed three times hardened (139, 99, 97 s) and once with hardening off (126 s), and
+  `opensearch` passed (32 s). Prepare and clean were answered early 3 times and ran again without harm.

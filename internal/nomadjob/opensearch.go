@@ -1,6 +1,7 @@
 package nomadjob
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
@@ -89,7 +90,90 @@ const (
 	opensearchDownloadMarker = "caravana-opensearch-download"
 	// opensearchOwnerMarker starts "caravana-opensearch-owner uid=<n> gid=<n>".
 	opensearchOwnerMarker = "caravana-opensearch-owner"
+	// opensearchCleanMarker is the whole line "caravana-opensearch-clean": the
+	// clean step prints it right before its successful exit, so an exec that
+	// ended without running the script can be told from one that ran it.
+	opensearchCleanMarker = "caravana-opensearch-clean"
+	// opensearchStartedMarker starts "caravana-started <try>", the first line a
+	// script of snapshot, restore, upload or download adds to its result file: it
+	// says that try's script is running even when Nomad lost its output. It is
+	// written to the file only, never to the standard output.
+	opensearchStartedMarker = "caravana-started"
+	// opensearchFailedMarker starts "caravana-failed <message>", the line a failed
+	// script of those four steps adds to its result file, with the message it
+	// printed last on its standard error.
+	opensearchFailedMarker = "caravana-failed"
+	// opensearchNoInputMarker starts "caravana-no-input <try>": a script that
+	// reads standard input and never got its end line (OpenSearchInputEnd) adds it
+	// to its result file and stops, having changed nothing.
+	opensearchNoInputMarker = "caravana-no-input"
 )
+
+// OpenSearchInputEnd is the last line of the standard input of the snapshot,
+// restore, upload and download scripts, always sent (OpenSearchInput), also when
+// there is no login. Nomad's exec can start a command without its standard input
+// (lab, 2026-12-06: a download ran without the destination's credentials), and an
+// empty input is no error by itself (a cluster with no login sends nothing), so
+// the end line is how a script tells an input that is complete from one that
+// never arrived.
+const OpenSearchInputEnd = "CARAVANA_INPUT_END"
+
+// OpenSearchInput is lines, the settings a script reads from its standard input
+// (each ending in a line break, or nothing), with the end line after them.
+func OpenSearchInput(lines string) string { return lines + OpenSearchInputEnd + "\n" }
+
+// OpenSearchTryArg is the try number the four steps that keep a result file
+// (snapshot, restore, upload and download) take as their last argument: 1 for the
+// first run of a step, 2 for the next, and so on (package deploy, runStepAgain).
+// Their scripts tag their "caravana-started" and "caravana-no-input" lines with
+// it, so a line left by an earlier try that ran without its input is never read as
+// the answer of a later one that Nomad answered early and that is still starting.
+func OpenSearchTryArg(try int) string { return strconv.Itoa(try) }
+
+// OpenSearchNoInputReason is what a script says, after "<step>: ", when it never
+// got its input. Caravana runs the step again on that sentence (package deploy).
+const OpenSearchNoInputReason = "the command's input did not arrive"
+
+// openSearchResultFail is what the snapshot, restore, upload and download
+// scripts add to sqliteCommon: mark <line> appends a line to RESULT, ignoring a
+// file that can't be written (the service's task may not be able to write it),
+// and fail also leaves its message there as "caravana-failed <message>", so
+// Caravana can read how a script ended when Nomad answered its exec before it
+// ran and lost the output (package deploy, followStep). The message is also
+// the last line on stderr, as before, and the file holds nothing more than
+// that line: Caravana redacts it wherever it reads it (package deploy,
+// stepReason).
+const openSearchResultFail = `
+# need_try <step> refuses a script whose try number (TRY, the last argument; see
+# OpenSearchTryArg) is not a number: it tags the script's lines in the result file.
+need_try() {
+  case "$TRY" in ''|*[!0-9]*) fail "$1: the try number is not usable" ;; esac
+}
+
+# mark <line> appends a line to the result file, if it can be written.
+mark() {
+  [ -z "$RESULT" ] || { echo "$1" >> "$RESULT"; } 2>/dev/null || true
+}
+
+fail() {
+  mark "` + opensearchFailedMarker + ` $1"
+  echo "$1" >&2
+  exit 1
+}
+
+# require_input <step> stops a script whose standard input never arrived, which
+# read_destination or read_login saw by the missing end line (INPUT_END). It is
+# no failure: it leaves "` + opensearchNoInputMarker + ` <try>" in the result file, the
+# reason as the last line of stderr, and exits 1 before anything is changed, so
+# Caravana can run the step again.
+require_input() {
+  if [ -z "$INPUT_END" ]; then
+    mark "` + opensearchNoInputMarker + ` $TRY"
+    echo "$1: ` + OpenSearchNoInputReason + `" >&2
+    exit 1
+  fi
+}
+`
 
 // OpenSearchLoginRefused is the reason of a run that OpenSearch answered 401. It
 // names the variables app.FindDumpLogin reads (a test keeps the two equal).
@@ -105,7 +189,9 @@ const OpenSearchLoginRefused = "OpenSearch refused the login: set OPENSEARCH_INI
 // writable, and prints "caravana-opensearch-owner uid=<n> gid=<n>", the user it
 // ran as. The steps that run as root in caravana-upload (clean and download) give
 // what they make to that user instead of making it world-writable. It writes no
-// result file: the work directory doesn't exist yet.
+// result file: the work directory doesn't exist yet, so after its marker it
+// lingers a second, and the marker is the proof that it ran (package deploy,
+// runStepAgain).
 const OpenSearchPrepareScript = `repo=$1
 ` + sqliteCommon + `
 case "$repo" in /?*) ;; *) fail "prepare: the repository's path is not usable" ;; esac
@@ -119,8 +205,9 @@ case "$uid" in ''|*[!0-9]*) fail "prepare: could not read the service's user" ;;
 case "$gid" in ''|*[!0-9]*) fail "prepare: could not read the service's group" ;; esac
 echo "` + opensearchOwnerMarker + ` uid=$uid gid=$gid"
 # Nomad's exec can report the exit of a command that ends at once before its
-# output arrives (lab, 2026-11-27: a restore's prepare came back empty twice), and
-# this step has no result file to fall back on, so it lingers a second.
+# output arrives or before it ran at all (lab, 2026-11-27: a restore's prepare
+# came back empty twice), and this step has no result file to fall back on, so it
+# lingers a second.
 sleep 1
 `
 
@@ -147,7 +234,10 @@ split_owner() {
 // "fresh" (the first clean of a run), and removes the "caravana-*" folders
 // earlier runs left in the repository. Only those: a folder of another name,
 // and a link, is never touched. It doesn't make the repository folder; a
-// missing one has nothing to remove.
+// missing one has nothing to remove. It writes no result file, so its last
+// act is to print "caravana-opensearch-clean" and wait a second, for the
+// reason OpenSearchPrepareScript gives: the marker proves the script ran
+// (package deploy, runStepAgain).
 const OpenSearchCleanScript = `repo=$1
 work=$2
 mode=$3
@@ -168,7 +258,11 @@ for old in "$repo"/caravana-*; do
   [ ! -L "$old" ] || continue
   rm -rf "$old" || fail "clean: could not remove $old"
 done
-exit 0
+echo "` + opensearchCleanMarker + `"
+# Nomad's exec can report the exit of a command that ends at once before its
+# output arrives (see the prepare script), and this step has no result file to
+# fall back on, so it lingers a second after its marker.
+sleep 1
 `
 
 // openSearchAPI is the start of the two scripts that call the cluster's API: the
@@ -178,14 +272,15 @@ exit 0
 //
 // The login comes on the standard input as lines "OPENSEARCH_USER=<user>" and
 // "OPENSEARCH_PASSWORD=<password>" (neither or both may be there: a cluster with
-// its security plugin off has none). It is held in a shell variable and given
+// its security plugin off has none), then the end line. It is held in a shell variable and given
 // to each curl as a configuration on its own standard input, so it is in no
 // argument, no file and no process listing (printf is a shell builtin).
-// A value with a line break is refused. https is tried first with the
+// The input ends with the line OpenSearchInputEnd, which read_login looks for
+// (INPUT_END) and require_input checks. A value with a line break is refused. https is tried first with the
 // certificate unchecked (loopback, inside the copy's own network namespace,
 // where the security plugin's certificates are self-signed) and http only when
 // the TLS handshake itself fails.
-const openSearchAPI = sqliteCommon + `
+const openSearchAPI = sqliteCommon + openSearchResultFail + `
 # The service's task may not be able to write RESULT; the markers are on
 # stdout as well.
 say() {
@@ -196,8 +291,10 @@ say() {
 read_login() {
   OS_USER=
   OS_PASSWORD=
+  INPUT_END=
   while IFS= read -r line; do
     case "$line" in
+      ` + OpenSearchInputEnd + `) INPUT_END=1; break ;;
       OPENSEARCH_USER=*) OS_USER=$(printf '%s' "$line" | cut -d= -f2-) ;;
       OPENSEARCH_PASSWORD=*) OS_PASSWORD=$(printf '%s' "$line" | cut -d= -f2-) ;;
     esac
@@ -303,9 +400,9 @@ shards_ok() {
 
 // OpenSearchSnapshotScript is run in the service's own task as
 //
-//	sh -c <script> sh <repository> <request> <ts> <port> <seconds> <result>
+//	sh -c <script> sh <repository> <request> <ts> <port> <seconds> <result> <try>
 //
-// with the cluster's login on its standard input. It registers a shared-filesystem
+// with the cluster's login and the end line on its standard input. It registers a shared-filesystem
 // repository named "caravana" at <repository>/caravana-<request>, takes the
 // snapshot <ts> of every index whose name doesn't start with a dot, without
 // the global state, waits for it, requires state SUCCESS and no failed shard,
@@ -320,8 +417,11 @@ ts=$3
 PORT=$4
 LIMIT=$5
 RESULT=$6
+TRY=$7
 STEP=snapshot
 ` + openSearchAPI + `
+need_try snapshot
+mark "` + opensearchStartedMarker + ` $TRY"
 set_deadline
 case "$ts" in ''|*[!0-9]*) fail "snapshot: the request has no timestamp" ;; esac
 case "$request" in ''|*[!A-Za-z0-9_-]*) fail "snapshot: the request ID is not usable" ;; esac
@@ -338,6 +438,7 @@ cleanup() {
 }
 trap cleanup EXIT
 read_login
+require_input $STEP
 find_base
 
 # A repository an earlier run left registered would keep its old location.
@@ -365,9 +466,9 @@ say "` + opensearchSnapshotMarker + ` indices=$(count_of "$indices")"
 
 // OpenSearchRestoreScript is run in the service's own task as
 //
-//	sh -c <script> sh <repository> <request> <port> <seconds> <result>
+//	sh -c <script> sh <repository> <request> <port> <seconds> <result> <try>
 //
-// with the cluster's login on its standard input, after the backup's folder
+// with the cluster's login and the end line on its standard input, after the backup's folder
 // was extracted to <repository>/caravana-<request>. It registers it read-only
 // as "caravana", reads the one snapshot in it, and for the snapshot's indices:
 // closes those that exist (a snapshot is restored only over a closed index),
@@ -381,8 +482,11 @@ request=$2
 PORT=$3
 LIMIT=$4
 RESULT=$5
+TRY=$6
 STEP=restore
 ` + openSearchAPI + `
+need_try restore
+mark "` + opensearchStartedMarker + ` $TRY"
 set_deadline
 case "$request" in ''|*[!A-Za-z0-9_-]*) fail "restore: the request ID is not usable" ;; esac
 case "$PORT" in ''|*[!0-9]*) fail "restore: the service's port is not usable" ;; esac
@@ -398,6 +502,7 @@ cleanup() {
 }
 trap cleanup EXIT
 read_login
+require_input $STEP
 find_base
 
 call DELETE /_snapshot/caravana
@@ -455,10 +560,10 @@ say "` + opensearchRestoreMarker + ` indices=$(count_of "$indices")"
 
 // OpenSearchUploadScript is run in caravana-upload as
 //
-//	sh -c <script> sh <folder> <backup path> <ts> <keep> <seconds> <pinned> <result>
+//	sh -c <script> sh <folder> <backup path> <ts> <keep> <seconds> <pinned> <result> <try>
 //
-// with the destination's credentials on its standard input. <folder> is the
-// run's snapshot folder (OpenSearchRepositoryDir + OpenSearchFolderName). It
+// with the destination's credentials and the end line on its standard input.
+// <folder> is the run's snapshot folder (OpenSearchRepositoryDir + OpenSearchFolderName). It
 // tars and gzips the folder, a pipe with no archive on disk, into
 // "<backup path>/<ts>.opensearch.tar.gz" in the destination, with both exit
 // codes checked (a pipeline's status is its last command's), prints
@@ -474,14 +579,19 @@ keep=$4
 LIMIT=$5
 pinned=$6
 RESULT=$7
-` + sqliteCommon + sqliteDestination + `
+TRY=$8
+` + sqliteCommon + openSearchResultFail + sqliteDestination + `
 set_deadline
 [ -n "$RESULT" ] || fail "upload: the request names no result file"
 case "$(basename "$folder")" in caravana-?*) ;; *) fail "upload: the snapshot folder's path is not usable" ;; esac
 tmp="$RESULT.work"
-trap 'rm -rf "$folder" "$tmp"' EXIT
+need_try upload
 rm -f "$RESULT"
+mark "` + opensearchStartedMarker + ` $TRY"
 read_destination
+require_input upload
+# Only now: a run that never got its input must leave the folder for the next try.
+trap 'rm -rf "$folder" "$tmp"' EXIT
 case "$ts" in ''|*[!0-9]*) fail "upload: the request has no timestamp" ;; esac
 [ -n "$path" ] || fail "upload: the request has no backup destination"
 [ -d "$folder" ] || fail "upload: there is no snapshot folder at $folder"
@@ -533,9 +643,9 @@ exit 0
 
 // OpenSearchDownloadScript is run in caravana-upload as
 //
-//	sh -c <script> sh <object> <folder> <seconds> <result> <uid:gid>
+//	sh -c <script> sh <object> <folder> <seconds> <result> <uid:gid> <try>
 //
-// with the destination's credentials on its standard input. It streams the
+// with the destination's credentials and the end line on its standard input. It streams the
 // backup into tar, which extracts it to <folder> (emptied first), with both
 // exit codes checked, and requires the folder to hold a snapshot
 // (index.latest). The folder and everything in it are then given to <uid:gid>,
@@ -547,11 +657,16 @@ folder=$2
 LIMIT=$3
 RESULT=$4
 owner=$5
-` + sqliteCommon + sqliteDestination + openSearchOwner + `
+TRY=$6
+` + sqliteCommon + openSearchResultFail + sqliteDestination + openSearchOwner + `
 set_deadline
 [ -n "$RESULT" ] || fail "download: the request names no result file"
+need_try download
+rm -f "$RESULT"
+mark "` + opensearchStartedMarker + ` $TRY"
 split_owner download "$owner"
 read_destination
+require_input download
 [ -n "$object" ] || fail "download: the request names no backup to restore"
 case "$(basename "$folder")" in caravana-?*) ;; *) fail "download: the snapshot folder's path is not usable" ;; esac
 tmp="$RESULT.work"
