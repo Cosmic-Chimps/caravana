@@ -1121,8 +1121,9 @@ project's page, `/projects/{project}` (`?env=<environment>`), leads with the app
   the environment was last deployed, in the console's who-words capitalized and followed by "· when", which
   never breaks: "Pushed to `main` by ana · 2 hours ago", "None yet"), Addresses and, for each other
   environment, "Promote to `<env>`" with one secondary sm link per app that can be promoted there (the
-  header's cheap test and an app of the same name in the target; the promotion plan is never run to draw a
-  page). There is no Apps row: the table's label and the needs-you list say it. **Deploys in `<env>`**: the
+  header's cheap test, an app of the same name in the target, and the person's deploy level on that app, as
+  the header asks; a row with no app is left out; the promotion plan is never run to draw a page). There is
+  no Apps row: the table's label and the needs-you list say it. **Deploys in `<env>`**: the
   Activity rows for the environment's newest 10 deployments without the `Where` prefix, or "No deploys in
   `<env>` yet.".
 - **Settings** (`/projects/{project}/settings`). The four sections (Display name, Environments, Add
