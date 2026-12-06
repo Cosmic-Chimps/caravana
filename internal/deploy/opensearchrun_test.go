@@ -161,7 +161,7 @@ func TestOpenSearchSteps(t *testing.T) {
 		if got.Task != "web" || !slices.Equal(got.Command, want) || got.TTY {
 			t.Errorf("exec = task %q, command %q; want the service's task and %q", got.Task, got.Command, want)
 		}
-		if got.Stdin != "OPENSEARCH_USER=admin\nOPENSEARCH_PASSWORD="+osPassword+"\n"+nomadjob.OpenSearchInputEnd+"\n" {
+		if got.Stdin != "OPENSEARCH_USER=admin\nOPENSEARCH_PASSWORD="+osPassword+"\n"+nomadjob.StepInputEnd+"\n" {
 			t.Errorf("stdin = %q", got.Stdin)
 		}
 		for _, arg := range got.Command {
@@ -187,7 +187,7 @@ func TestOpenSearchSteps(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, e := range nomad.Execs() {
-			if e.Stdin != nomadjob.OpenSearchInputEnd+"\n" {
+			if e.Stdin != nomadjob.StepInputEnd+"\n" {
 				t.Errorf("stdin = %q, want the end line only", e.Stdin)
 			}
 		}
@@ -218,7 +218,7 @@ func TestOpenSearchSteps(t *testing.T) {
 		if got.Task != "caravana-upload" || got.Command[2] != nomadjob.OpenSearchUploadScript || !slices.Equal(got.Command[4:], wantArgs) {
 			t.Errorf("exec = task %q, command %q, want %q", got.Task, got.Command[4:], wantArgs)
 		}
-		if !strings.Contains(got.Stdin, "RCLONE_CONFIG_DEST_SECRET_ACCESS_KEY="+sqliteSentinel+"\n") || !strings.HasSuffix(got.Stdin, "\n"+nomadjob.OpenSearchInputEnd+"\n") {
+		if !strings.Contains(got.Stdin, "RCLONE_CONFIG_DEST_SECRET_ACCESS_KEY="+sqliteSentinel+"\n") || !strings.HasSuffix(got.Stdin, "\n"+nomadjob.StepInputEnd+"\n") {
 			t.Errorf("stdin lacks the credentials or the end line: %q", got.Stdin)
 		}
 		for _, arg := range got.Command {
@@ -244,7 +244,7 @@ func TestOpenSearchSteps(t *testing.T) {
 		if got.Task != "caravana-upload" || got.Command[2] != nomadjob.OpenSearchDownloadScript || !slices.Equal(got.Command[4:], wantArgs) {
 			t.Errorf("exec = task %q, command %q", got.Task, got.Command[4:])
 		}
-		if !strings.Contains(got.Stdin, "RCLONE_CONFIG_DEST_SECRET_ACCESS_KEY="+sqliteSentinel+"\n") || !strings.HasSuffix(got.Stdin, "\n"+nomadjob.OpenSearchInputEnd+"\n") {
+		if !strings.Contains(got.Stdin, "RCLONE_CONFIG_DEST_SECRET_ACCESS_KEY="+sqliteSentinel+"\n") || !strings.HasSuffix(got.Stdin, "\n"+nomadjob.StepInputEnd+"\n") {
 			t.Errorf("stdin lacks the credentials or the end line: %q", got.Stdin)
 		}
 	})
@@ -263,7 +263,7 @@ func TestOpenSearchSteps(t *testing.T) {
 		want := nomadjob.OpenSearchCommand(nomadjob.OpenSearchRestoreScript, "/snapshots/os", "web-2", port, "1800",
 			"/alloc/data/caravana/opensearch/web-2.restore.result", "1")
 		if got.Task != "web" || !slices.Equal(got.Command, want) || !strings.Contains(got.Stdin, "OPENSEARCH_PASSWORD="+osPassword) ||
-			!strings.HasSuffix(got.Stdin, "\n"+nomadjob.OpenSearchInputEnd+"\n") {
+			!strings.HasSuffix(got.Stdin, "\n"+nomadjob.StepInputEnd+"\n") {
 			t.Errorf("exec = task %q, command %q, stdin %q", got.Task, got.Command, got.Stdin)
 		}
 	})
@@ -718,7 +718,7 @@ func TestOpenSearchStepsFollowTheResultFile(t *testing.T) {
 				t.Errorf("out = %+v, err = %v after %d execs; want success after 2", out, err, calls)
 			}
 			for _, e := range nomad.Execs() {
-				if !strings.HasSuffix(e.Stdin, "\n"+nomadjob.OpenSearchInputEnd+"\n") || !strings.Contains(e.Stdin, st.secret) {
+				if !strings.HasSuffix(e.Stdin, "\n"+nomadjob.StepInputEnd+"\n") || !strings.Contains(e.Stdin, st.secret) {
 					t.Errorf("stdin = %q, want the settings and then the end line", e.Stdin)
 				}
 			}
@@ -730,7 +730,7 @@ func TestOpenSearchStepsFollowTheResultFile(t *testing.T) {
 			calls := 0
 			nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
 				if calls++; calls == 1 {
-					return deploytest.ExecReply{ExitCode: 1, Stderr: st.name + ": " + nomadjob.OpenSearchNoInputReason + "\n"}
+					return deploytest.ExecReply{ExitCode: 1, Stderr: st.name + ": " + nomadjob.StepNoInputReason + "\n"}
 				}
 				return deploytest.ExecReply{Stdout: st.done}
 			})
@@ -749,7 +749,7 @@ func TestOpenSearchStepsFollowTheResultFile(t *testing.T) {
 					nomad.WriteAllocFile(id, st.file, fmt.Sprintf("caravana-started %s\ncaravana-no-input %s\n", try, try))
 					return deploytest.ExecReply{}
 				}
-				return deploytest.ExecReply{ExitCode: 1, Stderr: st.name + ": " + nomadjob.OpenSearchNoInputReason + "\n"}
+				return deploytest.ExecReply{ExitCode: 1, Stderr: st.name + ": " + nomadjob.StepNoInputReason + "\n"}
 			})
 			_, err := st.run(ctx, d, id)
 			want := noAnswerError(st.name, len(d.Timing.UnansweredWaits)+1)

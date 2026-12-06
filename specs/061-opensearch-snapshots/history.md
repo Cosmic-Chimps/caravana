@@ -80,7 +80,7 @@ Migration 0048, API 0.67.0, no new module, no policy change, constitution unchan
 - The same race can start the command without its standard input (lab, 2026-12-06: an early-answered download ran without the
   destination's credentials and failed with "didn't find section in config file"). An empty input is no error by itself (a cluster with
   no login sends none), so the input of snapshot, restore, upload and download now ends with the line `CARAVANA_INPUT_END`
-  (`nomadjob.OpenSearchInput`). A script that reads its input without finding that line adds `caravana-no-input` to its result file and
+  (`nomadjob.StepInput`). A script that reads its input without finding that line adds `caravana-no-input` to its result file and
   exits 1 with "<step>: the command's input did not arrive" before it changes anything (upload sets its folder cleanup only after the
   check), and Caravana runs the step again, upload and download included, like one that never started.
 - Lab, 2026-12-06, one step at a time from this branch (`-run 'TestLab/^(api-needs-token|<step>)$'`, debug lines through a `go test
@@ -92,7 +92,7 @@ Migration 0048, API 0.67.0, no new module, no policy change, constitution unchan
     again without harm. No snapshot, restore, upload or download was answered early in these runs, so the no-input path is proven
     by the unit and script tests and by the db2c6e24 failure it answers, not yet by a lab run that hit it.
 - Review (2026-12-06): a no-input line left by an earlier try was read as the current try's answer, so a third try could start beside
-  a second one that was answered early. Each try now gets its number as the scripts' last argument (`nomadjob.OpenSearchTryArg`), the
+  a second one that was answered early. Each try now gets its number as the scripts' last argument (`nomadjob.StepTryArg`), the
   scripts write `caravana-started <try>` and `caravana-no-input <try>`, and `followStep` counts only the current try's lines
   (`SQLiteOutput.StartedTry`, `NoInputTry`). Prepare and clean, like snapshot and restore, fail when their answer lacks their own marker.
   Known limit, a decision for the maintainer: a script that marks no start within about 15 s is run again, so a command Nomad starts

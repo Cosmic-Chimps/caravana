@@ -1,7 +1,6 @@
 package nomadjob
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
@@ -94,86 +93,7 @@ const (
 	// clean step prints it right before its successful exit, so an exec that
 	// ended without running the script can be told from one that ran it.
 	opensearchCleanMarker = "caravana-opensearch-clean"
-	// opensearchStartedMarker starts "caravana-started <try>", the first line a
-	// script of snapshot, restore, upload or download adds to its result file: it
-	// says that try's script is running even when Nomad lost its output. It is
-	// written to the file only, never to the standard output.
-	opensearchStartedMarker = "caravana-started"
-	// opensearchFailedMarker starts "caravana-failed <message>", the line a failed
-	// script of those four steps adds to its result file, with the message it
-	// printed last on its standard error.
-	opensearchFailedMarker = "caravana-failed"
-	// opensearchNoInputMarker starts "caravana-no-input <try>": a script that
-	// reads standard input and never got its end line (OpenSearchInputEnd) adds it
-	// to its result file and stops, having changed nothing.
-	opensearchNoInputMarker = "caravana-no-input"
 )
-
-// OpenSearchInputEnd is the last line of the standard input of the snapshot,
-// restore, upload and download scripts, always sent (OpenSearchInput), also when
-// there is no login. Nomad's exec can start a command without its standard input
-// (lab, 2026-12-06: a download ran without the destination's credentials), and an
-// empty input is no error by itself (a cluster with no login sends nothing), so
-// the end line is how a script tells an input that is complete from one that
-// never arrived.
-const OpenSearchInputEnd = "CARAVANA_INPUT_END"
-
-// OpenSearchInput is lines, the settings a script reads from its standard input
-// (each ending in a line break, or nothing), with the end line after them.
-func OpenSearchInput(lines string) string { return lines + OpenSearchInputEnd + "\n" }
-
-// OpenSearchTryArg is the try number the four steps that keep a result file
-// (snapshot, restore, upload and download) take as their last argument: 1 for the
-// first run of a step, 2 for the next, and so on (package deploy, runStepAgain).
-// Their scripts tag their "caravana-started" and "caravana-no-input" lines with
-// it, so a line left by an earlier try that ran without its input is never read as
-// the answer of a later one that Nomad answered early and that is still starting.
-func OpenSearchTryArg(try int) string { return strconv.Itoa(try) }
-
-// OpenSearchNoInputReason is what a script says, after "<step>: ", when it never
-// got its input. Caravana runs the step again on that sentence (package deploy).
-const OpenSearchNoInputReason = "the command's input did not arrive"
-
-// openSearchResultFail is what the snapshot, restore, upload and download
-// scripts add to sqliteCommon: mark <line> appends a line to RESULT, ignoring a
-// file that can't be written (the service's task may not be able to write it),
-// and fail also leaves its message there as "caravana-failed <message>", so
-// Caravana can read how a script ended when Nomad answered its exec before it
-// ran and lost the output (package deploy, followStep). The message is also
-// the last line on stderr, as before, and the file holds nothing more than
-// that line: Caravana redacts it wherever it reads it (package deploy,
-// stepReason).
-const openSearchResultFail = `
-# need_try <step> refuses a script whose try number (TRY, the last argument; see
-# OpenSearchTryArg) is not a number: it tags the script's lines in the result file.
-need_try() {
-  case "$TRY" in ''|*[!0-9]*) fail "$1: the try number is not usable" ;; esac
-}
-
-# mark <line> appends a line to the result file, if it can be written.
-mark() {
-  [ -z "$RESULT" ] || { echo "$1" >> "$RESULT"; } 2>/dev/null || true
-}
-
-fail() {
-  mark "` + opensearchFailedMarker + ` $1"
-  echo "$1" >&2
-  exit 1
-}
-
-# require_input <step> stops a script whose standard input never arrived, which
-# read_destination or read_login saw by the missing end line (INPUT_END). It is
-# no failure: it leaves "` + opensearchNoInputMarker + ` <try>" in the result file, the
-# reason as the last line of stderr, and exits 1 before anything is changed, so
-# Caravana can run the step again.
-require_input() {
-  if [ -z "$INPUT_END" ]; then
-    mark "` + opensearchNoInputMarker + ` $TRY"
-    echo "$1: ` + OpenSearchNoInputReason + `" >&2
-    exit 1
-  fi
-}
-`
 
 // OpenSearchLoginRefused is the reason of a run that OpenSearch answered 401. It
 // names the variables app.FindDumpLogin reads (a test keeps the two equal).
@@ -275,12 +195,12 @@ sleep 1
 // its security plugin off has none), then the end line. It is held in a shell variable and given
 // to each curl as a configuration on its own standard input, so it is in no
 // argument, no file and no process listing (printf is a shell builtin).
-// The input ends with the line OpenSearchInputEnd, which read_login looks for
+// The input ends with the line StepInputEnd, which read_login looks for
 // (INPUT_END) and require_input checks. A value with a line break is refused. https is tried first with the
 // certificate unchecked (loopback, inside the copy's own network namespace,
 // where the security plugin's certificates are self-signed) and http only when
 // the TLS handshake itself fails.
-const openSearchAPI = sqliteCommon + openSearchResultFail + `
+const openSearchAPI = sqliteCommon + stepResultFail + `
 # The service's task may not be able to write RESULT; the markers are on
 # stdout as well.
 say() {
@@ -294,7 +214,7 @@ read_login() {
   INPUT_END=
   while IFS= read -r line; do
     case "$line" in
-      ` + OpenSearchInputEnd + `) INPUT_END=1; break ;;
+      ` + StepInputEnd + `) INPUT_END=1; break ;;
       OPENSEARCH_USER=*) OS_USER=$(printf '%s' "$line" | cut -d= -f2-) ;;
       OPENSEARCH_PASSWORD=*) OS_PASSWORD=$(printf '%s' "$line" | cut -d= -f2-) ;;
     esac
@@ -421,7 +341,7 @@ TRY=$7
 STEP=snapshot
 ` + openSearchAPI + `
 need_try snapshot
-mark "` + opensearchStartedMarker + ` $TRY"
+mark "` + stepStartedMarker + ` $TRY"
 set_deadline
 case "$ts" in ''|*[!0-9]*) fail "snapshot: the request has no timestamp" ;; esac
 case "$request" in ''|*[!A-Za-z0-9_-]*) fail "snapshot: the request ID is not usable" ;; esac
@@ -486,7 +406,7 @@ TRY=$6
 STEP=restore
 ` + openSearchAPI + `
 need_try restore
-mark "` + opensearchStartedMarker + ` $TRY"
+mark "` + stepStartedMarker + ` $TRY"
 set_deadline
 case "$request" in ''|*[!A-Za-z0-9_-]*) fail "restore: the request ID is not usable" ;; esac
 case "$PORT" in ''|*[!0-9]*) fail "restore: the service's port is not usable" ;; esac
@@ -580,14 +500,14 @@ LIMIT=$5
 pinned=$6
 RESULT=$7
 TRY=$8
-` + sqliteCommon + openSearchResultFail + sqliteDestination + `
+` + sqliteCommon + stepResultFail + sqliteDestination + `
 set_deadline
 [ -n "$RESULT" ] || fail "upload: the request names no result file"
 case "$(basename "$folder")" in caravana-?*) ;; *) fail "upload: the snapshot folder's path is not usable" ;; esac
 tmp="$RESULT.work"
 need_try upload
 rm -f "$RESULT"
-mark "` + opensearchStartedMarker + ` $TRY"
+mark "` + stepStartedMarker + ` $TRY"
 read_destination
 require_input upload
 # Only now: a run that never got its input must leave the folder for the next try.
@@ -658,12 +578,12 @@ LIMIT=$3
 RESULT=$4
 owner=$5
 TRY=$6
-` + sqliteCommon + openSearchResultFail + sqliteDestination + openSearchOwner + `
+` + sqliteCommon + stepResultFail + sqliteDestination + openSearchOwner + `
 set_deadline
 [ -n "$RESULT" ] || fail "download: the request names no result file"
 need_try download
 rm -f "$RESULT"
-mark "` + opensearchStartedMarker + ` $TRY"
+mark "` + stepStartedMarker + ` $TRY"
 split_owner download "$owner"
 read_destination
 require_input download

@@ -206,6 +206,16 @@ func TestParseSQLiteOutput(t *testing.T) {
 		want       SQLiteOutput
 	}{
 		{"a copy", "caravana-sqlite-copy bytes=4096\n", SQLiteOutput{Bytes: 4096}},
+		{"a stage", "caravana-sqlite-stage\n", SQLiteOutput{Staged: true}},
+		{"an upload's done line", "caravana-upload-done\n", SQLiteOutput{Uploaded: true}},
+		{"an upload's done line with anything after it is not it", "caravana-upload-done now\n", SQLiteOutput{}},
+		{"a finished upload: the object, retention and the done line last",
+			"caravana-backup key=b/x/1.sqlite.gz bytes=5\ncaravana-expired 1700.sqlite.gz\ncaravana-upload-done\n",
+			SQLiteOutput{Bytes: 5, Object: "b/x/1.sqlite.gz", Expired: []string{"1700"}, Uploaded: true}},
+		{"a stage marker with anything after it is not it", "caravana-sqlite-stage done\n", SQLiteOutput{}},
+		{"a start, a missing input and a failure of try 2",
+			"caravana-started 2\ncaravana-no-input 2\ncaravana-failed upload: boom\n",
+			SQLiteOutput{StartedTry: 2, NoInputTry: 2, Failed: "upload: boom"}},
 		{"a download", "caravana-sqlite-download bytes=12288\n", SQLiteOutput{Bytes: 12288}},
 		{"an upload with retention", "caravana-backup key=b/fhodor/web/1791.sqlite.gz bytes=900\n" +
 			"caravana-expired 1700.sqlite.gz\ncaravana-expired 1701.sqlite.gz\n",
@@ -582,19 +592,19 @@ const sentinelKey = "sk-sentinel-029 $HOME `id` 'q' \"d\" a=b  "
 
 // destination is the standard input Caravana sends: the destination's lines,
 // the secret key a hard one (spaces at the end, quotes, a $, a backtick, an
-// equals sign), each line ending in a newline.
+// equals sign), each line ending in a newline, then the end line (StepInput).
 func destination(extra ...string) string {
 	lines := []string{
 		"RCLONE_CONFIG_DEST_TYPE=s3",
 		"RCLONE_CONFIG_DEST_ENDPOINT=http://10.0.0.5:9000",
 		"RCLONE_CONFIG_DEST_SECRET_ACCESS_KEY=" + sentinelKey,
 	}
-	return strings.Join(append(lines, extra...), "\n") + "\n"
+	return StepInput(strings.Join(append(lines, extra...), "\n") + "\n")
 }
 
 func TestSQLiteCopyScript(t *testing.T) {
 	run := func(r *sqliteRun, env []string, db, out string) execResult {
-		return r.exec(SQLiteCopyScript, "", env, db, "/data/app.db", out, "600", filepath.Join(r.work, "web-1.copy.result"))
+		return r.exec(SQLiteCopyScript, "", env, db, "/data/app.db", out, "600", filepath.Join(r.work, "web-1.copy.result"), "1")
 	}
 
 	t.Run("a copy of a live WAL database, consistent and checked", func(t *testing.T) {
@@ -621,10 +631,10 @@ func TestSQLiteCopyScript(t *testing.T) {
 		if got := r.workFiles(); !slices.Equal(got, []string{"web-1.copy.result", "web-1.db"}) {
 			t.Errorf("work dir = %v, want only the copy and its result (the earlier leftover is gone, no scratch file stays)", got)
 		}
-		// The result file says what stdout says: Caravana reads it when the
-		// exec answer came back without the output.
-		if got := r.read(filepath.Join(r.work, "web-1.copy.result")); got != res.stdout {
-			t.Errorf("result file = %q, want stdout %q", got, res.stdout)
+		// The result file says what stdout says, after the script's start:
+		// Caravana reads it when the exec answer came back without the output.
+		if got := r.read(filepath.Join(r.work, "web-1.copy.result")); got != "caravana-started 1\n"+res.stdout {
+			t.Errorf("result file = %q, want the start and stdout %q", got, res.stdout)
 		}
 		// Both sqlite3 calls ran under timeout, with at most the run's limit.
 		secs := r.timeouts("sqlite3")
@@ -694,8 +704,20 @@ func TestSQLiteCopyScript(t *testing.T) {
 			if exists(out) {
 				t.Errorf("a failed copy left %s", out)
 			}
-			if got := r.workFiles(); len(got) != 0 {
-				t.Errorf("work dir = %v, want empty", got)
+			// The result file is all that stays, and says why. A path that was
+			// refused never got as far as emptying the work directory.
+			wantFiles := []string{"web-1.copy.result"}
+			if tt.out != "" {
+				wantFiles = nil
+			}
+			if got := r.workFiles(); !slices.Equal(got, wantFiles) {
+				t.Errorf("work dir = %v, want %v", got, wantFiles)
+			}
+			if wantFiles != nil {
+				got := strings.Split(strings.TrimRight(r.read(filepath.Join(r.work, "web-1.copy.result")), "\n"), "\n")
+				if len(got) != 2 || got[0] != "caravana-started 1" || got[1] != "caravana-failed "+res.lastLine() {
+					t.Errorf("result file = %q, want the start and the failure %q", got, res.lastLine())
+				}
 			}
 			// A missing database is never created by the copy (research D3).
 			if tt.name == "no database file" && exists(db) {
@@ -713,7 +735,7 @@ func TestSQLiteUploadScript(t *testing.T) {
 		r.plainDatabase(copyPath, 20)
 		want := r.read(copyPath)
 		env = append(slices.Clone(env), "FAKE_SECRET="+sentinelKey)
-		return r.exec(SQLiteUploadScript, stdin, env, copyPath, "b/fhodor/web", ts, keep, "600", "", filepath.Join(r.work, "web-1.upload.result")), want
+		return r.exec(SQLiteUploadScript, stdin, env, copyPath, "b/fhodor/web", ts, keep, "600", "", filepath.Join(r.work, "web-1.upload.result"), "1"), want
 	}
 
 	t.Run("gzips the copy into the destination and removes it", func(t *testing.T) {
@@ -738,8 +760,11 @@ func TestSQLiteUploadScript(t *testing.T) {
 		if got := r.workFiles(); !slices.Equal(got, []string{"web-1.upload.result"}) {
 			t.Errorf("work dir = %v, want the copy and the scratch files removed and the result kept", got)
 		}
-		if got := r.read(filepath.Join(r.work, "web-1.upload.result")); got != res.stdout {
-			t.Errorf("result file = %q, want stdout %q", got, res.stdout)
+		if got := r.read(filepath.Join(r.work, "web-1.upload.result")); got != "caravana-started 1\n"+res.stdout {
+			t.Errorf("result file = %q, want the start and stdout %q", got, res.stdout)
+		}
+		if !out.Uploaded || !strings.HasSuffix(res.stdout, "\ncaravana-upload-done\n") {
+			t.Errorf("output = %q, want the done line as its last line", res.stdout)
 		}
 		for _, prog := range []string{"gzip", "rclone"} {
 			if len(r.timeouts(prog)) == 0 {
@@ -827,19 +852,25 @@ func TestSQLiteUploadScript(t *testing.T) {
 			if got := r.bucketFiles(); !slices.Equal(got, []string{"b/fhodor/web/1700.sqlite.gz"}) {
 				t.Errorf("bucket = %v, want only the older backup: nothing partial stays", got)
 			}
-			if got := r.workFiles(); len(got) != 0 {
-				t.Errorf("work dir = %v, want the copy removed even when the upload failed", got)
+			if got := r.workFiles(); !slices.Equal(got, []string{"web-1.upload.result"}) {
+				t.Errorf("work dir = %v, want the copy removed even when the upload failed, and the result kept", got)
+			}
+			if got := r.read(filepath.Join(r.work, "web-1.upload.result")); got != "caravana-started 1\ncaravana-failed "+tt.wantMsg+"\n" {
+				t.Errorf("result file = %q, want the start and the failure %q", got, tt.wantMsg)
+			}
+			if got := r.read(filepath.Join(r.work, "web-1.upload.result")); strings.Contains(got, "caravana-upload-done") {
+				t.Errorf("a failed upload printed the done line: %q", got)
 			}
 		})
 	}
 
 	t.Run("no backup path, no copy", func(t *testing.T) {
 		r := newSQLiteRun(t)
-		res := r.exec(SQLiteUploadScript, destination(), nil, filepath.Join(r.work, "web-1.db"), "", "1791", "3", "600", "")
+		res := r.exec(SQLiteUploadScript, destination(), nil, filepath.Join(r.work, "web-1.db"), "", "1791", "3", "600", "", filepath.Join(r.work, "web-1.upload.result"), "1")
 		if res.code != 1 || res.lastLine() != "upload: the request has no backup destination" {
 			t.Errorf("exit %d, last line %q", res.code, res.lastLine())
 		}
-		res = r.exec(SQLiteUploadScript, destination(), nil, filepath.Join(r.work, "missing.db"), "b/x", "1791", "3", "600", "")
+		res = r.exec(SQLiteUploadScript, destination(), nil, filepath.Join(r.work, "missing.db"), "b/x", "1791", "3", "600", "", filepath.Join(r.work, "web-1.upload.result"), "1")
 		if res.code != 1 || !strings.HasPrefix(res.lastLine(), "upload: there is no copy to upload at ") {
 			t.Errorf("exit %d, last line %q", res.code, res.lastLine())
 		}
@@ -913,14 +944,23 @@ func TestSQLiteUploadRetention(t *testing.T) {
 			r.plainDatabase(copyPath, 2)
 			env := append(slices.Clone(tt.env), "FAKE_SECRET="+sentinelKey)
 			result := filepath.Join(r.dir, "upload.result")
-			res := r.exec(SQLiteUploadScript, destination(), env, copyPath, "b/fhodor/web", tt.ts, tt.keep, "600", tt.pinned, result)
+			res := r.exec(SQLiteUploadScript, destination(), env, copyPath, "b/fhodor/web", tt.ts, tt.keep, "600", tt.pinned, result, "1")
 			if res.code != 0 {
 				t.Fatalf("exit %d: %s", res.code, res.stderr)
 			}
-			if got := r.read(result); got != res.stdout {
-				t.Errorf("result file = %q, want stdout %q", got, res.stdout)
+			got := r.read(result)
+			if got != "caravana-started 1\n"+res.stdout {
+				t.Errorf("result file = %q, want the start and stdout %q", got, res.stdout)
+			}
+			// The done line is the last one, in the output and in the result file,
+			// also when retention ended with a warning.
+			if !strings.HasSuffix(res.stdout, "\ncaravana-upload-done\n") || !strings.HasSuffix(got, "\ncaravana-upload-done\n") {
+				t.Errorf("stdout = %q, result = %q; want the done line last in both", res.stdout, got)
 			}
 			out := ParseSQLiteOutput(res.stdout)
+			if !out.Uploaded {
+				t.Errorf("output = %+v, want Uploaded", out)
+			}
 			if !slices.Equal(out.Expired, tt.wantExpired) || out.Warning != tt.wantWarning {
 				t.Errorf("expired = %v, warning = %q; want %v and %q", out.Expired, out.Warning, tt.wantExpired, tt.wantWarning)
 			}
@@ -950,7 +990,7 @@ func TestSQLiteDownloadScript(t *testing.T) {
 	download := func(r *sqliteRun, stdin string, env []string, object string) (execResult, string) {
 		out := filepath.Join(r.work, "web-2.db")
 		env = append(slices.Clone(env), "FAKE_SECRET="+sentinelKey)
-		return r.exec(SQLiteDownloadScript, stdin, env, object, out, "600", filepath.Join(r.dir, "web-2.download.result")), out
+		return r.exec(SQLiteDownloadScript, stdin, env, object, out, "600", filepath.Join(r.dir, "web-2.download.result"), "1"), out
 	}
 	// gzipped puts a gzipped copy of the file at path in the bucket.
 	gzipped := func(r *sqliteRun, src, object string) {
@@ -981,8 +1021,8 @@ func TestSQLiteDownloadScript(t *testing.T) {
 		if r.read(out) != r.read(src) {
 			t.Error("the downloaded file isn't the backup's database")
 		}
-		if got := r.read(filepath.Join(r.dir, "web-2.download.result")); got != res.stdout {
-			t.Errorf("result file = %q, want stdout %q", got, res.stdout)
+		if got := r.read(filepath.Join(r.dir, "web-2.download.result")); got != "caravana-started 1\n"+res.stdout {
+			t.Errorf("result file = %q, want the start and stdout %q", got, res.stdout)
 		}
 		if got := ParseSQLiteOutput(res.stdout); got.Bytes != int64(len(r.read(src))) {
 			t.Errorf("output = %q, want the file's size %d", res.stdout, len(r.read(src)))
@@ -1066,7 +1106,7 @@ func TestSQLiteDownloadScript(t *testing.T) {
 func TestSQLiteStageScript(t *testing.T) {
 	stage := func(r *sqliteRun, env []string, request string) (execResult, string) {
 		dir := filepath.Join(r.vols, "data")
-		return r.exec(SQLiteStageScript, "", env, filepath.Join(r.work, "web-2.db"), dir, request, "600"), filepath.Join(dir, ".caravana-restore", request+".db")
+		return r.exec(SQLiteStageScript, "", env, filepath.Join(r.work, "web-2.db"), dir, request, "600", filepath.Join(r.dir, "web-2.stage.result"), "1"), filepath.Join(dir, ".caravana-restore", request+".db")
 	}
 
 	t.Run("checks the file and stages it on the database's disk, and removes the download", func(t *testing.T) {
@@ -1152,7 +1192,7 @@ func TestSQLiteStageScript(t *testing.T) {
 	t.Run("the volume isn't mounted", func(t *testing.T) {
 		r := newSQLiteRun(t)
 		r.plainDatabase(filepath.Join(r.work, "web-2.db"), 3)
-		res := r.exec(SQLiteStageScript, "", nil, filepath.Join(r.work, "web-2.db"), filepath.Join(r.vols, "nope"), "web-2", "600")
+		res := r.exec(SQLiteStageScript, "", nil, filepath.Join(r.work, "web-2.db"), filepath.Join(r.vols, "nope"), "web-2", "600", filepath.Join(r.dir, "web-2.stage.result"), "1")
 		if res.code != 1 || !strings.HasPrefix(res.lastLine(), "stage: the volume is not mounted at ") {
 			t.Errorf("exit %d, last line %q", res.code, res.lastLine())
 		}
@@ -1449,5 +1489,338 @@ func TestVolumeScriptRestoreSQLite(t *testing.T) {
 				t.Error("a value was run as a shell command")
 			}
 		})
+	}
+}
+
+// sqliteStep is one of the four sqlite scripts that keep a result file, with a
+// run that sets up what the script needs and runs it with the given input and try.
+type sqliteStep struct {
+	name string
+	// reads says the script reads the destination's credentials, and so needs the end line.
+	reads bool
+	file  string // the result file's name in the work directory
+	// run sets up a good run and runs the step with input and try.
+	run func(r *sqliteRun, input, try string) execResult
+	// fail runs the step with something wrong in it (it gets a complete input) and
+	// says how the script's last line of stderr starts.
+	fail func(r *sqliteRun) (res execResult, wantPrefix string)
+	// done says whether the output of a good run holds what the step reports.
+	done func(out SQLiteOutput) bool
+}
+
+// input is a complete standard input for the step: the destination's lines and
+// the end line for a script that reads them, nothing for one that doesn't.
+func (st sqliteStep) input() string {
+	if st.reads {
+		return destination()
+	}
+	return ""
+}
+
+// putBackup puts a gzipped SQLite database in the fake bucket at object.
+func putBackup(r *sqliteRun, object string) {
+	r.t.Helper()
+	src := filepath.Join(r.dir, "source.db")
+	if !exists(src) {
+		r.plainDatabase(src, 5)
+	}
+	gz, err := exec.Command("gzip", "-c", src).Output()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.write(filepath.Join(r.bucket, object), string(gz))
+}
+
+// plainDatabaseOnce makes the file at path as plainDatabase does, unless it is
+// there already: a step run again finds what the earlier try left.
+func (r *sqliteRun) plainDatabaseOnce(path string, n int) {
+	r.t.Helper()
+	if !exists(path) {
+		r.plainDatabase(path, n)
+	}
+}
+
+func sqliteSteps() []sqliteStep {
+	const object = "b/fhodor/web/1791.sqlite.gz"
+	prep := func(r *sqliteRun) {
+		if err := os.MkdirAll(r.work, 0o755); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	return []sqliteStep{
+		{name: "copy", file: "web-1.copy.result",
+			run: func(r *sqliteRun, input, try string) execResult {
+				prep(r)
+				db := filepath.Join(r.vols, "data", "app.db")
+				r.database(db, 5)
+				return r.exec(SQLiteCopyScript, input, nil, db, "/data/app.db", filepath.Join(r.work, "web-1.db"), "600",
+					filepath.Join(r.work, "web-1.copy.result"), try)
+			},
+			fail: func(r *sqliteRun) (execResult, string) {
+				prep(r)
+				return r.exec(SQLiteCopyScript, "", nil, filepath.Join(r.vols, "data", "none.db"), "/data/none.db", filepath.Join(r.work, "web-1.db"), "600",
+					filepath.Join(r.work, "web-1.copy.result"), "1"), "copy: there is no database file at /data/none.db"
+			},
+			done: func(out SQLiteOutput) bool { return out.Bytes > 0 }},
+		{name: "upload", reads: true, file: "web-1.upload.result",
+			run: func(r *sqliteRun, input, try string) execResult {
+				prep(r)
+				r.plainDatabaseOnce(filepath.Join(r.work, "web-1.db"), 5)
+				return r.exec(SQLiteUploadScript, input, []string{"FAKE_SECRET=" + sentinelKey}, filepath.Join(r.work, "web-1.db"), "b/fhodor/web", "1791", "3", "600", "",
+					filepath.Join(r.work, "web-1.upload.result"), try)
+			},
+			fail: func(r *sqliteRun) (execResult, string) {
+				prep(r)
+				r.plainDatabase(filepath.Join(r.work, "web-1.db"), 5)
+				return r.exec(SQLiteUploadScript, destination(), nil, filepath.Join(r.work, "web-1.db"), "b/fhodor/web", "", "3", "600", "",
+					filepath.Join(r.work, "web-1.upload.result"), "1"), "upload: the request has no timestamp"
+			},
+			done: func(out SQLiteOutput) bool { return out.Object != "" }},
+		{name: "download", reads: true, file: "web-2.download.result",
+			run: func(r *sqliteRun, input, try string) execResult {
+				prep(r)
+				putBackup(r, object)
+				return r.exec(SQLiteDownloadScript, input, []string{"FAKE_SECRET=" + sentinelKey}, object, filepath.Join(r.work, "web-2.db"), "600",
+					filepath.Join(r.work, "web-2.download.result"), try)
+			},
+			fail: func(r *sqliteRun) (execResult, string) {
+				prep(r)
+				return r.exec(SQLiteDownloadScript, destination(), []string{"FAKE_SECRET=" + sentinelKey}, object, filepath.Join(r.work, "web-2.db"), "600",
+					filepath.Join(r.work, "web-2.download.result"), "1"), "download: object not found"
+			},
+			done: func(out SQLiteOutput) bool { return out.Bytes > 0 }},
+		{name: "stage", file: "web-2.stage.result",
+			run: func(r *sqliteRun, input, try string) execResult {
+				prep(r)
+				r.plainDatabaseOnce(filepath.Join(r.work, "web-2.db"), 5)
+				return r.exec(SQLiteStageScript, input, nil, filepath.Join(r.work, "web-2.db"), filepath.Join(r.vols, "data"), "web-2", "600",
+					filepath.Join(r.work, "web-2.stage.result"), try)
+			},
+			fail: func(r *sqliteRun) (execResult, string) {
+				prep(r)
+				return r.exec(SQLiteStageScript, "", nil, filepath.Join(r.work, "web-2.db"), filepath.Join(r.vols, "data"), "web-2", "600",
+					filepath.Join(r.work, "web-2.stage.result"), "1"), "stage: there is no downloaded file at "
+			},
+			done: func(out SQLiteOutput) bool { return out.Staged }},
+	}
+}
+
+// TestSQLiteResultFileMarkers: copy, upload, download and stage say in their
+// result file that they started, and why they failed, so Caravana can follow a
+// script whose output Nomad lost (package deploy, followStep). The failure line
+// is the last line of stderr, which stays as it was; the start is never on stdout.
+func TestSQLiteResultFileMarkers(t *testing.T) {
+	for _, st := range sqliteSteps() {
+		t.Run(st.name+" starts, and finishes with its own marker", func(t *testing.T) {
+			r := newSQLiteRun(t)
+			res := st.run(r, st.input(), "1")
+			if res.code != 0 {
+				t.Fatalf("exit %d: %s", res.code, res.stderr)
+			}
+			text := r.read(filepath.Join(r.work, st.file))
+			file := ParseSQLiteOutput(text)
+			if file.StartedTry != 1 || file.Failed != "" || !st.done(file) {
+				t.Errorf("result file = %q, want the start and the step's own marker", text)
+			}
+			if ParseSQLiteOutput(res.stdout).StartedTry != 0 {
+				t.Errorf("the start is on stdout: %q", res.stdout)
+			}
+			if !strings.HasPrefix(text, "caravana-started 1\n") || !strings.HasSuffix(text, res.stdout) {
+				t.Errorf("result file = %q, want the start and then stdout %q", text, res.stdout)
+			}
+		})
+		t.Run(st.name+" leaves its reason in the result file, and on stderr", func(t *testing.T) {
+			r := newSQLiteRun(t)
+			res, want := st.fail(r)
+			text := r.read(filepath.Join(r.work, st.file))
+			file := ParseSQLiteOutput(text)
+			if res.code != 1 || !strings.HasPrefix(res.lastLine(), want) {
+				t.Fatalf("exit %d, last line %q, want 1 and a line starting %q", res.code, res.lastLine(), want)
+			}
+			lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+			if file.StartedTry != 1 || file.Failed != res.lastLine() || lines[len(lines)-1] != "caravana-failed "+res.lastLine() || st.done(file) {
+				t.Errorf("result file = %q, want the start and the failure %q as its last line", text, res.lastLine())
+			}
+		})
+	}
+
+	t.Run("stage prints its marker as its last act", func(t *testing.T) {
+		r := newSQLiteRun(t)
+		res := sqliteSteps()[3].run(r, "", "1")
+		if res.code != 0 || res.stdout != "caravana-sqlite-stage\n" {
+			t.Errorf("exit %d, stdout %q, want exit 0 and the marker only", res.code, res.stdout)
+		}
+	})
+}
+
+// TestSQLiteScriptsNeedTheEndOfTheirInput: Nomad's exec can start a command
+// without its standard input, so the upload and download scripts require the end
+// line after the destination's lines. Without it a script changes nothing, adds
+// "caravana-no-input" to its result file, ends with the reason as its last line of
+// stderr, and writes no failure line. Copy and stage read no input.
+func TestSQLiteScriptsNeedTheEndOfTheirInput(t *testing.T) {
+	reason := StepNoInputReason
+	withoutEnd := strings.TrimSuffix(destination(), StepInputEnd+"\n")
+	for _, st := range sqliteSteps() {
+		if !st.reads {
+			t.Run(st.name+": reads no input", func(t *testing.T) {
+				r := newSQLiteRun(t)
+				if res := st.run(r, "", "1"); res.code != 0 {
+					t.Errorf("exit %d: %s", res.code, res.stderr)
+				}
+			})
+			continue
+		}
+		for name, without := range map[string]string{"empty input": "", "settings but no end line": withoutEnd} {
+			t.Run(st.name+": "+name, func(t *testing.T) {
+				r := newSQLiteRun(t)
+				res := st.run(r, without, "1")
+				want := st.name + ": " + reason
+				if res.code != 1 || res.lastLine() != want {
+					t.Errorf("exit %d, last line %q, want exit 1 with %q", res.code, res.lastLine(), want)
+				}
+				file := ParseSQLiteOutput(r.read(filepath.Join(r.work, st.file)))
+				if file.StartedTry != 1 || file.NoInputTry != 1 || file.Failed != "" {
+					t.Errorf("result file = %+v, want try 1 started and without input, and no failure", file)
+				}
+				if strings.Contains(r.callLog(), "rclone") {
+					t.Errorf("the script went on: calls %q", r.callLog())
+				}
+				if st.name == "upload" && len(r.bucketFiles()) != 0 {
+					t.Errorf("the bucket changed: %v", r.bucketFiles())
+				}
+				if st.name == "upload" && !exists(filepath.Join(r.work, "web-1.db")) {
+					t.Error("the copy was removed by a run that never got its input")
+				}
+				if st.name == "download" && exists(filepath.Join(r.work, "web-2.db")) {
+					t.Error("download made its file without its input")
+				}
+				for _, text := range []string{res.stdout, res.stderr, r.callLog()} {
+					if strings.Contains(text, "sk-sentinel-029") {
+						t.Error("the secret key is in an output or an argument")
+					}
+				}
+			})
+		}
+		t.Run(st.name+": with the end line it goes on", func(t *testing.T) {
+			r := newSQLiteRun(t)
+			res := st.run(r, destination(), "1")
+			if res.code != 0 || ParseSQLiteOutput(r.read(filepath.Join(r.work, st.file))).NoInputTry != 0 {
+				t.Errorf("exit %d, last line %q: it stopped for its input", res.code, res.lastLine())
+			}
+		})
+		t.Run(st.name+": a run again after a run without input ends as the second run does", func(t *testing.T) {
+			r := newSQLiteRun(t)
+			if res := st.run(r, "", "1"); res.code != 1 {
+				t.Fatalf("first run: exit %d", res.code)
+			}
+			if res := st.run(r, destination(), "2"); res.code != 0 {
+				t.Fatalf("second run: exit %d: %s", res.code, res.stderr)
+			}
+			// The words of the first run stay in the file, tagged with its try, unless the
+			// script emptied the directory: they are never the second's.
+			file := ParseSQLiteOutput(r.read(filepath.Join(r.work, st.file)))
+			if file.StartedTry != 2 || file.NoInputTry > 1 || !st.done(file) {
+				t.Errorf("result file = %+v, want try 2 started with its marker, and no input at most for try 1", file)
+			}
+		})
+	}
+}
+
+// TestSQLiteScriptsTagTheirMarksWithTheTry: the four scripts take their try number
+// as the last argument and tag "caravana-started" and "caravana-no-input" with it,
+// so that Caravana never reads the marks of an earlier try as the current one's
+// (package deploy, followStep). A try that is no number is refused before the
+// script marks a start or touches anything.
+func TestSQLiteScriptsTagTheirMarksWithTheTry(t *testing.T) {
+	for _, st := range sqliteSteps() {
+		t.Run(st.name+": the marks carry the try", func(t *testing.T) {
+			r := newSQLiteRun(t)
+			input := st.input()
+			if st.reads {
+				input = "" // no input: the script marks its start and its missing input
+			}
+			st.run(r, input, "7")
+			file := ParseSQLiteOutput(r.read(filepath.Join(r.work, st.file)))
+			wantNoInput := 0
+			if st.reads {
+				wantNoInput = 7
+			}
+			if file.StartedTry != 7 || file.NoInputTry != wantNoInput || file.Failed != "" {
+				t.Errorf("result file = %+v, want try 7 started (and without input %d)", file, wantNoInput)
+			}
+		})
+		for _, try := range []string{"", "x", "1x", "-1", "1 2", "$(id)", "1;touch PWNED"} {
+			t.Run(st.name+": the try "+try+" is refused", func(t *testing.T) {
+				r := newSQLiteRun(t)
+				// What an earlier run left must not be touched by a refused try.
+				r.write(filepath.Join(r.work, "leftover"), "an earlier run")
+				res := st.run(r, destination(), try)
+				want := st.name + ": the try number is not usable"
+				if res.code != 1 || res.lastLine() != want {
+					t.Errorf("exit %d, last line %q, want 1 and %q", res.code, res.lastLine(), want)
+				}
+				file := ParseSQLiteOutput(r.read(filepath.Join(r.work, st.file)))
+				if file.StartedTry != 0 || file.NoInputTry != 0 || file.Failed != want {
+					t.Errorf("result file = %+v, want only the failure %q", file, want)
+				}
+				if got := r.callLog(); got != "" {
+					t.Errorf("the script went on: calls %q", got)
+				}
+				if st.name == "upload" && len(r.bucketFiles()) != 0 {
+					t.Errorf("the bucket changed: %v", r.bucketFiles())
+				}
+				if r.read(filepath.Join(r.work, "leftover")) != "an earlier run" {
+					t.Error("a refused try emptied the work directory")
+				}
+			})
+		}
+	}
+}
+
+// A script needs somewhere to write its result: without one it refuses.
+func TestSQLiteScriptsNeedAResultFile(t *testing.T) {
+	r := newSQLiteRun(t)
+	for _, tt := range []struct {
+		step   string
+		script string
+		args   []string
+	}{
+		{"copy", SQLiteCopyScript, []string{"/db", "/db", filepath.Join(r.work, "a.db"), "600", "", "1"}},
+		{"upload", SQLiteUploadScript, []string{filepath.Join(r.work, "a.db"), "b/x", "1791", "3", "600", "", "", "1"}},
+		{"download", SQLiteDownloadScript, []string{"b/x/1791.sqlite.gz", filepath.Join(r.work, "a.db"), "600", "", "1"}},
+		{"stage", SQLiteStageScript, []string{filepath.Join(r.work, "a.db"), r.vols, "web-2", "600", "", "1"}},
+	} {
+		res := r.exec(tt.script, destination(), nil, tt.args...)
+		if want := tt.step + ": the request names no result file"; res.code != 1 || res.lastLine() != want {
+			t.Errorf("%s: exit %d, last line %q, want %q", tt.step, res.code, res.lastLine(), want)
+		}
+	}
+}
+
+// The scripts are built from the end line and the reason of this package, which
+// package deploy sends and reads.
+func TestSQLiteInputEndsTheScripts(t *testing.T) {
+	for name, text := range map[string]string{
+		"SQLiteUploadScript":   SQLiteUploadScript,
+		"SQLiteDownloadScript": SQLiteDownloadScript,
+	} {
+		for _, want := range []string{StepInputEnd + ") INPUT_END=1", "require_input", StepNoInputReason, "caravana-no-input"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s doesn't contain %q", name, want)
+			}
+		}
+	}
+	for name, text := range map[string]string{
+		"SQLiteCopyScript":     SQLiteCopyScript,
+		"SQLiteUploadScript":   SQLiteUploadScript,
+		"SQLiteDownloadScript": SQLiteDownloadScript,
+		"SQLiteStageScript":    SQLiteStageScript,
+	} {
+		for _, want := range []string{"need_try", "caravana-started", "caravana-failed"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s doesn't contain %q", name, want)
+			}
+		}
 	}
 }

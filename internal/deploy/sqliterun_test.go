@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -59,9 +60,9 @@ func TestSQLiteSteps(t *testing.T) {
 		got := onlyExec(t, nomad)
 		want := nomadjob.SQLiteCommand(nomadjob.SQLiteCopyScript,
 			"/caravana-volumes/data/db/app.db", "/data/db/app.db", "/alloc/data/caravana/sqlite/web-1791.db", "1800",
-			"/alloc/data/caravana/sqlite/web-1791.copy.result")
-		// The seconds are the run's: no deadline, so the default. The last
-		// argument is the result file.
+			"/alloc/data/caravana/sqlite/web-1791.copy.result", "1")
+		// The seconds are the run's: no deadline, so the default. The last two
+		// arguments are the result file and the try.
 		if got.Task != "caravana-sqlite" || !slices.Equal(got.Command, want) || got.Stdin != "" || got.TTY {
 			t.Errorf("exec = task %q, command %q, stdin %q; want caravana-sqlite and %q", got.Task, got.Command, got.Stdin, want)
 		}
@@ -89,7 +90,7 @@ func TestSQLiteSteps(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
 		nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
-			return deploytest.ExecReply{Stdout: "caravana-backup key=backups/caravana/whoami/web/1791.sqlite.gz bytes=900\ncaravana-expired 1700.sqlite.gz\ncaravana-warning slow\n"}
+			return deploytest.ExecReply{Stdout: "caravana-backup key=backups/caravana/whoami/web/1791.sqlite.gz bytes=900\ncaravana-expired 1700.sqlite.gz\ncaravana-warning slow\ncaravana-upload-done\n"}
 		})
 		out, err := d.SQLiteUpload(ctx, id, "web-1791", "whoami", svc, sqliteDest(), "1791", 4, []string{"1700", "1750"})
 		if err != nil {
@@ -107,10 +108,10 @@ func TestSQLiteSteps(t *testing.T) {
 			t.Errorf("command = %q, want the upload script and %q", got.Command[:8], wantArgs)
 		}
 		// The pin list comes after the seconds the run may take, then the result
-		// file.
-		if n := len(got.Command); n != 11 || got.Command[9] != "1700 1750" ||
-			got.Command[10] != "/alloc/data/caravana/sqlite/web-1791.upload.result" {
-			t.Errorf("command = %q, want the pinned timestamps as the sixth argument and the result file last", got.Command)
+		// file and the try.
+		if n := len(got.Command); n != 12 || got.Command[9] != "1700 1750" ||
+			got.Command[10] != "/alloc/data/caravana/sqlite/web-1791.upload.result" || got.Command[11] != "1" {
+			t.Errorf("command = %q, want the pinned timestamps as the sixth argument, then the result file and the try", got.Command)
 		}
 		wantStdin := "RCLONE_CONFIG_DEST_ACCESS_KEY_ID=AK\n" +
 			"RCLONE_CONFIG_DEST_ENDPOINT=http://10.0.0.5:9000\n" +
@@ -119,7 +120,8 @@ func TestSQLiteSteps(t *testing.T) {
 			"RCLONE_CONFIG_DEST_PROVIDER=Other\n" +
 			"RCLONE_CONFIG_DEST_REGION=us-east-1\n" +
 			"RCLONE_CONFIG_DEST_SECRET_ACCESS_KEY=" + sqliteSentinel + "\n" +
-			"RCLONE_CONFIG_DEST_TYPE=s3\n"
+			"RCLONE_CONFIG_DEST_TYPE=s3\n" +
+			nomadjob.StepInputEnd + "\n"
 		if got.Stdin != wantStdin {
 			t.Errorf("stdin =\n%s\nwant\n%s", got.Stdin, wantStdin)
 		}
@@ -138,7 +140,7 @@ func TestSQLiteSteps(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
 		nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
-			return deploytest.ExecReply{Stdout: "caravana-backup key=b/x.sqlite.gz bytes=1\n"}
+			return deploytest.ExecReply{Stdout: "caravana-backup key=b/x.sqlite.gz bytes=1\ncaravana-upload-done\n"}
 		})
 		if _, err := d.SQLiteUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1", 0, nil); err != nil {
 			t.Fatal(err)
@@ -161,11 +163,11 @@ func TestSQLiteSteps(t *testing.T) {
 		got := onlyExec(t, nomad)
 		if got.Task != "caravana-upload" || got.Command[2] != nomadjob.SQLiteDownloadScript ||
 			!slices.Equal(got.Command[4:6], []string{"backups/caravana/whoami/web/1791.sqlite.gz", "/alloc/data/caravana/sqlite/web-2.db"}) ||
-			got.Command[len(got.Command)-1] != "/alloc/data/caravana/sqlite/web-2.download.result" {
+			got.Command[len(got.Command)-2] != "/alloc/data/caravana/sqlite/web-2.download.result" || got.Command[len(got.Command)-1] != "1" {
 			t.Errorf("exec = task %q, command %q", got.Task, got.Command)
 		}
-		if !strings.Contains(got.Stdin, "RCLONE_CONFIG_DEST_SECRET_ACCESS_KEY="+sqliteSentinel+"\n") {
-			t.Errorf("stdin lacks the credentials: %q", got.Stdin)
+		if !strings.Contains(got.Stdin, "RCLONE_CONFIG_DEST_SECRET_ACCESS_KEY="+sqliteSentinel+"\n") || !strings.HasSuffix(got.Stdin, "\n"+nomadjob.StepInputEnd+"\n") {
+			t.Errorf("stdin lacks the credentials or the end line: %q", got.Stdin)
 		}
 		for _, arg := range got.Command {
 			if strings.Contains(arg, sqliteSentinel) {
@@ -177,12 +179,16 @@ func TestSQLiteSteps(t *testing.T) {
 	t.Run("stage", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
+		nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+			return deploytest.ExecReply{Stdout: "caravana-sqlite-stage\n"}
+		})
 		if err := d.SQLiteStage(ctx, id, svc, "web-2"); err != nil {
 			t.Fatal(err)
 		}
 		got := onlyExec(t, nomad)
 		if got.Task != "caravana-sqlite" || got.Command[2] != nomadjob.SQLiteStageScript ||
-			!slices.Equal(got.Command[4:7], []string{"/alloc/data/caravana/sqlite/web-2.db", "/caravana-volumes/data", "web-2"}) {
+			!slices.Equal(got.Command[4:7], []string{"/alloc/data/caravana/sqlite/web-2.db", "/caravana-volumes/data", "web-2"}) ||
+			!slices.Equal(got.Command[8:], []string{"/alloc/data/caravana/sqlite/web-2.stage.result", "1"}) {
 			t.Errorf("exec = task %q, command %q", got.Task, got.Command[:7])
 		}
 		if got.Stdin != "" {
@@ -240,21 +246,32 @@ func TestSQLiteStepErrors(t *testing.T) {
 		{"stage: the reason", failing("stage: data has files left in .caravana-restore/old by an earlier restore\n", 1),
 			func(d *Deployer, id string) error { return d.SQLiteStage(ctx, id, svc, "web-2") },
 			"stage: data has files left in .caravana-restore/old by an earlier restore"},
-		{"a successful copy with no size", func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{Stdout: "hello\n"} },
+		{"a successful copy with another marker but no size", func(deploytest.ExecRequest) deploytest.ExecReply {
+			return deploytest.ExecReply{Stdout: "caravana-warning slow\n"}
+		},
 			func(d *Deployer, id string) error { _, err := d.SQLiteCopy(ctx, id, svc, "web-1"); return err },
 			"copy: the size of the copy is unreadable"},
-		{"a successful upload with no object", func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{} },
+		{"a successful upload with another marker but no object", func(deploytest.ExecRequest) deploytest.ExecReply {
+			return deploytest.ExecReply{Stdout: "caravana-sqlite-copy bytes=5\n"}
+		},
 			func(d *Deployer, id string) error {
 				_, err := d.SQLiteUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1", 4, nil)
 				return err
 			},
 			"upload: the object of the backup is unreadable"},
-		{"a successful download with no size", func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{} },
+		{"a successful download with another marker but no size", func(deploytest.ExecRequest) deploytest.ExecReply {
+			return deploytest.ExecReply{Stdout: "caravana-warning slow\n"}
+		},
 			func(d *Deployer, id string) error {
 				_, err := d.SQLiteDownload(ctx, id, "web-2", "b/x.sqlite.gz", sqliteDest())
 				return err
 			},
 			"download: the size of the file is unreadable"},
+		{"a successful stage with another marker but not its own", func(deploytest.ExecRequest) deploytest.ExecReply {
+			return deploytest.ExecReply{Stdout: "caravana-sqlite-copy bytes=5\n"}
+		},
+			func(d *Deployer, id string) error { return d.SQLiteStage(ctx, id, svc, "web-2") },
+			"stage: the command gave no sign that it ran"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -367,7 +384,7 @@ func TestSQLiteStepsReadTheResultFile(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
 		nomad.WriteAllocFile(id, "alloc/data/caravana/sqlite/web-1.upload.result",
-			"caravana-backup key=b/x/1791.sqlite.gz bytes=900\ncaravana-expired 1700.sqlite.gz\ncaravana-warning slow\n")
+			"caravana-backup key=b/x/1791.sqlite.gz bytes=900\ncaravana-expired 1700.sqlite.gz\ncaravana-warning slow\ncaravana-upload-done\n")
 		out, err := d.SQLiteUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
 		if err != nil || out.Object != "b/x/1791.sqlite.gz" || out.Bytes != 900 ||
 			!slices.Equal(out.Expired, []string{"1700"}) || out.Warning != "slow" {
@@ -382,10 +399,41 @@ func TestSQLiteStepsReadTheResultFile(t *testing.T) {
 			return deploytest.ExecReply{Stdout: "caravana-backup key=b/x/1791.sqlite.gz bytes=900\n"}
 		})
 		nomad.WriteAllocFile(id, nomadjob.SQLiteResultFile("web-1", "upload"),
-			"caravana-backup key=b/x/1791.sqlite.gz bytes=900\ncaravana-expired 1700.sqlite.gz\n")
+			"caravana-backup key=b/x/1791.sqlite.gz bytes=900\ncaravana-expired 1700.sqlite.gz\ncaravana-upload-done\n")
 		out, err := d.SQLiteUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
 		if err != nil || !slices.Equal(out.Expired, []string{"1700"}) {
 			t.Fatalf("SQLiteUpload = %+v, %v; want the expired backup the output lost", out, err)
+		}
+	})
+
+	t.Run("upload: the result file is written in two stages, retention comes last", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		file := nomadjob.SQLiteResultFile("web-1", "upload")
+		nomad.WriteAllocFile(id, file, "caravana-started 1\ncaravana-backup key=b/x/1791.sqlite.gz bytes=900\n")
+		time.AfterFunc(60*time.Millisecond, func() {
+			nomad.WriteAllocFile(id, file, "caravana-started 1\ncaravana-backup key=b/x/1791.sqlite.gz bytes=900\n"+
+				"caravana-expired 1700.sqlite.gz\ncaravana-expired 1701.sqlite.gz\ncaravana-warning slow\ncaravana-upload-done\n")
+		})
+		out, err := d.SQLiteUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
+		if err != nil || out.Object != "b/x/1791.sqlite.gz" || !slices.Equal(out.Expired, []string{"1700", "1701"}) || out.Warning != "slow" || !out.Uploaded {
+			t.Fatalf("SQLiteUpload = %+v, %v; want the expired list and the warning of retention, which ended after the object line", out, err)
+		}
+		if len(nomad.Execs()) != 1 {
+			t.Errorf("%d execs, want 1", len(nomad.Execs()))
+		}
+	})
+
+	t.Run("upload: an exit 0 whose output has the object but no done line is refused", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+			return deploytest.ExecReply{Stdout: "caravana-backup key=b/x/1791.sqlite.gz bytes=900\ncaravana-expired 1700.sqlite.gz\n"}
+		})
+		out, err := d.SQLiteUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
+		var se *SQLiteError
+		if !errors.As(err, &se) || se.Message != "upload: the command gave no sign that it ended" {
+			t.Fatalf("SQLiteUpload = %+v, %v; want a refusal: no done line is no finished upload", out, err)
 		}
 	})
 
@@ -433,14 +481,14 @@ func TestSQLiteStepsReadTheResultFile(t *testing.T) {
 		}
 	})
 
-	t.Run("no output and no file: unreadable", func(t *testing.T) {
+	t.Run("no output and no file: no answer, after the tries", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
 		nomad.OnExec(exitedFirst("caravana-sqlite-copy bytes=8192\n"))
 		_, err := d.SQLiteCopy(ctx, id, svc, "web-1")
 		var se *SQLiteError
-		if !errors.As(err, &se) || err.Error() != "copy: the size of the copy is unreadable" {
-			t.Fatalf("err = %v, want the size unreadable", err)
+		if want := noAnswerError("copy", len(d.Timing.UnansweredWaits)+1); !errors.As(err, &se) || err.Error() != want.Error() {
+			t.Fatalf("err = %v, want %v", err, want)
 		}
 	})
 
@@ -557,5 +605,357 @@ func TestRegisterKeepsTheDestinationOutOfASQLiteVariable(t *testing.T) {
 	}
 	if !slices.Contains(names, "caravana-sqlite") || !slices.Contains(names, "caravana-upload") {
 		t.Errorf("tasks = %v, want the two sidecars", names)
+	}
+}
+
+// sqliteStepCase is one of the four sqlite steps that keep a result file, for the
+// tests of what a step does with an exec Nomad answered before it ran.
+type sqliteStepCase struct {
+	name    string
+	file    string // the result file
+	done    string // what a script that finished wrote after its start
+	partial string // what the file holds while the script still runs, when that is more than its start line
+	secret  string // a value a failure line may hold that the error must not (empty: none is passed in)
+	reads   bool   // the step sends its input, which ends with the end line
+	run     func(ctx context.Context, d *Deployer, id string) (nomadjob.SQLiteOutput, error)
+	want    func(out nomadjob.SQLiteOutput) bool
+}
+
+func sqliteStepCases() []sqliteStepCase {
+	svc := sqliteSvc()
+	const object = "backups/caravana/whoami/web/1791.sqlite.gz"
+	return []sqliteStepCase{
+		{name: "copy", file: nomadjob.SQLiteResultFile("web-1", "copy"), done: "caravana-sqlite-copy bytes=8192\n",
+			run: func(ctx context.Context, d *Deployer, id string) (nomadjob.SQLiteOutput, error) {
+				return d.SQLiteCopy(ctx, id, svc, "web-1")
+			},
+			want: func(out nomadjob.SQLiteOutput) bool { return out.Bytes == 8192 }},
+		{name: "upload", file: nomadjob.SQLiteResultFile("web-1", "upload"), secret: sqliteSentinel, reads: true,
+			done: "caravana-backup key=" + object + " bytes=900\ncaravana-expired 1700.sqlite.gz\ncaravana-warning slow\ncaravana-upload-done\n",
+			// The object line comes before retention: a file that holds only that is not the end.
+			partial: "caravana-started 1\ncaravana-backup key=" + object + " bytes=900\n",
+			run: func(ctx context.Context, d *Deployer, id string) (nomadjob.SQLiteOutput, error) {
+				return d.SQLiteUpload(ctx, id, "web-1", "whoami", svc, sqliteDest(), "1791", 4, nil)
+			},
+			want: func(out nomadjob.SQLiteOutput) bool {
+				return out.Object == object && out.Bytes == 900 && slices.Equal(out.Expired, []string{"1700"}) && out.Warning == "slow"
+			}},
+		{name: "download", file: nomadjob.SQLiteResultFile("web-2", "download"), done: "caravana-sqlite-download bytes=12288\n", secret: sqliteSentinel, reads: true,
+			run: func(ctx context.Context, d *Deployer, id string) (nomadjob.SQLiteOutput, error) {
+				return d.SQLiteDownload(ctx, id, "web-2", object, sqliteDest())
+			},
+			want: func(out nomadjob.SQLiteOutput) bool { return out.Bytes == 12288 }},
+		{name: "stage", file: nomadjob.SQLiteResultFile("web-2", "stage"), done: "caravana-sqlite-stage\n",
+			run: func(ctx context.Context, d *Deployer, id string) (nomadjob.SQLiteOutput, error) {
+				return nomadjob.SQLiteOutput{}, d.SQLiteStage(ctx, id, svc, "web-2")
+			},
+			want: func(nomadjob.SQLiteOutput) bool { return true }},
+	}
+}
+
+// TestSQLiteStepsFollowTheResultFile walks the four steps that mark their start in a result file (copy,
+// upload, download, stage). When Nomad answers their exec with an exit 0 and no output, the script goes on
+// running with its output lost: the step follows the file, and is run again only when the script never
+// started or never got its input. An exit 0 with no sign anywhere is never a success.
+func TestSQLiteStepsFollowTheResultFile(t *testing.T) {
+	ctx := context.Background()
+	for _, st := range sqliteStepCases() {
+		t.Run(st.name+": the script finished before the answer", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			nomad.WriteAllocFile(id, st.file, "caravana-started 1\n"+st.done)
+			out, err := st.run(ctx, d, id)
+			if err != nil || !st.want(out) || len(nomad.Execs()) != 1 {
+				t.Errorf("out = %+v, err = %v after %d execs; want the file's output after 1", out, err, len(nomad.Execs()))
+			}
+		})
+
+		t.Run(st.name+": still running, it finishes while the step watches", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			nomad.WriteAllocFile(id, st.file, "caravana-started 1\n")
+			time.AfterFunc(30*time.Millisecond, func() { nomad.WriteAllocFile(id, st.file, "caravana-started 1\n"+st.done) })
+			out, err := st.run(ctx, d, id)
+			if err != nil || !st.want(out) || len(nomad.Execs()) != 1 {
+				t.Errorf("out = %+v, err = %v after %d execs; want the file's output after 1", out, err, len(nomad.Execs()))
+			}
+		})
+
+		t.Run(st.name+": the file holds the start first and the whole output later", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			first := cmp.Or(st.partial, "caravana-started 1\n")
+			nomad.WriteAllocFile(id, st.file, first)
+			time.AfterFunc(60*time.Millisecond, func() { nomad.WriteAllocFile(id, st.file, "caravana-started 1\n"+st.done) })
+			out, err := st.run(ctx, d, id)
+			if err != nil || !st.want(out) || len(nomad.Execs()) != 1 {
+				t.Errorf("out = %+v, err = %v after %d execs; want the whole output, read after 1", out, err, len(nomad.Execs()))
+			}
+		})
+
+		t.Run(st.name+": the script failed, its reason is read from the file and redacted", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			// The sentinel stands for any value the failure line may hold; a step that is given
+			// no secret has none to hide, so it is sent the line without it.
+			line := st.name + ": boom"
+			want := line
+			if st.secret != "" {
+				line += " " + st.secret + " \x1b[31mred"
+				want = st.name + ": boom *** [31mred"
+			}
+			nomad.WriteAllocFile(id, st.file, "caravana-started 1\ncaravana-failed "+line+"\n")
+			_, err := st.run(ctx, d, id)
+			var se *SQLiteError
+			if !errors.As(err, &se) || se.Message != want || len(nomad.Execs()) != 1 {
+				t.Fatalf("err = %v after %d execs; want %q after 1", err, len(nomad.Execs()), want)
+			}
+			if strings.Contains(err.Error(), sqliteSentinel) {
+				t.Error("the secret key is in the error")
+			}
+		})
+
+		t.Run(st.name+": a failure line that names no step gets the step", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			nomad.WriteAllocFile(id, st.file, "caravana-started 1\ncaravana-failed no reason of the script's\n")
+			_, err := st.run(ctx, d, id)
+			var se *SQLiteError
+			if !errors.As(err, &se) || se.Message != st.name+": no reason of the script's" {
+				t.Errorf("err = %v; want the step named before the line", err)
+			}
+		})
+
+		// An exit 0 with no output and no file: the script never ran, or its output and its
+		// file are lost. That is never a success.
+		t.Run(st.name+": a script that never started", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			_, err := st.run(ctx, d, id)
+			tries := len(d.Timing.UnansweredWaits) + 1
+			want := noAnswerError(st.name, tries)
+			if err == nil || err.Error() != want.Error() || len(nomad.Execs()) != tries {
+				t.Errorf("err = %v after %d execs; want %v after %d", err, len(nomad.Execs()), want, tries)
+			}
+		})
+
+		t.Run(st.name+": run again after a try that never started, then it follows the second", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			calls := 0
+			nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+				if calls++; calls == 2 {
+					nomad.WriteAllocFile(id, st.file, "caravana-started 2\n"+st.done)
+				}
+				return deploytest.ExecReply{}
+			})
+			out, err := st.run(ctx, d, id)
+			if err != nil || !st.want(out) || calls != 2 {
+				t.Errorf("out = %+v, err = %v after %d execs; want success after 2", out, err, calls)
+			}
+		})
+
+		t.Run(st.name+": started and never finished, until the context's deadline", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			nomad.WriteAllocFile(id, st.file, "caravana-started 1\n")
+			tctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+			defer cancel()
+			_, err := st.run(tctx, d, id)
+			var se *SQLiteError
+			if !errors.As(err, &se) || se.Message != st.name+": timed out" || len(nomad.Execs()) != 1 {
+				t.Errorf("err = %v after %d execs; want %q after 1", err, len(nomad.Execs()), st.name+": timed out")
+			}
+		})
+
+		t.Run(st.name+": a failed script is not asked again", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+				return deploytest.ExecReply{ExitCode: 1, Stderr: st.name + ": boom\n"}
+			})
+			_, err := st.run(ctx, d, id)
+			var se *SQLiteError
+			if !errors.As(err, &se) || se.Message != st.name+": boom" || len(nomad.Execs()) != 1 {
+				t.Errorf("err = %v after %d execs; want %q after 1", err, len(nomad.Execs()), st.name+": boom")
+			}
+		})
+
+		if !st.reads {
+			continue
+		}
+
+		// The script ran without its standard input and stopped, having changed nothing (the end line never came).
+		t.Run(st.name+": an input that never arrived is run again, answered early", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			calls := 0
+			nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+				if calls++; calls == 1 {
+					nomad.WriteAllocFile(id, st.file, "caravana-started 1\ncaravana-no-input 1\n")
+					return deploytest.ExecReply{}
+				}
+				return deploytest.ExecReply{Stdout: st.done}
+			})
+			out, err := st.run(ctx, d, id)
+			if err != nil || !st.want(out) || calls != 2 {
+				t.Errorf("out = %+v, err = %v after %d execs; want success after 2", out, err, calls)
+			}
+			for _, e := range nomad.Execs() {
+				if !strings.HasSuffix(e.Stdin, "\n"+nomadjob.StepInputEnd+"\n") || !strings.Contains(e.Stdin, st.secret) {
+					t.Errorf("stdin = %q, want the settings and then the end line", e.Stdin)
+				}
+			}
+		})
+
+		t.Run(st.name+": an input that never arrived is run again, answered with its reason", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			calls := 0
+			nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+				if calls++; calls == 1 {
+					return deploytest.ExecReply{ExitCode: 1, Stderr: st.name + ": " + nomadjob.StepNoInputReason + "\n"}
+				}
+				return deploytest.ExecReply{Stdout: st.done}
+			})
+			out, err := st.run(ctx, d, id)
+			if err != nil || !st.want(out) || calls != 2 {
+				t.Errorf("out = %+v, err = %v after %d execs; want success after 2", out, err, calls)
+			}
+		})
+
+		t.Run(st.name+": an input that never arrives fails after five tries, without a secret", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+				if len(nomad.Execs())%2 == 0 { // alternately: the reason, and an early answer with the file
+					try := execTry(req)
+					nomad.WriteAllocFile(id, st.file, fmt.Sprintf("caravana-started %s\ncaravana-no-input %s\n", try, try))
+					return deploytest.ExecReply{}
+				}
+				return deploytest.ExecReply{ExitCode: 1, Stderr: st.name + ": " + nomadjob.StepNoInputReason + "\n"}
+			})
+			_, err := st.run(ctx, d, id)
+			want := noAnswerError(st.name, len(d.Timing.UnansweredWaits)+1)
+			if err == nil || err.Error() != want.Error() || len(nomad.Execs()) != len(d.Timing.UnansweredWaits)+1 {
+				t.Fatalf("err = %v after %d execs; want %v", err, len(nomad.Execs()), want)
+			}
+			if strings.Contains(err.Error(), sqliteSentinel) {
+				t.Error("the secret key is in the error")
+			}
+		})
+
+		// Try 1 ran without its input and left its marks in the file. Try 2 is answered early and its script
+		// starts a moment later: the marks of try 1 must not be read as try 2's answer, or try 3 would run
+		// beside try 2.
+		t.Run(st.name+": the no-input marks of an earlier try are not the current try's answer", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			d.Timing.PollGap = 10 * time.Millisecond
+			d.Timing.UnansweredWaits = []time.Duration{time.Second, time.Second} // the window must outlast try 2's start
+			id := execCopy(nomad, "running")
+			calls := 0
+			nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+				switch calls++; calls {
+				case 1:
+					nomad.WriteAllocFile(id, st.file, "caravana-started 1\ncaravana-no-input 1\n")
+				case 2:
+					time.AfterFunc(50*time.Millisecond, func() {
+						nomad.WriteAllocFile(id, st.file, "caravana-started 1\ncaravana-no-input 1\ncaravana-started 2\n")
+						time.AfterFunc(50*time.Millisecond, func() {
+							nomad.WriteAllocFile(id, st.file, "caravana-started 1\ncaravana-no-input 1\ncaravana-started 2\n"+st.done)
+						})
+					})
+				default:
+					t.Errorf("exec %d: a third try ran beside the second", calls)
+				}
+				return deploytest.ExecReply{}
+			})
+			out, err := st.run(ctx, d, id)
+			if err != nil || !st.want(out) || len(nomad.Execs()) != 2 {
+				t.Errorf("out = %+v, err = %v after %d execs; want success after 2", out, err, len(nomad.Execs()))
+			}
+		})
+	}
+}
+
+// TestSQLiteStageNeedsItsMarker: stage reports nothing but whether it ran, so an exit 0 is a success only
+// with its marker, on the standard output or in the result file.
+func TestSQLiteStageNeedsItsMarker(t *testing.T) {
+	ctx := context.Background()
+	svc := sqliteSvc()
+
+	t.Run("the marker on stdout", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+			return deploytest.ExecReply{Stdout: "caravana-sqlite-stage\n"}
+		})
+		if err := d.SQLiteStage(ctx, id, svc, "web-2"); err != nil || len(nomad.Execs()) != 1 {
+			t.Errorf("err = %v after %d execs", err, len(nomad.Execs()))
+		}
+	})
+
+	t.Run("exit 0, no marker anywhere", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		err := d.SQLiteStage(ctx, id, svc, "web-2")
+		var se *SQLiteError
+		if !errors.As(err, &se) || !strings.Contains(err.Error(), "no answer from the container") {
+			t.Errorf("err = %v, want no answer from the container", err)
+		}
+	})
+
+	t.Run("a file that is only started is not a success", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.WriteAllocFile(id, nomadjob.SQLiteResultFile("web-2", "stage"), "caravana-started 1\n")
+		tctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+		defer cancel()
+		err := d.SQLiteStage(tctx, id, svc, "web-2")
+		if err == nil || err.Error() != "stage: timed out" {
+			t.Errorf("err = %v, want stage: timed out", err)
+		}
+	})
+}
+
+// TestSQLiteTriesAreNumbered keeps the try number as the last argument of the four steps that keep a result file,
+// counting from 1.
+func TestSQLiteTriesAreNumbered(t *testing.T) {
+	ctx := context.Background()
+	for _, st := range sqliteStepCases() {
+		t.Run(st.name, func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			if _, err := st.run(ctx, d, id); err == nil {
+				t.Fatal("a step nobody answered succeeded")
+			}
+			execs := nomad.Execs()
+			if len(execs) != 5 {
+				t.Fatalf("execs = %d, want 5", len(execs))
+			}
+			for i, e := range execs {
+				if got, want := execTry(e), fmt.Sprint(i+1); got != want {
+					t.Errorf("exec %d: last argument %q, want the try %q", i+1, got, want)
+				}
+				// The argument before the try is the result file.
+				if got := e.Command[len(e.Command)-2]; !strings.HasSuffix(got, ".result") {
+					t.Errorf("exec %d: the argument before the try is %q, want the result file", i+1, got)
+				}
+			}
+			// Every try sent the same standard input, the end line last when the step reads one.
+			stdins := map[string]bool{}
+			for _, e := range execs {
+				stdins[e.Stdin] = true
+				if st.reads && !strings.HasSuffix(e.Stdin, "\n"+nomadjob.StepInputEnd+"\n") {
+					t.Errorf("stdin = %q, want it to end with the end line", e.Stdin)
+				}
+				if !st.reads && e.Stdin != "" {
+					t.Errorf("a step that reads no input got %q", e.Stdin)
+				}
+			}
+			if len(stdins) != 1 {
+				t.Errorf("the tries sent %d different standard inputs", len(stdins))
+			}
+		})
 	}
 }
