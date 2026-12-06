@@ -157,12 +157,17 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 
 	var first *copyFailure
 	limitReached := false
+	// unstoppable says the copy before was one Caravana couldn't stop or confirm (answered
+	// early): when the limit passed during it, its reason settles the run, not "stopped".
+	unstoppable := false
 	for _, c := range copies {
 		if execCtx.Err() != nil && ctx.Err() == nil {
-			limitReached = true // the limit passed while an earlier copy ran
+			// The limit passed while an earlier copy ran.
+			limitReached = !(unstoppable && first != nil)
 			break
 		}
 		res, err := s.execOnSchedule(execCtx, run, c, limit)
+		unstoppable = err == nil && (res.Unconfirmed != "" || res.OutputLost)
 		if ctx.Err() != nil {
 			break // stopped, or the process is ending: settled below
 		}

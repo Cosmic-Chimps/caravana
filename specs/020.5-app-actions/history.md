@@ -84,7 +84,8 @@ couldn't be confirmed: ... Check whether it did what it should before running it
 API's status) with the reason, `service.ActionResultUnknown` tells it, and its row says "unknown" with the reason as detail.
 API 0.88.0: `CommandResult.outputLost` and `unconfirmed` (`no_shell`, `not_started`). A followed command still running at the 60 s limit isn't stopped (its exec has returned): it
 answers `timedOut` and `outputLost`, and the page says "It didn't finish in time and may still be running: … so Caravana couldn't
-stop it, …" (review, 2026-12-06).
+stop it, …" (review, 2026-12-06). The Operator overview's Live activity says of an unknown run "`php` ran in whoami from the
+console; its result couldn't be confirmed." (warning). The wrapper's marker line gets its own room above the 64 KiB stderr limit.
 
 Lab, 2026-12-06, from this branch, one run at a time: `TestExecEarlyLab` passed (338 s). In the same copies, `sh -c 'exit 3'` by
 `Exec` was answered "exit 0" 2 times in 40 (unhardened); through `RunCommand`, 160 runs of `sh -c 'echo out; exit 3'` (80 hardened)

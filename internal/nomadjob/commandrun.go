@@ -124,6 +124,12 @@ const (
 	MarkNoResultFile
 )
 
+// CommandMarkLen is the length of the wrapper's start marker line on stderr for the try numbered try: the room
+// Caravana adds to the stderr limit, so the command keeps its whole limit once the line is taken off.
+func CommandMarkLen(try int) int {
+	return len(commandStartedMarker) + 1 + len(strconv.Itoa(try)) + 1
+}
+
 // SplitCommandMark reads the wrapper's marker from the first line of stderr, for the try numbered try, and
 // returns what is left of stderr after it. Only the marker of this try counts.
 func SplitCommandMark(stderr string, try int) (mark CommandMark, rest string) {

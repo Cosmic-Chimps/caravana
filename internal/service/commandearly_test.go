@@ -305,3 +305,38 @@ func TestCopyRunStillRunningAtTheLimit(t *testing.T) {
 		})
 	}
 }
+
+// The Operator overview's Live activity says of a command whose result couldn't be confirmed what the app's recent
+// actions say: a warning that it ran and can't be confirmed, never "didn't finish".
+func TestActivityOfAnUnconfirmedCommand(t *testing.T) {
+	row := store.ActivityRow{Label: store.ActionRun, Status: store.ActionFailed, Program: "php", Trigger: "console",
+		Error: unconfirmedReason(deploy.UnconfirmedNoShell, 1)}
+	kind, status, p := actionWords(row, []TextPart{{Text: "whoami"}})
+	var b strings.Builder
+	for _, part := range p {
+		b.WriteString(part.Text)
+	}
+	if kind != ActivityCommand || status != ActivityWarning || !strings.Contains(b.String(), "php ran in whoami") ||
+		!strings.HasSuffix(b.String(), "; its result couldn't be confirmed.") || strings.Contains(b.String(), "didn't finish") {
+		t.Errorf("activity = %s %s %q", kind, status, b.String())
+	}
+	// A command that timed out did not finish: those words stay.
+	row.Error = "timed out after 1m0s"
+	if _, status, _ := actionWords(row, []TextPart{{Text: "whoami"}}); status != ActivityFailed {
+		t.Errorf("a timed-out command is %s, want failed", status)
+	}
+}
+
+// A run in two copies whose first copy used up the run's limit without confirming a start: its reason settles the
+// run, never "Stopped at the … limit" (nothing was stopped).
+func TestCopyRunLimitUsedByAnUnconfirmedCopy(t *testing.T) {
+	l := newCopyLab(t)
+	l.svc.SetScheduleLimitForTests(200 * time.Millisecond)
+	l.svc.deployer.Timing.UnansweredWaits = []time.Duration{time.Second}
+	l.nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{} }) // early, never starts
+	row := l.waitSettled(l.runNow(l.createCopy("purge", true, "sleep", "99").ID).ID)
+	want := "its result in copy c1 couldn't be confirmed: Nomad answered before the command started, so it may not have run"
+	if row.Status != store.RunFailed || row.ExitCode != nil || row.Error != want {
+		t.Errorf("row = %s exit %v %q; want failed, %q", row.Status, row.ExitCode, row.Error, want)
+	}
+}

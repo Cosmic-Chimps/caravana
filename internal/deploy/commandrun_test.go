@@ -289,6 +289,21 @@ func TestRunCommand(t *testing.T) {
 		}
 	})
 
+	t.Run("the marker takes nothing of the command's own stderr limit", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		full := strings.Repeat("e", 1024) // exactly the limit
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			_, try, _ := wrapped(req)
+			return markerReply(try, strings.Repeat("o", 1030), full, 0)
+		})
+		res, err := run(d, id)
+		if err != nil || string(res.Stderr) != full || res.StderrTruncated || len(res.Stdout) != 1024 || !res.StdoutTruncated {
+			t.Errorf("stderr %d bytes (cut %v), stdout %d bytes (cut %v), err %v; want stderr whole, stdout cut at 1024",
+				len(res.Stderr), res.StderrTruncated, len(res.Stdout), res.StdoutTruncated, err)
+		}
+	})
+
 	t.Run("a command that times out in the exec keeps its output without the marker", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")

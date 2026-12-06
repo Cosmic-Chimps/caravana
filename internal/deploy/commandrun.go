@@ -55,23 +55,31 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 	cutoff := nomadjob.CommandResultCutoff(now)
 	for try := 1; ; try++ {
 		args := nomadjob.CommandRunArgs(path, try, cutoff, command)
-		res, err := d.Exec(ctx, copyID, task, args, strings.NewReader(nomadjob.StepInput("")), limit)
+		// stderr gets room for the wrapper's marker line, so the command keeps its whole
+		// limit once the line is taken off.
+		res, err := d.Exec(ctx, copyID, task, args, strings.NewReader(nomadjob.StepInput("")), limit+nomadjob.CommandMarkLen(try))
 		if err != nil {
 			return res, err
 		}
 		res.Tries = try
+		mark, rest := nomadjob.SplitCommandMark(string(res.Stderr), try)
+		if mark == nomadjob.MarkStarted {
+			res.Stderr = []byte(rest)
+		}
+		// The room is for the marker only: both streams are cut back to the limit.
+		if len(res.Stderr) > limit {
+			res.Stderr, res.StderrTruncated = res.Stderr[:limit], true
+		}
+		if len(res.Stdout) > limit {
+			res.Stdout, res.StdoutTruncated = res.Stdout[:limit], true
+		}
 		if res.TimedOut {
-			// The command ran past the limit: what it printed until then is its own,
-			// without the wrapper's marker.
-			if mark, rest := nomadjob.SplitCommandMark(string(res.Stderr), try); mark == nomadjob.MarkStarted {
-				res.Stderr = []byte(rest)
-			}
+			// The command ran past the limit: what it printed until then is its own.
 			return res, nil
 		}
 		waited := false // followCommand waits for its window itself
-		switch mark, rest := nomadjob.SplitCommandMark(string(res.Stderr), try); {
+		switch {
 		case mark == nomadjob.MarkStarted:
-			res.Stderr = []byte(rest)
 			return res, nil
 		case mark == nomadjob.MarkNoInput:
 			// The wrapper said so itself.
