@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"html"
 	"net/http"
 	"slices"
@@ -174,9 +175,16 @@ func TestActionRowOfAnUnknownResult(t *testing.T) {
 		row.Error != "Its result couldn't be confirmed: Nomad answered before the command started, and it hadn't started 15 s later, so it may not have run yet or may still start." {
 		t.Errorf("row = %+v", row)
 	}
-	run.Error = "timed out after 1m"
-	if row := actionRowOf(now, run); row.Status != (statusView{"failed", "failed"}) || row.Error != "timed out after 1m" {
+	// R40: a stopped command's row keeps its mono detail, with no sans lead.
+	run.Error = "timed out after 1 minute"
+	if row := actionRowOf(now, run); row.Status != (statusView{"failed", "failed"}) || row.Error != "timed out after 1 minute" || row.ErrorProse {
 		t.Errorf("a timeout = %+v", row)
+	}
+	// R41: not proven stopped, the reason is drawn in sans, capitalized with a period.
+	run.Error = "timed out after 1 minute and may still be running"
+	if row := actionRowOf(now, run); row.Status != (statusView{"failed", "failed"}) ||
+		row.Error != "Timed out after 1 minute and may still be running." || !row.ErrorProse {
+		t.Errorf("a timeout that may still run = %+v", row)
 	}
 	// The same words on an action that isn't a run are no unknown result.
 	run.Action, run.Error = store.ActionRestart, "its result couldn't be confirmed: x"
@@ -252,17 +260,66 @@ func TestScheduleRunNotConfirmedWords(t *testing.T) {
 	}
 }
 
-// A command answered early, followed and still running at the limit: no output to show (R2), and the
-// sentence says it was lost, not that it is below.
-func TestTimedOutAfterAnEarlyAnswer(t *testing.T) {
-	r := resultOf("sleep 99", "abcdef0123456789", service.CommandResult{TimedOut: true, OutputLost: true}, "web")
-	if !r.NoOutput || r.Kind != "failed" {
-		t.Errorf("result = %+v, want failed with no output blocks", r)
+// R35 to R39: a command still running at its limit. "Stopped" only when Caravana proved it (Stopped), decided from
+// TimedOut, Stopped and OutputLost and never from text; a lost output leaves no blocks and no footer.
+func TestTimedOutResultWords(t *testing.T) {
+	const (
+		lost   = "What it printed was lost: Nomad answered before the command started."
+		mayRun = "It didn't finish in time and may still be running: Caravana couldn't confirm that it stopped."
+		check  = "Check whether it ended before you run it again."
+	)
+	for _, tc := range []struct {
+		name     string
+		res      service.CommandResult
+		want     string
+		noOutput bool
+	}{
+		{"R35 stopped, output kept", service.CommandResult{TimedOut: true, Stopped: true, Stdout: "x"},
+			"It didn't finish in time, so it was stopped. What it printed until then is below.", false},
+		{"R36 stopped, output lost", service.CommandResult{TimedOut: true, Stopped: true, OutputLost: true},
+			"It didn't finish in time, so it was stopped. " + lost, true},
+		{"R37 not proven, output kept", service.CommandResult{TimedOut: true, Stdout: "x"},
+			mayRun + " " + check + " What it printed until then is below.", false},
+		{"R38 not proven, output lost", service.CommandResult{TimedOut: true, OutputLost: true},
+			mayRun + " " + lost + " " + check, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := resultOf("sleep 99", "abcdef0123456789", tc.res, "web")
+			if r.Kind != "failed" || r.NoOutput != tc.noOutput || r.Outcome.String() != tc.want {
+				t.Fatalf("result = %q kind %s noOutput %v, want %q kind failed noOutput %v", r.Outcome.String(), r.Kind, r.NoOutput, tc.want, tc.noOutput)
+			}
+			if !tc.res.Stopped && (strings.Contains(r.Outcome.String(), "so it was stopped") || strings.Contains(r.Outcome.String(), "Stopped at the")) {
+				t.Errorf("a command not proven stopped is called stopped: %q", r.Outcome.String())
+			}
+			for _, bad := range []string{"couldn't stop it", "has no shell"} {
+				if strings.Contains(r.Outcome.String(), bad) {
+					t.Errorf("the outcome has %q: %q", bad, r.Outcome.String())
+				}
+			}
+
+			// What the page draws from it: the blocks and the footer, or none of them.
+			var buf bytes.Buffer
+			e := newConsoleEnv(t)
+			if err := e.Server.pages["app"].ExecuteTemplate(&buf, "run-section", runSection{Result: r}); err != nil {
+				t.Fatal(err)
+			}
+			region := buf.String()
+			for _, block := range []string{"Output (stdout)", "Errors (stderr)", "This output is shown once"} {
+				if has := strings.Contains(region, block); has == tc.noOutput {
+					t.Errorf("%q drawn = %v with noOutput %v", block, has, tc.noOutput)
+				}
+			}
+			if tc.noOutput && strings.Contains(region, "Nothing.") {
+				t.Errorf("a lost output says \"Nothing.\": %s", text(region))
+			}
+			if !strings.Contains(region, "cv-pill-failed") {
+				t.Errorf("the pill isn't failed: %s", text(region))
+			}
+		})
 	}
-	want := "It didn't finish in time and may still be running: Nomad answered before the command started, " +
-		"so Caravana couldn't stop it, and what it printed was lost. Check whether it ended before you run it again."
-	if got := r.Outcome.String(); got != want {
-		t.Errorf("outcome = %q, want %q", got, want)
+	// R39: a result that didn't time out is never called stopped, whatever Stopped says.
+	if r := resultOf("true", "abcdef0123456789", service.CommandResult{Stopped: true, ExitCode: new(0)}, "web"); strings.Contains(r.Outcome.String(), "stopped") {
+		t.Errorf("a command that finished is called stopped: %q", r.Outcome.String())
 	}
 }
 

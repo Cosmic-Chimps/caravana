@@ -2,19 +2,23 @@ package deploy
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/deploy/deploytest"
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
+	"github.com/hashicorp/nomad/api"
 )
 
 // wrapped says whether the request is the wrapper's, and gives its result file and try.
 func wrapped(req deploytest.ExecRequest) (file string, try int, ok bool) {
-	// sh -c <script> caravana <file> <try> <cutoff> <command...>
-	if len(req.Command) < 8 || req.Command[0] != "sh" || req.Command[1] != "-c" || req.Command[3] != "caravana" {
+	// sh -c <script> caravana <file> <try> <cutoff> <command...>; the stop has the same shape, and is not the wrapper
+	if nomadjob.IsStopArgs(req.Command) || len(req.Command) < 8 || req.Command[0] != "sh" || req.Command[1] != "-c" || req.Command[3] != "caravana" {
 		return "", 0, false
 	}
 	try, _ = strconv.Atoi(req.Command[5])
@@ -24,6 +28,335 @@ func wrapped(req deploytest.ExecRequest) (file string, try int, ok bool) {
 // markerReply is the wrapper's own answer: its marker first on stderr, then what the command did.
 func markerReply(try int, stdout, stderr string, code int) deploytest.ExecReply {
 	return deploytest.ExecReply{Stdout: stdout, Stderr: "caravana-started " + strconv.Itoa(try) + "\n" + stderr, ExitCode: code}
+}
+
+// stopRequest says whether the request is the stop of a command, and gives its try, round and signal.
+func stopRequest(req deploytest.ExecRequest) (try, round int, signal string, ok bool) {
+	if !nomadjob.IsStopArgs(req.Command) {
+		return 0, 0, "", false
+	}
+	try, _ = strconv.Atoi(req.Command[5])
+	round, _ = strconv.Atoi(req.Command[7])
+	return try, round, req.Command[8], true
+}
+
+// stopMark is the stop script's answer: how many processes of the run it found.
+func stopMark(try, round, n int) deploytest.ExecReply {
+	return deploytest.ExecReply{Stdout: fmt.Sprintf("caravana-stop %d %d %d\n", try, round, n)}
+}
+
+// stops lists the stop execs the fake got as "SIGNAL#round", oldest first.
+func stops(nomad *deploytest.Nomad) []string {
+	var out []string
+	for _, req := range nomad.Execs() {
+		if _, round, signal, ok := stopRequest(req); ok {
+			out = append(out, signal+"#"+strconv.Itoa(round))
+		}
+	}
+	return out
+}
+
+// holdingCommand scripts a command that runs past its limit: the wrapper marks its session (when session is
+// not 0) and its start in the result file and holds its exec open; each stop exec is answered by stop.
+func holdingCommand(nomad *deploytest.Nomad, copyID string, session int, stop func(try, round int, signal string) deploytest.ExecReply) {
+	nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+		if try, round, signal, ok := stopRequest(req); ok {
+			return stop(try, round, signal)
+		}
+		if file, try, ok := wrapped(req); ok {
+			text := "caravana-started " + strconv.Itoa(try) + "\n"
+			if session != 0 {
+				text = "caravana-session " + strconv.Itoa(try) + " " + strconv.Itoa(session) + "\n" + text
+			}
+			nomad.WriteAllocFile(copyID, file, text)
+			return deploytest.ExecReply{Stderr: "caravana-started " + strconv.Itoa(try) + "\n", Hold: true}
+		}
+		return deploytest.ExecReply{}
+	})
+}
+
+// A command that runs past its limit is stopped with TERM, KILL and a check, and says so only when the check
+// found nothing of it left.
+func TestRunCommandStopsWhatRunsPastItsLimit(t *testing.T) {
+	ctx := context.Background()
+	run := func(d *Deployer, id string, limit time.Duration) (ExecResult, error) {
+		tctx, cancel := context.WithTimeout(ctx, limit)
+		defer cancel()
+		return d.RunCommand(tctx, id, "web", []string{"sleep", "9"}, 1024, "act_1")
+	}
+	// left says how many processes each signal finds; "0" is the check.
+	counts := func(term, kill, check int) func(int, int, string) deploytest.ExecReply {
+		return func(try, round int, signal string) deploytest.ExecReply {
+			n := map[string]int{"TERM": term, "KILL": kill, "0": check}[signal]
+			return stopMark(try, round, n)
+		}
+	}
+
+	tests := []struct {
+		name        string
+		stop        func(int, int, string) deploytest.ExecReply
+		wantStopped bool
+		wantStops   []string
+	}{
+		{"TERM was not enough, KILL was", counts(2, 0, 9), true, []string{"TERM#1", "KILL#2"}},
+		{"TERM was enough", counts(0, 9, 9), true, []string{"TERM#1"}},
+		{"TERM and KILL left something, the check found none", counts(2, 1, 0), true, []string{"TERM#1", "KILL#2", "0#3"}},
+		{"the check still found a process", counts(2, 1, 1), false, []string{"TERM#1", "KILL#2", "0#3"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			holdingCommand(nomad, id, 4321, tc.stop)
+			res, err := run(d, id, 100*time.Millisecond)
+			if err != nil || !res.TimedOut || res.Stopped != tc.wantStopped || res.ExitCode != nil {
+				t.Errorf("result = %+v, err = %v; want timed out, stopped %v", res, err, tc.wantStopped)
+			}
+			if got := stops(nomad); !slices.Equal(got, tc.wantStops) {
+				t.Errorf("stops = %v, want %v", got, tc.wantStops)
+			}
+			for _, req := range nomad.Execs() {
+				if _, _, _, ok := stopRequest(req); !ok {
+					continue
+				}
+				if req.Stdin != nomadjob.StepInput("") {
+					t.Errorf("a stop's stdin = %q, want the input end line", req.Stdin)
+				}
+				if req.Command[4] != nomad.Execs()[0].Command[4] || req.Command[6] != "4321" || req.Command[5] != "1" {
+					t.Errorf("a stop's arguments = %q; want the wrapper's file, try 1 and session 4321", req.Command[3:])
+				}
+			}
+		})
+	}
+
+	t.Run("a command with no session mark is not stopped", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		holdingCommand(nomad, id, 0, counts(0, 0, 0))
+		res, err := run(d, id, 100*time.Millisecond)
+		if err != nil || !res.TimedOut || res.Stopped || len(stops(nomad)) != 0 {
+			t.Errorf("result = %+v, err = %v, stops %v; want timed out, not stopped, no stop exec", res, err, stops(nomad))
+		}
+	})
+
+	t.Run("a stop round Nomad answered early is followed in the result file", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		d.Timing.UnansweredWaits = []time.Duration{500 * time.Millisecond} // the window must outlast the script
+		id := execCopy(nomad, "running")
+		holdingCommand(nomad, id, 4321, func(try, round int, signal string) deploytest.ExecReply {
+			file := nomad.Execs()[0].Command[4]
+			time.AfterFunc(10*time.Millisecond, func() {
+				// The file holds the session and start marks; the script marks its round a moment later.
+				nomad.WriteAllocFile(id, file, "caravana-session 1 4321\ncaravana-started 1\n"+fmt.Sprintf("caravana-stop %d %d 0\n", try, round))
+			})
+			return deploytest.ExecReply{} // exit 0, no output: answered early
+		})
+		res, err := run(d, id, 100*time.Millisecond)
+		if err != nil || !res.TimedOut || !res.Stopped || !slices.Equal(stops(nomad), []string{"TERM#1"}) {
+			t.Errorf("result = %+v, err = %v, stops %v", res, err, stops(nomad))
+		}
+	})
+
+	t.Run("a round that never got its input is run again with a new round number", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		holdingCommand(nomad, id, 4321, func(try, round int, signal string) deploytest.ExecReply {
+			if round == 1 {
+				return deploytest.ExecReply{Stdout: fmt.Sprintf("caravana-stop-no-input %d %d\n", try, round), ExitCode: 1}
+			}
+			return stopMark(try, round, 0)
+		})
+		res, err := run(d, id, 100*time.Millisecond)
+		if err != nil || !res.TimedOut || !res.Stopped || !slices.Equal(stops(nomad), []string{"TERM#1", "TERM#2"}) {
+			t.Errorf("result = %+v, err = %v, stops %v", res, err, stops(nomad))
+		}
+	})
+
+	t.Run("a round whose no-input mark is only in the file is run again", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		holdingCommand(nomad, id, 4321, func(try, round int, signal string) deploytest.ExecReply {
+			if round == 1 {
+				file := nomad.Execs()[0].Command[4]
+				nomad.WriteAllocFile(id, file, "caravana-session 1 4321\ncaravana-started 1\ncaravana-stop-no-input 1 1\n")
+				return deploytest.ExecReply{}
+			}
+			return stopMark(try, round, 0)
+		})
+		res, err := run(d, id, 100*time.Millisecond)
+		if err != nil || !res.Stopped || !slices.Equal(stops(nomad), []string{"TERM#1", "TERM#2"}) {
+			t.Errorf("result = %+v, err = %v, stops %v", res, err, stops(nomad))
+		}
+	})
+
+	t.Run("a stop that never marks anything gives up after the tries, not stopped", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		holdingCommand(nomad, id, 4321, func(int, int, string) deploytest.ExecReply { return deploytest.ExecReply{} })
+		res, err := run(d, id, 100*time.Millisecond)
+		tries := len(d.Timing.UnansweredWaits) + 1
+		if err != nil || !res.TimedOut || res.Stopped || len(stops(nomad)) != tries {
+			t.Errorf("result = %+v, err = %v, stops %v; want not stopped after %d rounds", res, err, stops(nomad), tries)
+		}
+	})
+
+	t.Run("a stop Nomad keeps refusing is tried again, then not stopped", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		holdingCommand(nomad, id, 4321, func(int, int, string) deploytest.ExecReply { return deploytest.ExecReply{Fail: "no such program"} })
+		res, err := run(d, id, 100*time.Millisecond)
+		want := len(d.Timing.withDefaults().UnansweredWaits) + 1
+		if err != nil || !res.TimedOut || res.Stopped || len(stops(nomad)) != want {
+			t.Errorf("result = %+v, err = %v, stops %v; want not stopped after %d tries", res, err, stops(nomad), want)
+		}
+	})
+
+	t.Run("a stop refused once is tried again with a new round", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		holdingCommand(nomad, id, 4321, func(try, round int, _ string) deploytest.ExecReply {
+			if round == 1 {
+				return deploytest.ExecReply{Fail: "connection reset"}
+			}
+			return stopMark(try, round, 0)
+		})
+		res, err := run(d, id, 100*time.Millisecond)
+		if err != nil || !res.TimedOut || !res.Stopped || strings.Join(stops(nomad), " ") != "TERM#1 TERM#2" {
+			t.Errorf("result = %+v, err = %v, stops %v", res, err, stops(nomad))
+		}
+	})
+
+	t.Run("a copy that ended during the stop has nothing of the run left", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		holdingCommand(nomad, id, 4321, func(try, round int, signal string) deploytest.ExecReply {
+			// TERM ended the copy's main process, and the copy with it.
+			nomad.SetCopies("whoami", api.AllocationListStub{ID: id, TaskGroup: "web", ClientStatus: "complete", JobVersion: 1})
+			return stopMark(try, round, 2)
+		})
+		res, err := run(d, id, 100*time.Millisecond)
+		if err != nil || !res.TimedOut || !res.Stopped || strings.Join(stops(nomad), " ") != "TERM#1" {
+			t.Errorf("result = %+v, err = %v, stops %v", res, err, stops(nomad))
+		}
+	})
+
+	t.Run("no stop before the wrapper marks its start, after its session", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		d.Timing.UnansweredWaits = []time.Duration{time.Second} // the window the start is waited for
+		id := execCopy(nomad, "running")
+		var started, stopBeforeStart atomic.Bool
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if try, round, _, ok := stopRequest(req); ok {
+				if !started.Load() {
+					stopBeforeStart.Store(true)
+				}
+				return stopMark(try, round, 0)
+			}
+			// The wrapper marks its session at once and its start 300 ms after the limit.
+			file, try, _ := wrapped(req)
+			session := fmt.Sprintf("caravana-session %d 4321\n", try)
+			nomad.WriteAllocFile(id, file, session)
+			go func() {
+				time.Sleep(400 * time.Millisecond)
+				started.Store(true)
+				nomad.WriteAllocFile(id, file, session+fmt.Sprintf("caravana-started %d\n", try))
+			}()
+			return deploytest.ExecReply{Hold: true}
+		})
+		res, err := run(d, id, 100*time.Millisecond)
+		if err != nil || !res.TimedOut || !res.Stopped || stopBeforeStart.Load() {
+			t.Errorf("result = %+v, err = %v, a stop before the start: %v", res, err, stopBeforeStart.Load())
+		}
+	})
+
+	t.Run("a wrapper that marks its session late is waited for and stopped", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		d.Timing.UnansweredWaits = []time.Duration{time.Second} // the window the mark is waited for
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if try, round, _, ok := stopRequest(req); ok {
+				return stopMark(try, round, 0)
+			}
+			// The exec runs out of time before the wrapper has started; it starts 200 ms after the limit.
+			file, try, _ := wrapped(req)
+			go func() {
+				time.Sleep(300 * time.Millisecond)
+				nomad.WriteAllocFile(id, file, fmt.Sprintf("caravana-session %d 4321\ncaravana-started %d\n", try, try))
+			}()
+			return deploytest.ExecReply{Hold: true}
+		})
+		res, err := run(d, id, 100*time.Millisecond)
+		if err != nil || !res.TimedOut || !res.Stopped || strings.Join(stops(nomad), " ") != "TERM#1" {
+			t.Errorf("result = %+v, err = %v, stops %v", res, err, stops(nomad))
+		}
+	})
+
+	t.Run("a stop has its own time, StopWait", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		d.Timing.StopWait = 60 * time.Millisecond
+		id := execCopy(nomad, "running")
+		holdingCommand(nomad, id, 4321, func(int, int, string) deploytest.ExecReply { return deploytest.ExecReply{Hold: true} })
+		began := time.Now()
+		res, err := run(d, id, 100*time.Millisecond)
+		if err != nil || !res.TimedOut || res.Stopped || time.Since(began) > 2*time.Second {
+			t.Errorf("result = %+v, err = %v after %v; want timed out, not stopped, within StopWait", res, err, time.Since(began))
+		}
+	})
+
+	t.Run("a followed command at the deadline is stopped too", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if try, round, _, ok := stopRequest(req); ok {
+				return stopMark(try, round, 0)
+			}
+			file, try, _ := wrapped(req)
+			nomad.WriteAllocFile(id, file, fmt.Sprintf("caravana-session %d 4321\ncaravana-started %d\n", try, try))
+			return deploytest.ExecReply{} // answered early; the command goes on
+		})
+		res, err := run(d, id, 150*time.Millisecond)
+		if err != nil || !res.TimedOut || !res.OutputLost || !res.Stopped || res.ExitCode != nil || !slices.Equal(stops(nomad), []string{"TERM#1"}) {
+			t.Errorf("result = %+v, err = %v, stops %v", res, err, stops(nomad))
+		}
+	})
+
+	t.Run("a followed command that never started is not stopped", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		d.Timing.UnansweredWaits = []time.Duration{time.Second, time.Second}
+		id := execCopy(nomad, "running")
+		res, err := run(d, id, 150*time.Millisecond)
+		if err != nil || res.Stopped || res.Unconfirmed != UnconfirmedNotStarted || len(stops(nomad)) != 0 {
+			t.Errorf("result = %+v, err = %v, stops %v", res, err, stops(nomad))
+		}
+	})
+
+	t.Run("a command with no shell, run bare, is never stopped", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if _, _, ok := wrapped(req); ok {
+				return deploytest.ExecReply{Stdout: "OCI runtime exec failed: \"sh\": executable file not found\n", ExitCode: 127}
+			}
+			return deploytest.ExecReply{Hold: true} // the bare command runs past the limit
+		})
+		res, err := run(d, id, 300*time.Millisecond)
+		if err != nil || !res.TimedOut || res.Stopped || len(stops(nomad)) != 0 || len(nomad.Execs()) != 2 {
+			t.Errorf("result = %+v, err = %v after %d execs, stops %v; want timed out, never stopped", res, err, len(nomad.Execs()), stops(nomad))
+		}
+	})
+
+	t.Run("a command that ended in time is not stopped", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			_, try, _ := wrapped(req)
+			return markerReply(try, "done\n", "", 0)
+		})
+		res, err := run(d, id, time.Second)
+		if err != nil || res.TimedOut || res.Stopped || len(stops(nomad)) != 0 {
+			t.Errorf("result = %+v, err = %v", res, err)
+		}
+	})
 }
 
 func TestRunCommand(t *testing.T) {

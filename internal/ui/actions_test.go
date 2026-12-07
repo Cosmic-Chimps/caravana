@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"strings"
@@ -668,7 +669,7 @@ func TestActionRowWords(t *testing.T) {
 	}{
 		{"a run that exited 0", store.ActionRecord{Action: store.ActionRun, Program: "echo", Status: store.ActionSucceeded, ExitCode: &zero}, "Run echo exit 0"},
 		{"a run that exited 3", store.ActionRecord{Action: store.ActionRun, Program: "sh", Status: store.ActionSucceeded, ExitCode: &three}, "Run sh exit 3"},
-		{"a run that timed out", store.ActionRecord{Action: store.ActionRun, Program: "sleep", Status: store.ActionFailed, Error: "timed out after 1m0s"}, "Run sleep failed"},
+		{"a run that timed out", store.ActionRecord{Action: store.ActionRun, Program: "sleep", Status: store.ActionFailed, Error: "timed out after 1 minute"}, "Run sleep failed"},
 		{"a restart under way", store.ActionRecord{Action: store.ActionRestart, Status: store.ActionRunning}, "Restart  running"},
 		{"a stop", store.ActionRecord{Action: store.ActionStop, Status: store.ActionSucceeded}, "Stop  done"},
 		{"a start", store.ActionRecord{Action: store.ActionStart, Status: store.ActionSucceeded}, "Start  done"},
@@ -704,4 +705,31 @@ func TestLiveAppStreamSendsActionsNotices(t *testing.T) {
 	}
 	// The reader keeps only "event:" and comment lines, and an event is a bare name:
 	// there is no data line that could carry output.
+}
+
+// deadlineRecorder is a response that remembers the write deadline the handler set on it.
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (w *deadlineRecorder) SetWriteDeadline(t time.Time) error {
+	w.deadline = t
+	return nil
+}
+
+// Run a command answers after the command's limit plus the stop of what ran past it, longer than the server's own
+// 30 s write timeout, which drops any answer written later: the handler sets its own write deadline.
+func TestRunCommandSetsItsWriteDeadline(t *testing.T) {
+	e := actionsEnv(t)
+	r := httptest.NewRequest(http.MethodPost, "/apps/whoami/copies/"+actCopy1+"/run", strings.NewReader(url.Values{"command": {"true"}}.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.SetPathValue("id", "whoami")
+	r.SetPathValue("copyId", actCopy1)
+	w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	before := time.Now()
+	e.Server.runCommand(w, r, "")
+	if got, min := w.deadline.Sub(before), e.Svc.CommandAnswerWithin()-time.Second; got < min || got <= 30*time.Second {
+		t.Errorf("write deadline in %s, want about %s (the limit, the stop and a margin)", got, e.Svc.CommandAnswerWithin())
+	}
 }

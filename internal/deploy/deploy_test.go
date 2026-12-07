@@ -26,6 +26,8 @@ var fastTiming = Timing{
 	BackoffStart:   time.Millisecond,
 	BackoffMax:     5 * time.Millisecond,
 	VersionRetries: []time.Duration{time.Millisecond, time.Millisecond},
+	StopGrace:      time.Millisecond,
+	StopWait:       5 * time.Second,
 	// Five tries, as the default, with short waits between them.
 	UnansweredWaits: []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond},
 }

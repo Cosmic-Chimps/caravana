@@ -81,7 +81,9 @@ type commandResultJSON struct {
 	StdoutTruncated bool   `json:"stdoutTruncated"`
 	StderrTruncated bool   `json:"stderrTruncated"`
 	TimedOut        bool   `json:"timedOut"`
-	FailedToStart   bool   `json:"failedToStart"`
+	// Stopped is with TimedOut: Caravana stopped the command at its limit and found no process of it left.
+	Stopped       bool `json:"stopped"`
+	FailedToStart bool `json:"failedToStart"`
 	// OutputLost and Unconfirmed say Nomad answered before the command started (service.CommandResult).
 	OutputLost  bool   `json:"outputLost,omitempty"`
 	Unconfirmed string `json:"unconfirmed,omitempty"`
@@ -100,13 +102,16 @@ func (s *server) runCommand(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeJSON(r, &in); err != nil {
 		return err
 	}
+	// The answer can take the command's limit plus the stop of a command past it, longer than the
+	// server's own write timeout, which would drop it.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.svc.CommandAnswerWithin()))
 	res, err := s.svc.RunCommand(r.Context(), r.PathValue("id"), r.PathValue("copyId"), in.Command, app.TriggerManual)
 	if err != nil {
 		return err
 	}
 	writeJSON(w, http.StatusOK, commandResultJSON{ExitCode: res.ExitCode, Stdout: res.Stdout, Stderr: res.Stderr,
 		StdoutTruncated: res.StdoutTruncated, StderrTruncated: res.StderrTruncated,
-		TimedOut: res.TimedOut, FailedToStart: res.FailedToStart,
+		TimedOut: res.TimedOut, Stopped: res.Stopped, FailedToStart: res.FailedToStart,
 		OutputLost: res.OutputLost, Unconfirmed: string(res.Unconfirmed)})
 	return nil
 }

@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -255,6 +257,234 @@ func TestCommandScriptTakesNoInterpolation(t *testing.T) {
 	for _, bad := range []string{"${NOMAD", "${node.", "${attr.", "${meta.", "${env."} {
 		if strings.Contains(commandScript, bad) {
 			t.Errorf("commandScript contains %s", bad)
+		}
+	}
+}
+
+// hasProc says whether this machine has the /proc the session marks and the stop read: the Mac has not, CI has.
+func hasProc() bool {
+	_, err := os.Stat("/proc/self/stat")
+	return err == nil
+}
+
+// startWrapper starts the wrapper with the local sh as its own session leader, as Nomad's exec runs it, with the
+// input it needs. The caller waits for it.
+func startWrapper(t *testing.T, file string, try int, setsid bool, command ...string) (*exec.Cmd, *bytes.Buffer) {
+	t.Helper()
+	args := CommandRunArgs(file, try, 0, command)
+	cmd := exec.Command("/bin/sh", args[1:]...)
+	cmd.Stdin = strings.NewReader(StepInput(""))
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: setsid}
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start the wrapper: %v", err)
+	}
+	return cmd, &out
+}
+
+// runStop runs the stop script with the local sh and returns its stdout and exit code.
+func runStop(t *testing.T, file string, try, session, round int, signal, stdin string) (string, int) {
+	t.Helper()
+	args := StopCommandArgs(file, try, session, round, signal)
+	cmd := exec.Command("/bin/sh", args[1:]...)
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return string(out), 0
+	case errors.As(err, &exit):
+		return string(out), exit.ExitCode()
+	}
+	t.Fatalf("run the stop: %v", err)
+	return "", 0
+}
+
+// A wrapper that leads its session marks it, before the start mark, and still keeps the command's output,
+// arguments and exit code; one that doesn't lead its session marks none.
+func TestCommandRunMarksItsSession(t *testing.T) {
+	if !hasProc() {
+		t.Skip("no /proc on this machine: the wrapper marks no session")
+	}
+	command := []string{"/bin/sh", "-c", `printf '[%s]' "$@"; exit 4`, "x", "a b", `c"d`}
+	for _, setsid := range []bool{true, false} {
+		file := filepath.Join(t.TempDir(), "caravana-run-100-act_1.result")
+		cmd, out := startWrapper(t, file, 2, setsid, command...)
+		pid := cmd.Process.Pid
+		err := cmd.Wait()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 4 || out.String() != "[a b][c\"d]" {
+			t.Errorf("setsid %v: got %q, %v; want the command's output and exit 4", setsid, out.String(), err)
+		}
+		text := readFile(t, file)
+		marks := ParseCommandResult(text, 2)
+		want := 0
+		if setsid {
+			want = pid
+		}
+		if marks.Session != want || !marks.Started || marks.Exit == nil || *marks.Exit != 4 {
+			t.Errorf("setsid %v: marks = %+v (file %q), want session %d", setsid, marks, text, want)
+		}
+		if setsid && strings.Index(text, "caravana-session") > strings.Index(text, "caravana-started") {
+			t.Errorf("the session line comes after the start line: %q", text)
+		}
+		if m := ParseCommandResult(text, 3); m.Session != 0 {
+			t.Errorf("another try reads session %d", m.Session)
+		}
+	}
+}
+
+func TestStopCommandArgs(t *testing.T) {
+	args := StopCommandArgs("/alloc/data/caravana-run-1-act_1.result", 2, 4321, 7, "TERM")
+	want := []string{"sh", "-c", stopScript, "caravana", "/alloc/data/caravana-run-1-act_1.result", "2", "4321", "7", "TERM"}
+	if strings.Join(args, "\x00") != strings.Join(want, "\x00") {
+		t.Errorf("args = %q", args)
+	}
+	if !IsStopArgs(args) {
+		t.Error("IsStopArgs is false for the stop's own arguments")
+	}
+	if IsStopArgs(CommandRunArgs("/alloc/data/f", 1, 0, []string{"a", "b"})) {
+		t.Error("IsStopArgs is true for the wrapper's arguments, which are as many")
+	}
+}
+
+func TestStopScriptTakesNoInterpolation(t *testing.T) {
+	for _, bad := range []string{"${NOMAD", "${node.", "${attr.", "${meta.", "${env."} {
+		if strings.Contains(stopScript, bad) {
+			t.Errorf("stopScript contains %s", bad)
+		}
+	}
+}
+
+// Without the input end line the stop does nothing and says so, with its try and round.
+func TestStopScriptWithoutInputDoesNothing(t *testing.T) {
+	for _, stdin := range []string{"", "something else\n"} {
+		file := filepath.Join(t.TempDir(), "caravana-run-100-act_1.result")
+		out, code := runStop(t, file, 2, 1, 5, "KILL", stdin)
+		if code != 1 || out != "caravana-stop-no-input 2 5\n" {
+			t.Errorf("stdin %q: got %q, exit %d", stdin, out, code)
+		}
+		for _, text := range []string{out, readFile(t, file)} {
+			if m := ParseStopMarks(text, 2, 5); !m.NoInput || m.Found {
+				t.Errorf("stdin %q: marks of %q = %+v", stdin, text, m)
+			}
+		}
+	}
+}
+
+// A machine with no /proc has no process of the run to find.
+func TestStopScriptWithoutProcFindsNothing(t *testing.T) {
+	if hasProc() {
+		t.Skip("this machine has /proc")
+	}
+	file := filepath.Join(t.TempDir(), "caravana-run-100-act_1.result")
+	out, code := runStop(t, file, 1, 4242, 1, "TERM", StepInput(""))
+	if code != 0 || out != "caravana-stop 1 1 0\n" {
+		t.Errorf("got %q, exit %d", out, code)
+	}
+	if m := ParseStopMarks(readFile(t, file), 1, 1); !m.Found || m.Left != 0 {
+		t.Errorf("file marks = %+v", m)
+	}
+}
+
+// The stop signals every process of the wrapper's session, a command's child and the shell that started it, not
+// the wrapper, and counts them before it signals; a later round that only counts finds none.
+func TestStopScriptStopsTheWholeSession(t *testing.T) {
+	if !hasProc() {
+		t.Skip("no /proc on this machine")
+	}
+	file := filepath.Join(t.TempDir(), "caravana-run-100-act_1.result")
+	// sh runs sleep as a child and has echo to run after it: TERM to the sh alone would leave the sleep behind.
+	cmd, _ := startWrapper(t, file, 1, true, "/bin/sh", "-c", "sleep 30; echo x")
+	pid := cmd.Process.Pid
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	t.Cleanup(func() { _ = syscall.Kill(-pid, syscall.SIGKILL) }) // the session, whatever happens
+
+	deadline := time.Now().Add(5 * time.Second)
+	for ParseCommandResult(readFile(t, file), 1).Session != pid {
+		if time.Now().After(deadline) {
+			t.Fatalf("no session line for %d in %q", pid, readFile(t, file))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// The command is its own child of the wrapper: wait for its shell and the sleep to be there.
+	for {
+		out, _ := runStop(t, file, 1, pid, 1, "0", StepInput(""))
+		if m := ParseStopMarks(out, 1, 1); m.Found && m.Left >= 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the command's processes never showed: %q", out)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	out, code := runStop(t, file, 1, pid, 2, "TERM", StepInput(""))
+	if m := ParseStopMarks(out, 1, 2); code != 0 || !m.Found || m.Left < 2 {
+		t.Fatalf("TERM round: %q, exit %d; want at least the shell and its sleep", out, code)
+	}
+	select {
+	case err := <-done:
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 143 {
+			t.Errorf("the wrapper ended with %v, want exit 143", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the wrapper did not end after TERM")
+	}
+	if m := ParseCommandResult(readFile(t, file), 1); m.Exit == nil || *m.Exit != 143 {
+		t.Errorf("the wrapper marked %+v, want exit 143", m)
+	}
+	// The sleep may take a moment to be gone once its shell is: count until there is none.
+	for round := 3; ; round++ {
+		out, _ := runStop(t, file, 1, pid, round, "0", StepInput(""))
+		m := ParseStopMarks(out, 1, round)
+		if m.Found && m.Left == 0 {
+			break
+		}
+		if time.Now().After(deadline.Add(5 * time.Second)) {
+			t.Fatalf("a process of the run is left: %q", out)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// The marks are in the file too, each under its round.
+	text := readFile(t, file)
+	if m := ParseStopMarks(text, 1, 2); !m.Found || m.Left < 2 {
+		t.Errorf("the TERM round's mark in the file: %+v (%q)", m, text)
+	}
+}
+
+func TestParseStopMarksReadsOnlyItsRound(t *testing.T) {
+	text := "caravana-stop-no-input 1 1\ncaravana-stop 1 2 3\ncaravana-stop 2 2 9\ncaravana-stop 1 3 0\ncaravana-stop 1 4 x\ncaravana-stop 1 5\ncaravana-started 1\n"
+	tests := []struct {
+		try, round int
+		want       StopMarks
+	}{
+		{1, 1, StopMarks{NoInput: true}},
+		{1, 2, StopMarks{Found: true, Left: 3}},
+		{2, 2, StopMarks{Found: true, Left: 9}},
+		{1, 3, StopMarks{Found: true, Left: 0}},
+		{1, 4, StopMarks{}},
+		{1, 5, StopMarks{}},
+		{1, 6, StopMarks{}},
+		{3, 2, StopMarks{}},
+	}
+	for _, tc := range tests {
+		t.Run(strconv.Itoa(tc.try)+"/"+strconv.Itoa(tc.round), func(t *testing.T) {
+			if got := ParseStopMarks(text, tc.try, tc.round); got != tc.want {
+				t.Errorf("got %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseCommandResultReadsItsSession(t *testing.T) {
+	text := "caravana-session 1 100\ncaravana-started 1\ncaravana-session 2 200\ncaravana-session 3 x\ncaravana-session 4 0\n"
+	for try, want := range map[int]int{1: 100, 2: 200, 3: 0, 4: 0, 5: 0} {
+		if got := ParseCommandResult(text, try).Session; got != want {
+			t.Errorf("try %d: session %d, want %d", try, got, want)
 		}
 	}
 }

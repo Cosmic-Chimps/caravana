@@ -102,3 +102,44 @@ and whoami's bare `--help` came back as they should. `app-actions` (60 s), `sche
 Lab, 2026-12-07, on bac51025 (the maintainer's decisions: no retry after a missing start, the no-shell note), one step at a time:
 `app-actions` (61 s), `schedule-in-copy` (176 s), `console-app-actions` (44 s) and `console-schedule-in-copy` (25 s) passed;
 `TestExecEarlyLab` was not run again.
+
+## Stopped at the limit (task pp6d, 2026-12-07)
+
+Nomad never stops a command whose exec reaches its deadline: on the lab (2026-12-07, busybox, hardened and not) a `sleep
+301` whose exec timed out was still running afterwards. So an ordinary timed-out Run a command ran on too, while the page
+said "so it was stopped", and a command followed after an early answer could only say "may still be running" (jjg7).
+
+Fix. Each alloc exec runs as a session of its own: the wrapper's shell has session id = its PID, and everything the command
+starts keeps that session id, also a grandchild left behind when its parent dies (reparented to PID 1). Linux gives no new
+process a PID that is still a live session id, so "the processes whose session id is the wrapper's PID, the wrapper apart" are
+exactly the command's, with no PID-reuse risk; signalling one PID isn't enough (TERM to `sh -c 'a; b'` leaves `b` running).
+The wrapper marks "caravana-session <try> <pid>" in its result file when it leads its session (`/proc/$$/stat`). When a
+command runs past its limit, in its exec or followed in the file, `Deployer.stopCommand` runs a stop script by exec: TERM,
+`Timing.StopGrace` (5 s), KILL, one `PollGap`, then a round that only counts. Each round walks `/proc`, signals the
+session's processes and marks "caravana-stop <try> <round> <n>" (n found before signalling) on stdout and in the file; an
+early-answered round is followed in the file, one that never marked or lost its input is run again with a new round number
+(it only signals the one session, so running it again is safe). `ExecResult.Stopped` is set only when a round finds none
+left; the whole stop is bounded by `Timing.StopWait` (45 s) on a context of its own. A bare command (no shell) has no
+session mark and is never called stopped. A process that starts a session of its own (setsid, a daemon that detaches
+itself) is outside the stop and its check: the one limit of "stopped". The stop waits for the wrapper's start mark, not only
+its session mark, since in between the command hasn't started (review). A second exec of the same user can read `/proc` and signal in a hardened copy
+(067 keeps `kill`; same uid needs no capability).
+
+The words (designer rulings R35–R51, pp6d's task file): "stopped" only when proven ("It didn't finish in time, so it was
+stopped."; with a lost output "… What it printed was lost: Nomad answered before the command started."); otherwise "It didn't
+finish in time and may still be running: Caravana couldn't confirm that it stopped." with what to check. The action is
+stored "timed out after 1 minute" or "timed out after 1 minute and may still be running" (`service.ActionMayStillRun`, drawn
+in sans), and Live activity adds "and may still be running". API 0.89.0: `CommandResult.stopped`.
+
+The server's `WriteTimeout` (30 s) dropped any answer written later (the client got EOF), so a command that ran longer than
+30 s never answered at all; both run-command handlers now set their own write deadline (the command's limit, the stop's
+budget and a margin).
+
+Lab, 2026-12-07 (`TestStopAtLimitLab`, `cmd/caravana/stopatlimit_lab_test.go`: busybox copies, a 4 s limit, commands whose
+`sh` leaves a grandchild or that ignore TERM, `ps` afterwards). Run 2 stopped 23 of 24 (4 of them followed after an early
+answer, one ignoring TERM); the 24th, hardened, gave up 2.7 s after its limit and said "not stopped" while its processes ran:
+an exec can start after its deadline, and the stop read the result file once. Now `sessionOf` waits for the session mark
+(the `UnansweredWaits` window), a stop exec Nomad refuses or drops is looked for in the file and run again, and a copy that
+ended has nothing left. Run 3 passed: 24 of 24 stopped and none left, 12 to 18 s each (4 s limit, 5 s grace, the rounds).
+Lab steps, 2026-12-07, from this branch, one at a time: `app-actions` (65 s), `schedule-in-copy` (146 s),
+`console-app-actions` (45 s) and `console-schedule-in-copy` (30 s) passed.

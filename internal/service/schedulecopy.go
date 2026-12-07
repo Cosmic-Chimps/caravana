@@ -157,36 +157,39 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 
 	var first *copyFailure
 	limitReached := false
-	// unstoppable says the copy before was one Caravana couldn't stop (answered early, and
-	// followed or never started): when the limit passed during it, its reason settles the run,
-	// not "stopped".
-	unstoppable := false
+	// unconfirmed says the copy before ended with a result Caravana couldn't confirm (an early
+	// answer that was followed, or a start never marked): when the limit passed during it, its
+	// reason settles the run, not "stopped", since Caravana stopped nothing.
+	unconfirmed := false
 	// noShell is the first copy whose command exited 0 without printing in an image with no
 	// shell: a success with a note, which the run keeps when no copy fails.
 	var noShell *Copy
 	for _, c := range copies {
 		if execCtx.Err() != nil && ctx.Err() == nil {
 			// The limit passed while an earlier copy ran.
-			limitReached = !(unstoppable && first != nil)
+			limitReached = !(unconfirmed && first != nil)
 			break
 		}
 		res, err := s.execOnSchedule(execCtx, run, c, limit)
-		unstoppable = err == nil && (res.Unconfirmed == deploy.UnconfirmedNotStarted || res.OutputLost)
+		unconfirmed = err == nil && (res.Unconfirmed == deploy.UnconfirmedNotStarted || res.OutputLost)
 		if ctx.Err() != nil {
 			break // stopped, or the process is ending: settled below
 		}
 		var failure *copyFailure
 		switch {
-		case err == nil && res.TimedOut && res.OutputLost:
-			// Answered early, followed, and still running at the limit: nothing stopped it, so the
-			// run fails saying it may still be running, never "stopped at the limit". It ends here.
+		case err == nil && res.TimedOut && res.Stopped:
+			// Still running at the limit, early answer or not, and Caravana stopped it and found
+			// nothing of it left: the run is stopped at its limit.
+			limitReached = true
+		case err == nil && res.TimedOut:
+			// Still running at the limit and Caravana couldn't prove it stopped (an image with no
+			// shell, or a check that found a process left): the run fails saying it may still be
+			// running, never "stopped at the limit", with no exit code. It ends in this copy.
 			short := ""
 			if len(copies) > 1 {
 				short = shortCopyID(c.ID)
 			}
 			first = &copyFailure{status: store.RunFailed, words: stillRunningWords(limit, short)}
-		case err == nil && res.TimedOut:
-			limitReached = true
 		case err == nil && res.Unconfirmed == deploy.UnconfirmedNotStarted:
 			// Nomad answered before the command started and it marked no start in time: it may
 			// still start, so the run fails, with no exit code, never ok.
@@ -215,7 +218,7 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 			}
 			failure = &copyFailure{status: store.RunFailed, words: words}
 		}
-		if limitReached || (res.TimedOut && res.OutputLost) {
+		if limitReached || res.TimedOut {
 			break
 		}
 		if failure != nil && first == nil {
@@ -283,7 +286,7 @@ func (s *Service) execOnSchedule(ctx context.Context, run store.ScheduleRunRecor
 
 	switch {
 	case err == nil && res.TimedOut:
-		s.finishAction(rec.ID, run.AppID, store.ActionFailed, nil, "timed out after "+durationWords(limit))
+		s.finishAction(rec.ID, run.AppID, store.ActionFailed, nil, timedOutReason(limit, res.Stopped))
 	case err == nil && res.Unconfirmed == deploy.UnconfirmedNotStarted:
 		s.finishAction(rec.ID, run.AppID, store.ActionFailed, nil, notStartedReason(res.Waited))
 	case err == nil && res.Unconfirmed == deploy.UnconfirmedNoShell:
@@ -302,16 +305,15 @@ func (s *Service) execOnSchedule(ctx context.Context, run store.ScheduleRunRecor
 	return res, err
 }
 
-// stillRunningWords is the reason of a run whose command Nomad answered before it started,
-// that Caravana followed and that was still running at the run's limit: nothing could stop
-// it. shortCopy is the copy's short ID when the run went in several copies, else "".
+// stillRunningWords is the reason of a run whose command was still running at the run's limit
+// and that Caravana couldn't prove stopped. shortCopy is the copy's short ID when the run went in
+// several copies, else "".
 func stillRunningWords(limit time.Duration, shortCopy string) string {
 	subject := "its command"
 	if shortCopy != "" {
 		subject += " in copy " + shortCopy
 	}
-	return subject + " didn't finish in " + durationWords(limit) +
-		" and may still be running: Nomad answered before the command started, so Caravana couldn't stop it"
+	return subject + " didn't finish in " + durationWords(limit) + mayStillRunWords + ": Caravana couldn't confirm that it stopped"
 }
 
 // forgetCopyRun takes a run of this process out of the books that keep the

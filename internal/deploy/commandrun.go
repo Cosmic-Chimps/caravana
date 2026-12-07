@@ -17,6 +17,13 @@ import (
 // output lost (lab, 2026-12-06: 8 of 320 execs of busybox, one at a time; 2 of them
 // `sh -c 'exit 3'`). Any output, or an exit code other than 0, proves an answer is
 // real; only exit 0 with nothing at all is ambiguous.
+//
+// Nomad never stops a command whose exec reached its deadline: it runs on in the
+// copy. So the wrapper also marks its session in the result file, and when a
+// command runs out of time RunCommand stops it with a second exec (stopCommand),
+// which signals every process of that session. That exec can be answered early too,
+// so it is proven as the others are: it marks what it found in the file and on
+// stdout, and what it did is read from there, never taken from an exit 0.
 
 // RunCommand runs command in the task of the copy as Exec does, and never takes an
 // early answer for the command's end. id is the action's ID, which names the
@@ -46,9 +53,13 @@ import (
 //     may still start: it is never run again, and the result has ExitCode nil and
 //     Unconfirmed UnconfirmedNotStarted.
 //
-// A followed command past the deadline is not stopped: its exec has already
-// returned, so it runs on in the copy. Errors and TimedOut are Exec's. A result
-// file that can't be read is the error. The caller's context ends the wait.
+// A command that runs past the deadline, in its exec or followed in its result
+// file, is stopped (stopCommand) once the caller's context has ended: the result
+// has TimedOut, and Stopped when a check found no process of the run left. A
+// command with no session mark (no /proc in the image, or the bare command of an
+// image with no shell) is not stopped: nothing is known to signal. Errors and
+// TimedOut are Exec's. A result file that can't be read is the error. The
+// caller's context ends the wait.
 func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command []string, limit int, id string) (ExecResult, error) {
 	waits := d.Timing.withDefaults().UnansweredWaits
 	now := time.Now()
@@ -76,6 +87,7 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 		}
 		if res.TimedOut {
 			// The command ran past the limit: what it printed until then is its own.
+			res.Stopped = d.stopCommand(ctx, copyID, task, path, try)
 			return res, nil
 		}
 		noInput := false
@@ -116,7 +128,7 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 			case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && !marks.Started:
 				return notStarted(time.Since(answered)), nil
 			case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
-				return ExecResult{TimedOut: true, OutputLost: true}, nil
+				return ExecResult{TimedOut: true, OutputLost: true, Stopped: d.stopCommand(ctx, copyID, task, path, try)}, nil
 			case err != nil:
 				return ExecResult{}, err
 			case marks.Exit != nil:
@@ -193,6 +205,149 @@ func (d *Deployer) followCommand(ctx context.Context, copyID, file string, try i
 		}
 		if !sleep(ctx, timing.PollGap) {
 			return marks, ctx.Err()
+		}
+	}
+}
+
+// stopCommand stops a command that ran past its limit and says whether a check found
+// no process of its run left. The caller's context has ended by now, so the stop has
+// its own, bounded by Timing.StopWait. The wrapper's session mark in the result file
+// names the run (nomadjob's stopScript says why that is exact). An exec can start
+// late, after its deadline (lab, 2026-12-07: a hardened copy's wrapper started after
+// its 4 s limit had passed), so the mark is waited for (sessionOf); a try with none is
+// not stopped. The stop is TERM, a wait of Timing.StopGrace, KILL, a wait of one
+// Timing.PollGap, and a last round that only counts; each round says how many
+// processes it found before it signalled, and the stop is done at the first that
+// found none. A round that can't be proven (stopRound) ends it, unsure.
+func (d *Deployer) stopCommand(ctx context.Context, copyID, task, path string, try int) bool {
+	timing := d.Timing.withDefaults()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timing.StopWait)
+	defer cancel()
+	session := d.sessionOf(ctx, copyID, nomadjob.CommandResultFile(path), try)
+	if session == 0 {
+		return false
+	}
+	round := 0
+	left, ok := d.stopRound(ctx, copyID, task, path, try, session, &round, "TERM")
+	if !ok || left == 0 {
+		return ok
+	}
+	if !sleep(ctx, timing.StopGrace) {
+		return false
+	}
+	if left, ok = d.stopRound(ctx, copyID, task, path, try, session, &round, "KILL"); !ok || left == 0 {
+		return ok
+	}
+	if !sleep(ctx, timing.PollGap) {
+		return false
+	}
+	left, ok = d.stopRound(ctx, copyID, task, path, try, session, &round, "0")
+	return ok && left == 0
+}
+
+// sessionOf waits for the start mark of the try numbered try in the command's result
+// file, reading it every Timing.PollGap, and returns the session the wrapper marked
+// before it, or 0 when it marked its start without one (it couldn't read /proc, or
+// didn't lead its session: there is nothing to signal), when it marks no start within
+// the sum of Timing.UnansweredWaits, or when the file can't be read. The session alone
+// isn't enough: before its start mark the wrapper hasn't started the command, and a
+// stop round in that gap would find nothing and call a command stopped that starts next.
+func (d *Deployer) sessionOf(ctx context.Context, copyID, file string, try int) int {
+	timing := d.Timing.withDefaults()
+	var window time.Duration
+	for _, wait := range timing.UnansweredWaits {
+		window += wait
+	}
+	giveUp := time.Now().Add(window)
+	for {
+		text, found, err := d.readCopyFile(ctx, copyID, file)
+		if err != nil {
+			return 0
+		}
+		if found {
+			marks := nomadjob.ParseCommandResult(text, try)
+			if marks.Started || marks.NoInput {
+				return marks.Session
+			}
+		}
+		if !time.Now().Before(giveUp) || !sleep(ctx, timing.PollGap) {
+			return 0
+		}
+	}
+}
+
+// stopRound runs the stop script with signal and returns how many processes of the run
+// it found (before signalling), and false when it can't tell. The script marks what it
+// found on stdout and in the result file, and Nomad can answer an exec early, with
+// nothing: then the file is followed for the round's mark (followStop), as it is after
+// an exec Nomad refused or dropped. A copy that is gone or no longer running has no
+// process of the run left. A script that never got its input, or that marked nothing
+// within the window, did nothing, so the
+// round is run again with a new number (*round counts them for the whole stop, so a
+// late mark of an earlier exec is never read as this one's), as many times as
+// RunCommand runs the wrapper. Running it again is safe: it only signals the
+// processes of the one session.
+func (d *Deployer) stopRound(ctx context.Context, copyID, task, path string, try, session int, round *int, signal string) (int, bool) {
+	waits := d.Timing.withDefaults().UnansweredWaits
+	for attempt := 0; ; attempt++ {
+		*round++
+		res, err := d.Exec(ctx, copyID, task, nomadjob.StopCommandArgs(path, try, session, *round, signal),
+			strings.NewReader(nomadjob.StepInput("")), stopOutputLimit)
+		switch {
+		case errors.Is(err, ErrCopyNotFound) || errors.Is(err, ErrCopyNotRunning):
+			// The copy's container has ended, and every process of the run with it.
+			return 0, true
+		case res.TimedOut:
+			return 0, false
+		}
+		// An exec Nomad refused or dropped (err) may still have run: like an answer with no
+		// mark, its round is looked for in the file, and run again when it isn't there.
+		marks := nomadjob.ParseStopMarks(string(res.Stdout), try, *round)
+		if !marks.Found && !marks.NoInput {
+			var ok bool
+			if marks, ok = d.followStop(ctx, copyID, nomadjob.CommandResultFile(path), try, *round); !ok {
+				return 0, false
+			}
+		}
+		if marks.Found {
+			return marks.Left, true
+		}
+		if attempt >= len(waits) || !sleep(ctx, waits[attempt]) {
+			return 0, false
+		}
+	}
+}
+
+// stopOutputLimit is the most of the stop script's stdout Caravana keeps: its one line.
+const stopOutputLimit = 4096
+
+// followStop watches the result file every Timing.PollGap for the marks of the round
+// numbered round of the try numbered try, and returns them as soon as they say what the
+// script found or that it never got its input, or the zero marks when there is none
+// within the sum of Timing.UnansweredWaits: it never ran. ok is false when the context
+// ends or the file can't be read.
+func (d *Deployer) followStop(ctx context.Context, copyID, file string, try, round int) (marks nomadjob.StopMarks, ok bool) {
+	timing := d.Timing.withDefaults()
+	var window time.Duration
+	for _, wait := range timing.UnansweredWaits {
+		window += wait
+	}
+	giveUp := time.Now().Add(window)
+	for {
+		text, found, err := d.readCopyFile(ctx, copyID, file)
+		if err != nil || ctx.Err() != nil {
+			return nomadjob.StopMarks{}, false
+		}
+		if found {
+			if marks = nomadjob.ParseStopMarks(text, try, round); marks.Found || marks.NoInput {
+				return marks, true
+			}
+		}
+		if !time.Now().Before(giveUp) {
+			return nomadjob.StopMarks{}, true
+		}
+		if !sleep(ctx, timing.PollGap) {
+			return nomadjob.StopMarks{}, false
 		}
 	}
 }

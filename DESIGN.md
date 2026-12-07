@@ -755,9 +755,12 @@ answer a command before it started, with exit 0 and no output; Caravana never ta
 - **A lost or uncaptured output, and a result from an image with no shell, leave out the Output and Errors blocks**
   and the "This output is shown once; it isn't kept." footer: there is nothing to show once, and "Nothing." would
   say the command printed nothing.
-- **Never "stopped" about a command Caravana couldn't stop.** A command followed after an early answer that is still
-  running at its limit "didn't finish in time and may still be running", with what to check; a schedule run in that
-  state is a failed run, not "Stopped at the … limit".
+- **"Stopped" only when Caravana proved it.** A command still running at its limit is stopped by Caravana, and
+  called stopped only when no process of it is left: "It didn't finish in time, so it was stopped." and a schedule's
+  "Stopped at the 5 min limit.". When that can't be proven, it "didn't finish in time and may still be running:
+  Caravana couldn't confirm that it stopped", with what to check. A schedule run in that state is a failed run, and
+  its recent actions row reads "Timed out after … and may still be running." in sans. A lost output adds its own
+  clause and never explains why the command couldn't be stopped.
 - **A schedule run whose command never marked its start is a failed run**, not a warning: nobody is watching, so it
   reaches the owner as the failed runs do, with no exit code in its title ("Its result couldn't be confirmed: ..." in
   the needs-you line). A run whose command had no shell to check with is an ok run with the note ("Finished in 2 s.

@@ -50,6 +50,8 @@ const (
 	commandOutputLimit = 64 << 10
 	// defaultCommandTimeout is how long a command may run.
 	defaultCommandTimeout = 60 * time.Second
+	// commandAnswerMargin is what the answer is given beyond the limit and the stop.
+	commandAnswerMargin = 15 * time.Second
 	// defaultRestartWait is how long a restart waits for one copy to come back.
 	defaultRestartWait = 2 * time.Minute
 	// startWaitMargin is what a wait for a copy to pass its checks allows beyond
@@ -69,7 +71,11 @@ type CommandResult struct {
 	Stdout, Stderr                   string
 	StdoutTruncated, StderrTruncated bool
 	TimedOut                         bool
-	FailedToStart                    bool
+	// Stopped, with TimedOut, says Caravana stopped the command at its limit and found no
+	// process of it left in the copy. A timed out command that isn't Stopped may still be
+	// running (deploy.ExecResult.Stopped).
+	Stopped       bool
+	FailedToStart bool
 	// OutputLost says Nomad answered before the command started: the command ran and
 	// ExitCode is its real one, read afterwards, but what it printed is gone.
 	OutputLost bool
@@ -96,6 +102,48 @@ const (
 	// no shell: a success, stored in the action's Note (ActionUnconfirmedNoShell).
 	NoShellNote = resultUnconfirmed + noShellWords
 )
+
+// The stored reason of a command that was still running at its limit, in words of ours:
+// "timed out after 1 minute" when Caravana stopped it and found no process of it left, and
+// "timed out after 1 minute and may still be running" when that couldn't be proven.
+const (
+	timedOutWords    = "timed out after "
+	mayStillRunWords = " and may still be running"
+)
+
+// timedOutReason is the reason an action is stored with when its command timed out at limit.
+func timedOutReason(limit time.Duration, stopped bool) string {
+	if stopped {
+		return timedOutWords + durationWords(limit)
+	}
+	return timedOutWords + durationWords(limit) + mayStillRunWords
+}
+
+// ActionMayStillRun says whether the action is a command that was still running at its limit
+// and that Caravana couldn't prove stopped: the console draws its reason in words and the
+// Live activity says it "may still be running". Pages never match the reason's text.
+func ActionMayStillRun(a store.ActionRecord) bool {
+	return mayStillRun(a.Action, a.Status, a.Error)
+}
+
+// mayStillRun is ActionMayStillRun for the parts a row of the activity feed has.
+func mayStillRun(action, status, reason string) bool {
+	return action == store.ActionRun && status == store.ActionFailed &&
+		strings.HasPrefix(reason, timedOutWords) && strings.HasSuffix(reason, mayStillRunWords)
+}
+
+// CommandAnswerWithin is how long RunCommand can take to answer: the command's limit, the stop
+// of a command that ran past it (deploy bounds it by Timing.StopWait, DefaultStopWait unless
+// set), and a margin. The handlers that run a command set their
+// write deadline to it, since the server's own (30 s) would drop a later answer.
+func (s *Service) CommandAnswerWithin() time.Duration {
+	return s.commandTimeout + deploy.DefaultStopWait + commandAnswerMargin
+}
+
+// SetCommandTimeoutForTests sets how long a command may run (60 s), so a test needs no minute to see one time out.
+func (s *Service) SetCommandTimeoutForTests(d time.Duration) {
+	s.commandTimeout = d
+}
 
 // NotStartedWords is the part of an unknown command's reason after "its result couldn't be
 // confirmed: ", for the pages that say it again in their own sentence (the Run a command
@@ -186,7 +234,8 @@ func truncateBytes(s string, n int) string {
 }
 
 // RunCommand runs one command in a copy of the app and returns what it
-// printed, its exit code, or that it timed out (60 s) or couldn't start. The
+// printed, its exit code, or that it timed out (60 s, and Stopped says whether Caravana stopped
+// it) or couldn't start. The
 // command is the program and its arguments, run with no shell reading them, no
 // terminal and no input, in the copy's service task. Each stream is cut at 64 KiB
 // and says so.
@@ -252,7 +301,7 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 	var out CommandResult
 	switch {
 	case err == nil && res.TimedOut:
-		s.finishAction(rec.ID, appID, store.ActionFailed, nil, fmt.Sprintf("timed out after %s", s.commandTimeout))
+		s.finishAction(rec.ID, appID, store.ActionFailed, nil, timedOutReason(s.commandTimeout, res.Stopped))
 	case err == nil && res.Unconfirmed == deploy.UnconfirmedNotStarted:
 		s.finishAction(rec.ID, appID, store.ActionFailed, nil, notStartedReason(res.Waited))
 	case err == nil && res.Unconfirmed == deploy.UnconfirmedNoShell:
@@ -274,6 +323,7 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 		StdoutTruncated: res.StdoutTruncated,
 		StderrTruncated: res.StderrTruncated,
 		TimedOut:        res.TimedOut,
+		Stopped:         res.Stopped,
 		OutputLost:      res.OutputLost,
 		Unconfirmed:     res.Unconfirmed,
 		Waited:          res.Waited,

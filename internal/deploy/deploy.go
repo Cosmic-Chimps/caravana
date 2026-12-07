@@ -82,6 +82,10 @@ type Timing struct {
 	// started, and is run again when there is none, or when the script says its
 	// input never arrived. Default 1 s, 2 s, 4 s, then 8 s.
 	UnansweredWaits []time.Duration
+	// StopGrace is the wait between the TERM and the KILL that stop a command
+	// that ran past its limit (RunCommand), and StopWait bounds the whole stop,
+	// its execs and waits together. Defaults 5 s and 45 s.
+	StopGrace, StopWait time.Duration
 	// VolumeDeleteWait bounds retrying a volume delete that Nomad refuses
 	// because a stopping copy still uses it. Default 60 s.
 	VolumeDeleteWait time.Duration
@@ -109,6 +113,11 @@ type Timing struct {
 	// end, copy or not. Default 90 s.
 	CheckWait time.Duration
 }
+
+// DefaultStopWait is Timing.StopWait's default: the longest the stop of a command that ran
+// past its limit takes (RunCommand). The service adds it to a command's limit for the time
+// its answer may take.
+const DefaultStopWait = 45 * time.Second
 
 func (t Timing) withDefaults() Timing {
 	if t.ImageTimeout == 0 {
@@ -143,6 +152,12 @@ func (t Timing) withDefaults() Timing {
 	}
 	if t.CheckWait == 0 {
 		t.CheckWait = 90 * time.Second
+	}
+	if t.StopGrace == 0 {
+		t.StopGrace = 5 * time.Second
+	}
+	if t.StopWait == 0 {
+		t.StopWait = DefaultStopWait
 	}
 	if t.VolumeDeleteWait == 0 {
 		t.VolumeDeleteWait = time.Minute

@@ -333,15 +333,13 @@ func TestCopyRun(t *testing.T) {
 	t.Run("the limit stops it", func(t *testing.T) {
 		l := newCopyLab(t)
 		l.svc.SetScheduleLimitForTests(150 * time.Millisecond)
-		l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
-			return deploytest.ExecReply{Stdout: copySentinel, Hold: true}
-		})
+		holdPastLimit(l.nomad, 4321, false)
 		r := l.runNow(l.createCopy("slow", false, "sleep", "100").ID)
 		row := l.waitSettled(r.ID)
 		if row.Status != store.RunStoppedAtLimit || row.Error != "stopped after 150ms" || row.ExitCode != nil {
 			t.Errorf("row = %s %q %v", row.Status, row.Error, row.ExitCode)
 		}
-		if acts := l.actions(); len(acts) != 1 || acts[0].Status != store.ActionFailed || !strings.Contains(acts[0].Error, "timed out") {
+		if acts := l.actions(); len(acts) != 1 || acts[0].Status != store.ActionFailed || acts[0].Error != "timed out after 150ms" {
 			t.Errorf("actions = %+v", acts)
 		}
 	})

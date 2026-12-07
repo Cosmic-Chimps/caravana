@@ -3,7 +3,9 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/hashicorp/nomad/api"
 
 	"github.com/cosmic-chimps/caravana/internal/deploy/deploytest"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/service"
 )
 
@@ -433,5 +436,76 @@ func TestActionErrors(t *testing.T) {
 		if e == nil || e.Status != tt.status || e.Code != tt.code {
 			t.Errorf("actionError(%v) = %+v, want %d %s", tt.err, e, tt.status, tt.code)
 		}
+	}
+}
+
+// A command still running at its limit answers `timedOut`, and `stopped` says whether Caravana proved it stopped (always
+// written, like timedOut): true when a stop found no process of it left, false when nothing could prove it.
+func TestRunCommandTimedOutSaysWhetherItStopped(t *testing.T) {
+	e := newTestEnvWith(t, "", func(s *service.Service) { s.SetCommandTimeoutForTests(150 * time.Millisecond) })
+	d := deployOK(t, e, "whoami", whoamiBody)
+	waitHealthy(t, e, "whoami", d.ID)
+	e.Nomad.SetCopies("whoami", api.AllocationListStub{ID: "c1", TaskGroup: "web", ClientStatus: "running", JobVersion: 0})
+	doc := loadContract(t)
+
+	for _, session := range []int{0, 4321} {
+		t.Run(fmt.Sprintf("session %d", session), func(t *testing.T) {
+			e.Nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+				if nomadjob.IsStopArgs(req.Command) {
+					return deploytest.ExecReply{Stdout: fmt.Sprintf("caravana-stop %s %s 0\n", req.Command[5], req.Command[7])}
+				}
+				if _, try, ok := deploytest.UnwrapCommand(req); ok {
+					text := fmt.Sprintf("caravana-started %d\n", try)
+					if session != 0 {
+						text = fmt.Sprintf("caravana-session %d %d\n", try, session) + text
+					}
+					e.Nomad.WriteAllocFile(req.Copy, req.Command[4], text)
+					return deploytest.ExecReply{Stderr: fmt.Sprintf("caravana-started %d\n", try), Hold: true}
+				}
+				return deploytest.ExecReply{}
+			})
+			status, _, raw := call(t, http.MethodPost, e.URL+"/v1/apps/whoami/copies/c1/run", "application/json", `{"command": ["sleep", "99"]}`)
+			if status != http.StatusOK {
+				t.Fatalf("run = %d %s", status, raw)
+			}
+			checkSchema(t, doc, raw, "CommandResult")
+			got := decodeAs[map[string]any](t, raw)
+			if got["timedOut"] != true || got["stopped"] != (session != 0) {
+				t.Errorf("answer = %s; want timedOut, stopped %v", raw, session != 0)
+			}
+			if _, ok := got["exitCode"]; ok {
+				t.Errorf("answer = %s; want no exit code", raw)
+			}
+		})
+	}
+}
+
+// writeDeadlineRecorder is a response that remembers the write deadline the handler set on it.
+type writeDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (w *writeDeadlineRecorder) SetWriteDeadline(t time.Time) error {
+	w.deadline = t
+	return nil
+}
+
+// Run a command answers after the command's limit plus the stop of what ran past it, longer than the server's own
+// 30 s write timeout, which drops any answer written later: the handler sets its own write deadline.
+func TestRunCommandSetsItsWriteDeadline(t *testing.T) {
+	e := deployedWithCopies(t)
+	h := New(Deps{Service: e.Service, Auth: e.Auth, Store: e.Store, Log: e.log, Version: "1.2.3-test"})
+	req := httptest.NewRequest(http.MethodPost, "/v1/apps/whoami/copies/c1/run", strings.NewReader(`{"command": ["true"]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+e.Token)
+	w := &writeDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	before := time.Now()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("run = %d %s", w.Code, w.Body)
+	}
+	if got, min := w.deadline.Sub(before), e.Service.CommandAnswerWithin()-time.Second; got < min {
+		t.Errorf("write deadline in %s, want about %s (the limit, the stop and a margin)", got, e.Service.CommandAnswerWithin())
 	}
 }
