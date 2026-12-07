@@ -51,6 +51,10 @@ type ExecResult struct {
 	StdoutTruncated, StderrTruncated bool
 	// TimedOut says the caller's context ran out before the program ended.
 	TimedOut bool
+	// Stopped, with TimedOut, says the command was still running at its limit and
+	// Caravana stopped it: a check found no process of its run left (RunCommand).
+	// A timed out command that isn't Stopped may still be running in the copy.
+	Stopped bool
 	// OutputLost says Nomad answered before the command started and the exit code was
 	// read from the command's result file: the command ran, its output is gone
 	// (RunCommand).

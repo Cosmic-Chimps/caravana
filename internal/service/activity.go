@@ -297,6 +297,9 @@ func actionWords(r store.ActivityRow, name []TextPart) (kind, status string, p [
 		// Stored failed, but Caravana can't tell whether it ran (task jjg7): a warning, as the
 		// app's recent actions show it, never "didn't finish" (R31, the maintainer's ruling).
 		return ActivityCommand, ActivityWarning, parts("Couldn't confirm that ", prog, " ran in ", name, " "+how+".")
+	case mayStillRun(store.ActionRun, r.Status, r.Error):
+		// Timed out and Caravana couldn't prove it stopped (ActionMayStillRun).
+		return ActivityCommand, ActivityFailed, parts(prog, " didn't finish in ", name, " "+how+" and may still be running.")
 	}
 	return ActivityCommand, ActivityFailed, parts(prog, " didn't finish in ", name, " "+how+".")
 }

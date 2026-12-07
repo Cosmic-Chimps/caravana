@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.88.0
+  version: 0.89.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -2223,8 +2223,8 @@ paths:
       description: |
         Runs the program and its arguments in the copy's service container as given: no shell
         interprets the arguments (for one, send `["sh", "-c", "…"]`), and the command has no terminal
-        or input. It stops after 60 seconds
-        (`timedOut`), and each of `stdout` and `stderr` is cut at 64 KiB (`stdoutTruncated`,
+        or input. At 60 seconds Caravana stops it
+        (`timedOut`, `stopped`), and each of `stdout` and `stderr` is cut at 64 KiB (`stdoutTruncated`,
         `stderrTruncated`). A program the image doesn't have ends with exit code 127 and says it
         wasn't found in its output; `failedToStart`, with Nomad's reason in `stderr`, is a command
         Nomad refused to run.
@@ -12874,6 +12874,8 @@ components:
             A run still going after this long is stopped (`stopped_at_limit`). For `target`
             `fresh`: 300, 1800, 3600 or 7200, and 1800 when absent. For `copy`: 60, 120 or 300,
             and 60 when absent. Another value for the target is `invalid_field` on this field.
+            A `copy` run whose command Caravana can't prove stopped ends `failed`, and `error` says
+            it may still be running.
         memoryMB:
           type: integer
           enum: [0, 256, 512, 1024, 2048]
@@ -14132,7 +14134,7 @@ components:
     CommandResult:
       type: object
       additionalProperties: false
-      required: [stdout, stderr, stdoutTruncated, stderrTruncated, timedOut, failedToStart]
+      required: [stdout, stderr, stdoutTruncated, stderrTruncated, timedOut, stopped, failedToStart]
       description: |
         What one command did. Shown in the answer to `runCommand` and nowhere else.
       properties:
@@ -14150,7 +14152,13 @@ components:
         stderrTruncated: {type: boolean}
         timedOut:
           type: boolean
-          description: It ran longer than 60 seconds and was stopped.
+          description: It was still running at its 60-second limit. `stopped` says whether Caravana stopped it.
+        stopped:
+          type: boolean
+          description: |
+            With `timedOut`: true when Caravana stopped the command at the limit and found no process
+            of it left in the copy; false when that couldn't be proven, so the command may still be
+            running. Always false without `timedOut`.
         failedToStart:
           type: boolean
           description: The program couldn't be started (it isn't in the image, say).
@@ -14160,7 +14168,7 @@ components:
             True when Nomad answered before the command started: the command ran and
             `exitCode` is its real one, read afterwards, but `stdout` and `stderr` are empty
             because what it printed is gone. With `timedOut`, the command was still running at the
-            limit and there is no `exitCode`; it isn't stopped and may still be running.
+            limit and there is no `exitCode`; `stopped` says whether Caravana stopped it.
         unconfirmed:
           type: string
           enum: [no_shell, not_started]

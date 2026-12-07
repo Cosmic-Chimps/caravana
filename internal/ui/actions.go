@@ -291,6 +291,10 @@ func actionRowOf(now time.Time, a store.ActionRecord, viewer ...string) actionRo
 		// A success with a note: the image has no shell, so nothing confirmed the exit 0.
 		row.Status = statusView{"healthy", "exit 0"}
 		row.Reason, row.ReasonProse = upperFirst(strings.TrimSuffix(a.Note, "."))+".", true
+	case service.ActionMayStillRun(a):
+		// Timed out and Caravana couldn't prove it stopped: failed, said in words.
+		row.Status = statusView{"failed", "failed"}
+		row.Error, row.ErrorProse = upperFirst(strings.TrimSuffix(a.Error, "."))+".", true
 	case a.Status == store.ActionFailed:
 		row.Status = statusView{"failed", "failed"}
 	case a.ExitCode != nil && *a.ExitCode != 0:
@@ -496,6 +500,9 @@ func (s *server) runCommand(w http.ResponseWriter, r *http.Request, session stri
 		s.runningPage(w, r, http.StatusUnprocessableEntity, id, runningExtras{Typed: typed})
 		return
 	}
+	// The answer can take the command's limit plus the stop of a command past it, longer than the
+	// server's own write timeout, which would drop it.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.svc.CommandAnswerWithin()))
 	res, err := s.svc.RunCommand(r.Context(), id, copyID, words, app.TriggerConsole)
 	if err == nil {
 		s.runningPage(w, r, http.StatusOK, id, runningExtras{Result: resultOf(line, copyID, res, s.copyService(r, id, copyID))})
@@ -564,15 +571,23 @@ func resultOf(line, copyID string, res service.CommandResult, svcName string) *r
 	case res.FailedToStart:
 		out.Kind = "failed"
 		out.Outcome = sentence{plain("It couldn't be started. This is what Nomad said:")}
-	case res.TimedOut && res.OutputLost:
-		// Answered early, followed, and still running at the limit: nothing stopped it (the exec had
-		// returned), and there is no output to show.
-		out.Kind, out.NoOutput = "failed", true
-		out.Outcome = sentence{plain("It didn't finish in time and may still be running: Nomad answered before the command started, " +
-			"so Caravana couldn't stop it, and what it printed was lost. Check whether it ended before you run it again.")}
 	case res.TimedOut:
-		out.Kind = "failed"
-		out.Outcome = sentence{plain("It didn't finish in time, so it was stopped. What it printed until then is below.")}
+		// Still running at the limit. "Stopped" only when Caravana proved no process of it is left;
+		// otherwise it may still be running and the cause is never named. A lost output (Nomad
+		// answered before the command started) adds its own clause and leaves no blocks to draw.
+		out.Kind, out.NoOutput = "failed", res.OutputLost
+		switch {
+		case res.Stopped && res.OutputLost:
+			out.Outcome = sentence{plain("It didn't finish in time, so it was stopped. What it printed was lost: Nomad answered before the command started.")}
+		case res.Stopped:
+			out.Outcome = sentence{plain("It didn't finish in time, so it was stopped. What it printed until then is below.")}
+		case res.OutputLost:
+			out.Outcome = sentence{plain("It didn't finish in time and may still be running: Caravana couldn't confirm that it stopped. " +
+				"What it printed was lost: Nomad answered before the command started. Check whether it ended before you run it again.")}
+		default:
+			out.Outcome = sentence{plain("It didn't finish in time and may still be running: Caravana couldn't confirm that it stopped. " +
+				"Check whether it ended before you run it again. What it printed until then is below.")}
+		}
 	case res.ExitCode != nil:
 		out.Kind = "warning"
 		if *res.ExitCode == 0 {

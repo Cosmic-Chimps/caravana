@@ -85,11 +85,13 @@ func (n *Nomad) OnCommand(fn func(ExecRequest) ExecReply) {
 
 // UnwrapCommand turns a request for nomadjob's wrapper into the request the owner's
 // command made: the command without the wrapper's arguments and without its input. try is
-// the wrapper's try number. ok is false for any other request.
+// the wrapper's try number. ok is false for any other request, the stop of a command that ran
+// out of time (nomadjob.StopCommandArgs) included: it has the wrapper's shape, and is not the
+// owner's command.
 func UnwrapCommand(req ExecRequest) (inner ExecRequest, try int, ok bool) {
 	// sh -c <script> caravana <file> <try> <cutoff> <command...>
 	c := req.Command
-	if len(c) < 8 || c[0] != "sh" || c[1] != "-c" || c[3] != "caravana" || !strings.HasPrefix(c[4], "/alloc/data/caravana-run-") {
+	if nomadjob.IsStopArgs(c) || len(c) < 8 || c[0] != "sh" || c[1] != "-c" || c[3] != "caravana" || !strings.HasPrefix(c[4], "/alloc/data/caravana-run-") {
 		return req, 0, false
 	}
 	try, err := strconv.Atoi(c[5])

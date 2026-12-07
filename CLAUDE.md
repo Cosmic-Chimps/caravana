@@ -52,6 +52,8 @@ Picked from the feature histories (linked in the index below); each history keep
   (`nomadjob.StepInputEnd`) and a script that doesn't find it does nothing and is run again. The sqlite engine's
   copy, upload, download and stage steps and the opensearch engine's follow the same rule (`deploy/steprun.go`); so do Run a
   command and a schedule in a copy, whose command runs through a marking wrapper (`Deployer.RunCommand`, `deploy/commandrun.go`).
+  Nomad never stops an exec that reaches its deadline: the command runs on. A wrapper command past its limit is stopped by
+  its session, and called stopped only when a check finds none of it left (`stopCommand`, pp6d in the 020.5 history).
 - Needs-you: a new attention kind gets its words in `service.ProblemParts`
   (`TestEveryKindSaysTheSameWordsEverywhere` walks `service.AttentionKinds`).
 - Docs: a change that alters what a user sees or does updates its guide page under `docs/` and its

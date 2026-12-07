@@ -22,6 +22,17 @@ import (
 //
 // What removes it. Nomad answering an exec only once its process has started.
 //
+// Stopping. Nomad never stops a command whose exec reached its deadline: it runs on in the copy (lab,
+// 2026-12-07). So the wrapper also marks its session, and stopScript, run by a second exec, signals and counts
+// the processes of that session. Each exec of Nomad's runs as a session of its own, so the wrapper's shell is its
+// session's leader (its session id is its own PID), and everything the command starts, a grandchild left behind
+// by a parent that died included, keeps that session id. Linux does not give a PID number to a new process while
+// any process still has it as its session id, so the processes whose session id is the wrapper's PID, the
+// wrapper itself apart, are exactly the command's, with no risk of signalling an unrelated process that was
+// given the same number. One process is not enough to signal: TERM sent to "sh -c 'a; b'" leaves b running.
+// The stop is proven like every other exec step: it marks what it found in the result file and on stdout, and
+// its input ends with StepInputEnd (package deploy, stopCommand).
+//
 // Like Translate, everything here is pure.
 
 const (
@@ -29,6 +40,9 @@ const (
 	commandNoInputMarker  = "caravana-no-input"
 	commandExitMarker     = "caravana-exit"
 	commandNoResultMarker = "caravana-no-result-file"
+	commandSessionMarker  = "caravana-session"
+	stopMarker            = "caravana-stop"
+	stopNoInputMarker     = "caravana-stop-no-input"
 
 	// commandResultPrefix starts the name of a command's result file, which is
 	// caravana-run-<unix seconds>-<action id>.result: the script removes the files of
@@ -48,6 +62,12 @@ const (
 // never its own. Then it:
 //   - without the input end line, marks "caravana-no-input <try>" in the file and as the first line on
 //     stderr, and exits 1 without running anything;
+//   - when it is the leader of its session (the exec runs it as one, and a shell that isn't one has nothing to
+//     be told apart by), marks "caravana-session <try> <its PID>" in the file, which is what the stop of
+//     stopScript needs. It reads /proc/$$/stat without starting a process: the fields after the last ") " (the
+//     program's name, which may hold spaces and parentheses) are the state, the parent, the group and the
+//     session. The read is in a function, so the command's own arguments ("$@") stay as they are, and a
+//     failure (no /proc) only leaves the line out;
 //   - marks "caravana-started <try>" in the file, or says "caravana-no-result-file" and exits 1 when it
 //     can't write it, and says "caravana-started <try>" as the first line on stderr;
 //   - runs the command with no input, looking its program up on PATH as lingerScript does, so a name the shell
@@ -71,6 +91,14 @@ if [ "$line" != "` + StepInputEnd + `" ]; then
   echo "` + commandNoInputMarker + ` $try" >&2
   exit 1
 fi
+mark_session() {
+  { read -r st < /proc/$$/stat; } 2>/dev/null || return 0
+  set -- ${st##*) }
+  [ "$4" = "$$" ] || return 0
+  { echo "` + commandSessionMarker + ` $try $$" >> "$f"; } 2>/dev/null
+  return 0
+}
+mark_session
 if ! { echo "` + commandStartedMarker + ` $try" >> "$f"; } 2>/dev/null; then
   echo ` + commandNoResultMarker + ` >&2
   exit 1
@@ -86,6 +114,41 @@ esac
 c=$?
 { echo "` + commandExitMarker + ` $try $c" >> "$f"; } 2>/dev/null
 exit $c
+`
+
+// stopScript is the stop of a command that ran past its limit, a POSIX sh script for `sh -c`. Its arguments are
+// $0 a name, $1 the command's result file, $2 the try number, $3 the session (the wrapper's PID, from its
+// "caravana-session" line), $4 the round and $5 the signal: TERM, KILL, or 0, which only counts. Its standard
+// input is the line StepInputEnd, as the wrapper's is.
+//
+// Without the input end line it marks "caravana-stop-no-input <try> <round>" in the file and on stdout and exits
+// 1: it did nothing, and is run again. Otherwise it walks /proc, and for each process whose session id is $3,
+// the wrapper (whose PID is $3) apart and zombies left out, counts it and sends it the signal. It then marks
+// "caravana-stop <try> <round> <n>" in the file and on stdout, n being the processes of the run found before it
+// signalled, and exits 0. A process that ends while it is read is skipped. It runs again without harm: it only
+// signals the processes of the one session. Each round has its own number so that a mark an early-answered exec
+// leaves in the file late is never read as a later round's. It uses the shell's builtins only, as the image may
+// have nothing else, and a machine without /proc counts none.
+const stopScript = `f=$1; try=$2; sid=$3; round=$4; sig=$5
+IFS= read -r line
+if [ "$line" != "` + StepInputEnd + `" ]; then
+  { echo "` + stopNoInputMarker + ` $try $round" >> "$f"; } 2>/dev/null
+  echo "` + stopNoInputMarker + ` $try $round"
+  exit 1
+fi
+n=0
+for d in /proc/[0-9]*; do
+  { read -r st < "$d/stat"; } 2>/dev/null || continue
+  set -- ${st##*) }
+  [ "$4" = "$sid" ] || continue
+  pid=${d#/proc/}
+  [ "$pid" != "$sid" ] || continue
+  case $1 in Z|X) continue ;; esac
+  n=$((n+1))
+  [ "$sig" = 0 ] || kill -"$sig" "$pid" 2>/dev/null
+done
+{ echo "` + stopMarker + ` $try $round $n" >> "$f"; } 2>/dev/null
+echo "` + stopMarker + ` $try $round $n"
 `
 
 // CommandResultPath is where the wrapper of the command run for the action id, started at now, marks its
@@ -108,6 +171,19 @@ func CommandResultCutoff(now time.Time) int64 { return now.Add(-commandResultKee
 func CommandRunArgs(file string, try int, cutoff int64, command []string) []string {
 	args := []string{"sh", "-c", commandScript, "caravana", file, strconv.Itoa(try), strconv.FormatInt(cutoff, 10)}
 	return append(args, command...)
+}
+
+// StopCommandArgs is the argv that runs the stop for the try numbered try, whose wrapper's session is session: sh
+// -c <script> caravana <file> <try> <session> <round> <signal>. signal is "TERM", "KILL" or "0" (count only); its
+// standard input is StepInput(""). round numbers the exec, 1, 2, ..., and is never used twice for a try.
+func StopCommandArgs(file string, try, session, round int, signal string) []string {
+	return []string{"sh", "-c", stopScript, "caravana", file, strconv.Itoa(try), strconv.Itoa(session), strconv.Itoa(round), signal}
+}
+
+// IsStopArgs says whether args are those of StopCommandArgs, so a fake of Nomad can tell the stop of a command
+// from the wrapper, whose arguments have the same shape.
+func IsStopArgs(args []string) bool {
+	return len(args) == 9 && args[0] == "sh" && args[1] == "-c" && args[2] == stopScript
 }
 
 // CommandMark is what the first line of an answer's stderr says about the wrapper.
@@ -151,6 +227,9 @@ type CommandMarks struct {
 	NoInput bool
 	// Exit is the command's exit code, when the try ended.
 	Exit *int
+	// Session is the wrapper's PID, which is the session id of the command's processes (StopCommandArgs); 0 when
+	// the wrapper marked none (no /proc, or its shell was not the leader of its session).
+	Session int
 }
 
 // ParseCommandResult reads the result file of a command for the try numbered try; the marks of other tries
@@ -168,11 +247,49 @@ func ParseCommandResult(text string, try int) CommandMarks {
 			out.Started = true
 		case commandNoInputMarker:
 			out.NoInput = true
+		case commandSessionMarker:
+			if len(fields) == 3 {
+				if pid, err := strconv.Atoi(fields[2]); err == nil && pid > 0 {
+					out.Session = pid
+				}
+			}
 		case commandExitMarker:
 			if len(fields) == 3 {
 				if code, err := strconv.Atoi(fields[2]); err == nil {
 					out.Exit = &code
 				}
+			}
+		}
+	}
+	return out
+}
+
+// StopMarks is what a text (the stop script's stdout, or the result file) says about one round of a stop.
+type StopMarks struct {
+	// Found says the round's mark is there; Left is the number of processes of the run it found before it
+	// signalled.
+	Found bool
+	Left  int
+	// NoInput says the script never got its input: it did nothing, and the round is run again.
+	NoInput bool
+}
+
+// ParseStopMarks reads the marks of the round numbered round of the try numbered try; the marks of other
+// tries and rounds (the file holds those of all of them) are ignored.
+func ParseStopMarks(text string, try, round int) StopMarks {
+	var out StopMarks
+	wantTry, wantRound := strconv.Itoa(try), strconv.Itoa(round)
+	for line := range strings.Lines(text) {
+		fields := strings.Fields(line)
+		if len(fields) < 3 || fields[1] != wantTry || fields[2] != wantRound {
+			continue
+		}
+		switch {
+		case fields[0] == stopNoInputMarker && len(fields) == 3:
+			out.NoInput = true
+		case fields[0] == stopMarker && len(fields) == 4:
+			if n, err := strconv.Atoi(fields[3]); err == nil && n >= 0 {
+				out.Found, out.Left = true, n
 			}
 		}
 	}

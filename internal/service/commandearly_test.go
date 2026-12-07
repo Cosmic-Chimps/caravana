@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/deploy/deploytest"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
@@ -370,37 +372,74 @@ func TestNotStartedWords(t *testing.T) {
 	}
 }
 
-// R14, R15, R16: a command Nomad answered early, followed and still running at the run's limit. Nothing stopped it,
-// so the run fails saying it may still be running, never "stopped at the limit", with no exit code.
+// holdPastLimit scripts a wrapped command that runs past its limit. session is the process group the wrapper marks
+// (0: none, so Caravana can't prove it stopped anything); early answers the exec before the command ends, as Nomad can
+// (CLAUDE.md, "Exec"), else the exec is held open. A stop exec (nomadjob.StopCommandArgs) finds nothing left.
+func holdPastLimit(nomad *deploytest.Nomad, session int, early bool) {
+	nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+		if nomadjob.IsStopArgs(req.Command) {
+			// sh -c <script> caravana <file> <try> <session> <round> <signal>: no process of the run is left.
+			return deploytest.ExecReply{Stdout: fmt.Sprintf("caravana-stop %s %s 0\n", req.Command[5], req.Command[7])}
+		}
+		_, try, ok := deploytest.UnwrapCommand(req)
+		if !ok {
+			return deploytest.ExecReply{}
+		}
+		text := "caravana-started " + strconv.Itoa(try) + "\n"
+		if session != 0 {
+			text = "caravana-session " + strconv.Itoa(try) + " " + strconv.Itoa(session) + "\n" + text
+		}
+		nomad.WriteAllocFile(req.Copy, req.Command[4], text)
+		if early {
+			return deploytest.ExecReply{} // exit 0, no output, no marker: the wrapper's file is all there is
+		}
+		return deploytest.ExecReply{Stderr: "caravana-started " + strconv.Itoa(try) + "\n", Hold: true}
+	})
+}
+
+// The words of a run whose command was still running at its limit and that Caravana couldn't prove stopped (R47, R48).
+const (
+	wantMayRun1 = "its command didn't finish in 200ms and may still be running: Caravana couldn't confirm that it stopped"
+	wantMayRun2 = "its command in copy c2 didn't finish in 200ms and may still be running: Caravana couldn't confirm that it stopped"
+)
+
+// R47, R48: a command still running at the run's limit that Caravana couldn't prove stopped, answered early or not:
+// the run fails saying it may still be running, never "stopped at the limit", with no exit code, and ends in that copy.
 func TestCopyRunStillRunningAtTheLimit(t *testing.T) {
 	const limit = 200 * time.Millisecond
 	for _, tc := range []struct {
-		name string
-		all  bool
-		want string
+		name  string
+		all   bool
+		early bool
+		want  string
 	}{
-		{"one copy", false, "its command didn't finish in " + durationWords(limit) +
-			" and may still be running: Nomad answered before the command started, so Caravana couldn't stop it"},
-		{"two copies", true, "its command in copy c2 didn't finish in " + durationWords(limit) +
-			" and may still be running: Nomad answered before the command started, so Caravana couldn't stop it"},
+		{"one copy, early answer", false, true, wantMayRun1},
+		{"one copy, ordinary exec", false, false, wantMayRun1},
+		{"two copies", true, true, wantMayRun2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newCopyLab(t)
 			l.svc.SetScheduleLimitForTests(limit)
 			l.svc.deployer.Timing.UnansweredWaits = []time.Duration{time.Second}
-			l.nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
-				if req.Copy == "c1" && tc.all {
-					return deploytest.ExecReply{Stderr: "caravana-started 1\n"}
-				}
-				// Answered early; the wrapper started and the command runs on.
-				if _, _, ok := deploytest.UnwrapCommand(req); ok {
-					l.nomad.WriteAllocFile(req.Copy, req.Command[4], "caravana-started 1\n")
-				}
-				return deploytest.ExecReply{}
-			})
+			holdPastLimit(l.nomad, 0, tc.early) // no session mark: nothing proves a stop
+			if tc.all {
+				// The first copy's command ends at once; the second's runs past the limit.
+				l.nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+					if req.Copy == "c1" {
+						return deploytest.ExecReply{Stderr: "caravana-started 1\n"}
+					}
+					if _, _, ok := deploytest.UnwrapCommand(req); ok {
+						l.nomad.WriteAllocFile(req.Copy, req.Command[4], "caravana-started 1\n")
+					}
+					return deploytest.ExecReply{}
+				})
+			}
 			row := l.waitSettled(l.runNow(l.createCopy("purge", tc.all, "sleep", "99").ID).ID)
 			if row.Status != store.RunFailed || row.ExitCode != nil || row.Error != tc.want {
 				t.Errorf("row = %s exit %v %q; want failed, no exit code, %q", row.Status, row.ExitCode, row.Error, tc.want)
+			}
+			if strings.Contains(row.Error, "couldn't stop it") || strings.Contains(row.Error, "has no shell") {
+				t.Errorf("row = %q", row.Error)
 			}
 			items := attentionKinds(t, l.svc, AttentionScheduleFailed)
 			if len(items) != 1 || items[0].ExitCode != nil || strings.Contains(items[0].Detail, "Stopped at the") ||
@@ -409,6 +448,107 @@ func TestCopyRunStillRunningAtTheLimit(t *testing.T) {
 			}
 			if ev := problemEvent(items[0], "https://caravana.example.com", time.Now()); strings.Contains(ev.Title, "(exit") {
 				t.Errorf("notification title = %q", ev.Title)
+			}
+			// The copy's own row says so too (R41).
+			var rows int
+			for _, a := range l.actions() {
+				if ActionMayStillRun(a) {
+					rows++
+				}
+			}
+			if rows != 1 {
+				t.Errorf("%d rows say the command may still be running, want 1: %+v", rows, l.actions())
+			}
+		})
+	}
+}
+
+// R46: a command still running at the run's limit that Caravana stopped and found nothing of left, early answer or
+// not, is "stopped at the limit", and its copy's row says "timed out after …" with no "may still be running" (R40).
+func TestCopyRunStoppedAtTheLimit(t *testing.T) {
+	for _, early := range []bool{false, true} {
+		t.Run(fmt.Sprintf("early=%v", early), func(t *testing.T) {
+			l := newCopyLab(t)
+			l.svc.SetScheduleLimitForTests(200 * time.Millisecond)
+			l.svc.deployer.Timing.UnansweredWaits = []time.Duration{time.Second}
+			holdPastLimit(l.nomad, 4321, early)
+			row := l.waitSettled(l.runNow(l.createCopy("purge", false, "sleep", "99").ID).ID)
+			if row.Status != store.RunStoppedAtLimit || row.ExitCode != nil || row.Error != "stopped after 200ms" {
+				t.Errorf("row = %s exit %v %q; want stopped_at_limit", row.Status, row.ExitCode, row.Error)
+			}
+			if acts := l.actions(); len(acts) != 1 || acts[0].Status != store.ActionFailed || acts[0].Error != "timed out after 200ms" ||
+				ActionMayStillRun(acts[0]) {
+				t.Errorf("actions = %+v; want failed, timed out after 200ms", acts)
+			}
+		})
+	}
+}
+
+// R40, R41: the reason a timed out action is stored with, and the predicate that tells one that may still be running.
+func TestTimedOutReasons(t *testing.T) {
+	if got := timedOutReason(time.Minute, true); got != "timed out after 1 minute" {
+		t.Errorf("stopped = %q", got)
+	}
+	if got := timedOutReason(5*time.Minute, false); got != "timed out after 5 minutes and may still be running" {
+		t.Errorf("not proven = %q", got)
+	}
+	run := func(reason string) store.ActionRecord {
+		return store.ActionRecord{Action: store.ActionRun, Status: store.ActionFailed, Error: reason}
+	}
+	if !ActionMayStillRun(run(timedOutReason(time.Minute, false))) {
+		t.Error("a not proven timeout isn't told")
+	}
+	for name, a := range map[string]store.ActionRecord{
+		"stopped":        run(timedOutReason(time.Minute, true)),
+		"unconfirmed":    run(notStartedReason(15 * time.Second)),
+		"another action": {Action: store.ActionRestart, Status: store.ActionFailed, Error: timedOutReason(time.Minute, false)},
+		"succeeded":      {Action: store.ActionRun, Status: store.ActionSucceeded, Error: timedOutReason(time.Minute, false)},
+	} {
+		if ActionMayStillRun(a) {
+			t.Errorf("%s is told as one that may still be running", name)
+		}
+	}
+}
+
+// The answer to a command can take its limit, the stop of what ran past it and a margin, which the handlers use as their
+// write deadline: longer than the server's 30 s write timeout.
+func TestCommandAnswerWithin(t *testing.T) {
+	l := newActionLab(t)
+	if got := l.svc.CommandAnswerWithin(); got < defaultCommandTimeout+45*time.Second || got <= 30*time.Second {
+		t.Errorf("CommandAnswerWithin = %s", got)
+	}
+}
+
+// R40, R41: Run a command that timed out stores "timed out after …", with "and may still be running" unless Caravana
+// proved it stopped, and answers with Stopped.
+func TestRunCommandTimedOut(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name    string
+		session int
+		early   bool
+		stopped bool
+		lost    bool
+		reason  string
+	}{
+		{"stopped", 4321, false, true, false, "timed out after 150ms"},
+		{"stopped after an early answer", 4321, true, true, true, "timed out after 150ms"},
+		{"not proven", 0, false, false, false, "timed out after 150ms and may still be running"},
+		{"not proven after an early answer", 0, true, false, true, "timed out after 150ms and may still be running"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newActionLab(t)
+			l.svc.commandTimeout = 150 * time.Millisecond
+			l.svc.deployer.Timing.UnansweredWaits = []time.Duration{time.Second}
+			holdPastLimit(l.nomad, tc.session, tc.early)
+			res, err := l.svc.RunCommand(ctx, "whoami", "c1", []string{"sleep", "99"}, app.TriggerConsole)
+			if err != nil || !res.TimedOut || res.Stopped != tc.stopped || res.OutputLost != tc.lost || res.ExitCode != nil {
+				t.Fatalf("result = %+v, %v; want timed out, stopped %v, output lost %v", res, err, tc.stopped, tc.lost)
+			}
+			acts, _ := l.svc.ListActions(ctx, "whoami", 1)
+			if len(acts) != 1 || acts[0].Status != store.ActionFailed || acts[0].ExitCode != nil || acts[0].Error != tc.reason ||
+				ActionMayStillRun(acts[0]) == tc.stopped {
+				t.Errorf("action = %+v; want failed with %q", acts, tc.reason)
 			}
 		})
 	}
@@ -433,10 +573,16 @@ func TestActivityOfAnUnconfirmedCommand(t *testing.T) {
 	if !p[1].Mono {
 		t.Errorf("the program is not in mono: %+v", p)
 	}
-	// A command that timed out did not finish: those words stay.
-	row.Error = "timed out after 1m0s"
-	if _, status, p := actionWords(row, []TextPart{{Text: "whoami"}}); status != ActivityFailed || !strings.Contains(text(p), "didn't finish") {
-		t.Errorf("a timed-out command is %s %q, want failed, didn't finish", status, text(p))
+	// R42: a command Caravana stopped at its limit did not finish.
+	row.Error = timedOutReason(time.Minute, true)
+	if _, status, p := actionWords(row, []TextPart{{Text: "whoami"}}); status != ActivityFailed || text(p) != "php didn't finish in whoami from the console." {
+		t.Errorf("a stopped command is %s %q", status, text(p))
+	}
+	// R43: one that may still be running says so.
+	row.Error = timedOutReason(time.Minute, false)
+	if _, status, p := actionWords(row, []TextPart{{Text: "whoami"}}); status != ActivityFailed ||
+		text(p) != "php didn't finish in whoami from the console and may still be running." {
+		t.Errorf("a command that may still run is %s %q", status, text(p))
 	}
 	// Case A: a success with exit 0, as any.
 	ok := store.ActivityRow{Label: store.ActionRun, Status: store.ActionSucceeded, Program: "php", Trigger: "console", ExitCode: new(0)}
