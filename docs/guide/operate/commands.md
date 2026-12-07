@@ -66,17 +66,51 @@ On the **Running** tab, below the copies, **Run a command** has a form for each 
   redirects, variables like `$HOME`, and globs like `*.log` are not understood and reach the program as plain
   text. When you need them, ask for a shell yourself: `sh -c 'ls /data | wc -l'`.
 - **Where it runs.** In the running copy you chose, inside the service's container. The program has to exist in
-  the image: an image with no `ls` cannot run `ls`.
+  the image: an image with no `ls` cannot run `ls`. A program the image does not have finishes with exit code
+  127, and its output says the program was not found.
 - **Limits.** The command stops after 60 seconds. A command is 1 to 64 words of at most 4 KiB each. The output
   of each of stdout and stderr is cut at 64 KiB ("The output was cut: only the first part is shown.").
-- **The result.** The page shows the command, the copy, how it ended (**finished** with "It finished with exit
-  code 0", an other exit code, "It didn't finish in time, so it was stopped", or **not started** with Nomad's
-  reason), and the **Output (stdout)** and **Errors (stderr)**.
+- **The result.** The page shows the command, the copy and how it ended: **finished** with "It finished with
+  exit code 0." or another exit code, **failed** with "It didn't finish in time, so it was stopped. What it
+  printed until then is below.", **not started** with the reason of a command Nomad refused to run, or
+  **unknown** when Caravana can't tell how it ended (see
+  [When Nomad answers before the command starts](#when-nomad-answers-before-the-command-starts)). Below that
+  are the **Output (stdout)** and **Errors (stderr)**.
 - **The output is shown once and never kept.** It is in that one answer and nowhere else: not in the history,
   not in a log line, not in a notice, not in the address. Reload the page and it is gone. The page says "This
   output is shown once; it isn't kept."
 
 There is no way to give a command input, and no terminal. For those, use the Terminal.
+
+### When Nomad answers before the command starts
+
+Now and then Nomad answers a command "exit code 0, no output" before the command has started, and the command
+then runs on. Caravana never takes that answer for the end of your command, and it never runs your command a
+second time. When the image has `sh`, it starts the command through a short script that notes the start and the
+exit code in a file in the copy, and it reads the real exit code from that file. Your command still runs as you
+typed it, and its output is its own. You see one of these instead of the usual result:
+
+- **finished**, with "It finished with exit code 3. What it printed was lost: Nomad answered before the command
+  started." The exit code is the command's own. The output is gone, so the page has no **Output (stdout)** and no
+  **Errors (stderr)**.
+- **unknown**, with "Its result couldn't be confirmed: Nomad answered before the command started, and it hadn't
+  started 15 s later, so it may not have run yet or may still start. Check whether it ran before you run it
+  again." Caravana waits about 15 seconds for the command to start, and less when the 60 second limit comes
+  first. It does not run the command again, because a late start would then run it twice.
+- **failed**, with "It didn't finish in time and may still be running: Nomad answered before the command
+  started, so Caravana couldn't stop it, and what it printed was lost. Check whether it ended before you run it
+  again." This is a command that started late and was still going at the 60 second limit.
+
+An image with no shell (a "distroless" or `scratch` image) can't run the script, so Caravana runs the command
+there as it is. A command that exits with code 0 and prints nothing is then counted as **finished**, with a
+note: "It finished with exit code 0. Its result couldn't be confirmed: the image has no shell to check with."
+Nothing can check such a command. If Nomad answered early and the command fails afterwards, you are not told.
+A command that prints a line when it succeeds gives an answer Caravana can take as real, and so does any exit
+code other than 0.
+
+The file is `caravana-run-<time>-<id>.result` in the copy's `/alloc/data` folder, which [Files](#files) lists
+under `alloc/data`. It holds the start and the exit code, never the command or its output. A later command
+removes the files that are more than a day old.
 
 ## Terminal
 
@@ -127,8 +161,8 @@ without opening a terminal. It reads only: you cannot edit or upload a file here
   cannot lead into them either, and pipes, sockets and devices (such as the pipes Nomad's log collector keeps in
   `alloc/logs`) are never opened. Such rows say "link, not followed" or "pipe or socket, not opened" and have no
   **Download**.
-- **What is recorded.** Viewing or downloading a file is an entry in the [audit log](../../audit-log.md), `read a
-  file`, with the copy, the path and whether it was a view or a download, never the content. Listing a folder is
+- **What is recorded.** Viewing or downloading a file is an entry in the [audit log](../../audit-log.md),
+  `read a file`, with the copy, the path and whether it was a view or a download, never the content. Listing a folder is
   not, and neither is opening the page of a file too large to show (nothing is read). A file up to 512 KB that isn't
   text is read to find that out, so its page is recorded as a view. The content is not logged, stored or put in a
   notice.
@@ -150,8 +184,11 @@ without opening a terminal. It reads only: you cannot edit or upload a file here
 Below the copies, **Recent actions** lists the last actions on the app: restarts, stops, starts, commands,
 terminal sessions and scaling steps. Each row has what was done, how it ended, who did it ("from the console",
 "through the API", "by you" or by a person's email, or "on a schedule"), and when. For a command it shows the
-program, which is the first word, the copy, and the exit code or the reason it did not finish. For a terminal
-session it shows the shell and how long it lasted.
+program, which is the first word, the copy, and the exit code or the reason it did not finish. A command whose
+result couldn't be confirmed is listed as **unknown**, with the reason below it, not as failed. A command that
+exited with code 0 without printing in an image with no shell is listed as **exit 0**, with the note "Its result
+couldn't be confirmed: the image has no shell to check with." For a terminal session it shows the shell and how
+long it lasted.
 
 It never shows a command's arguments or output. A command like `psql -c "select …"` is listed as `psql`, with
 its exit code. Do not rely on the history to know what was run; it only says that something was.

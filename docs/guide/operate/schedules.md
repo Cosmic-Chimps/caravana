@@ -77,11 +77,22 @@ A change to a schedule applies from its next run. Earlier runs keep the command 
 The strip of marks at the right of each row is the last 14 runs, oldest to newest; each mark links to that run's page. The page says when the run started, how long it took, which service and version it ran, and its **Output**.
 
 - For a **new copy**, the output (the last 64 KiB of each of standard output and standard error) is kept for the schedule's last 100 runs. Caravana removes any of the service's secret values (six or more characters) from it before it is stored. The output is shown only on the run's own page, and the page is never cached.
-- For **the running copy**, the output is never kept: the run's page says "This run was in the running copy: its output isn't kept." It records the exit code and the outcome only. If you need the output, run the command with **Run a command** and read it there.
+- For **the running copy**, the output is never kept: the run's page says "This run was in the running copy: its output isn't kept." It records the exit code and the outcome only. If you need the output, run the command with **Run a command** and read it there. Sometimes Caravana can't confirm how such a run ended: see [When a run in the running copy can't be confirmed](#when-a-run-in-the-running-copy-cant-be-confirmed).
 
 A run in a new copy stays alive for two seconds after its command ends, and then ends with the command's own exit code. Without the wait, the output of a command that ends within milliseconds is sometimes lost. The run's time includes the wait, so a command that ends at once reads about two seconds, for example "Finished in 2 s."
 
 A run's page is a record, not a live view. If the run is still going it says "Still running: reload for more." **Logs of last run** opens the Logs page for the run's copy.
+
+## When a run in the running copy can't be confirmed
+
+A run in the running copy starts its command the way **Run a command** does, so it meets the same problem: now and then Nomad answers "exit code 0, no output" before the command has started. Caravana never counts that answer as a finished run, and it never runs the command a second time. [When Nomad answers before the command starts](commands.md#when-nomad-answers-before-the-command-starts) says how it finds the real exit code. For a schedule the outcomes are:
+
+- **The command ran and its exit code was read afterwards.** The run ends as any run does: "Finished in 48 s." for exit code 0, "Exited with code 3." for another one.
+- **The command hadn't started about 15 seconds later.** The run fails, with no exit code: "Its result couldn't be confirmed: Nomad answered before the command started, and it hadn't started 15 s later, so it may not have run yet or may still start." Nobody is watching a schedule, so this reaches you like any failed run: a needs-you item and a notification. Check whether the command ran before you use **Run now**.
+- **The command started late and was still going at the run's limit.** The run fails with "Its command didn't finish in 1 minute and may still be running: Nomad answered before the command started, so Caravana couldn't stop it." It is not "Stopped at the 1 min limit.", because nothing was stopped. The command may still be running when the next run starts.
+- **The image has no shell.** A command that exits with code 0 and prints nothing counts as a finished run, with a note: "Finished in 2 s. Its result couldn't be confirmed: the image has no shell to check with." It opens no needs-you item and sends no notification. Nothing can check such a command, so if it fails after that answer you are not told. When you need to know, have the command print a line when it succeeds, or use an image that has `sh`.
+
+With **In every copy**, the sentence names the first copy with the problem: "Its result in copy 1a2b3c4d couldn't be confirmed: …".
 
 ## What a run sees
 
@@ -104,7 +115,7 @@ Each service with a backup policy appears in the list as `<service> backup`. It 
 
 ## Needs you and notifications
 
-- A schedule whose newest finished run failed (exit code other than 0, stopped at its limit, or could not start) puts an item on the Apps home's needs-you list: "the last run of `<schedule>` failed", with the reason in Caravana's words, never the command's output. The next successful run clears it.
+- A schedule whose newest finished run failed (exit code other than 0, stopped at its limit, could not start, or a result that couldn't be confirmed) puts an item on the Apps home's needs-you list: "the last run of `<schedule>` failed", with the reason in Caravana's words, never the command's output. The next successful run clears it.
 - A schedule that skipped its last 3 slots in a row is a warning item.
 - A run stopped by you is not a failure.
 - Both go out through your [notification channels](notifications.md) as opened and resolved problems. The Schedules page's footer reminds you of that when you have channels.
