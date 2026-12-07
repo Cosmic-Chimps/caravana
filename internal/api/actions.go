@@ -80,10 +80,13 @@ type commandResultJSON struct {
 	StderrTruncated bool   `json:"stderrTruncated"`
 	TimedOut        bool   `json:"timedOut"`
 	FailedToStart   bool   `json:"failedToStart"`
+	// OutputLost and Unconfirmed say Nomad answered before the command started (service.CommandResult).
+	OutputLost  bool   `json:"outputLost,omitempty"`
+	Unconfirmed string `json:"unconfirmed,omitempty"`
 }
 
 // runCommand answers POST /v1/apps/{id}/copies/{copyId}/run: one command, run
-// in that copy without a shell, a terminal or input. The answer is 200 with the
+// in that copy as given (no shell reads its arguments), without a terminal or input. The answer is 200 with the
 // output, the exit code, or that it timed out or didn't start; it is the only
 // place the output is ever shown, and it is never cached.
 func (s *server) runCommand(w http.ResponseWriter, r *http.Request) error {
@@ -101,7 +104,8 @@ func (s *server) runCommand(w http.ResponseWriter, r *http.Request) error {
 	}
 	writeJSON(w, http.StatusOK, commandResultJSON{ExitCode: res.ExitCode, Stdout: res.Stdout, Stderr: res.Stderr,
 		StdoutTruncated: res.StdoutTruncated, StderrTruncated: res.StderrTruncated,
-		TimedOut: res.TimedOut, FailedToStart: res.FailedToStart})
+		TimedOut: res.TimedOut, FailedToStart: res.FailedToStart,
+		OutputLost: res.OutputLost, Unconfirmed: string(res.Unconfirmed)})
 	return nil
 }
 

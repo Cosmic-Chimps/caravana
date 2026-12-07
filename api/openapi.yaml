@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.87.1
+  version: 0.88.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -2221,17 +2221,33 @@ paths:
       operationId: runCommand
       summary: Run one command in a running copy and answer with what it printed.
       description: |
-        Runs the program and its arguments in the copy's service container, without a shell, a
-        terminal or input (for a shell, send `["sh", "-c", "…"]`). It stops after 60 seconds
+        Runs the program and its arguments in the copy's service container as given: no shell
+        interprets the arguments (for one, send `["sh", "-c", "…"]`), and the command has no terminal
+        or input. It stops after 60 seconds
         (`timedOut`), and each of `stdout` and `stderr` is cut at 64 KiB (`stdoutTruncated`,
-        `stderrTruncated`). A program the image doesn't have answers 200 with `failedToStart`
-        and Nomad's reason in `stderr`.
+        `stderrTruncated`). A program the image doesn't have ends with exit code 127 and says it
+        wasn't found in its output; `failedToStart`, with Nomad's reason in `stderr`, is a command
+        Nomad refused to run.
 
         The output may hold a secret, so it is shown in this answer and nowhere else: it is
         never stored, logged, cached (the answer has `Cache-Control: no-store`) or put in a
         live notice. What Caravana keeps, and `listAppActions` shows, is when the command ran,
         in which copy, how it was asked for, its first word and its exit code, never the
         arguments or the output. A command doesn't change the app, so it needs no lock.
+
+        Nomad can answer a command before it has started, with exit 0 and no output, and the
+        command then runs on. Caravana never reports that answer as the command's end, and it
+        never runs the command twice. It runs the command through a small wrapper (when the image
+        has a shell) that marks its start and exit in a file, and follows the file: the answer
+        then has the command's real `exitCode` and `outputLost` (the command ran, what it printed
+        is gone). Two cases can't be followed, and `unconfirmed` says which. When the image has no
+        shell, a command that exits 0 without printing is taken for a success, with `exitCode` 0
+        and `unconfirmed` `no_shell`: nothing could confirm it. When the wrapper marked no start
+        within about 15 seconds, or before the command's time ran out, the answer has no `exitCode`
+        and `unconfirmed` is `not_started`: the command may not have run yet or may still start,
+        and it is not run again. That action is recorded `failed` with the reason, so
+        `listAppActions` never shows it as a success; the `no_shell` one is `succeeded` with the
+        note in its `reason`.
       tags: [apps]
       requestBody:
         required: true
@@ -13462,7 +13478,13 @@ components:
         exitCode: {type: [integer, "null"]}
         error:
           type: string
-          description: Why, in Caravana's words (`exit 3`, `stopped after 5 minutes`); empty when `ok`. Never the output.
+          description: |
+            Why, in Caravana's words (`exit 3`, `stopped after 5 minutes`); empty when `ok`, except
+            that an `ok` run in a copy can carry a note: `its result couldn't be confirmed: the image
+            has no shell to check with` (`its result in copy <short ID> couldn't be confirmed: …` with
+            several copies), for a command that exited 0 without printing in an image with no shell.
+            A command that never marked its start is `failed` with `its result couldn't be confirmed: …`
+            and no `exitCode`. Never the output.
         startedAt: {type: string, format: date-time}
         taskStartedAt: {type: [string, "null"], format: date-time}
         finishedAt: {type: [string, "null"], format: date-time}
@@ -14024,7 +14046,7 @@ components:
           enum: [running, succeeded, failed]
           description: |
             A `run` is `succeeded` once the command ran to an exit (whatever its exit code), and
-            `failed` when it timed out or couldn't start. A restart interrupted by Caravana
+            `failed` when it timed out, couldn't start or never marked its start. A restart interrupted by Caravana
             restarting is `failed`. A `terminal` is `succeeded` when the shell exited or the
             user closed it (`error` is `closed` for that), and `failed` when it ended idle,
             at the time limit, with a lost connection, or because the shell couldn't start.
@@ -14045,8 +14067,10 @@ components:
         reason:
           type: string
           description: |
-            `scale` only: why, in one sentence of Caravana's words with numbers only, such as
-            `62 requests a second per copy over the last 3 minutes, target 50`.
+            `scale`: why, in one sentence of Caravana's words with numbers only, such as
+            `62 requests a second per copy over the last 3 minutes, target 50`. `run`: a note on a
+            success, `its result couldn't be confirmed: the image has no shell to check with`, for a
+            command that exited 0 without printing in an image with no shell.
         program:
           type: string
           description: |
@@ -14106,7 +14130,7 @@ components:
       properties:
         exitCode:
           type: integer
-          description: The program's exit status. Absent when it timed out or didn't start.
+          description: The program's exit status. Absent when it timed out, didn't start or never marked its start (`unconfirmed` `not_started`).
         stdout:
           type: string
           description: The first 64 KiB of the program's standard output.
@@ -14122,6 +14146,23 @@ components:
         failedToStart:
           type: boolean
           description: The program couldn't be started (it isn't in the image, say).
+        outputLost:
+          type: boolean
+          description: |
+            True when Nomad answered before the command started: the command ran and
+            `exitCode` is its real one, read afterwards, but `stdout` and `stderr` are empty
+            because what it printed is gone. With `timedOut`, the command was still running at the
+            limit and there is no `exitCode`; it isn't stopped and may still be running.
+        unconfirmed:
+          type: string
+          enum: [no_shell, not_started]
+          description: |
+            Absent unless Caravana can't confirm Nomad's answer, which was exit 0 with no output
+            and came before the command started. `no_shell`: the image has no shell to check with;
+            `exitCode` is 0, a success that couldn't be checked. `not_started`: the command marked
+            no start within about 15 seconds, or before its time ran out, so it may not have run
+            yet or may still start; `exitCode` is absent, and the command is never run again.
+            Check whether it ran before you run it again.
 
     Copy:
       type: object

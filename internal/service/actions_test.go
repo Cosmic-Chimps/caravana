@@ -255,7 +255,7 @@ func TestRunCommand(t *testing.T) {
 
 	t.Run("output, exit code and what is recorded", func(t *testing.T) {
 		l := newActionLab(t)
-		l.nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+		l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 			return deploytest.ExecReply{Stdout: "out", Stderr: "err", ExitCode: 3}
 		})
 		changes, stop := l.svc.Subscribe("whoami")
@@ -268,7 +268,7 @@ func TestRunCommand(t *testing.T) {
 		if res.ExitCode == nil || *res.ExitCode != 3 || res.Stdout != "out" || res.Stderr != "err" || res.TimedOut || res.FailedToStart {
 			t.Errorf("result = %+v", res)
 		}
-		if got := l.nomad.Execs(); len(got) != 1 || got[0].Task != "web" || got[0].Copy != "c1" {
+		if got := l.nomad.Commands(); len(got) != 1 || got[0].Task != "web" || got[0].Copy != "c1" {
 			t.Errorf("exec requests = %+v, want one in task web of copy c1", got)
 		}
 
@@ -296,12 +296,15 @@ func TestRunCommand(t *testing.T) {
 	t.Run("a timeout is a result, recorded as failed", func(t *testing.T) {
 		l := newActionLab(t)
 		l.svc.commandTimeout = 100 * time.Millisecond
-		l.nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+		l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 			return deploytest.ExecReply{Stdout: "partial", Hold: true}
 		})
 		res, err := l.svc.RunCommand(ctx, "whoami", "c1", []string{"sleep", "120"}, app.TriggerConsole)
 		if err != nil || !res.TimedOut || res.ExitCode != nil {
 			t.Fatalf("result = %+v, %v; want a timeout", res, err)
+		}
+		if strings.Contains(res.Stderr, "caravana-started") || res.Stdout != "partial" {
+			t.Errorf("stdout %q, stderr %q: want the command's own output, without the wrapper's marker", res.Stdout, res.Stderr)
 		}
 		acts, _ := l.svc.ListActions(ctx, "whoami", 1)
 		if len(acts) != 1 || acts[0].Status != store.ActionFailed || acts[0].ExitCode != nil ||
@@ -312,7 +315,7 @@ func TestRunCommand(t *testing.T) {
 
 	t.Run("a command that doesn't exist is a result, not an error", func(t *testing.T) {
 		l := newActionLab(t)
-		l.nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+		l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 			return deploytest.ExecReply{Fail: `exec: "nope": executable file not found in $PATH`}
 		})
 		res, err := l.svc.RunCommand(ctx, "whoami", "c1", []string{"nope", argSentinel}, app.TriggerManual)
@@ -354,7 +357,7 @@ func TestRunCommand(t *testing.T) {
 		if acts, _ := l.svc.ListActions(ctx, "whoami", 10); len(acts) != 0 {
 			t.Errorf("refused commands left records: %+v", acts)
 		}
-		if got := l.nomad.Execs(); len(got) != 0 {
+		if got := l.nomad.Commands(); len(got) != 0 {
 			t.Errorf("a refused command reached Nomad: %+v", got)
 		}
 	})
@@ -373,6 +376,7 @@ func TestRunCommand(t *testing.T) {
 
 	t.Run("a command is no deploy and takes no lock", func(t *testing.T) {
 		l := newActionLab(t)
+		l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{Stdout: "ok"} })
 		state := l.svc.stateOf("whoami")
 		state.mu.Lock() // a deploy or a backup is running
 		defer state.mu.Unlock()
@@ -394,7 +398,7 @@ func TestRunCommandKeepsNoOutput(t *testing.T) {
 	changes, stop := l.svc.Subscribe("")
 	defer stop()
 
-	l.nomad.OnExec(func(r deploytest.ExecRequest) deploytest.ExecReply {
+	l.nomad.OnCommand(func(r deploytest.ExecRequest) deploytest.ExecReply {
 		switch r.Command[0] {
 		case "nope":
 			return deploytest.ExecReply{Fail: "exec: nope: not found"}

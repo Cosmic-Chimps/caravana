@@ -40,3 +40,27 @@ fresh one, so a service with volumes can have a timed maintenance command.
   'TestConsoleLab/^console-(sign-in|schedule-in-copy)$'`). The lab stops every run at 40 s (`SetScheduleLimitForTests`), so the
   gate step lifts it with `gateTarget.SetScheduleLimit` while it runs; `scheduleLimit` is atomic for that. One earlier run saw
   an exit 3 read as 0 once (Docker's exec-inspect race, as for Run a command) and did not repeat.
+
+## An early answer is never a run's end (task jjg7, 2026-12-06)
+
+`execOnSchedule` took Nomad's early answer (exit 0, no output, before the command started; see 020.5's history for the
+measurements and the wrapper) as the command's end and settled the run `ok`: the command could still be running, and fail
+unseen, so no needs-you item or notification followed. A copy run now goes through `Deployer.RunCommand`, with the action's ID
+for its result file. A followed exit code is any exit code (`exit 3`, `exit 3 in copy abcd1234`). The command is tried once and
+never run again (decided 2026-12-07). One that never marked its start (about 15 s, or the run's limit) fails the run with no exit
+code: "its result couldn't be confirmed: Nomad answered before the command started, and it hadn't started 15 s later, so it may not
+have run yet or may still start"; with several copies "its result in copy abcd1234 couldn't be confirmed: ..." for the first copy
+that was unconfirmed or failed. The run's page and its needs-you item read "Its result couldn't be confirmed: ....", and the
+notification's title has no "(exit N)". The copy's own action row is stored with the reason without the copy
+(`service.ActionResultUnknown`, shown "unknown"). A command in an image with no shell that exits 0 without printing is a success
+with a note: its action row is `succeeded` with the note in `reason` (`service.ActionUnconfirmedNoShell`), and the run is `ok`
+with exit 0 and the note in its `error` ("its result couldn't be confirmed: the image has no shell to check with", or "its
+result in copy abcd1234 couldn't be confirmed: ..." naming the first such copy, only when no copy failed): "Finished in 2 s. Its
+result couldn't be confirmed: ...". The run's status is what the feed, the needs-you list and the notifications read, so an ok
+run with this note raises none of them. A command answered early, followed and
+still running at the run's limit can't be stopped (its exec has returned), so the run fails with "its command didn't finish in
+<limit> and may still be running: Nomad answered before the command started, so Caravana couldn't stop it" (`stillRunningWords`),
+never "Stopped at the … limit"; it may overlap the schedule's next run (the maintainer's call, not handled). A run in several copies whose limit
+passed during an unconfirmed copy is settled with that copy's reason, not "Stopped at the … limit".
+
+Lab, 2026-12-07, on bac51025: `schedule-in-copy` (176 s) and `console-schedule-in-copy` (25 s) passed, one step at a time.

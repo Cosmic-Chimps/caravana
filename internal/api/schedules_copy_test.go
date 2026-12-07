@@ -25,7 +25,7 @@ func TestCopyScheduleEndpoints(t *testing.T) {
 	e.Nomad.SetCopies("whoami",
 		api.AllocationListStub{ID: "c2", TaskGroup: "web", ClientStatus: "running", CreateTime: 2000},
 		api.AllocationListStub{ID: "c1", TaskGroup: "web", ClientStatus: "running", CreateTime: 1000})
-	e.Nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+	e.Nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 		return deploytest.ExecReply{Stdout: copySentinel, Stderr: copySentinel, ExitCode: 3}
 	})
 

@@ -91,7 +91,7 @@ func actionsEnv(t *testing.T) *consoleEnv {
 		api.AllocationListStub{ID: actCopy1, TaskGroup: "web", ClientStatus: "running", JobVersion: 0},
 		api.AllocationListStub{ID: actCopy2, TaskGroup: "web", ClientStatus: "running", JobVersion: 0})
 	e.Nomad.SetRestartStop(0)
-	e.Nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+	e.Nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 		return deploytest.ExecReply{Stdout: uiSentinel + "\n", Stderr: "a warning\n"}
 	})
 	return e
@@ -187,7 +187,7 @@ func TestRunCommandInTheConsole(t *testing.T) {
 		if !strings.Contains(body, `action="/apps/whoami/copies/`+actCopy2+`/run"`) {
 			t.Error("the answer has no run form")
 		}
-		execs := e.Nomad.Execs()
+		execs := e.Nomad.Commands()
 		if len(execs) != 1 || execs[0].Copy != actCopy1 || execs[0].Task != "web" ||
 			!reflect.DeepEqual(execs[0].Command, []string{"echo", "--password=" + uiArgSentinel}) {
 			t.Errorf("exec requests = %+v", execs)
@@ -225,7 +225,7 @@ func TestRunCommandInTheConsole(t *testing.T) {
 	})
 
 	t.Run("a non-zero exit is said, with the warning mark", func(t *testing.T) {
-		e.Nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+		e.Nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 			return deploytest.ExecReply{ExitCode: 3}
 		})
 		resp, body := e.runIn(t, actCopy2, `sh -c 'exit 3'`)
@@ -239,7 +239,7 @@ func TestRunCommandInTheConsole(t *testing.T) {
 	})
 
 	t.Run("a long output says it was cut", func(t *testing.T) {
-		e.Nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+		e.Nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 			return deploytest.ExecReply{Stdout: strings.Repeat("x", 70<<10)}
 		})
 		_, body := e.runIn(t, actCopy1, "big")
@@ -249,7 +249,7 @@ func TestRunCommandInTheConsole(t *testing.T) {
 	})
 
 	t.Run("a program the image lacks is said plainly", func(t *testing.T) {
-		e.Nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+		e.Nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 			return deploytest.ExecReply{Fail: `exec: "nope": executable file not found in $PATH`}
 		})
 		resp, body := e.runIn(t, actCopy1, "nope")

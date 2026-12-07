@@ -41,7 +41,8 @@ var (
 // ExecResult is what one command did. Output is bytes as the program wrote
 // them, each stream cut at the caller's limit.
 type ExecResult struct {
-	// ExitCode is the program's exit status; nil when it timed out.
+	// ExitCode is the program's exit status; nil when it timed out or when its
+	// start couldn't be confirmed (UnconfirmedNotStarted).
 	ExitCode *int
 	Stdout   []byte
 	Stderr   []byte
@@ -50,7 +51,32 @@ type ExecResult struct {
 	StdoutTruncated, StderrTruncated bool
 	// TimedOut says the caller's context ran out before the program ended.
 	TimedOut bool
+	// OutputLost says Nomad answered before the command started and the exit code was
+	// read from the command's result file: the command ran, its output is gone
+	// (RunCommand).
+	OutputLost bool
+	// Unconfirmed says that Nomad's answer, exit 0 and no output, couldn't be checked
+	// (RunCommand): UnconfirmedNoShell comes with ExitCode 0, taken for a success;
+	// UnconfirmedNotStarted with a nil ExitCode, the command may still start.
+	Unconfirmed Unconfirmed
+	// Waited is how long RunCommand waited for a start that never came, with
+	// UnconfirmedNotStarted: the pages say it ("it hadn't started 15 s later").
+	Waited time.Duration
 }
+
+// Unconfirmed is why the result of a command couldn't be confirmed. The words are
+// the API's (schema CommandResult, unconfirmed).
+type Unconfirmed string
+
+const (
+	// UnconfirmedNoShell: the image has no shell to run the command's wrapper, and the
+	// command answered exit 0 with no output: a success that couldn't be confirmed.
+	UnconfirmedNoShell Unconfirmed = "no_shell"
+	// UnconfirmedNotStarted: Nomad answered before the command started, and the
+	// wrapper marked no start in time: the command may not have run yet, or may still
+	// start. It is never run again.
+	UnconfirmedNotStarted Unconfirmed = "not_started"
+)
 
 // cappedWriter keeps the first limit bytes written to it and counts that
 // there was more. It is safe for concurrent use: after a timeout the Nomad

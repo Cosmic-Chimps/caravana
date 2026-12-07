@@ -738,6 +738,31 @@ box. Wherever it appears it is the same:
   entry only: "Deploy again", or "Change the image" when the image wasn't found. The action links to
   the deploy form above it.
 
+### Run a command (feature 020.5, and 040's schedules in a copy)
+The result of a command says only what Caravana knows. Its pill has four outcomes: **finished** (healthy
+for exit 0, warning for another code), **failed**, **not started** and **unknown** (warning). Nomad can
+answer a command before it started, with exit 0 and no output; Caravana never takes that for a result.
+- **A real exit code stays the outcome.** When the command was followed to it, the page says "It finished
+  with exit code `N`. What it printed was lost: Nomad answered before the command started."
+- **Unknown** is a command that never marked its start after Nomad answered early (about 15 s): a warning pill,
+  "unknown", and "Its result couldn't be confirmed: ... so it may not have run yet or may still start." with what to
+  check. Caravana never runs the command again. The recent actions row is quiet: warning, "unknown", with the reason
+  in sans; there is no exit chip. A schedule run in that state is a failed run.
+- **No shell, exit 0, nothing printed** is a success with a note: "finished", a healthy "exit 0", and "Its result
+  couldn't be confirmed: the image has no shell to check with." in sans. No Output or Errors blocks, no warning, no
+  needs-you item, no notification, and Live activity unchanged.
+- **A lost or uncaptured output, and a result from an image with no shell, leave out the Output and Errors blocks**
+  and the "This output is shown once; it isn't kept." footer: there is nothing to show once, and "Nothing." would
+  say the command printed nothing.
+- **Never "stopped" about a command Caravana couldn't stop.** A command followed after an early answer that is still
+  running at its limit "didn't finish in time and may still be running", with what to check; a schedule run in that
+  state is a failed run, not "Stopped at the … limit".
+- **A schedule run whose command never marked its start is a failed run**, not a warning: nobody is watching, so it
+  reaches the owner as the failed runs do, with no exit code in its title ("Its result couldn't be confirmed: ..." in
+  the needs-you line). A run whose command had no shell to check with is an ok run with the note ("Finished in 2 s.
+  Its result couldn't be confirmed: the image has no shell to check with."). A run in several copies names the first
+  copy with the problem.
+
 ### Log view
 The Logs tab: a toolbar, then a panel of mono lines. (Feature 024 replaces this with the Logs page below; the
 `.cv-log*` rules stay until its template lands.)

@@ -4,10 +4,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/hashicorp/nomad/api"
+
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 )
 
 // Commands run in copies (feature 020.5). The fake answers
@@ -57,6 +61,58 @@ func (n *Nomad) OnExec(fn func(ExecRequest) ExecReply) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.onExec = fn
+}
+
+// OnCommand is OnExec for the owner's commands (Run a command and a schedule that runs
+// in a copy), which Caravana runs through nomadjob's wrapper: fn sees the command as the
+// owner asked for it, with no wrapper and no input, and its reply is played as the wrapper
+// would, with its start marker first on stderr. A request that isn't the wrapper's goes to
+// fn as it is. A test that wants Nomad's early answer, or an image with no shell, uses
+// OnExec.
+func (n *Nomad) OnCommand(fn func(ExecRequest) ExecReply) {
+	n.OnExec(func(req ExecRequest) ExecReply {
+		inner, try, ok := UnwrapCommand(req)
+		if !ok {
+			return fn(req)
+		}
+		reply := fn(inner)
+		if reply.Fail == "" {
+			reply.Stderr = "caravana-started " + strconv.Itoa(try) + "\n" + reply.Stderr
+		}
+		return reply
+	})
+}
+
+// UnwrapCommand turns a request for nomadjob's wrapper into the request the owner's
+// command made: the command without the wrapper's arguments and without its input. try is
+// the wrapper's try number. ok is false for any other request.
+func UnwrapCommand(req ExecRequest) (inner ExecRequest, try int, ok bool) {
+	// sh -c <script> caravana <file> <try> <cutoff> <command...>
+	c := req.Command
+	if len(c) < 8 || c[0] != "sh" || c[1] != "-c" || c[3] != "caravana" || !strings.HasPrefix(c[4], "/alloc/data/caravana-run-") {
+		return req, 0, false
+	}
+	try, err := strconv.Atoi(c[5])
+	if err != nil {
+		return req, 0, false
+	}
+	inner = req
+	inner.Command = c[7:]
+	inner.Stdin = strings.TrimPrefix(req.Stdin, nomadjob.StepInput(""))
+	return inner, try, true
+}
+
+// Commands returns the commands the fake was asked to run, oldest first, as the owner
+// asked for them: a request for the wrapper is shown without it (UnwrapCommand). A command
+// the wrapper ran again is listed once for each try.
+func (n *Nomad) Commands() []ExecRequest {
+	execs := n.Execs()
+	for i, req := range execs {
+		if inner, _, ok := UnwrapCommand(req); ok {
+			execs[i] = inner
+		}
+	}
+	return execs
 }
 
 // Execs returns the commands the fake was asked to run, oldest first.

@@ -352,6 +352,19 @@ func runDuration(now time.Time, r service.ScheduleRun) (time.Duration, bool) {
 	return 0, false
 }
 
+// noteSentence is a stored reason as a sentence: a capital first letter and a period. The
+// short ID of the copy a reason names ("its result in copy abcd1234 couldn't be confirmed")
+// is drawn in mono, as a copy ID is everywhere on the page.
+func noteSentence(reason string) sentence {
+	text := upperFirst(strings.TrimSuffix(reason, ".")) + "."
+	if rest, ok := strings.CutPrefix(text, "Its result in copy "); ok {
+		if short, tail, ok := strings.Cut(rest, " "); ok {
+			return sentence{plain("Its result in copy "), mono(short), plain(" " + tail)}
+		}
+	}
+	return plainS(text)
+}
+
 // runSentence is what one run came to, in a sentence (the detail's state and
 // the run page's): "Exited with code 1.", "Stopped at the 5 min limit.",
 // "Finished in 48 s.", "Skipped: the run before was still going.",
@@ -359,10 +372,16 @@ func runDuration(now time.Time, r service.ScheduleRun) (time.Duration, bool) {
 func runSentence(now time.Time, sc service.Schedule, r service.ScheduleRun) sentence {
 	switch r.Status {
 	case store.RunOK:
+		finished := plainS("Finished.")
 		if d, ok := runDuration(now, r); ok {
-			return plainS("Finished in " + durationText(d) + ".")
+			finished = plainS("Finished in " + durationText(d) + ".")
 		}
-		return plainS("Finished.")
+		if r.Error != "" {
+			// An ok run that carries a note (a command in an image with no shell that exited 0
+			// without printing): its result couldn't be confirmed, and it is no failure.
+			return join(finished, plainS(" "), noteSentence(r.Error))
+		}
+		return finished
 	case store.RunStoppedAtLimit:
 		return plainS("Stopped at the " + durationText(time.Duration(sc.StopAfterSeconds)*time.Second) + " limit.")
 	case store.RunFailed:
@@ -380,7 +399,7 @@ func runSentence(now time.Time, sc service.Schedule, r service.ScheduleRun) sent
 			}
 			return plainS("The backup failed.")
 		case r.Error != "":
-			return plainS(upperFirst(strings.TrimSuffix(r.Error, ".")) + ".")
+			return noteSentence(r.Error)
 		}
 		return plainS("Failed.")
 	case store.RunCouldNotStart:

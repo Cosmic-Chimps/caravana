@@ -149,7 +149,7 @@ func TestOperatorViewKeepsSecretsAndOutputOut(t *testing.T) {
 	}
 
 	// Source 2: a command's output (and its arguments).
-	l.nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+	l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 		return deploytest.ExecReply{Stdout: opsOutputSentinel + "\n", Stderr: opsOutputSentinel + "-err\n"}
 	})
 	res, err := l.svc.RunCommand(ctx, "whoami", "c1", []string{"echo", opsOutputSentinel}, app.TriggerConsole)

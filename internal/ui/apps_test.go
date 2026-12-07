@@ -84,7 +84,8 @@ func newConsoleEnvWith(t *testing.T, setup func(*service.Service, *deploytest.No
 	deployer.Timing = deploy.Timing{
 		ImageTimeout: 5 * time.Second, PollGap: time.Millisecond,
 		BackoffStart: time.Millisecond, BackoffMax: 5 * time.Millisecond,
-		VersionRetries: []time.Duration{time.Millisecond, time.Millisecond},
+		VersionRetries:  []time.Duration{time.Millisecond, time.Millisecond},
+		UnansweredWaits: []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond},
 	}
 	svc := service.New(st, deployer, deploy.NewVariables(client), log)
 	svc.SetAuth(uie.Auth) // accepting an invite needs the sign-in limit

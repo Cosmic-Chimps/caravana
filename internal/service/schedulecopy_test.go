@@ -34,6 +34,9 @@ func newCopyLab(t *testing.T) *copyLab {
 	l.setCopies(
 		api.AllocationListStub{ID: "c2", TaskGroup: "web", ClientStatus: "running", CreateTime: 2000},
 		api.AllocationListStub{ID: "c1", TaskGroup: "web", ClientStatus: "running", CreateTime: 1000})
+	// A command that ends well, answered as the wrapper does: Nomad's own answer to a command with no
+	// output is exit 0 and nothing, which Caravana never takes for a result (feature jjg7).
+	l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{} })
 	return l
 }
 
@@ -220,7 +223,7 @@ func TestCopyRun(t *testing.T) {
 
 	t.Run("runs in the oldest healthy copy, keeps no output and records the command", func(t *testing.T) {
 		l := newCopyLab(t)
-		l.nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+		l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 			return deploytest.ExecReply{Stdout: copySentinel, Stderr: copySentinel}
 		})
 		sc := l.createCopy("purge", false, "sh", "-c", "echo hi")
@@ -233,7 +236,7 @@ func TestCopyRun(t *testing.T) {
 			row.Stdout != "" || row.Stderr != "" || row.Target != store.TargetCopy || !slices.Equal(row.Copies, []string{"c1"}) {
 			t.Errorf("row = %+v", row)
 		}
-		execs := l.nomad.Execs()
+		execs := l.nomad.Commands()
 		if len(execs) != 1 || execs[0].Copy != "c1" || execs[0].Task != "web" ||
 			!slices.Equal(execs[0].Command, []string{"sh", "-c", "echo hi"}) {
 			t.Errorf("execs = %+v, want one in task web of copy c1", execs)
@@ -260,7 +263,7 @@ func TestCopyRun(t *testing.T) {
 
 	t.Run("a failed exit is the run's, with its code", func(t *testing.T) {
 		l := newCopyLab(t)
-		l.nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{ExitCode: 3} })
+		l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{ExitCode: 3} })
 		r := l.runNow(l.createCopy("purge", false).ID)
 		row := l.waitSettled(r.ID)
 		if row.Status != store.RunFailed || row.Error != "exit 3" || row.ExitCode == nil || *row.ExitCode != 3 {
@@ -276,7 +279,7 @@ func TestCopyRun(t *testing.T) {
 
 	t.Run("every copy: one after the other, the first failure is the run's, the others still run", func(t *testing.T) {
 		l := newCopyLab(t)
-		l.nomad.OnExec(func(r deploytest.ExecRequest) deploytest.ExecReply {
+		l.nomad.OnCommand(func(r deploytest.ExecRequest) deploytest.ExecReply {
 			if r.Copy == "c1" {
 				return deploytest.ExecReply{ExitCode: 3}
 			}
@@ -290,7 +293,7 @@ func TestCopyRun(t *testing.T) {
 		if row.Status != store.RunFailed || row.Error != "exit 3 in copy c1" || row.ExitCode == nil || *row.ExitCode != 3 {
 			t.Errorf("row = %s %q %v", row.Status, row.Error, row.ExitCode)
 		}
-		execs := l.nomad.Execs()
+		execs := l.nomad.Commands()
 		if len(execs) != 2 || execs[0].Copy != "c1" || execs[1].Copy != "c2" {
 			t.Errorf("execs = %+v, want c1 then c2", execs)
 		}
@@ -304,7 +307,7 @@ func TestCopyRun(t *testing.T) {
 
 	t.Run("a command Nomad can't start", func(t *testing.T) {
 		l := newCopyLab(t)
-		l.nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+		l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 			return deploytest.ExecReply{Fail: `exec: "nope": executable file not found`}
 		})
 		r := l.runNow(l.createCopy("purge", false, "nope").ID)
@@ -330,7 +333,7 @@ func TestCopyRun(t *testing.T) {
 	t.Run("the limit stops it", func(t *testing.T) {
 		l := newCopyLab(t)
 		l.svc.SetScheduleLimitForTests(150 * time.Millisecond)
-		l.nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+		l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
 			return deploytest.ExecReply{Stdout: copySentinel, Hold: true}
 		})
 		r := l.runNow(l.createCopy("slow", false, "sleep", "100").ID)
@@ -359,7 +362,7 @@ func TestCopyRun(t *testing.T) {
 func TestStopCopyRun(t *testing.T) {
 	ctx := context.Background()
 	hold := func(l *copyLab) {
-		l.nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{Hold: true} })
+		l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{Hold: true} })
 	}
 
 	t.Run("the owner stops it: the exec is cancelled and the run is stopped", func(t *testing.T) {
@@ -422,7 +425,7 @@ func TestCopyScheduleClock(t *testing.T) {
 
 	t.Run("a due slot runs in the copy; while it goes the next slot is skipped", func(t *testing.T) {
 		l := newCopyLab(t)
-		l.nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{Hold: true} })
+		l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{Hold: true} })
 		l.clock.Set(clockAt(3, 0, 0))
 		sc := l.createCopy("purge", false)
 		l.tick(clockAt(3, 5, 10))
@@ -543,7 +546,7 @@ func TestFollowOrphanCopyRuns(t *testing.T) {
 // A run this process is running isn't touched by the watcher.
 func TestFollowLeavesAGoingCopyRunAlone(t *testing.T) {
 	l := newCopyLab(t)
-	l.nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{Hold: true} })
+	l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{Hold: true} })
 	sc := l.createCopy("slow", false, "sleep", "100")
 	r := l.runNow(sc.ID)
 	l.waitExecs(1)
@@ -572,7 +575,7 @@ func TestCopyRunOutputIsNeverKept(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := newCopyLab(t)
 			l.svc.SetScheduleLimitForTests(200 * time.Millisecond)
-			l.nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply { return reply })
+			l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply { return reply })
 			sc := l.createCopy("purge", true, "sh", "-c", "echo hi")
 			r := l.runNow(sc.ID)
 			l.waitSettled(r.ID)

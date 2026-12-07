@@ -174,6 +174,13 @@ type runResult struct {
 	// Started is false when the program couldn't be started: Stderr then holds
 	// Nomad's reason, and Stdout is empty.
 	Started bool
+	// Unknown says the result couldn't be confirmed (Nomad answered before the command
+	// started and nothing says it ran); there is no exit code.
+	Unknown bool
+	// NoOutput says there is no output to show and nothing to say about it being shown once: it
+	// was lost (Nomad answered early; the exit code was read afterwards) or never captured
+	// (Unknown). The Output and Errors blocks and the "shown once" footer are left out.
+	NoOutput bool
 }
 
 // runSection is the Running tab's "Run a command" part: a form per live copy,
@@ -202,8 +209,13 @@ type actionRow struct {
 	// Duration is how long a terminal session lasted ("4 min"); "" for the other actions.
 	Duration string
 	Error    string // why it failed, in Caravana's words
-	Trigger  string // "from the console", "through the API"
-	When     when
+	// ErrorProse and ReasonProse draw Error and the note of a success in sans: a whole sentence of
+	// Caravana's (a result that couldn't be confirmed), not a short reason, so it must not read as
+	// output (DESIGN.md, Mono-Is-Real).
+	ErrorProse  bool
+	ReasonProse bool
+	Trigger     string // "from the console", "through the API"
+	When        when
 	// A scale step (feature 043) names its service and the counts it went between, "1 → 2", and
 	// says why under the row.
 	Service, Counts, Reason string
@@ -270,6 +282,15 @@ func actionRowOf(now time.Time, a store.ActionRecord, viewer ...string) actionRo
 	switch {
 	case a.Status == store.ActionRunning:
 		row.Status = statusView{"rolling", "running"}
+	case service.ActionResultUnknown(a):
+		// A command whose result couldn't be confirmed is stored failed (the API's status), and the
+		// row says what Caravana knows: not that it failed, but that it can't tell.
+		row.Status = statusView{"warning", "unknown"}
+		row.Error, row.ErrorProse = upperFirst(strings.TrimSuffix(a.Error, "."))+".", true
+	case service.ActionUnconfirmedNoShell(a):
+		// A success with a note: the image has no shell, so nothing confirmed the exit 0.
+		row.Status = statusView{"healthy", "exit 0"}
+		row.Reason, row.ReasonProse = upperFirst(strings.TrimSuffix(a.Reason, "."))+".", true
 	case a.Status == store.ActionFailed:
 		row.Status = statusView{"failed", "failed"}
 	case a.ExitCode != nil && *a.ExitCode != 0:
@@ -536,18 +557,38 @@ func resultOf(line, copyID string, res service.CommandResult, svcName string) *r
 		Stdout: res.Stdout, Stderr: res.Stderr, StdoutCut: res.StdoutTruncated, StderrCut: res.StderrTruncated,
 		Started: !res.FailedToStart}
 	switch {
+	case res.Unconfirmed == deploy.UnconfirmedNotStarted:
+		out.Kind, out.Unknown, out.NoOutput = "warning", true, true
+		out.Outcome = sentence{plain("Its result couldn't be confirmed: " + service.NotStartedWords(res.Waited) +
+			". Check whether it ran before you run it again.")}
 	case res.FailedToStart:
 		out.Kind = "failed"
 		out.Outcome = sentence{plain("It couldn't be started. This is what Nomad said:")}
+	case res.TimedOut && res.OutputLost:
+		// Answered early, followed, and still running at the limit: nothing stopped it (the exec had
+		// returned), and there is no output to show.
+		out.Kind, out.NoOutput = "failed", true
+		out.Outcome = sentence{plain("It didn't finish in time and may still be running: Nomad answered before the command started, " +
+			"so Caravana couldn't stop it, and what it printed was lost. Check whether it ended before you run it again.")}
 	case res.TimedOut:
 		out.Kind = "failed"
 		out.Outcome = sentence{plain("It didn't finish in time, so it was stopped. What it printed until then is below.")}
-	case res.ExitCode != nil && *res.ExitCode == 0:
-		out.Kind = "healthy"
-		out.Outcome = sentence{plain("It finished with exit code "), mono("0"), plain(".")}
 	case res.ExitCode != nil:
 		out.Kind = "warning"
-		out.Outcome = sentence{plain("It finished with exit code "), mono(fmt.Sprint(*res.ExitCode)), plain(".")}
+		if *res.ExitCode == 0 {
+			out.Kind = "healthy"
+		}
+		tail := "."
+		switch {
+		case res.OutputLost:
+			out.NoOutput = true
+			tail = ". What it printed was lost: Nomad answered before the command started."
+		case res.Unconfirmed == deploy.UnconfirmedNoShell:
+			// Exit 0 from an image with no shell, nothing printed: a success with a note.
+			out.NoOutput = true
+			tail = ". " + upperFirst(strings.TrimSuffix(service.NoShellNote, ".")) + "."
+		}
+		out.Outcome = sentence{plain("It finished with exit code "), mono(fmt.Sprint(*res.ExitCode)), plain(tail)}
 	default:
 		out.Kind = "failed"
 		out.Outcome = sentence{plain("It ended without an exit code.")}
