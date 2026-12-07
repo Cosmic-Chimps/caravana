@@ -13,3 +13,4 @@ tags:
   upkeep: "Flaky tests, the project's own tooling, and the maintainer's own Caravana hosts."
   agents: "AI agents and Caravana: agents that deploy and preview their work, and sandboxes that run code agents wrote."
   i18n: "Translating the console: catalogs, Weblate, languages, right-to-left."
+  console: "The console's layout, navigation and wording: how pages lead to each other and read."
