@@ -1675,6 +1675,9 @@
   /* A row opened by its link (#line-…, the open row, the around view's line) lands below the sticky top bar
      (52px), with 12px of air, not under it. */
   .cv-lrow { scroll-margin-top: calc(52px + 12px); }
+  /* The project settings' Deploy token section, which the form's post and the app's pointer land on, sits
+     below the bar the same way. */
+  #deploy-token { scroll-margin-top: calc(52px + 12px); }
   .cv-lrow > * { min-width: 0; }
   /* Real and estimated times are both fg-3 (fg-4 is below AA for text); an estimated one (the line carried
      none, so it took the older line's) differs only by the "~" the template writes and its title. */

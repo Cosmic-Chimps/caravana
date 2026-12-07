@@ -1576,6 +1576,7 @@
   {{end}}
   <p class="text-sm text-fg-3">A token for CI. It can deploy <span class="cv-inline-mono">{{.Deploy.Scope.Name}}</span> in any environment of project <span class="cv-inline-mono">{{.Deploy.Scope.Project}}</span>, read its deployments and promote it, and nothing else: not other apps, not settings, not tokens.</p>
   <form method="post" action="/apps/{{.ID}}/deploy-token"><button type="submit" class="cv-btn cv-btn-secondary cv-btn-sm">Create a deploy token for this app</button></form>
+  {{if .Deploy.ProjectToken}}<p class="cv-note">A token for every app of project <span class="cv-inline-mono">{{.Deploy.Scope.Project}}</span> is made in its <a class="cv-conn-link" href="/projects/{{.Deploy.Scope.Project}}/settings#deploy-token">project settings</a>.</p>{{end}}
 </section>
 {{else}}
 <p class="cv-note">Your role here is to look: making tokens for this app is for people who maintain it.</p>

@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/service"
@@ -69,10 +71,48 @@ type projectView struct {
 	// Backups is the "Backups go to" section (feature 052); nil while there is nothing to choose
 	// between (one destination or none, and the project has no default of its own).
 	Backups *projectBackups
-	Delete  projectDelete
+	// DeployToken is the "Deploy token" section (task kptz); nil for a person who deploys nowhere in the
+	// project, and for a viewer.
+	DeployToken *projectDeployToken
+	Delete      projectDelete
 	// ReadOnly says the person's role in the project is below maintain: they see its settings and change
 	// none of them (feature 053).
 	ReadOnly bool
+}
+
+// projectDeployToken is the "Deploy token" section of a project's settings: a form that makes a deploy token
+// for the whole project or one of its environments, with the same service call as Settings › API tokens.
+// Form is set for a person who maintains the project; below that the section only says where to make one.
+type projectDeployToken struct {
+	ID            string // the project
+	Form          bool
+	Name, Expires formField
+	To            formField // the select: "" is Every environment
+	Envs          []string  // the select's other options: where the person deploys, in the project's order
+	Made          *deployTokenView
+	MadeIn        string // the environment of the token just made, "" for every environment
+	URL           string // the console's address, for the example
+}
+
+// deployableEnvironments are the names of a project's environments, in its order, that a token can be
+// scoped to and where who deploys or more at now: no preview, none the person can only read.
+func deployableEnvironments(who service.Principal, p service.Project, now time.Time) []string {
+	var names []string
+	for _, e := range p.Environments {
+		if !app.IsPreviewEnvironment(e.Name) && who.LevelAt(p.ID, e.Name, now) >= service.LevelDeploy {
+			names = append(names, e.Name)
+		}
+	}
+	return names
+}
+
+// principalOr is the signed-in person, or an owner when the context carries none (the console of an
+// installation with no sign-in has no roles to apply).
+func principalOr(ctx context.Context) service.Principal {
+	if who, ok := service.PrincipalFrom(ctx); ok {
+		return who
+	}
+	return service.Principal{OrgRole: service.OrgOwner}
 }
 
 // projectBackups is the "Backups go to" section of a project's settings: the default destination of the
@@ -216,6 +256,15 @@ type projectExtras struct {
 	AddEnv        *formField
 	Backups       *formField     // the "Backups go to" select's refusal and the choice that was posted
 	Delete        *projectDelete // the Delete project section, with its refusal
+	Token         *projectTokenPost
+}
+
+// projectTokenPost is what the Deploy token form posted and what came of it: the fields as typed with the
+// refusal under the one at fault, or the token that was made (shown once).
+type projectTokenPost struct {
+	Name, Expires, To formField
+	Made              *deployTokenView
+	MadeIn            string // the environment of the token made, "" for every environment
 }
 
 // settingsPage draws a project's settings page with the given status. An unknown
@@ -265,14 +314,15 @@ func (s *server) settingsPage(w http.ResponseWriter, r *http.Request, status int
 		return
 	}
 	v.Backups = projectBackupsOf(dests, p.BackupDestination, extra.Backups)
-	level := service.LevelMaintain
-	if who, ok := service.PrincipalFrom(ctx); ok {
-		level = who.ProjectLevel(id, s.now())
+	who := principalOr(ctx)
+	level := who.ProjectLevel(id, s.now())
+	if _, ok := service.PrincipalFrom(ctx); ok {
 		v.Delete.Offered = v.Delete.Offered && who.Admin()
 	}
 	if v.ReadOnly = level < service.LevelMaintain; v.ReadOnly {
 		v.Backups = nil
 	}
+	v.DeployToken = s.deployTokenOf(r, p, who, level, extra.Token)
 	if extra.Delete != nil {
 		v.Delete.Open, v.Delete.Error, v.Delete.Notice, v.Delete.Apps = extra.Delete.Open, extra.Delete.Error, extra.Delete.Notice, extra.Delete.Apps
 	}
@@ -301,6 +351,34 @@ func (s *server) settingsPage(w http.ResponseWriter, r *http.Request, status int
 		return
 	}
 	s.render(w, status, "projects", projectsPage{pageData: head, Project: v})
+}
+
+// deployTokenOf is the Deploy token section for who, whose level in the project is level: nil when they
+// deploy in none of its environments (or only look at it), the form for a maintainer, a sentence about where
+// to make one below that. post is the form as posted, nil on a plain visit; its refusal is drawn even when the
+// person has since lost the right to deploy anywhere.
+func (s *server) deployTokenOf(r *http.Request, p service.Project, who service.Principal, level service.Level, post *projectTokenPost) *projectDeployToken {
+	envs := deployableEnvironments(who, p, s.now())
+	if len(envs) == 0 && post == nil {
+		return nil // a refusal is still drawn for a person whose page was stale: it says why
+	}
+	t := &projectDeployToken{ID: p.ID, Form: level >= service.LevelMaintain, Envs: envs, URL: s.consoleURL(r),
+		Name: formField{ID: "token-name"}, Expires: formField{ID: "token-expires"}, To: formField{ID: "token-environment"}}
+	if post != nil {
+		t.Name, t.Expires, t.To, t.Made, t.MadeIn = post.Name, post.Expires, post.To, post.Made, post.MadeIn
+	}
+	return t
+}
+
+// mayMakeProjectToken says whether the person can make a deploy token for a whole project from its
+// settings: they maintain it and deploy in at least one of its environments.
+func (s *server) mayMakeProjectToken(ctx context.Context, project string) bool {
+	who := principalOr(ctx)
+	if who.ProjectLevel(project, s.now()) < service.LevelMaintain {
+		return false
+	}
+	p, err := s.svc.Project(ctx, project)
+	return err == nil && len(deployableEnvironments(who, p, s.now())) > 0
 }
 
 // projectBackupsOf is the "Backups go to" section: nil with fewer than two destinations unless the project
@@ -415,6 +493,63 @@ func (s *server) updateProjectBackups(w http.ResponseWriter, r *http.Request, se
 		s.settingsPage(w, r, http.StatusBadGateway, id, projectExtras{Alert: sentence{plain(capital(err.Error()) + ".")}})
 	default:
 		s.serverError(w, r, "set the project's backup destination", err)
+	}
+}
+
+// createProjectDeployToken answers POST /projects/{project}/deploy-token (task kptz): a deploy token for
+// the project, or for one of its environments, made as Settings › API tokens makes one with Deploy only and
+// no app name. It answers the settings page itself, status 200, with the token: it is shown once, so a
+// redirect would lose it. A refusal draws the page again under the field it is about, as Settings' words.
+func (s *server) createProjectDeployToken(w http.ResponseWriter, r *http.Request, session string) {
+	id := r.PathValue("project")
+	if !s.readForm(w, r) {
+		return
+	}
+	name, expires, environment := strings.TrimSpace(r.PostFormValue("name")), r.PostFormValue("expires"), strings.TrimSpace(r.PostFormValue("environment"))
+	post := &projectTokenPost{
+		Name: formField{ID: "token-name", Value: name}, Expires: formField{ID: "token-expires", Value: expires},
+		To: formField{ID: "token-environment", Value: environment}}
+	refuse := func(field *formField, text string) {
+		field.Error, field.Alert = sentence{plain(text)}, true
+		s.settingsPage(w, r, http.StatusUnprocessableEntity, id, projectExtras{Token: post})
+	}
+
+	expiresAt, ok := tokenExpiry(expires)
+	if !ok {
+		refuse(&post.Expires, "The expiry must be a date.")
+		return
+	}
+	scope := &service.TokenScope{Project: id, Environment: environment}
+	created, err := s.auth.CreateScopedAPIToken(r.Context(), callerID(r.Context()), name, expiresAt, scope)
+	var notAllowed *service.NotAllowedError
+	if err == nil {
+		// The form comes back empty: what was typed is now a token.
+		made := &projectTokenPost{Made: &deployTokenView{Name: created.Info.Name, Value: created.Token}, MadeIn: environment,
+			Name: formField{ID: post.Name.ID}, Expires: formField{ID: post.Expires.ID}, To: formField{ID: post.To.ID}}
+		s.settingsPage(w, r, http.StatusOK, id, projectExtras{Token: made})
+		return
+	}
+	if errors.As(err, &notAllowed) {
+		// A stale page: the person's role has changed since it was drawn.
+		if environment != "" {
+			refuse(&post.To, "You don't deploy in "+environment+", so a token can't either.")
+		} else {
+			refuse(&post.To, "You don't deploy in any environment of "+id+", so a token can't either.")
+		}
+		return
+	}
+	field, text, refused := tokenRefusal(err, scope)
+	switch {
+	case refused && field == tokenFieldProject:
+		s.projectGone(w, r, id)
+	case refused && field == tokenFieldName:
+		refuse(&post.Name, text)
+	case refused && field == tokenFieldExpires:
+		refuse(&post.Expires, text)
+	case refused && field == tokenFieldEnvironment:
+		refuse(&post.To, text)
+	default:
+		s.serverError(w, r, "create project deploy token", err)
 	}
 }
 

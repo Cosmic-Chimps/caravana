@@ -31,6 +31,7 @@ type parity struct {
 var consoleOnly = map[string]string{
 	"POST /login":                           "starts a browser session; clients send an API token",
 	"POST /logout":                          "ends a browser session; an API token has none",
+	"POST /projects/{project}/deploy-token": "a form on the project's settings that makes the token POST /v1/tokens makes with a scope (the project, or one of its environments, and no app)",
 	"POST /settings/appearance":             "sets the browser's own theme cookie; an API client has no theme",
 	"POST /login/passkey/options":           "starts a WebAuthn sign-in ceremony for the browser's script; an API client has no authenticator",
 	"POST /login/passkey":                   "finishes a WebAuthn sign-in and starts a browser session; clients send an API token",

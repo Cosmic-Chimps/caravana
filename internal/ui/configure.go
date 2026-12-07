@@ -105,6 +105,9 @@ type deployTokenSection struct {
 	Token *deployTokenView
 	Scope app.Place
 	URL   string
+	// ProjectToken is set when the person may make a token for the whole project (its settings' Deploy
+	// token form), so the panel points there.
+	ProjectToken bool
 }
 
 // deleteView is the delete section. Goes says what will be removed; Error is
