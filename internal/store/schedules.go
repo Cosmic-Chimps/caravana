@@ -280,6 +280,10 @@ type ScheduleRunRecord struct {
 	ExitCode     *int
 	// Error is why a run failed or was skipped, in Caravana's words.
 	Error string
+	// Note is what Caravana says about an ok run it could not fully confirm (a command that
+	// exited 0 without printing in an image with no shell); empty for none. Only an ok run
+	// has one.
+	Note string
 	// StopReason is "owner", "limit", "app_stopped" or "schedule_removed",
 	// written before the job is deregistered.
 	StopReason      string
@@ -307,6 +311,8 @@ type RunSettlement struct {
 	ExitCode *int
 	// Error is Caravana's words for the failed kinds; empty for none.
 	Error string
+	// Note is Caravana's note on an ok run; empty for none.
+	Note string
 	// TaskStartedAt is when the task itself started; nil keeps what is stored.
 	TaskStartedAt *time.Time
 	FinishedAt    time.Time
@@ -319,7 +325,7 @@ type RunSettlement struct {
 // runColumns is the column order InsertRun writes.
 const runColumns = `id, schedule_id, app_id, service, trigger, slot_at, command, deployment_id, job_version, status,
 	exit_code, error, stop_reason, stop_requested_at, started_at, task_started_at, finished_at,
-	stdout_cut, stderr_cut, output_kept, target, copies`
+	stdout_cut, stderr_cut, output_kept, target, copies, note`
 
 // runSelect is the column order scanRun reads: runColumns and the sizes of
 // the output; GetRun adds the output itself.
@@ -342,13 +348,13 @@ func (s *Store) InsertRun(ctx context.Context, r ScheduleRunRecord) error {
 	}
 	res, err := s.db.ExecContext(ctx, `
 		INSERT INTO schedule_runs (`+runColumns+`, stdout, stderr)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT DO NOTHING`,
 		r.ID, r.ScheduleID, r.AppID, r.Service, r.Trigger, optionalTime(r.SlotAt), string(command),
 		optionalString(r.DeploymentID), optionalInt(r.JobVersion), r.Status, optionalInt(r.ExitCode),
 		optionalString(r.Error), optionalString(r.StopReason), optionalTime(r.StopRequestedAt),
 		formatTime(r.StartedAt), optionalTime(r.TaskStartedAt), optionalTime(r.FinishedAt),
-		boolInt(r.StdoutCut), boolInt(r.StderrCut), boolInt(r.OutputKept), targetOrFresh(r.Target), copies,
+		boolInt(r.StdoutCut), boolInt(r.StderrCut), boolInt(r.OutputKept), targetOrFresh(r.Target), copies, r.Note,
 		optionalOutput(r.OutputKept, r.Stdout), optionalOutput(r.OutputKept, r.Stderr))
 	if err != nil {
 		return fmt.Errorf("insert run %q of schedule %q: %w", r.ID, r.ScheduleID, err)
@@ -397,11 +403,11 @@ func (s *Store) SettleRun(ctx context.Context, id string, st RunSettlement) erro
 		return fmt.Errorf("settle run %q: %q is not a status a run ends with", id, st.Status)
 	}
 	res, err := s.db.ExecContext(ctx, `
-		UPDATE schedule_runs SET status = ?, exit_code = ?, error = ?,
+		UPDATE schedule_runs SET status = ?, exit_code = ?, error = ?, note = ?,
 			task_started_at = COALESCE(?, task_started_at), finished_at = ?, stdout = ?, stderr = ?,
 			stdout_cut = ?, stderr_cut = ?, output_kept = ?
 		WHERE id = ? AND status IN ('starting', 'running')`,
-		st.Status, optionalInt(st.ExitCode), optionalString(st.Error), optionalTime(st.TaskStartedAt),
+		st.Status, optionalInt(st.ExitCode), optionalString(st.Error), st.Note, optionalTime(st.TaskStartedAt),
 		formatTime(st.FinishedAt), optionalOutput(st.OutputKept, string(st.Stdout)),
 		optionalOutput(st.OutputKept, string(st.Stderr)),
 		boolInt(st.StdoutCut && st.OutputKept), boolInt(st.StderrCut && st.OutputKept), boolInt(st.OutputKept), id)
@@ -567,7 +573,7 @@ func scanRun(row scanner, withOutput bool) (ScheduleRunRecord, error) {
 	)
 	dest := []any{&r.ID, &r.ScheduleID, &r.AppID, &r.Service, &r.Trigger, &slot, &command, &deployment, &version,
 		&r.Status, &exit, &errText, &reason, &stopAt, &started, &taskStart, &finished,
-		&stdoutCut, &stderrCut, &kept, &r.Target, &copies, &r.StdoutBytes, &r.StderrBytes}
+		&stdoutCut, &stderrCut, &kept, &r.Target, &copies, &r.Note, &r.StdoutBytes, &r.StderrBytes}
 	if withOutput {
 		dest = append(dest, &stdout, &stderr)
 	}

@@ -47,7 +47,7 @@ func TestRunCommandResultNotConfirmed(t *testing.T) {
 	ctx := context.Background()
 
 	// Case A: an image with no shell, exit 0, nothing printed. A success with a note (R19, R23): exit 0, the
-	// note in the action's Reason, no failure.
+	// note in the action's Note (its Reason stays empty), no failure.
 	t.Run("no shell: exit 0 with the note", func(t *testing.T) {
 		l := newActionLab(t)
 		l.nomad.OnExec(noShellHook)
@@ -64,11 +64,11 @@ func TestRunCommandResultNotConfirmed(t *testing.T) {
 			t.Fatalf("actions = %+v", acts)
 		}
 		a := acts[0]
-		if a.Status != store.ActionSucceeded || a.ExitCode == nil || *a.ExitCode != 0 || a.Error != "" || a.Reason != wantNoShell ||
+		if a.Status != store.ActionSucceeded || a.ExitCode == nil || *a.ExitCode != 0 || a.Error != "" || a.Reason != "" || a.Note != wantNoShell ||
 			!ActionUnconfirmedNoShell(a) || ActionResultUnknown(a) {
-			t.Errorf("action = %+v; want succeeded, exit 0, reason %q", a, wantNoShell)
+			t.Errorf("action = %+v; want succeeded, exit 0, note %q and no reason", a, wantNoShell)
 		}
-		if strings.Contains(a.Reason, earlySentinel) || strings.Contains(a.Program, earlySentinel) {
+		if strings.Contains(a.Note, earlySentinel) || strings.Contains(a.Program, earlySentinel) {
 			t.Errorf("the action holds what the command was asked: %+v", a)
 		}
 	})
@@ -95,7 +95,7 @@ func TestRunCommandResultNotConfirmed(t *testing.T) {
 				t.Fatalf("result = %+v, %v", res, err)
 			}
 			acts, _ := l.svc.ListActions(ctx, "whoami", 1)
-			if a := acts[0]; a.Reason != "" || ActionUnconfirmedNoShell(a) || ActionResultUnknown(a) {
+			if a := acts[0]; a.Reason != "" || a.Note != "" || ActionUnconfirmedNoShell(a) || ActionResultUnknown(a) {
 				t.Errorf("action = %+v; want no note", a)
 			}
 		})
@@ -122,7 +122,7 @@ func TestRunCommandResultNotConfirmed(t *testing.T) {
 			t.Fatalf("actions = %+v", acts)
 		}
 		a := acts[0]
-		if a.Status != store.ActionFailed || a.ExitCode != nil || a.Error != wantNotStarted || a.Reason != "" || !ActionResultUnknown(a) ||
+		if a.Status != store.ActionFailed || a.ExitCode != nil || a.Error != wantNotStarted || a.Reason != "" || a.Note != "" || !ActionResultUnknown(a) ||
 			ActionUnconfirmedNoShell(a) {
 			t.Errorf("action = %+v; want failed, no exit code, %q", a, wantNotStarted)
 		}
@@ -192,7 +192,7 @@ func TestCopyRunResultNotConfirmed(t *testing.T) {
 			sc := l.createCopy("purge", tc.all, "sh", "-c", earlySentinel)
 			r := l.runNow(sc.ID)
 			row := l.waitSettled(r.ID)
-			if row.Status != store.RunFailed || row.ExitCode != nil || row.Error != tc.words || row.OutputKept ||
+			if row.Status != store.RunFailed || row.ExitCode != nil || row.Error != tc.words || row.Note != "" || row.OutputKept ||
 				row.Stdout != "" || row.Stderr != "" {
 				t.Errorf("row = %s exit %v %q; want failed, no exit code, %q", row.Status, row.ExitCode, row.Error, tc.words)
 			}
@@ -252,8 +252,8 @@ func TestCopyRunResultNotConfirmed(t *testing.T) {
 			l := newCopyLab(t)
 			l.nomad.OnExec(tc.hook)
 			row := l.waitSettled(l.runNow(l.createCopy("purge", tc.all, "sh", "-c", earlySentinel).ID).ID)
-			if row.Status != store.RunOK || row.ExitCode == nil || *row.ExitCode != 0 || row.Error != tc.words || row.OutputKept {
-				t.Errorf("row = %s exit %v %q; want ok, exit 0, %q", row.Status, row.ExitCode, row.Error, tc.words)
+			if row.Status != store.RunOK || row.ExitCode == nil || *row.ExitCode != 0 || row.Error != "" || row.Note != tc.words || row.OutputKept {
+				t.Errorf("row = %s exit %v error %q note %q; want ok, exit 0, no error, note %q", row.Status, row.ExitCode, row.Error, row.Note, tc.words)
 			}
 			if items := attentionKinds(t, l.svc, AttentionScheduleFailed); len(items) != 0 {
 				t.Errorf("attention = %+v, want none: an ok run needs nobody", items)
@@ -283,8 +283,8 @@ func TestCopyRunResultNotConfirmed(t *testing.T) {
 			return deploytest.ExecReply{Stderr: "caravana-started 1\n", ExitCode: 3}
 		})
 		row := l.waitSettled(l.runNow(l.createCopy("purge", true, "sh", "-c", "exit 3").ID).ID)
-		if row.Status != store.RunFailed || row.ExitCode == nil || *row.ExitCode != 3 || row.Error != "exit 3 in copy c2" {
-			t.Errorf("row = %s exit %v %q; want failed, exit 3 in copy c2", row.Status, row.ExitCode, row.Error)
+		if row.Status != store.RunFailed || row.ExitCode == nil || *row.ExitCode != 3 || row.Error != "exit 3 in copy c2" || row.Note != "" {
+			t.Errorf("row = %s exit %v %q note %q; want failed, exit 3 in copy c2, no note", row.Status, row.ExitCode, row.Error, row.Note)
 		}
 	})
 

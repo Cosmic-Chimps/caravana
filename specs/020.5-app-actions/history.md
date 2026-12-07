@@ -83,7 +83,7 @@ which only a refusal of Nomad's gives). A no-shell command that fails silently a
 What the user sees. A followed run: "It finished with exit code 3. What it printed was lost: Nomad answered before the command
 started." with no output blocks and no "shown once" footer. No shell, exit 0, nothing printed: the healthy pill "finished", "It
 finished with exit code 0. Its result couldn't be confirmed: the image has no shell to check with.", no output blocks; the action is
-stored `succeeded` with exit 0 and the note in its `reason` (`service.ActionUnconfirmedNoShell` tells it), and its row says "exit 0"
+stored `succeeded` with exit 0 and the note in its `note` (`reason` stays the scale step's; `service.ActionUnconfirmedNoShell` tells it), and its row says "exit 0"
 with the note as detail in sans. A command that never marked its start: the warning pill "unknown" and "Its result couldn't be
 confirmed: Nomad answered before the command started, and it hadn't started 15 s later, so it may not have run yet or may still
 start. Check whether it ran before you run it again."; the action is stored `failed` (the API's status) with the reason,

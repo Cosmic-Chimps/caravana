@@ -2247,7 +2247,7 @@ paths:
         and `unconfirmed` is `not_started`: the command may not have run yet or may still start,
         and it is not run again. That action is recorded `failed` with the reason, so
         `listAppActions` never shows it as a success; the `no_shell` one is `succeeded` with the
-        note in its `reason`.
+        note in `note`.
       tags: [apps]
       requestBody:
         required: true
@@ -13479,12 +13479,16 @@ components:
         error:
           type: string
           description: |
-            Why, in Caravana's words (`exit 3`, `stopped after 5 minutes`); empty when `ok`, except
-            that an `ok` run in a copy can carry a note: `its result couldn't be confirmed: the image
-            has no shell to check with` (`its result in copy <short ID> couldn't be confirmed: …` with
-            several copies), for a command that exited 0 without printing in an image with no shell.
+            Why, in Caravana's words (`exit 3`, `stopped after 5 minutes`); empty when `ok`.
             A command that never marked its start is `failed` with `its result couldn't be confirmed: …`
             and no `exitCode`. Never the output.
+        note:
+          type: string
+          description: |
+            A note on an `ok` run in a copy, `its result couldn't be confirmed: the image has no
+            shell to check with` (`its result in copy <short ID> couldn't be confirmed: …` with
+            several copies), for a command that exited 0 without printing in an image with no
+            shell. Absent otherwise.
         startedAt: {type: string, format: date-time}
         taskStartedAt: {type: [string, "null"], format: date-time}
         finishedAt: {type: [string, "null"], format: date-time}
@@ -14068,9 +14072,13 @@ components:
           type: string
           description: |
             `scale`: why, in one sentence of Caravana's words with numbers only, such as
-            `62 requests a second per copy over the last 3 minutes, target 50`. `run`: a note on a
-            success, `its result couldn't be confirmed: the image has no shell to check with`, for a
-            command that exited 0 without printing in an image with no shell.
+            `62 requests a second per copy over the last 3 minutes, target 50`.
+        note:
+          type: string
+          description: |
+            `run`: a note on a success, `its result couldn't be confirmed: the image has no shell to
+            check with`, for a command that exited 0 without printing in an image with no shell.
+            Absent otherwise.
         program:
           type: string
           description: |
@@ -14159,7 +14167,8 @@ components:
           description: |
             Absent unless Caravana can't confirm Nomad's answer, which was exit 0 with no output
             and came before the command started. `no_shell`: the image has no shell to check with;
-            `exitCode` is 0, a success that couldn't be checked. `not_started`: the command marked
+            `exitCode` is 0, a success that couldn't be checked (its action is `succeeded` with the
+            note in `note`). `not_started`: the command marked
             no start within about 15 seconds, or before its time ran out, so it may not have run
             yet or may still start; `exitCode` is absent, and the command is never run again.
             Check whether it ran before you run it again.

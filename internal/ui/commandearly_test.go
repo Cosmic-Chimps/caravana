@@ -190,12 +190,12 @@ func TestActionRowOfAnUnknownResult(t *testing.T) {
 func TestActionRowOfANoShellSuccess(t *testing.T) {
 	now := time.Now()
 	run := store.ActionRecord{Action: store.ActionRun, Status: store.ActionSucceeded, ExitCode: new(0), Program: "echo",
-		Reason: "its result couldn't be confirmed: the image has no shell to check with"}
+		Note: "its result couldn't be confirmed: the image has no shell to check with"}
 	row := actionRowOf(now, run)
 	if row.Status != (statusView{"healthy", "exit 0"}) || row.Reason != wantNoShellNote || !row.ReasonProse || row.Error != "" {
 		t.Errorf("row = %+v", row)
 	}
-	run.Reason = ""
+	run.Note = ""
 	if row := actionRowOf(now, run); row.Status != (statusView{"healthy", "exit 0"}) || row.Reason != "" || row.ReasonProse {
 		t.Errorf("a plain exit 0 = %+v", row)
 	}
@@ -223,11 +223,11 @@ func TestScheduleRunNotConfirmedWords(t *testing.T) {
 	// R24: an ok run with the note.
 	took := 2
 	ok := service.ScheduleRun{Status: store.RunOK, ExitCode: new(0), DurationSeconds: &took}
-	ok.Error = "its result couldn't be confirmed: the image has no shell to check with"
+	ok.Note = "its result couldn't be confirmed: the image has no shell to check with"
 	if got, want := runSentence(now, sc, ok).String(), "Finished in 2 s. Its result couldn't be confirmed: the image has no shell to check with."; got != want {
 		t.Errorf("ok runSentence = %q, want %q", got, want)
 	}
-	ok.Error = "its result in copy abcd1234 couldn't be confirmed: the image has no shell to check with"
+	ok.Note = "its result in copy abcd1234 couldn't be confirmed: the image has no shell to check with"
 	s := runSentence(now, sc, ok)
 	if got, want := s.String(), "Finished in 2 s. Its result in copy abcd1234 couldn't be confirmed: the image has no shell to check with."; got != want {
 		t.Errorf("ok runSentence = %q, want %q", got, want)
@@ -235,7 +235,7 @@ func TestScheduleRunNotConfirmedWords(t *testing.T) {
 	if mono := s[slices.IndexFunc(s, func(p part) bool { return p.Mono })]; mono.Text != "abcd1234" {
 		t.Errorf("the copy isn't drawn in mono: %+v", s)
 	}
-	ok.Error = ""
+	ok.Note = ""
 	if got := runSentence(now, sc, ok).String(); got != "Finished in 2 s." {
 		t.Errorf("a plain ok run = %q", got)
 	}

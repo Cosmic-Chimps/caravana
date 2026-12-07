@@ -93,7 +93,7 @@ const (
 	resultUnconfirmed = "its result couldn't be confirmed: "
 	noShellWords      = "the image has no shell to check with"
 	// NoShellNote is the note of a command that exited 0 without printing in an image with
-	// no shell: a success, stored in the action's Reason (ActionUnconfirmedNoShell).
+	// no shell: a success, stored in the action's Note (ActionUnconfirmedNoShell).
 	NoShellNote = resultUnconfirmed + noShellWords
 )
 
@@ -139,10 +139,10 @@ func ActionResultUnknown(a store.ActionRecord) bool {
 }
 
 // ActionUnconfirmedNoShell says whether the action is a command that exited 0 without
-// printing in an image with no shell: a success, with the note in its Reason that its
+// printing in an image with no shell: a success, with the note in its Note that its
 // result couldn't be confirmed.
 func ActionUnconfirmedNoShell(a store.ActionRecord) bool {
-	return a.Action == store.ActionRun && a.Status == store.ActionSucceeded && a.Reason == NoShellNote
+	return a.Action == store.ActionRun && a.Status == store.ActionSucceeded && a.Note == NoShellNote
 }
 
 // checkCommand applies the limits of a command: one to 64 items, each at most
@@ -303,11 +303,11 @@ func (s *Service) finishAction(id, appID, status string, exit *int, msg string) 
 	s.finishActionNoted(id, appID, status, exit, msg, "")
 }
 
-// finishActionNoted is finishAction with a note in the record's Reason (empty: none).
-func (s *Service) finishActionNoted(id, appID, status string, exit *int, msg, reason string) {
+// finishActionNoted is finishAction with a note in the record's Note (empty: none).
+func (s *Service) finishActionNoted(id, appID, status string, exit *int, msg, note string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := s.store.FinishAction(ctx, id, status, exit, msg, reason, time.Now().UTC()); err != nil {
+	if err := s.store.FinishAction(ctx, id, status, exit, msg, note, time.Now().UTC()); err != nil {
 		s.log.Error("record the end of an app action", "action", id, "app", appID, "error", err)
 	}
 	s.actionsChanged(appID)

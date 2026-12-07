@@ -231,6 +231,30 @@ func TestScheduleRunRoundTrip(t *testing.T) {
 		t.Errorf("settled run\n got: %+v\nwant: %+v", got, want)
 	}
 
+	t.Run("an ok run keeps its note beside an empty error", func(t *testing.T) {
+		r := run(sc.ID, appID, "r00000000009", RunStarting, 9)
+		if err := s.InsertRun(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		note := "its result in copy abcd1234 couldn't be confirmed: the image has no shell to check with"
+		if err := s.SettleRun(ctx, r.ID, RunSettlement{Status: RunOK, ExitCode: new(0), Note: note, FinishedAt: done}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.GetRun(ctx, r.ID)
+		if err != nil || got.Status != RunOK || got.Error != "" || got.Note != note {
+			t.Errorf("ok run = %+v, %v; want no error and the note", got, err)
+		}
+		if list, err := s.ListRuns(ctx, sc.ID, 10); err != nil {
+			t.Fatal(err)
+		} else {
+			for _, l := range list {
+				if l.ID == r.ID && l.Note != note {
+					t.Errorf("a listed run lost its note: %+v", l)
+				}
+			}
+		}
+	})
+
 	t.Run("a settled run stays settled", func(t *testing.T) {
 		for name, err := range map[string]error{
 			"settle":  s.SettleRun(ctx, in.ID, RunSettlement{Status: RunOK, FinishedAt: done}),

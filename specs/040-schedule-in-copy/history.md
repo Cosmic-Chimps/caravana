@@ -53,8 +53,8 @@ have run yet or may still start"; with several copies "its result in copy abcd12
 that was unconfirmed or failed. The run's page and its needs-you item read "Its result couldn't be confirmed: ....", and the
 notification's title has no "(exit N)". The copy's own action row is stored with the reason without the copy
 (`service.ActionResultUnknown`, shown "unknown"). A command in an image with no shell that exits 0 without printing is a success
-with a note: its action row is `succeeded` with the note in `reason` (`service.ActionUnconfirmedNoShell`), and the run is `ok`
-with exit 0 and the note in its `error` ("its result couldn't be confirmed: the image has no shell to check with", or "its
+with a note: its action row is `succeeded` with the note in its `note` (`service.ActionUnconfirmedNoShell`), and the run is `ok`
+with exit 0 and the note in its `note`, `error` empty ("its result couldn't be confirmed: the image has no shell to check with", or "its
 result in copy abcd1234 couldn't be confirmed: ..." naming the first such copy, only when no copy failed): "Finished in 2 s. Its
 result couldn't be confirmed: ...". The run's status is what the feed, the needs-you list and the notifications read, so an ok
 run with this note raises none of them. A command answered early, followed and

@@ -63,12 +63,17 @@ type ActionRecord struct {
 	Reason                  string
 	JobVersion, BaseVersion *uint64
 
+	// Note is what Caravana says about a success it could not fully confirm (a command that
+	// exited 0 without printing in an image with no shell); empty for none. A failure never
+	// has one: Error holds why it failed.
+	Note string
+
 	// Actor is the email of the person who asked (feature 053); "" for a schedule, the autoscaler and
 	// a row from before people.
 	Actor string
 }
 
-const actionColumns = "id, app_id, action, trigger, status, copy_id, service, program, exit_code, error, started_at, finished_at, from_count, to_count, reason, job_version, base_version, actor"
+const actionColumns = "id, app_id, action, trigger, status, copy_id, service, program, exit_code, error, started_at, finished_at, from_count, to_count, reason, job_version, base_version, actor, note"
 
 // SetAppStopped marks the app stopped at the given time, or not stopped (nil).
 // It does not touch the app's document, so the revision stays. An unknown ID
@@ -86,10 +91,10 @@ func (s *Store) SetAppStopped(ctx context.Context, appID string, at *time.Time) 
 // actions of apps it has.
 func (s *Store) InsertAction(ctx context.Context, a ActionRecord) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO app_actions (`+actionColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, a.AppID, a.Action, a.Trigger, a.Status, a.CopyID, a.Service, a.Program,
 		optionalInt(a.ExitCode), a.Error, formatTime(a.StartedAt), optionalTime(a.FinishedAt),
-		optionalInt(a.FromCount), optionalInt(a.ToCount), a.Reason, optionalVersion(a.JobVersion), optionalVersion(a.BaseVersion), nullString(a.Actor))
+		optionalInt(a.FromCount), optionalInt(a.ToCount), a.Reason, optionalVersion(a.JobVersion), optionalVersion(a.BaseVersion), nullString(a.Actor), a.Note)
 	if err != nil {
 		return fmt.Errorf("insert action %q: %w", a.ID, err)
 	}
@@ -98,12 +103,12 @@ func (s *Store) InsertAction(ctx context.Context, a ActionRecord) error {
 
 // FinishAction ends an action: status is ActionSucceeded or ActionFailed,
 // exitCode is a run's status (nil for none) and errMsg says why it failed
-// (empty on success). reason, when not empty, replaces the record's Reason: a
-// note that goes with a success. An unknown ID is ErrNotFound.
-func (s *Store) FinishAction(ctx context.Context, id, status string, exitCode *int, errMsg, reason string, at time.Time) error {
+// (empty on success). note is what goes with a success, in the record's Note
+// (empty for none). An unknown ID is ErrNotFound.
+func (s *Store) FinishAction(ctx context.Context, id, status string, exitCode *int, errMsg, note string, at time.Time) error {
 	res, err := s.db.ExecContext(ctx,
-		"UPDATE app_actions SET status = ?, exit_code = ?, error = ?, reason = CASE WHEN ? = '' THEN reason ELSE ? END, finished_at = ? WHERE id = ?",
-		status, optionalInt(exitCode), errMsg, reason, reason, formatTime(at), id)
+		"UPDATE app_actions SET status = ?, exit_code = ?, error = ?, note = ?, finished_at = ? WHERE id = ?",
+		status, optionalInt(exitCode), errMsg, note, formatTime(at), id)
 	if err != nil {
 		return fmt.Errorf("finish action %q: %w", id, err)
 	}
@@ -160,7 +165,7 @@ func scanAction(row scanner) (ActionRecord, error) {
 		actor                   sql.NullString
 	)
 	if err := row.Scan(&a.ID, &a.AppID, &a.Action, &a.Trigger, &a.Status, &a.CopyID, &a.Service,
-		&a.Program, &exit, &a.Error, &started, &finished, &from, &to, &a.Reason, &jobVersion, &baseVersion, &actor); err != nil {
+		&a.Program, &exit, &a.Error, &started, &finished, &from, &to, &a.Reason, &jobVersion, &baseVersion, &actor, &a.Note); err != nil {
 		return ActionRecord{}, err
 	}
 	a.Actor = actor.String

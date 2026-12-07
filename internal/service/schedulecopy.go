@@ -246,12 +246,12 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 		st.Status, st.ExitCode = store.RunOK, new(0)
 		if noShell != nil {
 			// An ok run that carries a note, not a problem: its status is what the feed, the
-			// needs-you list and the notifications read.
+			// needs-you list and the notifications read, and its Error stays empty.
 			short := ""
 			if len(copies) > 1 {
 				short = shortCopyID(noShell.ID)
 			}
-			st.Error = unconfirmedRunWords(noShellWords, short)
+			st.Note = unconfirmedRunWords(noShellWords, short)
 		}
 	}
 	s.settleRun(settleCtx, run, st)

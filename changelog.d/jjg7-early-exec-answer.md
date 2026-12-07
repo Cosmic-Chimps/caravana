@@ -11,5 +11,5 @@
   succeeded**, now with a note that its result couldn't be confirmed: "the image has no shell to check with". Nothing
   can check such a command, so a schedule run stays ok (no needs-you item, no notification) and Run a command shows
   "finished" with the note.
-- The API's `runCommand` answer has `outputLost` and `unconfirmed` for these cases, and a run's action has the note in its
-  `reason` (API 0.88.0).
+- The API's `runCommand` answer has `outputLost` and `unconfirmed` for these cases, and the action and the schedule run
+  have the note in their own `note` field, never in `reason` or `error` (API 0.88.0).

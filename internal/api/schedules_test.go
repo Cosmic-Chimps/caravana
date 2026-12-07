@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -430,6 +431,32 @@ func TestScheduleSchemasRefuse(t *testing.T) {
 		change(bad)
 		if err := doc.Components.Schemas["ScheduleRun"].Value.VisitJSON(bad); err == nil {
 			t.Errorf("a run %s is accepted", name)
+		}
+	}
+}
+
+// An ok run with a note carries it in note, with error empty; a run without one has no note at all.
+func TestScheduleRunNoteJSON(t *testing.T) {
+	doc := loadContract(t)
+	started := time.Date(2026, 10, 23, 3, 0, 0, 0, time.UTC)
+	for _, note := range []string{
+		service.NoShellNote,
+		"its result in copy abcd1234 couldn't be confirmed: the image has no shell to check with",
+		"",
+	} {
+		r := service.ScheduleRun{ID: "r", ScheduleID: "s", Trigger: "owner", Status: "ok", ExitCode: new(0),
+			StartedAt: started, Command: []string{"true"}, Target: "copy", Copies: []string{"c1"}, Note: note}
+		raw, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkSchema(t, doc, raw, "ScheduleRun")
+		got := decodeAs[map[string]any](t, raw)
+		if got["error"] != "" {
+			t.Errorf("run = %s; want an empty error", raw)
+		}
+		if n, ok := got["note"]; note == "" && ok || note != "" && n != note {
+			t.Errorf("run = %s; want note %q", raw, note)
 		}
 	}
 }

@@ -117,6 +117,40 @@ func TestRunCommand(t *testing.T) {
 		}
 	})
 
+	// An image with no shell, exit 0 and nothing printed: a success whose note is in `note`, never in `reason`.
+	t.Run("no shell: a success with its note in note, not in reason", func(t *testing.T) {
+		e.Nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if _, _, ok := deploytest.UnwrapCommand(req); ok {
+				return deploytest.ExecReply{Stdout: "OCI runtime exec failed: \"sh\": executable file not found\n", ExitCode: 127}
+			}
+			return deploytest.ExecReply{}
+		})
+		_, _, raw := run("c1", `{"command": ["true"]}`)
+		checkSchema(t, doc, raw, "CommandResult")
+		if got := decodeAs[struct {
+			ExitCode    *int   `json:"exitCode"`
+			Unconfirmed string `json:"unconfirmed"`
+		}](t, raw); got.ExitCode == nil || *got.ExitCode != 0 || got.Unconfirmed != "no_shell" {
+			t.Fatalf("answer = %s", raw)
+		}
+		status, _, list := call(t, http.MethodGet, e.URL+"/v1/apps/whoami/actions", "", "")
+		var items []json.RawMessage
+		if status != http.StatusOK || json.Unmarshal(list, &items) != nil || len(items) == 0 {
+			t.Fatalf("actions = %d %s", status, list)
+		}
+		checkSchema(t, doc, items[0], "AppAction")
+		got := decodeAs[map[string]any](t, items[0])
+		if got["status"] != "succeeded" || got["note"] != service.NoShellNote {
+			t.Errorf("action = %s; want succeeded with the note in note", items[0])
+		}
+		if _, ok := got["reason"]; ok {
+			t.Errorf("action = %s; want no reason", items[0])
+		}
+		if _, ok := got["error"]; ok {
+			t.Errorf("action = %s; want no error", items[0])
+		}
+	})
+
 	t.Run("a result that can't be confirmed has no exit code and says why", func(t *testing.T) {
 		e.Nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{} })
 		_, _, raw := run("c1", `{"command": ["true"]}`)

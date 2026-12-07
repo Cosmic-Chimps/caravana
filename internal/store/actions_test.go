@@ -110,10 +110,10 @@ func TestActions(t *testing.T) {
 	r := got[0]
 	if r.Status != ActionSucceeded || r.ExitCode == nil || *r.ExitCode != 0 || r.Program != "echo" ||
 		r.CopyID != "alloc-1" || r.Service != "web" || r.Trigger != "manual" || r.FinishedAt == nil || !r.FinishedAt.Equal(done) ||
-		r.Reason != "a note" {
+		r.Note != "a note" || r.Reason != "" {
 		t.Errorf("run record = %+v", r)
 	}
-	if f := got[1]; f.Status != ActionFailed || f.ExitCode != nil || f.Error != "nomad unreachable" || f.Reason != "" {
+	if f := got[1]; f.Status != ActionFailed || f.ExitCode != nil || f.Error != "nomad unreachable" || f.Reason != "" || f.Note != "" {
 		t.Errorf("stop record = %+v", f)
 	}
 	if limited, err := s.ListActions(ctx, a.ID, 1); err != nil || len(limited) != 1 || limited[0].ID != "act_2" {

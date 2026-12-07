@@ -290,7 +290,7 @@ func actionRowOf(now time.Time, a store.ActionRecord, viewer ...string) actionRo
 	case service.ActionUnconfirmedNoShell(a):
 		// A success with a note: the image has no shell, so nothing confirmed the exit 0.
 		row.Status = statusView{"healthy", "exit 0"}
-		row.Reason, row.ReasonProse = upperFirst(strings.TrimSuffix(a.Reason, "."))+".", true
+		row.Reason, row.ReasonProse = upperFirst(strings.TrimSuffix(a.Note, "."))+".", true
 	case a.Status == store.ActionFailed:
 		row.Status = statusView{"failed", "failed"}
 	case a.ExitCode != nil && *a.ExitCode != 0:

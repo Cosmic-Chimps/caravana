@@ -186,7 +186,10 @@ type ScheduleRun struct {
 	Status   string `json:"status"`
 	ExitCode *int   `json:"exitCode"`
 	// Error is why, in Caravana's words; empty when ok. Never the output.
-	Error         string     `json:"error"`
+	Error string `json:"error"`
+	// Note is a note on an ok run whose command's result couldn't be fully confirmed
+	// (NoShellNote, or the several-copies form); absent otherwise.
+	Note          string     `json:"note,omitempty"`
 	StartedAt     time.Time  `json:"startedAt"`
 	TaskStartedAt *time.Time `json:"taskStartedAt"`
 	FinishedAt    *time.Time `json:"finishedAt"`
@@ -865,7 +868,7 @@ func median(xs []int) (int, bool) {
 // runOf is a stored run as the API shows it, without its output.
 func runOf(r store.ScheduleRunRecord) ScheduleRun {
 	out := ScheduleRun{ID: r.ID, ScheduleID: r.ScheduleID, Trigger: r.Trigger, SlotAt: r.SlotAt, Status: r.Status,
-		ExitCode: r.ExitCode, Error: r.Error, StartedAt: r.StartedAt, TaskStartedAt: r.TaskStartedAt,
+		ExitCode: r.ExitCode, Error: r.Error, Note: r.Note, StartedAt: r.StartedAt, TaskStartedAt: r.TaskStartedAt,
 		FinishedAt: r.FinishedAt, Command: r.Command, JobVersion: r.JobVersion, OutputKept: r.OutputKept,
 		StdoutBytes: r.StdoutBytes, StderrBytes: r.StderrBytes, StdoutCut: r.StdoutCut, StderrCut: r.StderrCut,
 		Target: r.Target, Copies: r.Copies}

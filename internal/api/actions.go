@@ -62,13 +62,15 @@ type appActionJSON struct {
 	FromCount *int   `json:"fromCount,omitempty"`
 	ToCount   *int   `json:"toCount,omitempty"`
 	Reason    string `json:"reason,omitempty"`
+	// Note is on a succeeded run whose result couldn't be fully confirmed (service.NoShellNote); absent otherwise.
+	Note string `json:"note,omitempty"`
 }
 
 func toAppActionJSON(a store.ActionRecord) appActionJSON {
 	return appActionJSON{ID: a.ID, Action: a.Action, Trigger: a.Trigger, Status: a.Status, CopyID: a.CopyID,
 		Service: a.Service, Program: a.Program, ExitCode: a.ExitCode, Error: a.Error,
 		StartedAt: a.StartedAt, FinishedAt: a.FinishedAt,
-		Actor: a.Actor, FromCount: a.FromCount, ToCount: a.ToCount, Reason: a.Reason}
+		Actor: a.Actor, FromCount: a.FromCount, ToCount: a.ToCount, Reason: a.Reason, Note: a.Note}
 }
 
 // commandResultJSON is what runCommand answers (schema CommandResult).

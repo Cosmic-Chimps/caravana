@@ -352,7 +352,7 @@ func runDuration(now time.Time, r service.ScheduleRun) (time.Duration, bool) {
 	return 0, false
 }
 
-// noteSentence is a stored reason as a sentence: a capital first letter and a period. The
+// noteSentence is a stored reason or note as a sentence: a capital first letter and a period. The
 // short ID of the copy a reason names ("its result in copy abcd1234 couldn't be confirmed")
 // is drawn in mono, as a copy ID is everywhere on the page.
 func noteSentence(reason string) sentence {
@@ -376,10 +376,10 @@ func runSentence(now time.Time, sc service.Schedule, r service.ScheduleRun) sent
 		if d, ok := runDuration(now, r); ok {
 			finished = plainS("Finished in " + durationText(d) + ".")
 		}
-		if r.Error != "" {
+		if r.Note != "" {
 			// An ok run that carries a note (a command in an image with no shell that exited 0
 			// without printing): its result couldn't be confirmed, and it is no failure.
-			return join(finished, plainS(" "), noteSentence(r.Error))
+			return join(finished, plainS(" "), noteSentence(r.Note))
 		}
 		return finished
 	case store.RunStoppedAtLimit:
