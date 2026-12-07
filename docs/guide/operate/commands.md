@@ -68,8 +68,10 @@ On the **Running** tab, below the copies, **Run a command** has a form for each 
 - **Where it runs.** In the running copy you chose, inside the service's container. The program has to exist in
   the image: an image with no `ls` cannot run `ls`. A program the image does not have finishes with exit code
   127, and its output says the program was not found.
-- **Limits.** The command stops after 60 seconds. A command is 1 to 64 words of at most 4 KiB each. The output
-  of each of stdout and stderr is cut at 64 KiB ("The output was cut: only the first part is shown.").
+- **Limits.** A command may run for 60 seconds. One that is still running then is stopped by Caravana (see
+  [When a command runs past its limit](#when-a-command-runs-past-its-limit)). A command is 1 to 64 words of at
+  most 4 KiB each. The output of each of stdout and stderr is cut at 64 KiB ("The output was cut: only the first
+  part is shown.").
 - **The result.** The page shows the command, the copy and how it ended: **finished** with "It finished with
   exit code 0." or another exit code, **failed** with "It didn't finish in time, so it was stopped. What it
   printed until then is below.", **not started** with the reason of a command Nomad refused to run, or
@@ -81,6 +83,35 @@ On the **Running** tab, below the copies, **Run a command** has a form for each 
   output is shown once; it isn't kept."
 
 There is no way to give a command input, and no terminal. For those, use the Terminal.
+
+### When a command runs past its limit
+
+Nomad does not stop a command when its time runs out: left alone, it would go on running in the copy. So
+Caravana stops it. When the image has `sh`, Caravana starts your command through a short script, which also
+notes which processes are the command's. At 60 seconds Caravana sends the TERM signal to the command and to
+every process it started, waits 5 seconds, sends KILL to those that are still there, and then checks that none
+is left. The copy itself keeps running. The result reaches you a few seconds after the limit; the stop is given
+45 seconds at most.
+
+The result is **failed**, and it says "stopped" only when that check found nothing left:
+
+- "It didn't finish in time, so it was stopped. What it printed until then is below." No process of the command
+  is left in the copy.
+- "It didn't finish in time and may still be running: Caravana couldn't confirm that it stopped. Check whether it
+  ended before you run it again. What it printed until then is below." The check found a process left, or
+  Caravana couldn't run the stop or the check. In an image with no shell (a "distroless" or `scratch` image)
+  this is what you get every time: the command runs there without the script, so nothing says which processes
+  are its own, and Caravana stops none.
+
+A process that moves itself into a session of its own, as a daemon does when it detaches, is not stopped and not
+looked for by the check. A command that starts one can be called stopped while that process runs on.
+
+When the result says the command may still be running, look for it before you run it again: open the
+[Terminal](#terminal) and list the processes, if the image has `ps`. **Restart** ends whatever is left, because
+it restarts the copies.
+
+Over the API, `runCommand` answers `timedOut` and `stopped`: `stopped` is `true` only when the check found
+nothing left. Its answer can take the limit and the stop together, so give a client about two minutes.
 
 ### When Nomad answers before the command starts
 
@@ -97,9 +128,12 @@ typed it, and its output is its own. You see one of these instead of the usual r
   started 15 s later, so it may not have run yet or may still start. Check whether it ran before you run it
   again." Caravana waits about 15 seconds for the command to start, and less when the 60 second limit comes
   first. It does not run the command again, because a late start would then run it twice.
-- **failed**, with "It didn't finish in time and may still be running: Nomad answered before the command
-  started, so Caravana couldn't stop it, and what it printed was lost. Check whether it ended before you run it
-  again." This is a command that started late and was still going at the 60 second limit.
+- **failed**, with "It didn't finish in time, so it was stopped. What it printed was lost: Nomad answered before
+  the command started." The command was still going at the 60 second limit, and Caravana stopped it as it stops
+  [a command that runs past its limit](#when-a-command-runs-past-its-limit).
+- **failed**, with "It didn't finish in time and may still be running: Caravana couldn't confirm that it stopped.
+  What it printed was lost: Nomad answered before the command started. Check whether it ended before you run it
+  again." The same command, when the check couldn't show that nothing of it is left.
 
 An image with no shell (a "distroless" or `scratch` image) can't run the script, so Caravana runs the command
 there as it is. A command that exits with code 0 and prints nothing is then counted as **finished**, with a
@@ -184,7 +218,10 @@ without opening a terminal. It reads only: you cannot edit or upload a file here
 Below the copies, **Recent actions** lists the last actions on the app: restarts, stops, starts, commands,
 terminal sessions and scaling steps. Each row has what was done, how it ended, who did it ("from the console",
 "through the API", "by you" or by a person's email, or "on a schedule"), and when. For a command it shows the
-program, which is the first word, the copy, and the exit code or the reason it did not finish. A command whose
+program, which is the first word, the copy, and the exit code or the reason it did not finish. A command stopped
+at its limit is listed as **failed**, with `timed out after 1 minute` (a schedule's command has its own limit
+there). One that Caravana couldn't confirm it stopped is **failed** with "Timed out after 1 minute and may still
+be running." A command whose
 result couldn't be confirmed is listed as **unknown**, with the reason below it, not as failed. A command that
 exited with code 0 without printing in an image with no shell is listed as **exit 0**, with the note "Its result
 couldn't be confirmed: the image has no shell to check with." For a terminal session it shows the shell and how
