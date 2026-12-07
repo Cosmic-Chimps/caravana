@@ -57,6 +57,8 @@ Times are UTC. The **When** field takes words such as `every 15 minutes`, `every
 
 **Stop after** is a hard limit on one run. A run that goes past it is stopped and counted as failed: "Stopped at the 5 min limit."
 
+A run in a new copy is stopped with its copy. In the running copy, the copy keeps serving, so Caravana stops the command alone, with every process it started, the way it stops a [command that runs past its limit](commands.md#when-a-command-runs-past-its-limit). The run says "Stopped at the 1 min limit." only when a check found no process of the command left. When Caravana can't confirm that, the run fails, with no exit code: "Its command didn't finish in 1 minute and may still be running: Caravana couldn't confirm that it stopped." It reaches you like any failed run, and the command may still be running when the next run starts. In an image with no shell, a command still going at the limit always ends this way, because Caravana has no way to tell which processes are the command's. With **In every copy**, the limit is one time for all the copies together, and the run ends in the copy where it passed. A run that fails this way names that copy: "Its command in copy 1a2b3c4d didn't finish in 5 minutes and may still be running: …".
+
 **Memory** applies to a new copy only (256 MB, 512 MB, 1 GB or 2 GB). If you don't choose, it is the service's memory reservation rounded up to one of those. The running copy keeps its own memory.
 
 **Skip a run if the last one is still going** is on by default: when the time comes and the previous run hasn't finished, the slot is recorded as skipped. Turned off for a new copy, runs may overlap, up to 3 at once; a fourth slot is skipped with "3 runs already going". A schedule in the running copy always skips.
@@ -66,7 +68,7 @@ Times are UTC. The **When** field takes words such as `every 15 minutes`, `every
 Open a schedule's row and use:
 
 - **Run now** starts one run at once, outside the timer. It is refused if the schedule's rule doesn't allow another run now.
-- **Stop this run** (shown while a run goes) asks for confirmation, then stops it. A run you stop counts as stopped by you, not as a failure, and sends nothing.
+- **Stop this run** (shown while a run goes) asks for confirmation, then stops it. A run you stop counts as stopped by you, not as a failure, and sends nothing. For a run in the running copy this ends the run, but Caravana does not stop the command in the copy the way it does at the limit: the command may go on until it ends by itself.
 - **Pause** and **Resume** keep the schedule but skip its timer.
 - **Edit** and **Delete…**. Deleting removes the schedule and its run history. A run in progress is stopped.
 
@@ -89,7 +91,7 @@ A run in the running copy starts its command the way **Run a command** does, so 
 
 - **The command ran and its exit code was read afterwards.** The run ends as any run does: "Finished in 48 s." for exit code 0, "Exited with code 3." for another one.
 - **The command hadn't started about 15 seconds later.** The run fails, with no exit code: "Its result couldn't be confirmed: Nomad answered before the command started, and it hadn't started 15 s later, so it may not have run yet or may still start." Nobody is watching a schedule, so this reaches you like any failed run: a needs-you item and a notification. Check whether the command ran before you use **Run now**.
-- **The command started late and was still going at the run's limit.** The run fails with "Its command didn't finish in 1 minute and may still be running: Nomad answered before the command started, so Caravana couldn't stop it." It is not "Stopped at the 1 min limit.", because nothing was stopped. The command may still be running when the next run starts.
+- **The command ran after the early answer and was still going at the run's limit.** Caravana stops it as it stops any run in the running copy at its limit: "Stopped at the 1 min limit." when it checked that nothing of the command is left, a failed run that "may still be running" otherwise. See [Stop after, memory, skip](#stop-after-memory-skip).
 - **The image has no shell.** A command that exits with code 0 and prints nothing counts as a finished run, with a note: "Finished in 2 s. Its result couldn't be confirmed: the image has no shell to check with." It opens no needs-you item and sends no notification. Nothing can check such a command, so if it fails after that answer you are not told. When you need to know, have the command print a line when it succeeds, or use an image that has `sh`.
 
 With **In every copy**, the sentence names the first copy with the problem: "Its result in copy 1a2b3c4d couldn't be confirmed: …".
@@ -115,7 +117,7 @@ Each service with a backup policy appears in the list as `<service> backup`. It 
 
 ## Needs you and notifications
 
-- A schedule whose newest finished run failed (exit code other than 0, stopped at its limit, could not start, or a result that couldn't be confirmed) puts an item on the Apps home's needs-you list: "the last run of `<schedule>` failed", with the reason in Caravana's words, never the command's output. The next successful run clears it.
+- A schedule whose newest finished run failed (exit code other than 0, stopped at its limit, a command that may still be running after its limit, could not start, or a result that couldn't be confirmed) puts an item on the Apps home's needs-you list: "the last run of `<schedule>` failed", with the reason in Caravana's words, never the command's output. The next successful run clears it.
 - A schedule that skipped its last 3 slots in a row is a warning item.
 - A run stopped by you is not a failure.
 - Both go out through your [notification channels](notifications.md) as opened and resolved problems. The Schedules page's footer reminds you of that when you have channels.
