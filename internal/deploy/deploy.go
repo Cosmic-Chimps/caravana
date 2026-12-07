@@ -114,6 +114,11 @@ type Timing struct {
 	CheckWait time.Duration
 }
 
+// DefaultStopWait is Timing.StopWait's default: the longest the stop of a command that ran
+// past its limit takes (RunCommand). The service adds it to a command's limit for the time
+// its answer may take.
+const DefaultStopWait = 45 * time.Second
+
 func (t Timing) withDefaults() Timing {
 	if t.ImageTimeout == 0 {
 		t.ImageTimeout = 10 * time.Second
@@ -152,7 +157,7 @@ func (t Timing) withDefaults() Timing {
 		t.StopGrace = 5 * time.Second
 	}
 	if t.StopWait == 0 {
-		t.StopWait = 45 * time.Second
+		t.StopWait = DefaultStopWait
 	}
 	if t.VolumeDeleteWait == 0 {
 		t.VolumeDeleteWait = time.Minute

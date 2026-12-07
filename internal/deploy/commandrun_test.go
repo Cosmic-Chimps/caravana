@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -236,6 +237,35 @@ func TestRunCommandStopsWhatRunsPastItsLimit(t *testing.T) {
 		res, err := run(d, id, 100*time.Millisecond)
 		if err != nil || !res.TimedOut || !res.Stopped || strings.Join(stops(nomad), " ") != "TERM#1" {
 			t.Errorf("result = %+v, err = %v, stops %v", res, err, stops(nomad))
+		}
+	})
+
+	t.Run("no stop before the wrapper marks its start, after its session", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		d.Timing.UnansweredWaits = []time.Duration{time.Second} // the window the start is waited for
+		id := execCopy(nomad, "running")
+		var started, stopBeforeStart atomic.Bool
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if try, round, _, ok := stopRequest(req); ok {
+				if !started.Load() {
+					stopBeforeStart.Store(true)
+				}
+				return stopMark(try, round, 0)
+			}
+			// The wrapper marks its session at once and its start 300 ms after the limit.
+			file, try, _ := wrapped(req)
+			session := fmt.Sprintf("caravana-session %d 4321\n", try)
+			nomad.WriteAllocFile(id, file, session)
+			go func() {
+				time.Sleep(400 * time.Millisecond)
+				started.Store(true)
+				nomad.WriteAllocFile(id, file, session+fmt.Sprintf("caravana-started %d\n", try))
+			}()
+			return deploytest.ExecReply{Hold: true}
+		})
+		res, err := run(d, id, 100*time.Millisecond)
+		if err != nil || !res.TimedOut || !res.Stopped || stopBeforeStart.Load() {
+			t.Errorf("result = %+v, err = %v, a stop before the start: %v", res, err, stopBeforeStart.Load())
 		}
 	})
 

@@ -245,11 +245,13 @@ func (d *Deployer) stopCommand(ctx context.Context, copyID, task, path string, t
 	return ok && left == 0
 }
 
-// sessionOf waits for the session mark of the try numbered try in the command's result
-// file, reading it every Timing.PollGap, and returns it, or 0 when the wrapper marked its
-// start without one (it couldn't read /proc, or didn't lead its session: there is
-// nothing to signal), when it marks none within the sum of Timing.UnansweredWaits, or
-// when the file can't be read. The wrapper marks its session before its start.
+// sessionOf waits for the start mark of the try numbered try in the command's result
+// file, reading it every Timing.PollGap, and returns the session the wrapper marked
+// before it, or 0 when it marked its start without one (it couldn't read /proc, or
+// didn't lead its session: there is nothing to signal), when it marks no start within
+// the sum of Timing.UnansweredWaits, or when the file can't be read. The session alone
+// isn't enough: before its start mark the wrapper hasn't started the command, and a
+// stop round in that gap would find nothing and call a command stopped that starts next.
 func (d *Deployer) sessionOf(ctx context.Context, copyID, file string, try int) int {
 	timing := d.Timing.withDefaults()
 	var window time.Duration
@@ -264,7 +266,7 @@ func (d *Deployer) sessionOf(ctx context.Context, copyID, file string, try int) 
 		}
 		if found {
 			marks := nomadjob.ParseCommandResult(text, try)
-			if marks.Session != 0 || marks.Started || marks.NoInput {
+			if marks.Started || marks.NoInput {
 				return marks.Session
 			}
 		}

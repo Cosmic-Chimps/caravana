@@ -50,10 +50,6 @@ const (
 	commandOutputLimit = 64 << 10
 	// defaultCommandTimeout is how long a command may run.
 	defaultCommandTimeout = 60 * time.Second
-	// commandStopAllowance is how long past the limit the answer to a command can take:
-	// Caravana stops a command that ran past it before answering, and deploy bounds that
-	// stop by Timing.StopWait (45 s by default). CommandAnswerWithin adds it to the limit.
-	commandStopAllowance = 45 * time.Second
 	// commandAnswerMargin is what the answer is given beyond the limit and the stop.
 	commandAnswerMargin = 15 * time.Second
 	// defaultRestartWait is how long a restart waits for one copy to come back.
@@ -137,10 +133,11 @@ func mayStillRun(action, status, reason string) bool {
 }
 
 // CommandAnswerWithin is how long RunCommand can take to answer: the command's limit, the stop
-// of a command that ran past it, and a margin. The handlers that run a command set their
+// of a command that ran past it (deploy bounds it by Timing.StopWait, DefaultStopWait unless
+// set), and a margin. The handlers that run a command set their
 // write deadline to it, since the server's own (30 s) would drop a later answer.
 func (s *Service) CommandAnswerWithin() time.Duration {
-	return s.commandTimeout + commandStopAllowance + commandAnswerMargin
+	return s.commandTimeout + deploy.DefaultStopWait + commandAnswerMargin
 }
 
 // SetCommandTimeoutForTests sets how long a command may run (60 s), so a test needs no minute to see one time out.

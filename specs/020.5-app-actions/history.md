@@ -120,7 +120,9 @@ session's processes and marks "caravana-stop <try> <round> <n>" (n found before 
 early-answered round is followed in the file, one that never marked or lost its input is run again with a new round number
 (it only signals the one session, so running it again is safe). `ExecResult.Stopped` is set only when a round finds none
 left; the whole stop is bounded by `Timing.StopWait` (45 s) on a context of its own. A bare command (no shell) has no
-session mark and is never called stopped. A second exec of the same user can read `/proc` and signal in a hardened copy
+session mark and is never called stopped. A process that starts a session of its own (setsid, a daemon that detaches
+itself) is outside the stop and its check: the one limit of "stopped". The stop waits for the wrapper's start mark, not only
+its session mark, since in between the command hasn't started (review). A second exec of the same user can read `/proc` and signal in a hardened copy
 (067 keeps `kill`; same uid needs no capability).
 
 The words (designer rulings R35–R51, pp6d's task file): "stopped" only when proven ("It didn't finish in time, so it was
