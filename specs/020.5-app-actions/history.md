@@ -143,3 +143,7 @@ an exec can start after its deadline, and the stop read the result file once. No
 ended has nothing left. Run 3 passed: 24 of 24 stopped and none left, 12 to 18 s each (4 s limit, 5 s grace, the rounds).
 Lab steps, 2026-12-07, from this branch, one at a time: `app-actions` (65 s), `schedule-in-copy` (146 s),
 `console-app-actions` (45 s) and `console-schedule-in-copy` (30 s) passed.
+
+Kept by the maintainer, 2026-12-07: `stopped` is always in `CommandResult` (`false` for a command that ended on its own); the stop's
+timing (TERM, 5 s, KILL, 45 s budget, so Run a command can answer after about 2 minutes); and a stop that isn't proven may let the
+next run of a schedule in a copy overlap the old command, which is said as "may still be running" and not held back.
