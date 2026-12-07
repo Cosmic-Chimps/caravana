@@ -62,3 +62,5 @@ still running at the run's limit can't be stopped (its exec has returned), so th
 <limit> and may still be running: Nomad answered before the command started, so Caravana couldn't stop it" (`stillRunningWords`),
 never "Stopped at the … limit"; it may overlap the schedule's next run (the maintainer's call, not handled). A run in several copies whose limit
 passed during an unconfirmed copy is settled with that copy's reason, not "Stopped at the … limit".
+
+Lab, 2026-12-07, on bac51025: `schedule-in-copy` (176 s) and `console-schedule-in-copy` (25 s) passed, one step at a time.

@@ -99,3 +99,6 @@ Lab, 2026-12-06, from this branch, one run at a time: `TestExecEarlyLab` passed 
 all ended exit 3, one of them followed after an early answer (output lost); `echo`, a missing program (exit 127, "not found")
 and whoami's bare `--help` came back as they should. `app-actions` (60 s), `schedule-in-copy` (161 s), `console-app-actions`
 (44 s) and `console-schedule-in-copy` (27 s) passed.
+Lab, 2026-12-07, on bac51025 (the maintainer's decisions: no retry after a missing start, the no-shell note), one step at a time:
+`app-actions` (61 s), `schedule-in-copy` (176 s), `console-app-actions` (44 s) and `console-schedule-in-copy` (25 s) passed;
+`TestExecEarlyLab` was not run again.
