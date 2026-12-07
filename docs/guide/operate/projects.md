@@ -177,6 +177,9 @@ Deleting an app is on its **Configure** tab: **Overview** has **Delete app…** 
 - **Display name**: the name the console shows; the project's own name cannot change.
 - **Backups go to**: the backup destination a project's services use when their own policy names none. See
   [Backup destinations](../../backup-destinations.md).
+- **Deploy token**: a form that makes a deploy token for CI, for every app of the project in every environment or in
+  one. It is for people who maintain the project and deploy in it. See
+  [For a whole project](../deploy/ci.md#for-a-whole-project).
 - **Previews**: a sentence about preview environments (`pr-<number>`) and a link to the Previews page, where
   you set how many may be open, how long they last and their shared password. See [Previews](../../previews.md).
 

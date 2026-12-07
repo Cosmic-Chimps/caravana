@@ -54,7 +54,8 @@ For pull request 12 the action:
 - keeps one comment on the pull request with the address, edited on every push.
 
 The action's README has every input. All it needs is a **deploy token** for the app or for the project (Settings › API
-tokens, **Deploy only**) whose **Deploy to** is every environment: a token for one environment opens no previews.
+tokens with **Deploy only**, or the project's **Project settings › Deploy token**) whose **Deploy to** is every
+environment: a token for one environment opens no previews.
 Caravana lets that token open and close preview environments of its own project and delete an app it reaches there.
 It can't close `staging` or `production`, delete an app in them, or reach another project.
 

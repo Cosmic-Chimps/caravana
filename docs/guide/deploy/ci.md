@@ -85,22 +85,59 @@ is in its scope again, so revoke a token you no longer need.
 
 ### Making one
 
-You can make one in two places:
+You can make one in three places:
 
 - **Settings › API tokens**, under **New token**: choose **Deploy only**, then pick the project and its environments
   under **Deploy to** (**Shop · Every environment**, or one environment such as **Shop · staging**). Fill
   **App name (optional)** for a token for one app name, or leave it empty for every app of the project. A named app does
   not have to exist yet. [Sign-in and tokens](../host/sign-in.md#deploy-tokens) shows the form.
+- **Project settings** of the project, under **Deploy token**: **Create a deploy token for this project**. This token
+  is for every app of the project, in every environment or in one. See [For a whole project](#for-a-whole-project).
 - **Configure › Integrations** of the app, under **Deploy token**: **Create a deploy token for this app**. This token
   is for the app's name, in every environment of its project.
 
 The token (`cvat_…`) is shown once, so copy it into your CI system's secrets right away. Caravana stores only a hash of it.
-You can revoke it on **Settings › API tokens**.
+Wherever you made it, it is one of your tokens: it is listed on **Settings › API tokens**, and that is where you revoke
+it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/app-configure-integrations-dark.png">
-  <img alt="Configure › Integrations for the web app: the Webhook panel with No webhook token and Create token, the Deploy token panel with Create a deploy token for this app, and the Export panel with Export jobspec." src="../../images/app-configure-integrations-light.png" width="760">
+  <img alt="Configure › Integrations for the web app: the Webhook panel with No webhook token and Create token, the Deploy token panel with Create a deploy token for this app and a note that a token for every app of project shop is made in its project settings, and the Export panel with Export jobspec." src="../../images/app-configure-integrations-light.png" width="760">
 </picture>
+
+### For a whole project
+
+The token for every app of a project is made where the project is: open the project, press **Project settings**, and
+go to **Deploy token**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/project-settings-deploy-token-dark.png">
+  <img alt="The Deploy token section of the shop project's settings: what the token can do, the fields Name (ci-github), Expires (optional) and Deploy to (Every environment), the button Create a deploy token for this project, and a line that says tokens are listed and revoked in Settings › API tokens." src="../../images/project-settings-deploy-token-light.png" width="760">
+</picture>
+
+1. Type a **Name** that says where the token is used, for example `ci-github`.
+2. Optionally set **Expires (optional)**. The token ends at the end of that day, UTC. Without a date it never expires.
+3. Under **Deploy to**, keep **Every environment**, or pick one environment. The list holds the environments where you
+   have the deploy level or more, and no previews. "Every environment includes ones added later."
+4. Press **Create a deploy token for this project**.
+
+The page answers "Token `ci-github` is ready. Copy it now. It won't be shown again." with the token and the inputs
+`Cosmic-Chimps/caravana-action@v1` needs: `url` and `project`, with `environment` too when the token is for one
+environment. Each app's `name` (and its `environment`, for a token for every environment) goes in your workflow: see
+[The GitHub Action](#the-github-action).
+
+It is the token **Settings › API tokens** makes with **Deploy only** and an empty **App name (optional)**, with the same
+rules for the name and the date: for example, "An active token already has that name." appears under **Name**. A token
+for one environment follows [A token for one environment](#a-token-for-one-environment), so use **Every environment**
+for a workflow that opens [previews](../../previews.md).
+
+The form is for people who maintain the project and deploy in at least one of its environments. If you deploy in the
+project without maintaining it, the section tells you to make the token in **Settings › API tokens** instead: "choose
+Deploy only, then this project." If you only look at the project, or deploy in none of its environments, the page has no
+**Deploy token** section.
+
+For the people who see the form, the app's **Deploy token** panel under **Configure › Integrations** links to it: "A
+token for every app of project `shop` is made in its project settings."
 
 ## From a GitHub repository
 
