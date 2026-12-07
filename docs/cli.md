@@ -56,7 +56,7 @@ In CI, make the token a protected secret variable of the pipeline. For a deployi
 token**: it can deploy the apps of one project, or only one environment or one app name of it, and nothing
 else, so a leaked secret cannot reach your settings or your other projects. See
 [Deploy tokens](guide/deploy/ci.md#deploy-tokens) for what each kind reaches and how to make one (Settings ›
-API tokens › Deploy only, or the app's Configure › Integrations).
+API tokens › Deploy only, the project's Project settings › Deploy token, or the app's Configure › Integrations).
 
 A deploy token is enough for `app`, `deploy`, `redeploy` (without `--version`), `wait` and `promote`, and for
 `apps` with `--project` naming the token's project. `apps` without `--project`, `status`, `logs` and

@@ -175,6 +175,13 @@ const SCREENS = {
   'promote-preview': { path: `/apps/${WEB_STAGING}/promote?to=production`, ready: 'main' },
   projects: { path: '/projects', ready: 'main' },
   'project-page': { path: '/projects/shop', ready: 'main', h: 1100 },
+  // The Deploy token section of a project's settings, with a name typed and Every environment still chosen.
+  'project-settings-deploy-token': {
+    path: '/projects/shop/settings', ready: '#deploy-token form', h: 1600, clip: ['#deploy-token'],
+    steps: async (page) => {
+      await page.locator('#token-name').fill('ci-github');
+    },
+  },
   previews: { path: '/previews', ready: 'main' },
   schedules: { path: '/schedules', ready: 'main', h: 900 },
   'schedule-new': { path: '/schedules/new', ready: 'form', h: 1170 },

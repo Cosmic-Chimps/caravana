@@ -71,9 +71,9 @@ never get that error.
 
 A deploy token is an API token that can only deploy, for CI. It is limited to one project, and optionally
 to one environment and to one app name. Make it in **Settings › API tokens** by choosing **Deploy only**
-([Sign-in and tokens](../host/sign-in.md#deploy-tokens) shows the form), on the app's
-**Configure › Integrations** page with **Create a deploy token for this app**, or by sending a `scope` to
-`POST /v1/tokens`:
+([Sign-in and tokens](../host/sign-in.md#deploy-tokens) shows the form), on the project's **Project settings** page
+with **Create a deploy token for this project**, on the app's **Configure › Integrations** page with
+**Create a deploy token for this app**, or by sending a `scope` to `POST /v1/tokens`:
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer $CARAVANA_TOKEN" -H "Content-Type: application/json" \

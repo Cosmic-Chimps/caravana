@@ -122,7 +122,7 @@ The list then says what the token reaches:
 
 The `curl` line shown with a new deploy token reads what the token reaches: the app, or the apps of its project (`/v1/apps?project=shop&environment=staging`).
 
-You can also make a deploy token for one app from the app's **Configure › Integrations** page. See [Deploy tokens](../deploy/ci.md#deploy-tokens) for what each kind may do and how CI uses it.
+You can also make a deploy token where it is used. A project's **Project settings** page has a **Deploy token** section with the same **Name**, **Expires (optional)** and **Deploy to** fields: it makes a token for every app of that project, and it is for people who maintain the project ([For a whole project](../deploy/ci.md#for-a-whole-project)). An app's **Configure › Integrations** page makes a token for that one app name. Both tokens are yours, so they are listed and revoked here like the others. See [Deploy tokens](../deploy/ci.md#deploy-tokens) for what each kind may do and how CI uses it.
 
 ## Inviting people
 
