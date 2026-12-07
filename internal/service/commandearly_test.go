@@ -251,9 +251,14 @@ func TestCopyRunResultNotConfirmed(t *testing.T) {
 		t.Run("ok: "+tc.name, func(t *testing.T) {
 			l := newCopyLab(t)
 			l.nomad.OnExec(tc.hook)
-			row := l.waitSettled(l.runNow(l.createCopy("purge", tc.all, "sh", "-c", earlySentinel).ID).ID)
+			sched := l.createCopy("purge", tc.all, "sh", "-c", earlySentinel)
+			row := l.waitSettled(l.runNow(sched.ID).ID)
 			if row.Status != store.RunOK || row.ExitCode == nil || *row.ExitCode != 0 || row.Error != "" || row.Note != tc.words || row.OutputKept {
 				t.Errorf("row = %s exit %v error %q note %q; want ok, exit 0, no error, note %q", row.Status, row.ExitCode, row.Error, row.Note, tc.words)
+			}
+			// The run as the console and the API read it carries the note too.
+			if got, err := l.svc.GetScheduleRun(context.Background(), sched.ID, row.ID); err != nil || got.Note != tc.words || got.Error != "" {
+				t.Errorf("GetScheduleRun = note %q error %q, err %v; want note %q, no error", got.Note, got.Error, err, tc.words)
 			}
 			if items := attentionKinds(t, l.svc, AttentionScheduleFailed); len(items) != 0 {
 				t.Errorf("attention = %+v, want none: an ok run needs nobody", items)

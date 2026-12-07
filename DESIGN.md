@@ -747,7 +747,8 @@ answer a command before it started, with exit 0 and no output; Caravana never ta
 - **Unknown** is a command that never marked its start after Nomad answered early (about 15 s): a warning pill,
   "unknown", and "Its result couldn't be confirmed: ... so it may not have run yet or may still start." with what to
   check. Caravana never runs the command again. The recent actions row is quiet: warning, "unknown", with the reason
-  in sans; there is no exit chip. A schedule run in that state is a failed run.
+  in sans; there is no exit chip. A schedule run in that state is a failed run. Live activity draws it as a warning:
+  "Couldn't confirm that `php` ran in whoami from the console.", never "didn't finish".
 - **No shell, exit 0, nothing printed** is a success with a note: "finished", a healthy "exit 0", and "Its result
   couldn't be confirmed: the image has no shell to check with." in sans. No Output or Errors blocks, no warning, no
   needs-you item, no notification, and Live activity unchanged.
