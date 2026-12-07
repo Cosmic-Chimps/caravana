@@ -78,7 +78,9 @@ repository to build, a [static site](deploy/static-sites.md), or a template. [Yo
 ## An app's pages
 
 Click an app to open it. Its header shows its name, status, addresses and a summary, with **Restart**,
-**Stop…** and **Deploy** buttons. Under it are seven tabs (the last, **Security**, only while the image scanner is installed):
+**Stop…** and **Deploy** buttons. Above the name, a link named after the app's project and environment, such
+as **← Shop / production**, goes back to the project's page with that environment open. Under the header are
+seven tabs (the last, **Security**, only while the image scanner is installed):
 
 | Tab | What it shows |
 | --- | --- |
