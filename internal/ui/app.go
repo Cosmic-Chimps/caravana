@@ -65,10 +65,10 @@ type appHeader struct {
 	// Heading is the app's name in its environment, which the header's headline
 	// shows (the ID at home).
 	Heading string
-	// Place is where the app is, for the narrow screens' back-link row ("← Home ·
-	// Shop / staging", the top bar's crumbs being hidden there); nil for an app in
-	// Default › production, which reads "← Home" alone.
-	Place *backPlace
+	// BackProject, BackEnvironment and BackHref are the back arrow's words and
+	// target: one level up, the app's project on its environment, as the top bar's
+	// crumbs name it ("← Shop / staging", "← Default / production" at home).
+	BackProject, BackEnvironment, BackHref string
 	// Envs are the project's other environments with what the app can do there
 	// (feature 019); empty while the project has only this one.
 	Envs   []envLink
@@ -159,12 +159,6 @@ func tabCount(key string, sum service.AppSummary) string {
 	return ""
 }
 
-// backPlace is the project (a link) and the environment (plain text) of the
-// narrow back-link row.
-type backPlace struct {
-	Project, Href, Environment string
-}
-
 // promotable says whether the app could be promoted, as far as what a page
 // already holds says: it is defined and running by its owner's wish, and its
 // newest deployment is healthy with the definition recorded. The preview itself
@@ -207,23 +201,27 @@ func tabMark(st statusView) string {
 	return ""
 }
 
-// placeParts fills the header's name in its environment, its narrow back-link
-// row and its "Other environments" line (feature 019) from the projects. A failure to read them is logged and
-// leaves both out: the rest of the header doesn't depend on them.
+// placeParts fills the header's back arrow, its name in its environment and its
+// "Other environments" line (feature 019) from the projects. The back arrow is the
+// top bar's project crumb (appShell): an app with no place stored is in Default ›
+// production, and unread projects name the project by its ID. A failure to read them
+// is logged and leaves the name and the line out: the rest of the header doesn't
+// depend on them.
 func (s *server) placeParts(ctx context.Context, h *appHeader, sum service.AppSummary) {
 	pl, err := s.loadPlaces(ctx)
 	if err != nil {
 		s.log.Error("read projects for the app header", "app", sum.App.ID, "error", err)
-		return
 	}
 	place := sum.Place
-	if place.Project == "" {
+	project, environment := place.Project, place.Environment
+	if project == "" {
+		project, environment = app.DefaultProject, app.DefaultEnvironment
+	}
+	h.BackProject, h.BackEnvironment, h.BackHref = pl.display(project), environment, projectEnvHref(project, environment)
+	if err != nil || place.Project == "" {
 		return
 	}
 	h.Heading = cmp.Or(place.Name, sum.App.ID)
-	if !atHome(place) {
-		h.Place = &backPlace{Project: pl.display(place.Project), Href: projectEnvHref(place.Project, place.Environment), Environment: place.Environment}
-	}
 	if atHome(place) && pl.single() {
 		return
 	}

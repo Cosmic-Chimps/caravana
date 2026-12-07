@@ -13,13 +13,12 @@
 {{if .Gone}}
 <header class="cv-pagehead">
   <h1 class="cv-headline">{{template "sentence" .Gone}}</h1>
-  <p><a href="/apps">Back to Apps</a></p>
+  <p><a href="/apps">Back to Home</a></p>
 </header>
 {{else}}
 <header class="cv-apphead">
   <div class="cv-backrow">
-    <a href="/apps" class="cv-backlink" id="app-home">← Home</a>
-    {{with .Place}}<span class="cv-backplace"><span aria-hidden="true">·</span> <a href="{{.Href}}" class="cv-backlink">{{.Project}}</a> <span aria-hidden="true">/</span> <span>{{.Environment}}</span></span>{{end}}
+    <a href="{{.BackHref}}" class="cv-backlink" id="app-back"><span aria-hidden="true">←</span> <span class="cv-backlink-project" title="{{.BackProject}}">{{.BackProject}}</span> <span aria-hidden="true">/</span> <span>{{.BackEnvironment}}</span></a>
   </div>
   <div class="cv-apphead-top">
     <h1 class="cv-apptitle">{{or .Heading .ID}}</h1>
