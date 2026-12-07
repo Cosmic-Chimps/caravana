@@ -856,7 +856,9 @@ drawn, not its length either: ten dots and a lock icon.
     of the handoff's switches (auto-revert, canary) is drawn: they are not choices here.
   - **Variables & secrets** and **Domains** are their own pages (below), drawn in the same frame.
   - **Integrations** has three panels: Webhook (with its call as a `cv-cmd` block once a token exists),
-    Deploy token and Export. A token is shown once, in the answer that makes it.
+    Deploy token and Export. A token is shown once, in the answer that makes it. Under the Deploy token button,
+    a `cv-note` points people who maintain the project to its settings' Deploy token section ("A token for every app
+    of project shop is made in its project settings.").
   - **Backups tab, Change the policy…:** each backed-up service's `<details>` offers a confirmation form like
     "Back up daily" with Engine, Schedule and Keep, and "Save and deploy"; the restore schedule, destination
     and copies keep their own forms.
@@ -948,7 +950,8 @@ and the content, in the shell's frame; the shell's own page padding is off for t
   that holds one select grouped by project: an `<optgroup>` per project, "Shop · Every environment" first, then each
   environment that isn't a preview ("Shop · staging": every option's label names its project, since a closed select shows
   only the label), then App name (optional). A grouped select is used only where one choice is a
-  pair (project, environment); its closed state shows only the option's label.
+  pair (project, environment); its closed state shows only the option's label. A project's settings has a Deploy token
+  section that reuses the Name and Expires fields' words, hints and refusals.
 - **Certificates** (feature 023, `/settings/certificates`; values in `specs/023-domains/contracts/domains-screen.md`):
   the head "Certificates" over "HTTPS certificates for every domain come from Let's Encrypt and renew 30 days
   before they expire." (without Let's Encrypt: "This caravana was installed without Let's Encrypt: Traefik serves
@@ -1152,10 +1155,18 @@ project's page, `/projects/{project}` (`?env=<environment>`), leads with the app
   no Apps row: the table's label and the needs-you list say it. **Deploys in `<env>`**: the
   Activity rows for the environment's newest 10 deployments without the `Where` prefix, or "No deploys in
   `<env>` yet.".
-- **Settings** (`/projects/{project}/settings`). The four sections (Display name, Environments, Add
-  environment, Delete project) are each capped at the same 640px (`cv-narrow`). The lede doesn't link back
+- **Settings** (`/projects/{project}/settings`). The sections (Display name, Environments, Backups go to, Deploy token,
+  Previews, Add environment, Delete project) are each capped at the same 640px (`cv-narrow`). The lede doesn't link back
   (the crumb does). The closed Delete project panel says "The project has to be empty first: no app is deleted
   for you." before its `Delete project…` button; the confirmation keeps its own text.
+  **Deploy token** (`#deploy-token`, between Backups go to and Previews; task kptz) makes a deploy token for the
+  whole project or one environment: Name, Expires (optional) and Deploy to, with Settings › API tokens' labels, hints and
+  refusals (under the field at fault, which gets `aria-invalid` and the cursor). Every environment is preselected,
+  then the non-preview environments where the person deploys; after a refused environment the select no longer offers,
+  it starts on a disabled "Choose an environment" and is required, so a second press can't widen the token. The token is shown once, in the answer that makes it,
+  like the app's, and is listed and revoked in Settings › API tokens, not here. A person who maintains the project gets
+  the form; one who only deploys gets a sentence that points to Settings › API tokens; a viewer, or a person who deploys
+  nowhere, gets no section. `#deploy-token` clears the sticky bar (`scroll-margin-top: calc(52px + 12px)`).
 - **Back to the tab.** An app's project crumb, its environment crumb (a link only when it isn't the last) and
   the narrow back-link row's project link lead to `/projects/{project}?env={environment}`.
 - **Live.** The table and the rail are two regions, each reloaded from its own `/parts/projects/{project}/...`

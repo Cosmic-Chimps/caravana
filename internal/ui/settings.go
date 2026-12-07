@@ -525,22 +525,15 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request, session str
 		scope = &service.TokenScope{Project: cmp.Or(project, app.DefaultProject), Environment: environment, App: data.Scope.App}
 	}
 
-	var expiresAt *time.Time
-	if expires != "" {
-		// A date, taken as the end of that day in UTC.
-		day, err := time.Parse("2006-01-02", expires)
-		if err != nil {
-			data.ExpiresErr = &fieldError{Text: "The expiry must be a date."}
-			s.renderSettings(w, r, entryTokens, data)
-			return
-		}
-		expiresAt = new(day.Add(24*time.Hour - time.Second))
+	expiresAt, ok := tokenExpiry(expires)
+	if !ok {
+		data.ExpiresErr = &fieldError{Text: "The expiry must be a date."}
+		s.renderSettings(w, r, entryTokens, data)
+		return
 	}
 
 	created, err := s.auth.CreateScopedAPIToken(r.Context(), callerID(r.Context()), name, expiresAt, scope)
-	var fieldErr *app.FieldError
-	switch {
-	case err == nil:
+	if err == nil {
 		// The token exists and is shown once, so a failure to list the projects only costs the example its
 		// environment (a placeholder), never the page.
 		var projects []service.Project
@@ -551,27 +544,74 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request, session str
 		}
 		nt := &newToken{Name: created.Info.Name, Value: created.Token, ExamplePath: exampleOf(scope, projects)}
 		s.renderSettings(w, r, entryTokens, settingsData{NewToken: nt})
-	case errors.Is(err, service.ErrTokenNameTaken):
-		data.NameErr = &fieldError{Text: "An active token already has that name."}
-		s.renderSettings(w, r, entryTokens, data)
-	case errors.As(err, &fieldErr) && fieldErr.Field == "name":
-		data.NameErr = &fieldError{Text: "The name " + fieldErr.Message + "."}
-		s.renderSettings(w, r, entryTokens, data)
-	case errors.As(err, &fieldErr) && fieldErr.Field == "expiresAt":
-		data.ExpiresErr = &fieldError{Text: "The expiry " + fieldErr.Message + "."}
-		s.renderSettings(w, r, entryTokens, data)
-	case errors.As(err, &fieldErr) && fieldErr.Field == "scope.project":
-		data.Scope.ToErr = &fieldError{Text: "The project " + strings.TrimPrefix(fieldErr.Message, "project ") + "."}
-		s.renderSettings(w, r, entryTokens, data)
-	case errors.As(err, &fieldErr) && fieldErr.Field == "scope.environment":
-		data.Scope.ToErr = &fieldError{Text: environmentRefusal(scope, fieldErr)}
-		s.renderSettings(w, r, entryTokens, data)
-	case errors.As(err, &fieldErr) && fieldErr.Field == "scope.app":
-		data.Scope.AppErr = &fieldError{Text: "The app name " + strings.TrimPrefix(fieldErr.Message, `"`+data.Scope.App+`" `) + "."}
-		s.renderSettings(w, r, entryTokens, data)
-	default:
-		s.serverError(w, r, "create api token", err)
+		return
 	}
+	field, text, refused := tokenRefusal(err, scope)
+	if !refused {
+		s.serverError(w, r, "create api token", err)
+		return
+	}
+	refusal := &fieldError{Text: text}
+	switch field {
+	case tokenFieldName:
+		data.NameErr = refusal
+	case tokenFieldExpires:
+		data.ExpiresErr = refusal
+	case tokenFieldProject, tokenFieldEnvironment:
+		data.Scope.ToErr = refusal
+	case tokenFieldApp:
+		data.Scope.AppErr = refusal
+	}
+	s.renderSettings(w, r, entryTokens, data)
+}
+
+// tokenExpiry reads the Expires field of a token form: a date, taken as the end of that day in UTC, or
+// nil for none. ok is false when what was typed isn't a date.
+func tokenExpiry(typed string) (expiresAt *time.Time, ok bool) {
+	if typed == "" {
+		return nil, true
+	}
+	day, err := time.Parse("2006-01-02", typed)
+	if err != nil {
+		return nil, false
+	}
+	return new(day.Add(24*time.Hour - time.Second)), true
+}
+
+// The field of a token form that a refusal of CreateScopedAPIToken is about.
+const (
+	tokenFieldName        = "name"
+	tokenFieldExpires     = "expires"
+	tokenFieldProject     = "project"
+	tokenFieldEnvironment = "environment"
+	tokenFieldApp         = "app"
+)
+
+// tokenRefusal is what the service's refusal of a token says in the console's words and which field it
+// belongs under: Settings › API tokens and a project's Deploy token section ask for tokens the same way,
+// so their refusals read the same. refused is false for an error that isn't a refusal of what was typed
+// (a person's missing role, a failing store), which the caller handles.
+func tokenRefusal(err error, scope *service.TokenScope) (field, text string, refused bool) {
+	var fe *app.FieldError
+	switch {
+	case errors.Is(err, service.ErrTokenNameTaken):
+		return tokenFieldName, "An active token already has that name.", true
+	case !errors.As(err, &fe):
+		return "", "", false
+	}
+	switch fe.Field {
+	case "name":
+		return tokenFieldName, "The name " + fe.Message + ".", true
+	case "expiresAt":
+		return tokenFieldExpires, "The expiry " + fe.Message + ".", true
+	case "scope.project":
+		return tokenFieldProject, "The project " + strings.TrimPrefix(fe.Message, "project ") + ".", true
+	case "scope.environment":
+		return tokenFieldEnvironment, environmentRefusal(scope, fe), true
+	case "scope.app":
+		return tokenFieldApp, "The app name " + strings.TrimPrefix(fe.Message, `"`+scope.App+`" `) + ".", true
+	}
+	return "", "", false
 }
 
 // environmentRefusal is the sentence under the select for a refused environment: one the project

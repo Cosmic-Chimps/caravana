@@ -246,8 +246,8 @@ func TestProjectSettingsPage(t *testing.T) {
 		}
 	}
 	// Every section is capped at one width, and the closed Delete panel says what it needs first.
-	if n := strings.Count(body, `class="cv-narrow flex flex-col gap-2"`) + strings.Count(body, `class="cv-danger cv-narrow flex flex-col gap-2"`); n != 5 {
-		t.Errorf("%d sections are capped with cv-narrow, want 5", n)
+	if n := strings.Count(body, `class="cv-narrow flex flex-col gap-2"`) + strings.Count(body, `class="cv-danger cv-narrow flex flex-col gap-2"`); n != 6 {
+		t.Errorf("%d sections are capped with cv-narrow, want 6", n)
 	}
 	if !strings.Contains(got, "The project has to be empty first: no app is deleted for you. Delete project…") || strings.Contains(got, "Back to the project") {
 		t.Errorf("the Delete section or the lede is off:\n%s", got)

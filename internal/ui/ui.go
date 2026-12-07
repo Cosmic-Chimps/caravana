@@ -223,6 +223,7 @@ func (s *server) routeTable() []route {
 		{"GET", "/parts/projects/{project}/rail", s.requirePart(s.partProjectRail)},
 		{"POST", "/projects/{project}", s.protected(s.requireSession(s.updateProject))},
 		{"POST", "/projects/{project}/backups", s.protected(s.requireSession(s.updateProjectBackups))},
+		{"POST", "/projects/{project}/deploy-token", s.protected(s.requireSession(s.createProjectDeployToken))},
 		{"POST", "/projects/{project}/delete", s.protected(s.requireSession(s.deleteProject))},
 		{"POST", "/projects/{project}/environments", s.protected(s.requireSession(s.addEnvironment))},
 		{"POST", "/projects/{project}/environments/{environment}/delete", s.protected(s.requireSession(s.deleteEnvironment))},

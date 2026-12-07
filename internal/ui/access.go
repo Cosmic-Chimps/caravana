@@ -417,6 +417,7 @@ var consoleAccess = map[string]accessRule{
 	"GET /projects/{project}/settings":                           projectAt(service.LevelView),
 	"POST /projects/{project}":                                   projectAt(service.LevelMaintain),
 	"POST /projects/{project}/backups":                           projectAt(service.LevelMaintain),
+	"POST /projects/{project}/deploy-token":                      projectAt(service.LevelMaintain),
 	"POST /projects/{project}/environments":                      environmentOfForm(),
 	"POST /projects/{project}/environments/{environment}/delete": environmentOfPath(),
 	"POST /projects/{project}/previews/settings":                 projectAt(service.LevelMaintain),
