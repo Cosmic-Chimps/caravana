@@ -10,6 +10,109 @@ released sections only. `tools/release.sh unreleased` shows what the next releas
 Each section has the changes that matter to a user, in this order and only as needed: Added,
 Changed, Fixed, Security, then **Upgrade** when an upgrade needs more than rerunning the installer.
 
+## 0.27.0 - 2026-12-07
+
+### Added
+- **A deploy token for a whole project.** In Settings › API tokens, "Deploy only" now takes a project, optionally one
+  environment and optionally one app (`scope: {project, environment?, app?}` in `POST /v1/tokens`). With no app, the
+  token deploys, creates, reads and promotes every app of the project, also ones made later, and lists the project's
+  apps. With an environment it stays there: it is refused on the other environments, promotes only into its own, and
+  opens no previews. It can't do anything a deploy token couldn't (stop, delete, terminal, run a command, tokens,
+  settings, people), and it never does more than the person who made it. Tokens made before keep meaning one app in
+  every environment of its project.
+  A token for one environment may only use the secret references the apps of that environment already have, so it
+  can't define an app in staging that reads a production secret.
+- **Where Caravana connects** (GitHub issue #54): a new page of the guide lists every address Caravana, its jobs and
+  Traefik connect to on their own, why and when, and how to turn each off or point it elsewhere, for a firewall's
+  allow list or a restricted network.
+- **`CARAVANA_DNS_RESOLVERS`** (`-dns-resolvers`) chooses the DNS resolvers the domain checks ask besides the
+  server's system resolver: `system` for the system resolver only, or a comma list such as `10.0.0.53,10.0.0.54:5353`.
+  Empty keeps `1.1.1.1` and `8.8.8.8`. Set it in a second environment file, since the installer rewrites
+  `caravana.env`.
+
+### Changed
+- **The template catalog built into Caravana is now catalog 2026.12.04.** Wazuh's `manager` service asks for
+  `SYS_CHROOT` with `cap_add`, which hardened defaults leave out and without which Wazuh's daemons don't start, and
+  its health check waits up to 10 minutes for the manager's API. Wazuh now needs Caravana 0.27.0. A Wazuh app
+  installed from an earlier catalog needs `sys_chroot` added to its `manager` service before you turn hardening on
+  for it. Weblate is built in.
+- **Template health checks take readable durations.** A catalog template's `health` may write
+  `interval`, `timeout` and `startPeriod` as duration strings such as `"30s"` or `"10m"`, as well as
+  the nanoseconds it took before. `caravana template bundle` still writes nanoseconds, so a catalog
+  bundled from strings is read by older Caravana releases too.
+
+### Fixed
+- **An OpenSearch backup or restore no longer fails at its first step on a busy server.** Nomad sometimes reports that a
+  command in the container ended before it started, while it in fact runs on with its output lost. The two short steps
+  that prepare the snapshot folder were then run again, and when every try was answered that way the run failed with
+  "no answer from the container". They now keep a result file, as the other steps do, and Caravana reads there how they
+  ended.
+- **The project page offers Promote to only where you may deploy.** Its environment panel listed a "Promote to"
+  button for every promotable app, so a person with only view on the target environment pressed one and was refused.
+  It now lists an app only when you may deploy on its counterpart in the target environment, as the app's header does.
+- **A task that ends at once no longer loses its output now and then.** Nomad's Docker driver sometimes drops what a
+  container printed when it exits within milliseconds, so a schedule run, a build, a backup or a backup check that
+  ended at once could show no output, or no reason for its failure. Caravana now keeps such a task alive for two seconds
+  after its command ended, with the command's own exit code, so its output is kept. A schedule run adds a small helper
+  task that copies a busybox into the run (`CARAVANA_LINGER_IMAGE` pins another one by digest), and a run whose program
+  isn't in the image still says "Couldn't start: no `x` in the image".
+- **The promotion preview refuses what the promotion would refuse.** Opening a promotion's page in the console, or
+  calling `POST /v1/apps/{id}/promote/preview`, used to answer as if the promotion would work for a person
+  without deploy on the target environment, or for a deploy token that would bring in a secret reference it may not
+  use. The preview now answers with the same refusal, on the promote page and as `403 not_allowed`.
+- **OpenSearch backups and restores no longer report success for a command that never gave an answer.** Nomad sometimes
+  reports that a command in the container ended before it started, while it in fact runs on with its output lost.
+  Caravana took that for a good snapshot or restore, so a backup could end with no snapshot to upload and a restore
+  could restore nothing. It now follows such a step in its result file until it ends, runs a step again only when it
+  never started, and says "no answer from the container" when it never gets one.
+  Nomad can also start such a command without the input Caravana sends it (the backup destination's credentials or the
+  cluster's login), which made a restore fail with a false error about the destination. Each of these steps now checks that
+  its input arrived, before it changes anything, and is run again instead of failing when it did not.
+- **Run a command and a schedule that runs in a running copy no longer count a command as finished when Nomad only said it
+  ended.** Nomad sometimes answers "exit 0, no output" before the command has started, and the command then runs on with its
+  output lost (about 1 command in 40 on the lab; some of those commands would have exited with another code). Both were
+  recorded as succeeded, so a schedule that failed this way never reached you. The command now runs through a short wrapper
+  that marks its start and its exit in a file, and Caravana reads its real exit code there: a followed command shows "It
+  finished with exit code 3. What it printed was lost" and a schedule run fails as it should. A command is never run twice:
+  one that never started within about 15 seconds shows "unknown" ("Its result couldn't be confirmed ... it may not have run
+  yet or may still start") in Run a command, and fails the schedule run, which reaches you like any failed run, with no exit code.
+- **A command in an image with no shell (distroless, scratch) that exits 0 without printing anything keeps counting as
+  succeeded**, now with a note that its result couldn't be confirmed: "the image has no shell to check with". Nothing
+  can check such a command, so a schedule run stays ok (no needs-you item, no notification) and Run a command shows
+  "finished" with the note.
+- The API's `runCommand` answer has `outputLost` and `unconfirmed` for these cases, and the action and the schedule run
+  have the note in their own `note` field, never in `reason` or `error` (API 0.88.0).
+- **SQLite backups and restores follow a command Nomad answered before it ran.** Nomad sometimes reports that a command
+  in the container ended before it started, while it in fact runs on with its output lost. A SQLite backup could then fail with
+  "the size of the copy is unreadable" or "the object of the backup is unreadable" although the upload went on, and a
+  restore's staging step could be taken for a success without having run. These steps now follow the command in its result
+  file until it ends (an upload until its old backups are removed too), run it again only when it never started or
+  never got the destination's credentials, and say "no answer from the container" when it never gives one.
+- **An OpenSearch backup whose upload Nomad answered early now records what retention did.** The upload printed the backup's
+  name before it removed the old backups, and a backup that followed the command in its result file stopped reading there, so
+  the backups that retention deleted stayed listed and its warning was lost. The upload now ends with a line of its own after
+  retention, and a backup is taken as uploaded only once that line is read.
+
+### Security
+- **Apps run with a documented minimum** (GitHub issue #49). A new app's containers keep 8 Linux capabilities
+  (chown, dac_override, fowner, fsetid, kill, setgid, setuid, net_bind_service) instead of Docker's 13, can't
+  gain privileges through setuid programs, and may run at most 4096 processes. A service that needs more asks for
+  it in its definition (Compose `cap_add`, `cap_drop`, `read_only`, `security_opt: [no-new-privileges:false]`,
+  `pids_limit`, or the API's `security`); each deploy names what a service asks for beyond the default, and the
+  app's Services page lists it. Caravana's own helper tasks (service names, volumes, backups, SQLite copies,
+  sites, scans) run with their own smaller set.
+
+### Upgrade
+- Apps that exist when you upgrade keep running with Docker's defaults, also after their next deploy, until you
+  turn hardening on in the app's Services page (or `PUT /v1/apps/{id}/hardening`). The deploy after that replaces
+  every service; a service that fails its health check reverts as any failed deploy does, and you can add the
+  capability it needs or turn hardening off again.
+- The first deploy of each app after the upgrade replaces the services that have a helper task (most have the
+  service-names one), once, because the helpers' settings changed. The apps' own containers run as before.
+- Schedule runs now pull BusyBox 1.37 (musl) from Docker Hub on their first run. A host that keeps Caravana's own
+  images in a registry of its own sets `CARAVANA_LINGER_IMAGE` to its copy, pinned by digest. Backup jobs take the
+  change at each app's next deploy.
+
 ## 0.26.0 - 2026-12-03
 
 ### Added
