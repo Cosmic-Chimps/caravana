@@ -389,7 +389,7 @@ func TestProjectsPage(t *testing.T) {
 	if !strings.Contains(body, `<a href="/projects/new" class="cv-btn cv-btn-secondary cv-btn-sm">New project</a>`) {
 		t.Error("the page's header lacks New project")
 	}
-	if strings.Contains(body, "Back to Apps") {
+	if strings.Contains(body, "Back to Home") {
 		t.Error("the page is the not-found one")
 	}
 }
@@ -402,7 +402,7 @@ func TestProjectsNeedsASession(t *testing.T) {
 	}
 }
 
-// The app header as the handoff draws it: a back link to Home, the title row with its
+// The app header as the handoff draws it: a back arrow to the app's project, the title row with its
 // actions (Restart, Stop…, Deploy as a link to the deploy form; Start and no Deploy when
 // stopped), and neither the old place line nor the old actions row.
 func TestAppHeaderActions(t *testing.T) {
@@ -421,8 +421,8 @@ func TestAppHeaderActions(t *testing.T) {
 				t.Errorf("GET %s: the header still has %s", path, gone)
 			}
 		}
-		if !strings.Contains(h, `<a href="/apps" class="cv-backlink" id="app-home">← Home</a>`) {
-			t.Errorf("GET %s: no back link to Home:\n%s", path, h)
+		if !strings.Contains(h, `<a href="/projects/default?env=production" class="cv-backlink" id="app-back">`) {
+			t.Errorf("GET %s: no back arrow to the app's project:\n%s", path, h)
 		}
 		return h
 	}
@@ -498,49 +498,65 @@ func TestAppTabsCountsAndMark(t *testing.T) {
 	}
 }
 
-// Under 900px the top bar's crumbs are hidden, so the back-link row says where an app is:
-// "← Home · Shop / staging", the project a link and the environment plain text. An app in
-// Default › production reads "← Home" alone. The markup is always there; the stylesheet shows it
-// only on narrow screens.
-func TestAppHeaderBackRowForNarrowScreens(t *testing.T) {
+// The app header's back arrow goes one level up, to the top bar's project crumb: the app's project
+// on its environment, named as the crumbs name it ("← Shop Floor / staging"; "← Default / production"
+// at home, never Home). The row is one link, the same at every width; only the project's name is cut.
+func TestAppHeaderBackLinkNamesItsProject(t *testing.T) {
 	e := shopConsole(t)
 	e.seed(t, shopWeb("staging", "latest"), seedDeploy{ID: "s1", Trigger: app.TriggerManual, Status: store.StatusHealthy, Version: 1})
 	e.seed(t, whoamiApp(), seedDeploy{ID: "w1", Trigger: app.TriggerManual, Status: store.StatusHealthy, Version: 1})
 
 	backRow := regexp.MustCompile(`(?s)<div class="cv-backrow">.*?</div>`)
-	_, body := e.get(t, "/apps/shop--staging--web")
-	row := backRow.FindString(body)
-	if got := text(row); got != "← Home · Shop Floor / staging" {
-		t.Errorf("the back-link row reads %q, want the home link and the place", got)
-	}
-	for _, want := range []string{`<a href="/apps" class="cv-backlink" id="app-home">← Home</a>`,
-		`<span class="cv-backplace">`, `<a href="/projects/shop?env=staging" class="cv-backlink">Shop Floor</a>`, `<span>staging</span>`} {
-		if !strings.Contains(row, want) {
-			t.Errorf("the back-link row lacks %q:\n%s", want, row)
+	check := func(name, body, wantText, wantHref string) {
+		t.Helper()
+		row := backRow.FindString(body)
+		if got := text(row); got != wantText {
+			t.Errorf("%s: the back row reads %q, want %q", name, got, wantText)
+		}
+		if want := `<a href="` + wantHref + `" class="cv-backlink" id="app-back">`; !strings.Contains(row, want) {
+			t.Errorf("%s: the back row lacks %q:\n%s", name, want, row)
+		}
+		if n := strings.Count(row, "<a"); n != 1 {
+			t.Errorf("%s: the back row has %d links, want 1:\n%s", name, n, row)
+		}
+		for _, gone := range []string{"cv-backplace", `href="/apps" class="cv-backlink"`} {
+			if strings.Contains(body, gone) {
+				t.Errorf("%s: the page still has %q", name, gone)
+			}
 		}
 	}
-	// The environment is plain text, not a link.
-	if strings.Contains(row, `>staging</a>`) {
-		t.Error("the environment is a link")
+
+	_, shop := e.get(t, "/apps/shop--staging--web")
+	check("an app in Shop › staging", shop, "← Shop Floor / staging", "/projects/shop?env=staging")
+	if !strings.Contains(shop, `<span class="cv-backlink-project" title="Shop Floor">Shop Floor</span>`) {
+		t.Error("the project's name isn't in its own span with its whole name as its title")
 	}
+	// Every tab draws the same arrow.
+	_, logs := e.get(t, "/apps/shop--staging--web/logs")
+	check("the Logs tab", logs, "← Shop Floor / staging", "/projects/shop?env=staging")
 
 	_, home := e.get(t, "/apps/whoami")
-	if got := text(backRow.FindString(home)); got != "← Home" || strings.Contains(home, "cv-backplace") {
-		t.Errorf("an app in Default › production has the row %q, want ← Home alone", got)
-	}
+	check("an app in Default › production", home, "← Default / production", "/projects/default?env=production")
 
-	// The class hides the place everywhere but under 900px.
+	// A person who may only look gets the same arrow.
+	viewer := e.personCookie(t, "vic@example.com", "member", nil, []store.ProjectRoleRecord{{Project: "shop", Role: "view"}})
+	_, viewed := e.do(t, request{path: "/apps/shop--staging--web", cookies: []*http.Cookie{viewer}})
+	check("a viewer", viewed, "← Shop Floor / staging", "/projects/shop?env=staging")
+
 	src, err := os.ReadFile("style/input.css")
 	if err != nil {
 		t.Fatal(err)
 	}
 	css := string(src)
-	narrow := strings.Index(css, "@media (max-width: 899.98px)")
-	if narrow < 0 || !strings.Contains(css[:narrow], ".cv-backplace { display: none;") || !strings.Contains(css[narrow:], ".cv-backplace { display: inline-flex; }") {
-		t.Error("the stylesheet doesn't hide .cv-backplace by default and show it under 900px")
+	if strings.Contains(css, ".cv-backplace") {
+		t.Error("the stylesheet still has a .cv-backplace rule")
 	}
-	if built, err := fs.ReadFile(staticFS, "static/app.css"); err != nil || !strings.Contains(string(built), ".cv-backplace") {
-		t.Errorf("the built stylesheet lacks .cv-backplace (run tools/ui-css.sh build): %v", err)
+	project := regexp.MustCompile(`\.cv-backlink-project \{[^}]*\}`).FindString(css)
+	if !strings.Contains(project, "text-overflow: ellipsis") || !strings.Contains(project, "white-space: nowrap") {
+		t.Errorf("the project's name isn't cut at its end: %q", project)
+	}
+	if built, err := fs.ReadFile(staticFS, "static/app.css"); err != nil || !strings.Contains(string(built), ".cv-backlink-project") || strings.Contains(string(built), ".cv-backplace") {
+		t.Errorf("the built stylesheet is out of date (run tools/ui-css.sh build): %v", err)
 	}
 }
 
@@ -656,7 +672,7 @@ func TestAppHeaderStableIDs(t *testing.T) {
 
 	_, body := e.get(t, "/apps/whoami")
 	header := appHeadRegion.FindString(body)
-	for _, want := range []string{`id="app-restart"`, `id="app-stop"`, `id="app-deploy"`, `id="app-home"`,
+	for _, want := range []string{`id="app-restart"`, `id="app-stop"`, `id="app-deploy"`, `id="app-back"`,
 		`id="tab-running"`, `id="tab-deployments"`, `id="tab-configure"`, `id="tab-logs"`, `id="tab-backups"`} {
 		if !strings.Contains(header, want) {
 			t.Errorf("the header lacks %s", want)

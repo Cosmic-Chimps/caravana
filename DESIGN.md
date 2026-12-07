@@ -415,9 +415,10 @@ in place never shifts its neighbors.
   padding. It's a vertical stack, sections 28px apart. An app's page is tighter, as the design
   draws it: 26px top, 62px bottom, sections 23px apart.
 - **Page header:** the headline and its lede, stacked, 900px wide at most. An app's header is
-  different: a back-link row ("← Home" in 13px mono; under 900px, where the top bar's crumbs are
-  hidden, it continues "· Shop / staging": the project a link, the environment plain text, and
-  nothing for an app in Default › production), then the name (24px mono), the status pill, the
+  different: a back-link row: one link in 13px mono fg-3, "← Shop / staging" (the project as the
+  crumbs name it, then the environment; "← Default / production" at home), to the project's page on
+  the app's environment; the same at every width, the project cut with "…" when the row would not fit
+  on one line; then the name (24px mono), the status pill, the
   addresses and, at the right, the actions on one wrapping line, then the summary sentence, the
   "Other environments" line when the project has another, and the tabs. The actions are shown only
   when they can work: Restart and Stop… need a live version, and "Promote to <env>" needs a defined,
@@ -675,6 +676,9 @@ another shape; don't set the wordmark in another typeface (IBM Plex Mono 600).
 - **Breadcrumbs:** in the top bar, every segment a 30px mono 500 link (Body Text, Raised Control
   ground on hover), separated by a "/" in 16px mono, the last one current in Readout White and cut
   with an ellipsis if long. An app's pages read `project / environment`; its tabs add no segment.
+  A back arrow (← in 13px mono fg-3) leads one level up, to the crumb before the page, and names where
+  it lands: "← Shop / staging" on an app, "← Servers" on a server, "← All templates" on a template. It
+  never leads to Home unless Home is that level, and never to where the person came from.
 
 ### Live indicator
 The top bar's readout of the page's event stream (`cv-live`). It is hidden until the script knows
@@ -1171,7 +1175,7 @@ project's page, `/projects/{project}` (`?env=<environment>`), leads with the app
   the form; one who only deploys gets a sentence that points to Settings › API tokens; a viewer, or a person who deploys
   nowhere, gets no section. `#deploy-token` clears the sticky bar (`scroll-margin-top: calc(52px + 12px)`).
 - **Back to the tab.** An app's project crumb, its environment crumb (a link only when it isn't the last) and
-  the narrow back-link row's project link lead to `/projects/{project}?env={environment}`.
+  the app header's back arrow lead to `/projects/{project}?env={environment}`.
 - **Live.** The table and the rail are two regions, each reloaded from its own `/parts/projects/{project}/...`
   route; the header and the tabs sit outside both.
 - **Left out, and why.** The handoff's branch and deploy rule (they live in CI), shared variables (Phase 4's

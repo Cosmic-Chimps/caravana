@@ -506,7 +506,7 @@ func TestAppPage(t *testing.T) {
 		// the breadcrumbs (project / environment, not the app: the h1 carries its name), the back link,
 		// and the stream and the region of this app
 		`<a href="/projects/default?env=production" class="cv-crumb">Default</a>`, `cv-crumb-current">production</span>`,
-		`<a href="/apps" class="cv-backlink" id="app-home">← Home</a>`,
+		`<a href="/projects/default?env=production" class="cv-backlink" id="app-back">`,
 		`hx-ext="sse" sse-connect="/live/apps/whoami?tab=running" sse-close="ended" data-live`,
 		`hx-get="/parts/apps/whoami/header" hx-trigger="sse:app, sse:deleted, sse:scans, sse:sync"`,
 	} {
@@ -576,7 +576,7 @@ func TestUnknownApp(t *testing.T) {
 	if got := h1Text(t, body); got != "There's no app called nope." {
 		t.Errorf("headline = %q", got)
 	}
-	for _, want := range []string{`<span class="cv-inline-mono text-fg-1">nope</span>`, `<a href="/apps">Back to Apps</a>`, "cv-side"} {
+	for _, want := range []string{`<span class="cv-inline-mono text-fg-1">nope</span>`, `<a href="/apps">Back to Home</a>`, "cv-side"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the not-found page lacks %q:\n%s", want, body)
 		}
@@ -587,7 +587,7 @@ func TestUnknownApp(t *testing.T) {
 
 	// An app deleted while its page is open: the header says so, as a normal part.
 	resp, part := e.get(t, "/parts/apps/nope/header")
-	if resp.StatusCode != http.StatusOK || !strings.Contains(part, `nope</span> was deleted.`) || !strings.Contains(part, `<a href="/apps">Back to Apps</a>`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(part, `nope</span> was deleted.`) || !strings.Contains(part, `<a href="/apps">Back to Home</a>`) {
 		t.Errorf("GET /parts/apps/nope/header = %d:\n%s", resp.StatusCode, part)
 	}
 }
