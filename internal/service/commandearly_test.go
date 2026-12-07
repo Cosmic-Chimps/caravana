@@ -409,8 +409,8 @@ func TestCopyRunStillRunningAtTheLimit(t *testing.T) {
 	}
 }
 
-// The Operator overview's Live activity (R25, R6c): a command whose start was never marked is a warning whose result
-// couldn't be confirmed, never "didn't finish"; a no-shell success is the plain exit 0 line.
+// The Operator overview's Live activity (R25, R31): a command whose start was never marked is a warning that Caravana
+// couldn't confirm it ran, never "didn't finish"; a no-shell success is the plain exit 0 line.
 func TestActivityOfAnUnconfirmedCommand(t *testing.T) {
 	text := func(p []TextPart) string {
 		var b strings.Builder
@@ -422,10 +422,10 @@ func TestActivityOfAnUnconfirmedCommand(t *testing.T) {
 	row := store.ActivityRow{Label: store.ActionRun, Status: store.ActionFailed, Program: "php", Trigger: "console",
 		Error: notStartedReason(15 * time.Second)}
 	kind, status, p := actionWords(row, []TextPart{{Text: "whoami"}})
-	if kind != ActivityCommand || status != ActivityWarning || text(p) != "php ran in whoami from the console; its result couldn't be confirmed." {
+	if kind != ActivityCommand || status != ActivityWarning || text(p) != "Couldn't confirm that php ran in whoami from the console." {
 		t.Errorf("activity = %s %s %q", kind, status, text(p))
 	}
-	if !p[0].Mono {
+	if !p[1].Mono {
 		t.Errorf("the program is not in mono: %+v", p)
 	}
 	// A command that timed out did not finish: those words stay.

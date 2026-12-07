@@ -91,7 +91,7 @@ start. Check whether it ran before you run it again."; the action is stored `fai
 and `unconfirmed` (`no_shell` with exit 0, `not_started` with none). A followed command still running at the 60 s limit isn't
 stopped (its exec has returned): it answers `timedOut` and `outputLost`, and the page says "It didn't finish in time and may still
 be running: … so Caravana couldn't stop it, …" (review, 2026-12-06). The Operator overview's Live activity says of an unknown run
-"`php` ran in whoami from the console; its result couldn't be confirmed." (warning, R6c as the maintainer confirmed it), and of a no-shell success the plain exit 0 line. The
+"Couldn't confirm that `php` ran in whoami from the console." (warning, R31, the maintainer's ruling of 2026-12-07), and of a no-shell success the plain exit 0 line. The
 wrapper's marker line gets its own room above the 64 KiB stderr limit.
 
 Lab, 2026-12-06, from this branch, one run at a time: `TestExecEarlyLab` passed (338 s). In the same copies, `sh -c 'exit 3'` by

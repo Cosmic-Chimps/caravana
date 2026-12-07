@@ -161,6 +161,28 @@ func TestRunCommand(t *testing.T) {
 		}
 	})
 
+	t.Run("an answer that lost the no-input mark but whose file has it is run again, never bare", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			file, try, ok := wrapped(req)
+			if !ok {
+				t.Errorf("the command ran bare: %q", req.Command)
+				return deploytest.ExecReply{}
+			}
+			if try == 1 {
+				// The wrapper exited 1 for a missing input, and Nomad lost its stderr.
+				nomad.WriteAllocFile(id, file, "caravana-no-input 1\n")
+				return deploytest.ExecReply{ExitCode: 1}
+			}
+			return markerReply(try, "ok\n", "", 0)
+		})
+		res, err := run(d, id)
+		if err != nil || res.ExitCode == nil || *res.ExitCode != 0 || string(res.Stdout) != "ok\n" || res.Unconfirmed != "" || len(nomad.Execs()) != 2 {
+			t.Errorf("result = %+v, err = %v after %d execs", res, err, len(nomad.Execs()))
+		}
+	})
+
 	t.Run("a wrapper whose input never arrives on every try: not started", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")

@@ -96,14 +96,19 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 				return ExecResult{}, err
 			}
 			marks := nomadjob.ParseCommandResult(text, try)
-			if !marks.Started {
+			if marks.Started {
+				if marks.Exit != nil {
+					res.ExitCode = marks.Exit
+				}
+				res.OutputLost = len(res.Stdout) == 0 && len(res.Stderr) == 0
+				return res, nil
+			}
+			if !marks.NoInput {
 				return d.runBare(ctx, copyID, task, command, limit)
 			}
-			if marks.Exit != nil {
-				res.ExitCode = marks.Exit
-			}
-			res.OutputLost = len(res.Stdout) == 0 && len(res.Stderr) == 0
-			return res, nil
+			// The wrapper ran and said its input never arrived, but Nomad lost what it
+			// printed: it ran nothing, so it is tried again as for MarkNoInput.
+			noInput = true
 		default:
 			answered := time.Now() // the wait for a start is counted from Nomad's early answer
 			marks, err := d.followCommand(ctx, copyID, nomadjob.CommandResultFile(path), try)
