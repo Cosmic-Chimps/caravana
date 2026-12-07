@@ -258,7 +258,8 @@
         </label>
         <label class="cv-fld" for="token-environment">
           <span class="cv-label">Deploy to</span>
-          <select class="cv-field cv-select" id="token-environment" name="environment"{{if .To.Error}} aria-invalid="true" aria-describedby="token-environment-error"{{end}}{{if .To.Alert}} autofocus{{end}}>
+          <select class="cv-field cv-select" id="token-environment" name="environment"{{if .ToGone}} required{{end}}{{if .To.Error}} aria-invalid="true" aria-describedby="token-environment-error"{{end}}{{if .To.Alert}} autofocus{{end}}>
+            {{if .ToGone}}<option value="" disabled selected>Choose an environment</option>{{end}}
             <option value=""{{if not .To.Value}} selected{{end}}>Every environment</option>
             {{range .Envs}}<option value="{{.}}"{{if eq . $tok.To.Value}} selected{{end}}>{{.}}</option>{{end}}
           </select>
@@ -267,11 +268,11 @@
         </label>
         <div><button type="submit" class="cv-btn cv-btn-secondary">Create a deploy token for this project</button></div>
       </form>
-      <p class="cv-data-muted cv-hint">Your tokens are listed, and revoked, in <a class="cv-conn-link" href="/settings/tokens">Settings › API tokens</a>.</p>
+      <p class="cv-data-muted cv-hint">Your tokens are listed, and revoked, in <a class="cv-conn-link whitespace-nowrap" href="/settings/tokens">Settings › API tokens</a>.</p>
     </div>
     {{else}}
     <div class="cv-panel p-4">
-      <p class="text-base text-fg-2">Making one here is for people who maintain the project. You deploy in it, so you can make one in <a class="cv-conn-link" href="/settings/tokens#new">Settings › API tokens</a>: choose Deploy only, then this project.</p>
+      <p class="text-base text-fg-2">Making one here is for people who maintain the project. You deploy in it, so you can make one in <a class="cv-conn-link whitespace-nowrap" href="/settings/tokens#new">Settings › API tokens</a>: choose Deploy only, then this project.</p>
     </div>
     {{end}}
   </section>

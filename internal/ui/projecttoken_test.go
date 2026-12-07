@@ -88,7 +88,7 @@ func TestProjectDeployTokenSectionWords(t *testing.T) {
 		`<input class="cv-field cv-field-mono" type="date" id="token-expires" name="expires" value="">`,
 		`<span class="cv-data-muted cv-hint">Where it is used, e.g. ci-github.</span>`,
 		`<span class="cv-data-muted cv-hint">End of that day, UTC.</span>`,
-		`<p class="cv-data-muted cv-hint">Your tokens are listed, and revoked, in <a class="cv-conn-link" href="/settings/tokens">Settings › API tokens</a>.</p>`,
+		`<p class="cv-data-muted cv-hint">Your tokens are listed, and revoked, in <a class="cv-conn-link whitespace-nowrap" href="/settings/tokens">Settings › API tokens</a>.</p>`,
 		`<div><button type="submit" class="cv-btn cv-btn-secondary">Create a deploy token for this project</button></div>`,
 	} {
 		if !strings.Contains(section, want) {
@@ -156,7 +156,7 @@ func TestProjectDeployTokenSectionFollowsTheRole(t *testing.T) {
 				}
 			}
 			for _, want := range []string{`<h2 id="deploy-token-title" class="cv-label">Deploy token</h2>`, `<div class="cv-panel p-4">`,
-				`<p class="text-base text-fg-2">Making one here is for people who maintain the project. You deploy in it, so you can make one in <a class="cv-conn-link" href="/settings/tokens#new">Settings › API tokens</a>: choose Deploy only, then this project.</p>`} {
+				`<p class="text-base text-fg-2">Making one here is for people who maintain the project. You deploy in it, so you can make one in <a class="cv-conn-link whitespace-nowrap" href="/settings/tokens#new">Settings › API tokens</a>: choose Deploy only, then this project.</p>`} {
 				if !strings.Contains(s, want) {
 					t.Errorf("the section lacks %q:\n%s", want, s)
 				}
@@ -399,6 +399,18 @@ func TestProjectDeployTokenRefusals(t *testing.T) {
 	_, body := e.post(t, e.Cookie, "/projects/shop/deploy-token", url.Values{"name": {"taken"}, "environment": {"staging"}})
 	if !strings.Contains(deployTokenSectionPattern.FindString(body), `<option value="staging" selected>`) {
 		t.Error("a refused post didn't keep staging chosen")
+	}
+	// When it no longer offers it, the select asks for a choice again rather than falling back to Every
+	// environment, so a second press can't make a wider token than the one asked for.
+	_, body = e.post(t, e.Cookie, "/projects/shop/deploy-token", url.Values{"name": {"d6"}, "environment": {"qa"}})
+	sel := regexp.MustCompile(`(?s)<select[^>]*id="token-environment".*?</select>`).FindString(body)
+	if !strings.Contains(sel, ` required`) || !strings.Contains(sel, `<option value="" disabled selected>Choose an environment</option>`) ||
+		strings.Contains(sel, `<option value="" selected>Every environment</option>`) {
+		t.Errorf("the select after a gone environment:\n%s", sel)
+	}
+	_, body = e.get(t, "/projects/shop/settings")
+	if sel := regexp.MustCompile(`(?s)<select[^>]*id="token-environment".*?</select>`).FindString(body); strings.Contains(sel, "Choose an environment") || strings.Contains(sel, " required") {
+		t.Errorf("a plain visit's select asks for a choice:\n%s", sel)
 	}
 	// A project that isn't there is the page's own not-found.
 	if resp, _ := e.postForm(t, "/projects/nope/deploy-token", url.Values{"name": {"x"}}); resp.StatusCode != http.StatusNotFound {

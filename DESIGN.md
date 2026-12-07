@@ -1162,7 +1162,8 @@ project's page, `/projects/{project}` (`?env=<environment>`), leads with the app
   **Deploy token** (`#deploy-token`, between Backups go to and Previews; task kptz) makes a deploy token for the
   whole project or one environment: Name, Expires (optional) and Deploy to, with Settings › API tokens' labels, hints and
   refusals (under the field at fault, which gets `aria-invalid` and the cursor). Every environment is preselected,
-  then the non-preview environments where the person deploys. The token is shown once, in the answer that makes it,
+  then the non-preview environments where the person deploys; after a refused environment the select no longer offers,
+  it starts on a disabled "Choose an environment" and is required, so a second press can't widen the token. The token is shown once, in the answer that makes it,
   like the app's, and is listed and revoked in Settings › API tokens, not here. A person who maintains the project gets
   the form; one who only deploys gets a sentence that points to Settings › API tokens; a viewer, or a person who deploys
   nowhere, gets no section. `#deploy-token` clears the sticky bar (`scroll-margin-top: calc(52px + 12px)`).

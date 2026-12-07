@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -92,6 +93,10 @@ type projectDeployToken struct {
 	Made          *deployTokenView
 	MadeIn        string // the environment of the token just made, "" for every environment
 	URL           string // the console's address, for the example
+	// ToGone says the posted environment is no longer one the select offers (it went, or the person no longer
+	// deploys there): the select then asks for a choice again instead of falling back to Every environment,
+	// so a second press can't make a wider token than the one asked for.
+	ToGone bool
 }
 
 // deployableEnvironments are the names of a project's environments, in its order, that a token can be
@@ -366,6 +371,7 @@ func (s *server) deployTokenOf(r *http.Request, p service.Project, who service.P
 		Name: formField{ID: "token-name"}, Expires: formField{ID: "token-expires"}, To: formField{ID: "token-environment"}}
 	if post != nil {
 		t.Name, t.Expires, t.To, t.Made, t.MadeIn = post.Name, post.Expires, post.To, post.Made, post.MadeIn
+		t.ToGone = t.To.Value != "" && !slices.Contains(envs, t.To.Value)
 	}
 	return t
 }

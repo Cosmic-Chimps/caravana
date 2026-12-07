@@ -1409,7 +1409,7 @@ func (s *server) configurePage(w http.ResponseWriter, r *http.Request, status in
 			ManageHref: "/apps/" + id + "/domains", AddHref: "/apps/" + id + "/domains#add"},
 		Secrets: secretsPanelOf(sum.App),
 		Webhook: webhookView{Enabled: hook.Enabled, URL: extra.WebhookURL, Never: len(deployments) == 0},
-		Deploy:  deployTokenSection{Token: extra.DeployToken, Scope: sum.Place, URL: s.consoleURL(r), ProjectToken: s.mayMakeProjectToken(ctx, sum.Place.Project)},
+		Deploy:  deployTokenSection{Token: extra.DeployToken, Scope: sum.Place, URL: s.consoleURL(r), ProjectToken: section == sectionIntegrations && s.mayMakeProjectToken(ctx, sum.Place.Project)},
 		Export:  exportOf(id, deployments),
 		Delete: deleteView{ID: id, Goes: whatGoes(sum.App, sum, len(deployments), hook.Enabled),
 			Error: extra.DeleteError, Notice: extra.DeleteNotice},
