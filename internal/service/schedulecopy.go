@@ -157,9 +157,13 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 
 	var first *copyFailure
 	limitReached := false
-	// unstoppable says the copy before was one Caravana couldn't stop or confirm (answered
-	// early): when the limit passed during it, its reason settles the run, not "stopped".
+	// unstoppable says the copy before was one Caravana couldn't stop (answered early, and
+	// followed or never started): when the limit passed during it, its reason settles the run,
+	// not "stopped".
 	unstoppable := false
+	// noShell is the first copy whose command exited 0 without printing in an image with no
+	// shell: a success with a note, which the run keeps when no copy fails.
+	var noShell *Copy
 	for _, c := range copies {
 		if execCtx.Err() != nil && ctx.Err() == nil {
 			// The limit passed while an earlier copy ran.
@@ -167,7 +171,7 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 			break
 		}
 		res, err := s.execOnSchedule(execCtx, run, c, limit)
-		unstoppable = err == nil && (res.Unconfirmed != "" || res.OutputLost)
+		unstoppable = err == nil && (res.Unconfirmed == deploy.UnconfirmedNotStarted || res.OutputLost)
 		if ctx.Err() != nil {
 			break // stopped, or the process is ending: settled below
 		}
@@ -183,16 +187,19 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 			first = &copyFailure{status: store.RunFailed, words: stillRunningWords(limit, short)}
 		case err == nil && res.TimedOut:
 			limitReached = true
-		case err == nil && res.Unconfirmed != "":
-			// Nomad answered before the command started and nothing says it ran: a failed run
-			// with no exit code, never ok.
+		case err == nil && res.Unconfirmed == deploy.UnconfirmedNotStarted:
+			// Nomad answered before the command started and it marked no start in time: it may
+			// still start, so the run fails, with no exit code, never ok.
 			short := ""
 			if len(copies) > 1 {
 				short = shortCopyID(c.ID)
 			}
-			failure = &copyFailure{status: store.RunFailed, words: unconfirmedRunWords(res.Unconfirmed, res.Tries, short)}
+			failure = &copyFailure{status: store.RunFailed, words: unconfirmedRunWords(NotStartedWords(res.Waited), short)}
 		case err == nil && res.ExitCode != nil && *res.ExitCode == 0:
-			// ok
+			// ok; with the note of an image that has no shell, the first copy's is kept
+			if res.Unconfirmed == deploy.UnconfirmedNoShell && noShell == nil {
+				noShell = &c
+			}
 		case err == nil && res.ExitCode != nil:
 			words := fmt.Sprintf("exit %d", *res.ExitCode)
 			if len(copies) > 1 {
@@ -237,6 +244,15 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 		st.Status, st.ExitCode, st.Error = first.status, first.exit, first.words
 	default:
 		st.Status, st.ExitCode = store.RunOK, new(0)
+		if noShell != nil {
+			// An ok run that carries a note, not a problem: its status is what the feed, the
+			// needs-you list and the notifications read.
+			short := ""
+			if len(copies) > 1 {
+				short = shortCopyID(noShell.ID)
+			}
+			st.Error = unconfirmedRunWords(noShellWords, short)
+		}
 	}
 	s.settleRun(settleCtx, run, st)
 }
@@ -268,8 +284,10 @@ func (s *Service) execOnSchedule(ctx context.Context, run store.ScheduleRunRecor
 	switch {
 	case err == nil && res.TimedOut:
 		s.finishAction(rec.ID, run.AppID, store.ActionFailed, nil, "timed out after "+durationWords(limit))
-	case err == nil && res.Unconfirmed != "":
-		s.finishAction(rec.ID, run.AppID, store.ActionFailed, nil, unconfirmedReason(res.Unconfirmed, res.Tries))
+	case err == nil && res.Unconfirmed == deploy.UnconfirmedNotStarted:
+		s.finishAction(rec.ID, run.AppID, store.ActionFailed, nil, notStartedReason(res.Waited))
+	case err == nil && res.Unconfirmed == deploy.UnconfirmedNoShell:
+		s.finishActionNoted(rec.ID, run.AppID, store.ActionSucceeded, res.ExitCode, "", NoShellNote)
 	case err == nil:
 		s.finishAction(rec.ID, run.AppID, store.ActionSucceeded, res.ExitCode, "")
 	case errors.Is(err, deploy.ErrExecFailed):

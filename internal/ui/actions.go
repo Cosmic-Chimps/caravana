@@ -209,11 +209,13 @@ type actionRow struct {
 	// Duration is how long a terminal session lasted ("4 min"); "" for the other actions.
 	Duration string
 	Error    string // why it failed, in Caravana's words
-	// ErrorProse draws Error in sans: a whole sentence of Caravana's (a result that couldn't be
-	// confirmed), not a short reason, so it must not read as output (DESIGN.md, Mono-Is-Real).
-	ErrorProse bool
-	Trigger    string // "from the console", "through the API"
-	When       when
+	// ErrorProse and ReasonProse draw Error and the note of a success in sans: a whole sentence of
+	// Caravana's (a result that couldn't be confirmed), not a short reason, so it must not read as
+	// output (DESIGN.md, Mono-Is-Real).
+	ErrorProse  bool
+	ReasonProse bool
+	Trigger     string // "from the console", "through the API"
+	When        when
 	// A scale step (feature 043) names its service and the counts it went between, "1 → 2", and
 	// says why under the row.
 	Service, Counts, Reason string
@@ -285,6 +287,10 @@ func actionRowOf(now time.Time, a store.ActionRecord, viewer ...string) actionRo
 		// row says what Caravana knows: not that it failed, but that it can't tell.
 		row.Status = statusView{"warning", "unknown"}
 		row.Error, row.ErrorProse = upperFirst(strings.TrimSuffix(a.Error, "."))+".", true
+	case service.ActionUnconfirmedNoShell(a):
+		// A success with a note: the image has no shell, so nothing confirmed the exit 0.
+		row.Status = statusView{"healthy", "exit 0"}
+		row.Reason, row.ReasonProse = upperFirst(strings.TrimSuffix(a.Reason, "."))+".", true
 	case a.Status == store.ActionFailed:
 		row.Status = statusView{"failed", "failed"}
 	case a.ExitCode != nil && *a.ExitCode != 0:
@@ -551,10 +557,10 @@ func resultOf(line, copyID string, res service.CommandResult, svcName string) *r
 		Stdout: res.Stdout, Stderr: res.Stderr, StdoutCut: res.StdoutTruncated, StderrCut: res.StderrTruncated,
 		Started: !res.FailedToStart}
 	switch {
-	case res.Unconfirmed != "":
+	case res.Unconfirmed == deploy.UnconfirmedNotStarted:
 		out.Kind, out.Unknown, out.NoOutput = "warning", true, true
-		out.Outcome = sentence{plain("Its result couldn't be confirmed: " + service.UnconfirmedWords(res.Unconfirmed, res.Tries) +
-			". Check whether it did what it should before running it again.")}
+		out.Outcome = sentence{plain("Its result couldn't be confirmed: " + service.NotStartedWords(res.Waited) +
+			". Check whether it ran before you run it again.")}
 	case res.FailedToStart:
 		out.Kind = "failed"
 		out.Outcome = sentence{plain("It couldn't be started. This is what Nomad said:")}
@@ -573,9 +579,14 @@ func resultOf(line, copyID string, res service.CommandResult, svcName string) *r
 			out.Kind = "healthy"
 		}
 		tail := "."
-		if res.OutputLost {
+		switch {
+		case res.OutputLost:
 			out.NoOutput = true
 			tail = ". What it printed was lost: Nomad answered before the command started."
+		case res.Unconfirmed == deploy.UnconfirmedNoShell:
+			// Exit 0 from an image with no shell, nothing printed: a success with a note.
+			out.NoOutput = true
+			tail = ". " + upperFirst(strings.TrimSuffix(service.NoShellNote, ".")) + "."
 		}
 		out.Outcome = sentence{plain("It finished with exit code "), mono(fmt.Sprint(*res.ExitCode)), plain(tail)}
 	default:

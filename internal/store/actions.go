@@ -98,11 +98,12 @@ func (s *Store) InsertAction(ctx context.Context, a ActionRecord) error {
 
 // FinishAction ends an action: status is ActionSucceeded or ActionFailed,
 // exitCode is a run's status (nil for none) and errMsg says why it failed
-// (empty on success). An unknown ID is ErrNotFound.
-func (s *Store) FinishAction(ctx context.Context, id, status string, exitCode *int, errMsg string, at time.Time) error {
+// (empty on success). reason, when not empty, replaces the record's Reason: a
+// note that goes with a success. An unknown ID is ErrNotFound.
+func (s *Store) FinishAction(ctx context.Context, id, status string, exitCode *int, errMsg, reason string, at time.Time) error {
 	res, err := s.db.ExecContext(ctx,
-		"UPDATE app_actions SET status = ?, exit_code = ?, error = ?, finished_at = ? WHERE id = ?",
-		status, optionalInt(exitCode), errMsg, formatTime(at), id)
+		"UPDATE app_actions SET status = ?, exit_code = ?, error = ?, reason = CASE WHEN ? = '' THEN reason ELSE ? END, finished_at = ? WHERE id = ?",
+		status, optionalInt(exitCode), errMsg, reason, reason, formatTime(at), id)
 	if err != nil {
 		return fmt.Errorf("finish action %q: %w", id, err)
 	}

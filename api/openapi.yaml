@@ -2236,15 +2236,18 @@ paths:
         arguments or the output. A command doesn't change the app, so it needs no lock.
 
         Nomad can answer a command before it has started, with exit 0 and no output, and the
-        command then runs on. Caravana never reports that answer as the command's end. It runs
-        the command through a small wrapper (when the image has a shell) that marks its start
-        and exit in a file, and follows the file: the answer then has the command's real
-        `exitCode` and `outputLost` (the command ran, what it printed is gone). When the image
-        has no shell, or Nomad answered early on every try until the command's time ran out (up to
-        five), the answer has no
-        `exitCode` and `unconfirmed` says why: Caravana can't tell whether the command ran. The
-        action is recorded `failed` with that reason, so `listAppActions` never shows it as
-        a success.
+        command then runs on. Caravana never reports that answer as the command's end, and it
+        never runs the command twice. It runs the command through a small wrapper (when the image
+        has a shell) that marks its start and exit in a file, and follows the file: the answer
+        then has the command's real `exitCode` and `outputLost` (the command ran, what it printed
+        is gone). Two cases can't be followed, and `unconfirmed` says which. When the image has no
+        shell, a command that exits 0 without printing is taken for a success, with `exitCode` 0
+        and `unconfirmed` `no_shell`: nothing could confirm it. When the wrapper marked no start
+        within about 15 seconds, or before the command's time ran out, the answer has no `exitCode`
+        and `unconfirmed` is `not_started`: the command may not have run yet or may still start,
+        and it is not run again. That action is recorded `failed` with the reason, so
+        `listAppActions` never shows it as a success; the `no_shell` one is `succeeded` with the
+        note in its `reason`.
       tags: [apps]
       requestBody:
         required: true
@@ -13475,7 +13478,13 @@ components:
         exitCode: {type: [integer, "null"]}
         error:
           type: string
-          description: Why, in Caravana's words (`exit 3`, `stopped after 5 minutes`); empty when `ok`. Never the output.
+          description: |
+            Why, in Caravana's words (`exit 3`, `stopped after 5 minutes`); empty when `ok`, except
+            that an `ok` run in a copy can carry a note: `its result couldn't be confirmed: the image
+            has no shell to check with` (`its result in copy <short ID> couldn't be confirmed: …` with
+            several copies), for a command that exited 0 without printing in an image with no shell.
+            A command that never marked its start is `failed` with `its result couldn't be confirmed: …`
+            and no `exitCode`. Never the output.
         startedAt: {type: string, format: date-time}
         taskStartedAt: {type: [string, "null"], format: date-time}
         finishedAt: {type: [string, "null"], format: date-time}
@@ -14037,7 +14046,7 @@ components:
           enum: [running, succeeded, failed]
           description: |
             A `run` is `succeeded` once the command ran to an exit (whatever its exit code), and
-            `failed` when it timed out or couldn't start. A restart interrupted by Caravana
+            `failed` when it timed out, couldn't start or never marked its start. A restart interrupted by Caravana
             restarting is `failed`. A `terminal` is `succeeded` when the shell exited or the
             user closed it (`error` is `closed` for that), and `failed` when it ended idle,
             at the time limit, with a lost connection, or because the shell couldn't start.
@@ -14058,8 +14067,10 @@ components:
         reason:
           type: string
           description: |
-            `scale` only: why, in one sentence of Caravana's words with numbers only, such as
-            `62 requests a second per copy over the last 3 minutes, target 50`.
+            `scale`: why, in one sentence of Caravana's words with numbers only, such as
+            `62 requests a second per copy over the last 3 minutes, target 50`. `run`: a note on a
+            success, `its result couldn't be confirmed: the image has no shell to check with`, for a
+            command that exited 0 without printing in an image with no shell.
         program:
           type: string
           description: |
@@ -14119,7 +14130,7 @@ components:
       properties:
         exitCode:
           type: integer
-          description: The program's exit status. Absent when it timed out or didn't start.
+          description: The program's exit status. Absent when it timed out, didn't start or never marked its start (`unconfirmed` `not_started`).
         stdout:
           type: string
           description: The first 64 KiB of the program's standard output.
@@ -14146,11 +14157,12 @@ components:
           type: string
           enum: [no_shell, not_started]
           description: |
-            Absent unless Caravana can't confirm the command's result; `exitCode` is then absent
-            too. Nomad answered before the command started, with exit 0 and no output, and nothing
-            says whether it ran. `no_shell`: the image has no shell to check with. `not_started`:
-            the answer came early on every try (up to five, within the command's time) and the command
-            never marked its start, so it may not have run. Check whether it did what it should before running it again.
+            Absent unless Caravana can't confirm Nomad's answer, which was exit 0 with no output
+            and came before the command started. `no_shell`: the image has no shell to check with;
+            `exitCode` is 0, a success that couldn't be checked. `not_started`: the command marked
+            no start within about 15 seconds, or before its time ran out, so it may not have run
+            yet or may still start; `exitCode` is absent, and the command is never run again.
+            Check whether it ran before you run it again.
 
     Copy:
       type: object

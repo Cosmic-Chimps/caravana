@@ -20,37 +20,39 @@ import (
 
 // RunCommand runs command in the task of the copy as Exec does, and never takes an
 // early answer for the command's end. id is the action's ID, which names the
-// wrapper's result file. Each try runs the wrapper with the try's number (1, 2, ...,
-// one more than the number of Timing.UnansweredWaits), and what the answer holds
+// wrapper's result file. The owner's command is never run twice: a try is made
+// again only when the wrapper proved it ran nothing (its input never arrived), up
+// to one more than the number of Timing.UnansweredWaits. What the answer holds
 // decides:
 //
 //   - the wrapper's marker as the first line of stderr: the answer is the
 //     command's own; the marker is taken off stderr and the result returned.
+//   - the wrapper's "no input" marker, in the answer or in its result file: it ran
+//     nothing, and the wrapper is run again.
 //   - an answer that has output, or an exit code other than 0, with no marker:
 //     when the result file shows this try started, the wrapper ran and its marker
 //     was lost with the output; the answer is real (the file's exit code, OutputLost
 //     when nothing came). Otherwise the image has no shell to run the wrapper
 //     (Docker answers exit 127 with its own text), or the wrapper couldn't write its
-//     file (its own marker says so): the command is run once more, bare, as Exec does. If that answer is again exit 0 with no output, its
-//     result can't be confirmed: ExitCode is nil and Unconfirmed is
-//     UnconfirmedNoShell. Any other answer is real.
+//     file (its own marker says so), and nothing ran: the command is run bare, as
+//     Exec does. A bare answer of exit 0 with no output proves nothing either, but
+//     the maintainer takes it for the success it nearly always is: its ExitCode is
+//     0 and Unconfirmed is UnconfirmedNoShell, the note the pages show beside it.
 //   - exit 0 with no output and no marker: Nomad answered early. The wrapper's
 //     result file is followed (followCommand): its exit mark is the command's exit
-//     code (OutputLost is set, the output is gone), a start with no end is followed
-//     until the context ends (a deadline is TimedOut), and a try that marked no
-//     start within the sum of UnansweredWaits, or marked that its input never
-//     arrived, ran nothing and is run again, as are the tries Nomad answered with
-//     the wrapper's own "no input" marker.
+//     code (OutputLost is set, the output is gone), and a start with no end is
+//     followed until the context ends (TimedOut, OutputLost). A wrapper that marked
+//     no start within the sum of UnansweredWaits, or before the caller's deadline,
+//     may still start: it is never run again, and the result has ExitCode nil and
+//     Unconfirmed UnconfirmedNotStarted.
 //
-// A command that was never marked as started after the last try, or when the caller's
-// deadline came first, has ExitCode nil and Unconfirmed UnconfirmedNotStarted, with
-// Tries; a command that started and outlived the deadline is TimedOut. A followed
-// command past the deadline is not stopped: its exec has already returned, so it runs
-// on in the copy (as an exec that times out does, once Nomad has closed its streams). Errors and TimedOut are Exec's. A
-// result file that can't be read is the error. The caller's context ends the wait.
+// A followed command past the deadline is not stopped: its exec has already
+// returned, so it runs on in the copy. Errors and TimedOut are Exec's. A result
+// file that can't be read is the error. The caller's context ends the wait.
 func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command []string, limit int, id string) (ExecResult, error) {
 	waits := d.Timing.withDefaults().UnansweredWaits
 	now := time.Now()
+	began := now
 	path := nomadjob.CommandResultPath(id, now)
 	cutoff := nomadjob.CommandResultCutoff(now)
 	for try := 1; ; try++ {
@@ -61,7 +63,6 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 		if err != nil {
 			return res, err
 		}
-		res.Tries = try
 		mark, rest := nomadjob.SplitCommandMark(string(res.Stderr), try)
 		if mark == nomadjob.MarkStarted {
 			res.Stderr = []byte(rest)
@@ -77,14 +78,14 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 			// The command ran past the limit: what it printed until then is its own.
 			return res, nil
 		}
-		waited := false // followCommand waits for its window itself
+		noInput := false
 		switch {
 		case mark == nomadjob.MarkStarted:
 			return res, nil
 		case mark == nomadjob.MarkNoInput:
-			// The wrapper said so itself.
+			noInput = true
 		case mark == nomadjob.MarkNoResultFile:
-			return d.runBare(ctx, copyID, task, command, limit, try)
+			return d.runBare(ctx, copyID, task, command, limit)
 		case !isEarlyAnswer(res):
 			// An answer that ran, without the marker: the image has no shell, or the
 			// wrapper ran and Nomad closed the streams before its output was copied (it
@@ -96,7 +97,7 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 			}
 			marks := nomadjob.ParseCommandResult(text, try)
 			if !marks.Started {
-				return d.runBare(ctx, copyID, task, command, limit, try)
+				return d.runBare(ctx, copyID, task, command, limit)
 			}
 			if marks.Exit != nil {
 				res.ExitCode = marks.Exit
@@ -104,25 +105,30 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 			res.OutputLost = len(res.Stdout) == 0 && len(res.Stderr) == 0
 			return res, nil
 		default:
+			answered := time.Now() // the wait for a start is counted from Nomad's early answer
 			marks, err := d.followCommand(ctx, copyID, nomadjob.CommandResultFile(path), try)
 			switch {
 			case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && !marks.Started:
-				return notStarted(try), nil
+				return notStarted(time.Since(answered)), nil
 			case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
-				return ExecResult{TimedOut: true, OutputLost: true, Tries: try}, nil
+				return ExecResult{TimedOut: true, OutputLost: true}, nil
 			case err != nil:
 				return ExecResult{}, err
 			case marks.Exit != nil:
-				return ExecResult{ExitCode: marks.Exit, OutputLost: true, Tries: try}, nil
+				return ExecResult{ExitCode: marks.Exit, OutputLost: true}, nil
+			case !marks.NoInput:
+				// No start within the window: it may still start, so it is never run again.
+				return notStarted(time.Since(answered)), nil
 			}
-			waited = !marks.NoInput
+			noInput = true
 		}
-		if try > len(waits) {
-			return notStarted(try), nil
+		// Only a wrapper that said its input never arrived gets here: it ran nothing.
+		if !noInput || try > len(waits) {
+			return notStarted(time.Since(began)), nil
 		}
-		if !waited && !sleep(ctx, waits[try-1]) {
+		if !sleep(ctx, waits[try-1]) {
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return notStarted(try), nil
+				return notStarted(time.Since(began)), nil
 			}
 			return ExecResult{}, ctx.Err()
 		}
@@ -136,15 +142,15 @@ func isEarlyAnswer(res ExecResult) bool {
 }
 
 // runBare runs the command as it is, for an image the wrapper can't run in. Its answer
-// is real unless it is exit 0 with no output, which says nothing about whether it ran.
-func (d *Deployer) runBare(ctx context.Context, copyID, task string, command []string, limit int, tries int) (ExecResult, error) {
+// is real; exit 0 with no output, which says nothing about whether it ran, is taken
+// for a success with the note UnconfirmedNoShell.
+func (d *Deployer) runBare(ctx context.Context, copyID, task string, command []string, limit int) (ExecResult, error) {
 	res, err := d.Exec(ctx, copyID, task, command, nil, limit)
 	if err != nil {
 		return res, err
 	}
-	res.Tries = tries
 	if !res.TimedOut && isEarlyAnswer(res) {
-		res.ExitCode, res.Unconfirmed = nil, UnconfirmedNoShell
+		res.Unconfirmed = UnconfirmedNoShell
 	}
 	return res, nil
 }
@@ -186,9 +192,8 @@ func (d *Deployer) followCommand(ctx context.Context, copyID, file string, try i
 	}
 }
 
-// notStarted is the result of a command whose wrapper never marked a start in its
-// tries, the last one included, or before the caller's deadline: Nomad answered each
-// try early, and nothing says the command ran.
-func notStarted(tries int) ExecResult {
-	return ExecResult{Unconfirmed: UnconfirmedNotStarted, Tries: tries}
+// notStarted is the result of a command whose wrapper marked no start in waited:
+// Nomad answered early, and the command may not have run yet, or may still start.
+func notStarted(waited time.Duration) ExecResult {
+	return ExecResult{Unconfirmed: UnconfirmedNotStarted, Waited: waited}
 }

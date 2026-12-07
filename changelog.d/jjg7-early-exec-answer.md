@@ -4,13 +4,12 @@
   output lost (about 1 command in 40 on the lab; some of those commands would have exited with another code). Both were
   recorded as succeeded, so a schedule that failed this way never reached you. The command now runs through a short wrapper
   that marks its start and its exit in a file, and Caravana reads its real exit code there: a followed command shows "It
-  finished with exit code 3. What it printed was lost" and a schedule run fails as it should.
-- **A result that can't be confirmed says so.** In an image with no shell (distroless, scratch) a command that exits 0 without
-  printing anything can't be checked, and neither can one Nomad answers early every time: Run a command shows "unknown" and "Its result couldn't be confirmed", and recent actions list it the same way, with no exit code.
-  A schedule run in such a copy is a failed run (it appears in needs you and in the notifications, without an exit code).
-  The API's `runCommand` answer has `outputLost` and `unconfirmed` for these cases (API 0.88.0).
-
-### Upgrade
-- **A schedule that runs in a copy of an image with no shell (distroless, scratch) now fails when its command exits 0 without
-  printing anything**, because Caravana can't confirm that it ran; Run a command shows such a command as unknown. Make the
-  command print a line when it succeeds, and Caravana takes its answer as real.
+  finished with exit code 3. What it printed was lost" and a schedule run fails as it should. A command is never run twice:
+  one that never started within about 15 seconds shows "unknown" ("Its result couldn't be confirmed ... it may not have run
+  yet or may still start") in Run a command, and fails the schedule run, which reaches you like any failed run, with no exit code.
+- **A command in an image with no shell (distroless, scratch) that exits 0 without printing anything keeps counting as
+  succeeded**, now with a note that its result couldn't be confirmed: "the image has no shell to check with". Nothing
+  can check such a command, so a schedule run stays ok (no needs-you item, no notification) and Run a command shows
+  "finished" with the note.
+- The API's `runCommand` answer has `outputLost` and `unconfirmed` for these cases, and a run's action has the note in its
+  `reason` (API 0.88.0).

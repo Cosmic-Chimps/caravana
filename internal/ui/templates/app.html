@@ -924,7 +924,7 @@
     <span class="cv-data-muted">{{.Trigger}}</span>
     <span class="cv-data-muted">{{template "time" .When}}</span>
   </div>
-  {{with .Reason}}<p class="cv-data-muted cv-detail">{{.}}</p>{{end}}
+  {{if .Reason}}<p class="cv-data-muted cv-detail">{{if .ReasonProse}}<span class="cv-detail-lead">{{.Reason}}</span>{{else}}{{.Reason}}{{end}}</p>{{end}}
   {{if .Error}}<p class="cv-data-muted cv-detail">{{if .ErrorProse}}<span class="cv-detail-lead">{{.Error}}</span>{{else}}{{.Error}}{{end}}</p>{{end}}
 </div>
 {{else}}

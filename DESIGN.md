@@ -744,19 +744,24 @@ for exit 0, warning for another code), **failed**, **not started** and **unknown
 answer a command before it started, with exit 0 and no output; Caravana never takes that for a result.
 - **A real exit code stays the outcome.** When the command was followed to it, the page says "It finished
   with exit code `N`. What it printed was lost: Nomad answered before the command started."
-- **Unknown** is a result that couldn't be confirmed, for an image with no shell or a command that never
-  marked its start: a warning pill, "unknown", and "Its result couldn't be confirmed: ..." with what to do
-  (check whether it did what it should before running it again). The recent actions row is quiet, kind
-  warning, "unknown", with the same reason as its detail line; there is no exit chip.
-- **A lost or uncaptured output leaves out the Output and Errors blocks** and the "This output is shown
-  once; it isn't kept." footer: there is nothing to show once, and "Nothing." would say the command
-  printed nothing.
+- **Unknown** is a command that never marked its start after Nomad answered early (about 15 s): a warning pill,
+  "unknown", and "Its result couldn't be confirmed: ... so it may not have run yet or may still start." with what to
+  check. Caravana never runs the command again. The recent actions row is quiet: warning, "unknown", with the reason
+  in sans; there is no exit chip. A schedule run in that state is a failed run.
+- **No shell, exit 0, nothing printed** is a success with a note: "finished", a healthy "exit 0", and "Its result
+  couldn't be confirmed: the image has no shell to check with." in sans. No Output or Errors blocks, no warning, no
+  needs-you item, no notification, and Live activity unchanged.
+- **A lost or uncaptured output, and a result from an image with no shell, leave out the Output and Errors blocks**
+  and the "This output is shown once; it isn't kept." footer: there is nothing to show once, and "Nothing." would
+  say the command printed nothing.
 - **Never "stopped" about a command Caravana couldn't stop.** A command followed after an early answer that is still
   running at its limit "didn't finish in time and may still be running", with what to check; a schedule run in that
   state is a failed run, not "Stopped at the … limit".
-- **A schedule run that can't be confirmed is a failed run**, not a warning: nobody is watching, so it
-  reaches the owner as the failed runs do, with no exit code in its title ("Its result couldn't be
-  confirmed: ..." in the needs-you line). A run in several copies names the first copy with the problem.
+- **A schedule run whose command never marked its start is a failed run**, not a warning: nobody is watching, so it
+  reaches the owner as the failed runs do, with no exit code in its title ("Its result couldn't be confirmed: ..." in
+  the needs-you line). A run whose command had no shell to check with is an ok run with the note ("Finished in 2 s.
+  Its result couldn't be confirmed: the image has no shell to check with."). A run in several copies names the first
+  copy with the problem.
 
 ### Log view
 The Logs tab: a toolbar, then a panel of mono lines. (Feature 024 replaces this with the Logs page below; the

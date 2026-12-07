@@ -42,7 +42,7 @@ var (
 // them, each stream cut at the caller's limit.
 type ExecResult struct {
 	// ExitCode is the program's exit status; nil when it timed out or when its
-	// result couldn't be confirmed (Unconfirmed).
+	// start couldn't be confirmed (UnconfirmedNotStarted).
 	ExitCode *int
 	Stdout   []byte
 	Stderr   []byte
@@ -55,12 +55,13 @@ type ExecResult struct {
 	// read from the command's result file: the command ran, its output is gone
 	// (RunCommand).
 	OutputLost bool
-	// Unconfirmed says why no result could be given for a command that Nomad answered
-	// with exit 0 and no output (RunCommand): the answer proves nothing, and the
-	// command may or may not have run. It is set only with a nil ExitCode.
+	// Unconfirmed says that Nomad's answer, exit 0 and no output, couldn't be checked
+	// (RunCommand): UnconfirmedNoShell comes with ExitCode 0, taken for a success;
+	// UnconfirmedNotStarted with a nil ExitCode, the command may still start.
 	Unconfirmed Unconfirmed
-	// Tries is how many times RunCommand ran the command's wrapper.
-	Tries int
+	// Waited is how long RunCommand waited for a start that never came, with
+	// UnconfirmedNotStarted: the pages say it ("it hadn't started 15 s later").
+	Waited time.Duration
 }
 
 // Unconfirmed is why the result of a command couldn't be confirmed. The words are
@@ -68,11 +69,12 @@ type ExecResult struct {
 type Unconfirmed string
 
 const (
-	// UnconfirmedNoShell: Nomad answered before the command started, and the image
-	// has no shell to run the command's wrapper, which would tell.
+	// UnconfirmedNoShell: the image has no shell to run the command's wrapper, and the
+	// command answered exit 0 with no output: a success that couldn't be confirmed.
 	UnconfirmedNoShell Unconfirmed = "no_shell"
-	// UnconfirmedNotStarted: Nomad answered before the command started on every
-	// try, and the wrapper never marked a start: the command may not have run.
+	// UnconfirmedNotStarted: Nomad answered before the command started, and the
+	// wrapper marked no start in time: the command may not have run yet, or may still
+	// start. It is never run again.
 	UnconfirmedNotStarted Unconfirmed = "not_started"
 )
 

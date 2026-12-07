@@ -73,12 +73,14 @@ type CommandResult struct {
 	// OutputLost says Nomad answered before the command started: the command ran and
 	// ExitCode is its real one, read afterwards, but what it printed is gone.
 	OutputLost bool
-	// Unconfirmed says the command's result couldn't be confirmed, and why: Nomad
-	// answered before it started and nothing says whether it ran. ExitCode is nil.
+	// Unconfirmed says Nomad's answer couldn't be checked (deploy.RunCommand).
+	// UnconfirmedNoShell comes with ExitCode 0: the image has no shell, and a command
+	// that exits 0 with no output is taken for a success, with a note. UnconfirmedNotStarted
+	// has no exit code: the command may not have run yet, or may still start.
 	Unconfirmed deploy.Unconfirmed
-	// Tries is how many times the command was tried when Unconfirmed is
-	// deploy.UnconfirmedNotStarted.
-	Tries int
+	// Waited is how long Caravana waited for a start that never came, with
+	// UnconfirmedNotStarted: NotStartedWords says it.
+	Waited time.Duration
 }
 
 // The words of a command whose result couldn't be confirmed (an answer of Nomad's
@@ -86,48 +88,61 @@ type CommandResult struct {
 // are stored in the action's record and in a schedule's run, so they are ours, in
 // lower case like every stored reason; the pages capitalize them.
 const (
-	// resultUnconfirmed starts the reason of an action (and of a run in one copy).
-	// ActionResultUnknown tells such an action by it.
+	// resultUnconfirmed starts the reason of an action (and of a run in one copy) whose
+	// start was never marked. ActionResultUnknown tells such an action by it.
 	resultUnconfirmed = "its result couldn't be confirmed: "
-	noShellWords      = "Nomad answered before the command started, and the image has no shell to check with"
+	noShellWords      = "the image has no shell to check with"
+	// NoShellNote is the note of a command that exited 0 without printing in an image with
+	// no shell: a success, stored in the action's Reason (ActionUnconfirmedNoShell).
+	NoShellNote = resultUnconfirmed + noShellWords
 )
 
-// notStartedWords says Nomad answered before the command started on every one of tries tries.
-// One try is a command whose time ran out before a second.
-func notStartedWords(tries int) string {
-	if tries <= 1 {
-		return "Nomad answered before the command started, so it may not have run"
+// NotStartedWords is the part of an unknown command's reason after "its result couldn't be
+// confirmed: ", for the pages that say it again in their own sentence (the Run a command
+// result): waited is how long Caravana waited for the start.
+func NotStartedWords(waited time.Duration) string {
+	return "Nomad answered before the command started, and it hadn't started " + waitedWords(waited) +
+		" later, so it may not have run yet or may still start"
+}
+
+// waitedWords is a wait in whole seconds, at least 1 s, as the console says durations: "15 s", "1 min 5 s".
+func waitedWords(d time.Duration) string {
+	secs := max(int(d.Round(time.Second)/time.Second), 1)
+	if secs < 60 {
+		return fmt.Sprintf("%d s", secs)
 	}
-	return fmt.Sprintf("Nomad answered before the command started, %d times in a row, so it may not have run", tries)
-}
-
-// UnconfirmedWords is the part of the reason after "its result couldn't be confirmed: ", for the pages that
-// say it again in their own sentence (the Run a command result).
-func UnconfirmedWords(u deploy.Unconfirmed, tries int) string {
-	if u == deploy.UnconfirmedNoShell {
-		return noShellWords
+	if secs%60 == 0 {
+		return fmt.Sprintf("%d min", secs/60)
 	}
-	return notStartedWords(tries)
+	return fmt.Sprintf("%d min %d s", secs/60, secs%60)
 }
 
-// unconfirmedReason is the reason an action is stored with.
-func unconfirmedReason(u deploy.Unconfirmed, tries int) string {
-	return resultUnconfirmed + UnconfirmedWords(u, tries)
+// notStartedReason is the reason an action is stored with when its start was never marked.
+func notStartedReason(waited time.Duration) string {
+	return resultUnconfirmed + NotStartedWords(waited)
 }
 
-// unconfirmedRunWords is the reason of a schedule's run whose result in copy couldn't be
-// confirmed; shortCopy is the copy's short ID when the run went in several copies, else "".
-func unconfirmedRunWords(u deploy.Unconfirmed, tries int, shortCopy string) string {
+// unconfirmedRunWords is the reason of a schedule's run whose command's result couldn't be
+// confirmed in a copy: words is what comes after the colon. shortCopy is the copy's short ID
+// when the run went in several copies, else "".
+func unconfirmedRunWords(words, shortCopy string) string {
 	if shortCopy == "" {
-		return unconfirmedReason(u, tries)
+		return resultUnconfirmed + words
 	}
-	return "its result in copy " + shortCopy + " couldn't be confirmed: " + UnconfirmedWords(u, tries)
+	return "its result in copy " + shortCopy + " couldn't be confirmed: " + words
 }
 
 // ActionResultUnknown says whether the action is a command whose result couldn't be
 // confirmed: it is recorded failed (the API's status), and the console says "unknown".
 func ActionResultUnknown(a store.ActionRecord) bool {
 	return a.Action == store.ActionRun && a.Status == store.ActionFailed && strings.HasPrefix(a.Error, resultUnconfirmed)
+}
+
+// ActionUnconfirmedNoShell says whether the action is a command that exited 0 without
+// printing in an image with no shell: a success, with the note in its Reason that its
+// result couldn't be confirmed.
+func ActionUnconfirmedNoShell(a store.ActionRecord) bool {
+	return a.Action == store.ActionRun && a.Status == store.ActionSucceeded && a.Reason == NoShellNote
 }
 
 // checkCommand applies the limits of a command: one to 64 items, each at most
@@ -179,8 +194,9 @@ func truncateBytes(s string, n int) string {
 // Nomad can answer a command before it has started, with exit 0 and no output (CLAUDE.md,
 // "Exec"). That answer is never taken for a result: deploy.RunCommand follows the command
 // to its real exit code (OutputLost: it ran, what it printed is gone), or says its result
-// couldn't be confirmed (Unconfirmed, no exit code), which the record keeps as a failed
-// action with its reason (ActionResultUnknown).
+// couldn't be confirmed: a command that never marked its start is recorded failed with
+// its reason (ActionResultUnknown) and is never run again; a command that exited 0 without
+// printing in an image with no shell is a success with a note (ActionUnconfirmedNoShell).
 //
 // What is recorded is that a command ran, in which copy and service, how it
 // was asked for (trigger), its first word and its exit code, or "timed out" or
@@ -237,8 +253,10 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 	switch {
 	case err == nil && res.TimedOut:
 		s.finishAction(rec.ID, appID, store.ActionFailed, nil, fmt.Sprintf("timed out after %s", s.commandTimeout))
-	case err == nil && res.Unconfirmed != "":
-		s.finishAction(rec.ID, appID, store.ActionFailed, nil, unconfirmedReason(res.Unconfirmed, res.Tries))
+	case err == nil && res.Unconfirmed == deploy.UnconfirmedNotStarted:
+		s.finishAction(rec.ID, appID, store.ActionFailed, nil, notStartedReason(res.Waited))
+	case err == nil && res.Unconfirmed == deploy.UnconfirmedNoShell:
+		s.finishActionNoted(rec.ID, appID, store.ActionSucceeded, res.ExitCode, "", NoShellNote)
 	case err == nil:
 		s.finishAction(rec.ID, appID, store.ActionSucceeded, res.ExitCode, "")
 	case errors.Is(err, deploy.ErrExecFailed):
@@ -258,7 +276,7 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 		TimedOut:        res.TimedOut,
 		OutputLost:      res.OutputLost,
 		Unconfirmed:     res.Unconfirmed,
-		Tries:           res.Tries,
+		Waited:          res.Waited,
 	}
 	return out, nil
 }
@@ -282,9 +300,14 @@ func execFailure(err error) string {
 // context of its own, so an outcome already known is written even when the
 // request has gone away; a failed write is logged without the outcome's text.
 func (s *Service) finishAction(id, appID, status string, exit *int, msg string) {
+	s.finishActionNoted(id, appID, status, exit, msg, "")
+}
+
+// finishActionNoted is finishAction with a note in the record's Reason (empty: none).
+func (s *Service) finishActionNoted(id, appID, status string, exit *int, msg, reason string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := s.store.FinishAction(ctx, id, status, exit, msg, time.Now().UTC()); err != nil {
+	if err := s.store.FinishAction(ctx, id, status, exit, msg, reason, time.Now().UTC()); err != nil {
 		s.log.Error("record the end of an app action", "action", id, "app", appID, "error", err)
 	}
 	s.actionsChanged(appID)

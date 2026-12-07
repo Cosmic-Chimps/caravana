@@ -90,13 +90,13 @@ func TestActions(t *testing.T) {
 
 	done := t0.Add(time.Minute + time.Second)
 	zero := 0
-	if err := s.FinishAction(ctx, "act_2", ActionSucceeded, &zero, "", done); err != nil {
+	if err := s.FinishAction(ctx, "act_2", ActionSucceeded, &zero, "", "a note", done); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishAction(ctx, "act_1", ActionFailed, nil, "nomad unreachable", done); err != nil {
+	if err := s.FinishAction(ctx, "act_1", ActionFailed, nil, "nomad unreachable", "", done); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishAction(ctx, "act_nope", ActionFailed, nil, "", done); !errors.Is(err, ErrNotFound) {
+	if err := s.FinishAction(ctx, "act_nope", ActionFailed, nil, "", "", done); !errors.Is(err, ErrNotFound) {
 		t.Errorf("FinishAction of an unknown action = %v, want ErrNotFound", err)
 	}
 
@@ -109,10 +109,11 @@ func TestActions(t *testing.T) {
 	}
 	r := got[0]
 	if r.Status != ActionSucceeded || r.ExitCode == nil || *r.ExitCode != 0 || r.Program != "echo" ||
-		r.CopyID != "alloc-1" || r.Service != "web" || r.Trigger != "manual" || r.FinishedAt == nil || !r.FinishedAt.Equal(done) {
+		r.CopyID != "alloc-1" || r.Service != "web" || r.Trigger != "manual" || r.FinishedAt == nil || !r.FinishedAt.Equal(done) ||
+		r.Reason != "a note" {
 		t.Errorf("run record = %+v", r)
 	}
-	if f := got[1]; f.Status != ActionFailed || f.ExitCode != nil || f.Error != "nomad unreachable" {
+	if f := got[1]; f.Status != ActionFailed || f.ExitCode != nil || f.Error != "nomad unreachable" || f.Reason != "" {
 		t.Errorf("stop record = %+v", f)
 	}
 	if limited, err := s.ListActions(ctx, a.ID, 1); err != nil || len(limited) != 1 || limited[0].ID != "act_2" {

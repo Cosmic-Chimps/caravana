@@ -101,19 +101,12 @@ func TestRunCommand(t *testing.T) {
 		}
 	})
 
-	t.Run("an early answer that never started is run again, and the second try is real", func(t *testing.T) {
+	t.Run("an early answer that never started is not run again: not started", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
-		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
-			_, try, _ := wrapped(req)
-			if try == 1 {
-				return deploytest.ExecReply{}
-			}
-			return markerReply(try, "ok\n", "", 0)
-		})
-		res, err := run(d, id)
-		if err != nil || res.ExitCode == nil || *res.ExitCode != 0 || string(res.Stdout) != "ok\n" || res.OutputLost || len(nomad.Execs()) != 2 {
-			t.Errorf("result = %+v, err = %v after %d execs", res, err, len(nomad.Execs()))
+		res, err := run(d, id) // the fake answers exit 0 with nothing, and no file is written
+		if err != nil || res.ExitCode != nil || res.Unconfirmed != UnconfirmedNotStarted || res.OutputLost || len(nomad.Execs()) != 1 {
+			t.Errorf("result = %+v, err = %v after %d execs; want not started after one", res, err, len(nomad.Execs()))
 		}
 	})
 
@@ -123,8 +116,8 @@ func TestRunCommand(t *testing.T) {
 		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
 			file, try, _ := wrapped(req)
 			if try == 1 {
-				// A file that holds the marks of another try (a run that was never read) only.
-				nomad.WriteAllocFile(id, file, "caravana-started 7\ncaravana-exit 7 9\n")
+				// The wrapper's input never arrived; the file also holds another try's exit.
+				nomad.WriteAllocFile(id, file, "caravana-started 7\ncaravana-exit 7 9\ncaravana-no-input 1\n")
 				return deploytest.ExecReply{}
 			}
 			return markerReply(try, "second\n", "", 0)
@@ -168,13 +161,16 @@ func TestRunCommand(t *testing.T) {
 		}
 	})
 
-	t.Run("every try answered early and never started: not started", func(t *testing.T) {
+	t.Run("a wrapper whose input never arrives on every try: not started", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
-		res, err := run(d, id) // the fake answers exit 0 with nothing, and no file is written
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			_, try, _ := wrapped(req)
+			return deploytest.ExecReply{Stderr: "caravana-no-input " + strconv.Itoa(try) + "\n", ExitCode: 1}
+		})
+		res, err := run(d, id)
 		tries := len(d.Timing.UnansweredWaits) + 1
-		if err != nil || res.ExitCode != nil || res.Unconfirmed != UnconfirmedNotStarted || res.Tries != tries ||
-			len(nomad.Execs()) != tries || res.OutputLost {
+		if err != nil || res.ExitCode != nil || res.Unconfirmed != UnconfirmedNotStarted || len(nomad.Execs()) != tries {
 			t.Errorf("result = %+v, err = %v after %d execs; want not started after %d", res, err, len(nomad.Execs()), tries)
 		}
 	})
@@ -198,7 +194,7 @@ func TestRunCommand(t *testing.T) {
 		}
 	})
 
-	t.Run("no shell: a bare command that answers exit 0 with nothing is unconfirmed", func(t *testing.T) {
+	t.Run("no shell: a bare command that answers exit 0 with nothing is exit 0 with the note", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
 		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
@@ -208,7 +204,7 @@ func TestRunCommand(t *testing.T) {
 			return deploytest.ExecReply{}
 		})
 		res, err := run(d, id)
-		if err != nil || res.ExitCode != nil || res.Unconfirmed != UnconfirmedNoShell || len(nomad.Execs()) != 2 {
+		if err != nil || res.ExitCode == nil || *res.ExitCode != 0 || res.Unconfirmed != UnconfirmedNoShell || len(nomad.Execs()) != 2 {
 			t.Errorf("result = %+v, err = %v after %d execs", res, err, len(nomad.Execs()))
 		}
 	})
@@ -268,7 +264,7 @@ func TestRunCommand(t *testing.T) {
 		tctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
 		defer cancel()
 		res, err := d.RunCommand(tctx, id, "web", []string{"prog"}, 1024, "act_1")
-		if err != nil || res.TimedOut || res.ExitCode != nil || res.Unconfirmed != UnconfirmedNotStarted || res.Tries != 1 {
+		if err != nil || res.TimedOut || res.ExitCode != nil || res.Unconfirmed != UnconfirmedNotStarted || len(nomad.Execs()) != 1 {
 			t.Errorf("result = %+v, err = %v", res, err)
 		}
 	})

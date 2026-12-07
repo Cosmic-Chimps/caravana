@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"html"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,15 +14,19 @@ import (
 )
 
 // Task jjg7: Nomad can answer a command "exit 0, no output" before it has started. The console says what Caravana
-// knows (design rulings R1 to R10): a followed exit code with the output lost, or a result that couldn't be confirmed.
+// knows (design rulings R1, R2, R19 to R34): a followed exit code with the output lost, a success in an image with no
+// shell with a note, or a command that never marked its start.
 
 const (
 	// The sentences, word for word.
 	wantLostOutput = "It finished with exit code 3. What it printed was lost: Nomad answered before the command started."
-	wantNoShellMsg = "Its result couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with. " +
-		"Check whether it did what it should before running it again."
-	wantNotStartedMsg = "Its result couldn't be confirmed: Nomad answered before the command started, 5 times in a row, so it may not have run. " +
-		"Check whether it did what it should before running it again."
+	// R21: exit 0 from an image with no shell, nothing printed.
+	wantNoShellMsg = "It finished with exit code 0. Its result couldn't be confirmed: the image has no shell to check with."
+	// R27, with the wait of the test console (under a second: "1 s").
+	wantNotStartedMsg = "Its result couldn't be confirmed: Nomad answered before the command started, and it hadn't started 1 s later, " +
+		"so it may not have run yet or may still start. Check whether it ran before you run it again."
+	// R23: the recent actions row's note, in sans.
+	wantNoShellNote = "Its result couldn't be confirmed: the image has no shell to check with."
 )
 
 // outputBlocks are what a result with no output leaves out (R2, R5).
@@ -52,7 +58,7 @@ func TestRunCommandEarlyAnswerInTheConsole(t *testing.T) {
 		}
 	})
 
-	t.Run("R3, R5: no shell, unknown, no blocks", func(t *testing.T) {
+	t.Run("R21, R22: no shell, a success with the note, no blocks", func(t *testing.T) {
 		e.Nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
 			if _, _, ok := deploytest.UnwrapCommand(req); ok {
 				return deploytest.ExecReply{Stdout: "OCI runtime exec failed\n", ExitCode: 127}
@@ -60,16 +66,28 @@ func TestRunCommandEarlyAnswerInTheConsole(t *testing.T) {
 			return deploytest.ExecReply{}
 		})
 		resp, body := e.runIn(t, actCopy1, "true")
-		checkUnknown(t, resp, body, wantNoShellMsg)
+		region := resultRegion(t, body)
+		got := text(region)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(got, wantNoShellMsg) {
+			t.Fatalf("run = %d, want %q in: %s", resp.StatusCode, wantNoShellMsg, got)
+		}
+		if !strings.Contains(region, "cv-pill-healthy") || !strings.Contains(region, "cv-mark-healthy") || !strings.Contains(got, "finished") {
+			t.Errorf("the pill isn't the healthy 'finished': %s", got)
+		}
+		for _, bad := range append(outputBlocks, "unknown", "cv-mark-warning", "cv-pill-warning") {
+			if strings.Contains(region, bad) || strings.Contains(got, bad) {
+				t.Errorf("the result has %q", bad)
+			}
+		}
 	})
 
-	t.Run("R4, R5: never started, unknown, no blocks", func(t *testing.T) {
+	t.Run("R27: never started, unknown, no blocks", func(t *testing.T) {
 		e.Nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{} })
 		resp, body := e.runIn(t, actCopy1, "true")
 		checkUnknown(t, resp, body, wantNotStartedMsg)
 	})
 
-	t.Run("R6: the unknown run is a warning row with its reason, the followed one a plain exit chip", func(t *testing.T) {
+	t.Run("R23, R28: the no-shell run is a plain exit 0 row with its note, the unknown one a warning row, the followed one a plain exit chip", func(t *testing.T) {
 		// The three runs above, newest first.
 		acts := e.waitActions(t, "whoami", 3)
 		var rows []actionRow
@@ -78,32 +96,38 @@ func TestRunCommandEarlyAnswerInTheConsole(t *testing.T) {
 				rows = append(rows, actionRowOf(time.Now(), a))
 			}
 		}
-		var unknown, followed int
+		var unknown, followed, noShell int
 		for _, r := range rows {
 			switch r.Status.Word {
 			case "unknown":
 				unknown++
-				if r.Status.Kind != "warning" || r.Error == "" || !strings.HasPrefix(r.Error, "Its result couldn't be confirmed: Nomad answered before the command started, ") ||
-					!strings.HasSuffix(r.Error, ".") || strings.Contains(r.Error, " in copy ") {
+				if r.Status.Kind != "warning" || !r.ErrorProse || r.Reason != "" || strings.Contains(r.Error, " in copy ") ||
+					r.Error != "Its result couldn't be confirmed: Nomad answered before the command started, and it hadn't started 1 s later, "+
+						"so it may not have run yet or may still start." {
 					t.Errorf("unknown row = %+v", r)
 				}
 			case "exit 3":
 				followed++
-				if r.Status.Kind != "warning" || r.Error != "" {
+				if r.Status.Kind != "warning" || r.Error != "" || r.Reason != "" {
 					t.Errorf("followed row = %+v; want the exit chip and no detail line (R7)", r)
+				}
+			case "exit 0":
+				noShell++
+				if r.Status.Kind != "healthy" || !r.ReasonProse || r.Reason != wantNoShellNote || r.Error != "" {
+					t.Errorf("no-shell row = %+v; want a healthy exit 0 with %q in sans", r, wantNoShellNote)
 				}
 			}
 		}
-		if unknown != 2 || followed != 1 {
-			t.Errorf("%d unknown rows and %d followed rows, want 2 and 1", unknown, followed)
+		if unknown != 1 || followed != 1 || noShell != 1 {
+			t.Errorf("%d unknown rows, %d followed rows and %d no-shell rows, want 1 of each", unknown, followed, noShell)
 		}
 		_, page := e.get(t, "/apps/whoami")
 		pt := text(page)
 		if strings.Contains(pt, "failed Run") || !strings.Contains(pt, "unknown Run") {
 			t.Errorf("the recent actions: %s", pt)
 		}
-		if strings.Contains(pt, "exit 0") {
-			t.Errorf("an early answer is listed as exit 0: %s", pt)
+		if !strings.Contains(pt, wantNoShellNote) || !strings.Contains(page, `<span class="cv-detail-lead">`+html.EscapeString(wantNoShellNote)+`</span>`) {
+			t.Errorf("the no-shell note isn't drawn in sans on the page: %s", pt)
 		}
 	})
 }
@@ -140,14 +164,14 @@ func checkUnknown(t *testing.T, resp *http.Response, body, want string) {
 	}
 }
 
-// R6: an action that is a result nobody could confirm is the "unknown" row; the same row with any other failure is "failed".
+// R28: an action whose start was never marked is the "unknown" row; the same row with any other failure is "failed".
 func TestActionRowOfAnUnknownResult(t *testing.T) {
 	now := time.Now()
 	run := store.ActionRecord{Action: store.ActionRun, Status: store.ActionFailed, Program: "echo",
-		Error: "its result couldn't be confirmed: Nomad answered before the command started, 5 times in a row, so it may not have run"}
+		Error: "its result couldn't be confirmed: Nomad answered before the command started, and it hadn't started 15 s later, so it may not have run yet or may still start"}
 	row := actionRowOf(now, run)
 	if row.Status != (statusView{"warning", "unknown"}) ||
-		row.Error != "Its result couldn't be confirmed: Nomad answered before the command started, 5 times in a row, so it may not have run." {
+		row.Error != "Its result couldn't be confirmed: Nomad answered before the command started, and it hadn't started 15 s later, so it may not have run yet or may still start." {
 		t.Errorf("row = %+v", row)
 	}
 	run.Error = "timed out after 1m"
@@ -161,34 +185,68 @@ func TestActionRowOfAnUnknownResult(t *testing.T) {
 	}
 }
 
-// R8, R9: the run's sentence and the needs-you line; no exit code is named.
+// R23: a run in an image with no shell is a healthy "exit 0" row with the note under it, in sans; the note alone, on a run
+// that printed or on another action, makes no such row.
+func TestActionRowOfANoShellSuccess(t *testing.T) {
+	now := time.Now()
+	run := store.ActionRecord{Action: store.ActionRun, Status: store.ActionSucceeded, ExitCode: new(0), Program: "echo",
+		Reason: "its result couldn't be confirmed: the image has no shell to check with"}
+	row := actionRowOf(now, run)
+	if row.Status != (statusView{"healthy", "exit 0"}) || row.Reason != wantNoShellNote || !row.ReasonProse || row.Error != "" {
+		t.Errorf("row = %+v", row)
+	}
+	run.Reason = ""
+	if row := actionRowOf(now, run); row.Status != (statusView{"healthy", "exit 0"}) || row.Reason != "" || row.ReasonProse {
+		t.Errorf("a plain exit 0 = %+v", row)
+	}
+}
+
+// R24, R29, R30: the run's sentence and the needs-you line; no exit code is named.
 func TestScheduleRunNotConfirmedWords(t *testing.T) {
 	now := time.Now()
 	sc := service.Schedule{Name: "nightly"}
+	const notStarted = "Nomad answered before the command started, and it hadn't started 15 s later, so it may not have run yet or may still start"
 	for _, tc := range []struct{ stored, want string }{
-		{"its result couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with",
-			"Its result couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with."},
-		{"its result couldn't be confirmed: Nomad answered before the command started, 5 times in a row, so it may not have run",
-			"Its result couldn't be confirmed: Nomad answered before the command started, 5 times in a row, so it may not have run."},
-		{"its result in copy abcd1234 couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with",
-			"Its result in copy abcd1234 couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with."},
+		{"its result couldn't be confirmed: " + notStarted, "Its result couldn't be confirmed: " + notStarted + "."},
+		{"its result in copy abcd1234 couldn't be confirmed: " + notStarted, "Its result in copy abcd1234 couldn't be confirmed: " + notStarted + "."},
 	} {
 		got := runSentence(now, sc, service.ScheduleRun{Status: store.RunFailed, Error: tc.stored}).String()
 		if got != tc.want {
 			t.Errorf("runSentence = %q, want %q", got, tc.want)
 		}
-		if strings.Contains(got, "Exited with code") || strings.Contains(got, "(exit") {
-			t.Errorf("runSentence names an exit code: %q", got)
+		if strings.Contains(got, "Exited with code") || strings.Contains(got, "(exit") || strings.Contains(got, "has no shell") ||
+			strings.Contains(got, "times in a row") {
+			t.Errorf("runSentence says %q", got)
 		}
+	}
+
+	// R24: an ok run with the note.
+	took := 2
+	ok := service.ScheduleRun{Status: store.RunOK, ExitCode: new(0), DurationSeconds: &took}
+	ok.Error = "its result couldn't be confirmed: the image has no shell to check with"
+	if got, want := runSentence(now, sc, ok).String(), "Finished in 2 s. Its result couldn't be confirmed: the image has no shell to check with."; got != want {
+		t.Errorf("ok runSentence = %q, want %q", got, want)
+	}
+	ok.Error = "its result in copy abcd1234 couldn't be confirmed: the image has no shell to check with"
+	s := runSentence(now, sc, ok)
+	if got, want := s.String(), "Finished in 2 s. Its result in copy abcd1234 couldn't be confirmed: the image has no shell to check with."; got != want {
+		t.Errorf("ok runSentence = %q, want %q", got, want)
+	}
+	if mono := s[slices.IndexFunc(s, func(p part) bool { return p.Mono })]; mono.Text != "abcd1234" {
+		t.Errorf("the copy isn't drawn in mono: %+v", s)
+	}
+	ok.Error = ""
+	if got := runSentence(now, sc, ok).String(); got != "Finished in 2 s." {
+		t.Errorf("a plain ok run = %q", got)
 	}
 
 	// The needs-you line.
 	e := newConsoleEnv(t)
 	row := e.Server.attentionRow(now, service.AttentionItem{Kind: service.AttentionScheduleFailed, AppID: "blog", Service: "web",
 		Schedule: "nightly", ScheduleID: "abc123", When: now,
-		Detail: "Its result couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with."},
+		Detail: "Its result couldn't be confirmed: " + notStarted + "."},
 		places{}, nil)
-	want := "blog: the last run of nightly failed. Its result couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with."
+	want := "blog: the last run of nightly failed. Its result couldn't be confirmed: " + notStarted + "."
 	if row.Text.String() != want {
 		t.Errorf("needs-you = %q, want %q", row.Text.String(), want)
 	}
@@ -211,7 +269,7 @@ func TestTimedOutAfterAnEarlyAnswer(t *testing.T) {
 // The reason of an unknown run is Caravana's sentence, drawn in sans (Mono-Is-Real); other reasons stay as they are.
 func TestUnknownRowReasonIsProse(t *testing.T) {
 	unknown := store.ActionRecord{ID: "a1", Action: store.ActionRun, Status: store.ActionFailed, Program: "true",
-		Error: "its result couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with"}
+		Error: "its result couldn't be confirmed: Nomad answered before the command started, and it hadn't started 15 s later, so it may not have run yet or may still start"}
 	if row := actionRowOf(time.Now(), unknown); !row.ErrorProse {
 		t.Errorf("unknown row = %+v, want ErrorProse", row)
 	}

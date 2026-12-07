@@ -58,7 +58,7 @@ func TestUpgradeTo0014(t *testing.T) {
 		Status: ActionRunning, CopyID: "c1", Service: "web", Program: "auto", StartedAt: t0}); err != nil {
 		t.Fatalf("insert a terminal action: %v", err)
 	}
-	if err := s.FinishAction(ctx, "act_t", ActionSucceeded, new(0), "", t0.Add(time.Minute)); err != nil {
+	if err := s.FinishAction(ctx, "act_t", ActionSucceeded, new(0), "", "", t0.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 

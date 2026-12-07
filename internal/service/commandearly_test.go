@@ -22,11 +22,12 @@ const (
 	// earlySentinel is in everything an early answer's command could have printed or been asked.
 	earlySentinel = "s3cret-sentinel-jjg7-output"
 
-	// The stored words, word for word (rulings R6, R8 and R9).
-	wantNoShell     = "its result couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with"
-	wantNotStarted  = "its result couldn't be confirmed: Nomad answered before the command started, 5 times in a row, so it may not have run"
-	wantNoShellIn   = "its result in copy c2 couldn't be confirmed: Nomad answered before the command started, and the image has no shell to check with"
-	wantNotStarted2 = "its result in copy c2 couldn't be confirmed: Nomad answered before the command started, 5 times in a row, so it may not have run"
+	// The stored words, word for word (rulings R19, R24, R26, R28, R29 and R30 of 2026-12-07). The labs wait
+	// less than a second for a start, so a command that never starts "hadn't started 1 s later".
+	wantNoShell     = "its result couldn't be confirmed: the image has no shell to check with"
+	wantNoShellIn   = "its result in copy c2 couldn't be confirmed: the image has no shell to check with"
+	wantNotStarted  = "its result couldn't be confirmed: Nomad answered before the command started, and it hadn't started 1 s later, so it may not have run yet or may still start"
+	wantNotStarted2 = "its result in copy c2 couldn't be confirmed: Nomad answered before the command started, and it hadn't started 1 s later, so it may not have run yet or may still start"
 )
 
 // noShell is Nomad's answer in an image with no shell: the wrapper can't run (Docker's text, exit 127), and the
@@ -45,43 +46,90 @@ func noShellHook(req deploytest.ExecRequest) deploytest.ExecReply {
 func TestRunCommandResultNotConfirmed(t *testing.T) {
 	ctx := context.Background()
 
+	// Case A: an image with no shell, exit 0, nothing printed. A success with a note (R19, R23): exit 0, the
+	// note in the action's Reason, no failure.
+	t.Run("no shell: exit 0 with the note", func(t *testing.T) {
+		l := newActionLab(t)
+		l.nomad.OnExec(noShellHook)
+		res, err := l.svc.RunCommand(ctx, "whoami", "c1", []string{"echo", earlySentinel}, app.TriggerConsole)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Unconfirmed != deploy.UnconfirmedNoShell || res.ExitCode == nil || *res.ExitCode != 0 || res.OutputLost ||
+			res.TimedOut || res.FailedToStart || res.Stdout != "" || res.Stderr != "" {
+			t.Errorf("result = %+v", res)
+		}
+		acts, _ := l.svc.ListActions(ctx, "whoami", 1)
+		if len(acts) != 1 {
+			t.Fatalf("actions = %+v", acts)
+		}
+		a := acts[0]
+		if a.Status != store.ActionSucceeded || a.ExitCode == nil || *a.ExitCode != 0 || a.Error != "" || a.Reason != wantNoShell ||
+			!ActionUnconfirmedNoShell(a) || ActionResultUnknown(a) {
+			t.Errorf("action = %+v; want succeeded, exit 0, reason %q", a, wantNoShell)
+		}
+		if strings.Contains(a.Reason, earlySentinel) || strings.Contains(a.Program, earlySentinel) {
+			t.Errorf("the action holds what the command was asked: %+v", a)
+		}
+	})
+
+	// The note is only for exit 0 with nothing printed (R20).
 	for _, tc := range []struct {
-		name      string
-		hook      func(deploytest.ExecRequest) deploytest.ExecReply
-		want      deploy.Unconfirmed
-		wantError string
+		name  string
+		reply deploytest.ExecReply
+		exit  int
 	}{
-		{"no shell", noShellHook, deploy.UnconfirmedNoShell, wantNoShell},
-		// Every try answered early, and the wrapper never marked a start: the fake answers exit 0 and nothing.
-		{"never started", noShell, deploy.UnconfirmedNotStarted, wantNotStarted},
+		{"no shell: output printed", deploytest.ExecReply{Stdout: "hi\n"}, 0},
+		{"no shell: a non-zero exit", deploytest.ExecReply{ExitCode: 3}, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newActionLab(t)
-			l.nomad.OnExec(tc.hook)
-			res, err := l.svc.RunCommand(ctx, "whoami", "c1", []string{"echo", earlySentinel}, app.TriggerConsole)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if res.Unconfirmed != tc.want || res.ExitCode != nil || res.OutputLost || res.TimedOut || res.FailedToStart ||
-				res.Stdout != "" || res.Stderr != "" {
-				t.Errorf("result = %+v", res)
-			}
-			if tc.want == deploy.UnconfirmedNotStarted && res.Tries != 5 {
-				t.Errorf("tries = %d, want 5", res.Tries)
+			l.nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+				if _, _, ok := deploytest.UnwrapCommand(req); ok {
+					return deploytest.ExecReply{Stdout: "OCI runtime exec failed: \"sh\": executable file not found\n", ExitCode: 127}
+				}
+				return tc.reply
+			})
+			res, err := l.svc.RunCommand(ctx, "whoami", "c1", []string{"prog"}, app.TriggerConsole)
+			if err != nil || res.Unconfirmed != "" || res.ExitCode == nil || *res.ExitCode != tc.exit {
+				t.Fatalf("result = %+v, %v", res, err)
 			}
 			acts, _ := l.svc.ListActions(ctx, "whoami", 1)
-			if len(acts) != 1 {
-				t.Fatalf("actions = %+v", acts)
-			}
-			a := acts[0]
-			if a.Status != store.ActionFailed || a.ExitCode != nil || a.Error != tc.wantError || !ActionResultUnknown(a) {
-				t.Errorf("action = %+v; want failed, no exit code, %q", a, tc.wantError)
-			}
-			if strings.Contains(a.Error, earlySentinel) || strings.Contains(a.Program, earlySentinel) {
-				t.Errorf("the action holds what the command was asked: %+v", a)
+			if a := acts[0]; a.Reason != "" || ActionUnconfirmedNoShell(a) || ActionResultUnknown(a) {
+				t.Errorf("action = %+v; want no note", a)
 			}
 		})
 	}
+
+	// Case B: Nomad answered early and the wrapper marked no start in time (R26, R28). The command is tried
+	// once and never again; the action is stored failed with no exit code.
+	t.Run("never started: unknown, tried once", func(t *testing.T) {
+		l := newActionLab(t)
+		l.nomad.OnExec(noShell)
+		res, err := l.svc.RunCommand(ctx, "whoami", "c1", []string{"echo", earlySentinel}, app.TriggerConsole)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Unconfirmed != deploy.UnconfirmedNotStarted || res.ExitCode != nil || res.OutputLost || res.TimedOut ||
+			res.FailedToStart || res.Stdout != "" || res.Stderr != "" || res.Waited <= 0 {
+			t.Errorf("result = %+v", res)
+		}
+		if n := len(l.nomad.Execs()); n != 1 {
+			t.Errorf("the command was tried %d times, want once", n)
+		}
+		acts, _ := l.svc.ListActions(ctx, "whoami", 1)
+		if len(acts) != 1 {
+			t.Fatalf("actions = %+v", acts)
+		}
+		a := acts[0]
+		if a.Status != store.ActionFailed || a.ExitCode != nil || a.Error != wantNotStarted || a.Reason != "" || !ActionResultUnknown(a) ||
+			ActionUnconfirmedNoShell(a) {
+			t.Errorf("action = %+v; want failed, no exit code, %q", a, wantNotStarted)
+		}
+		if strings.Contains(a.Error, earlySentinel) || strings.Contains(a.Program, earlySentinel) {
+			t.Errorf("the action holds what the command was asked: %+v", a)
+		}
+	})
 
 	t.Run("an exit 0 that is real is no unknown", func(t *testing.T) {
 		l := newActionLab(t)
@@ -120,8 +168,8 @@ func TestRunCommandResultNotConfirmed(t *testing.T) {
 	})
 }
 
-// An unconfirmed run's outcome in a copy: a failed run with no exit code, in the words of rulings R8 and R9; a
-// followed exit code is as any exit code (R10). The output of a command Nomad answered early is never kept.
+// A run in a copy whose command never marked its start: a failed run with no exit code, in the words of rulings R29
+// and R30; a followed exit code is as any exit code (R10). The output of a command Nomad answered early is never kept.
 func TestCopyRunResultNotConfirmed(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -129,15 +177,8 @@ func TestCopyRunResultNotConfirmed(t *testing.T) {
 		hook  func(deploytest.ExecRequest) deploytest.ExecReply
 		words string
 	}{
-		{"one copy, no shell", false, noShellHook, wantNoShell},
 		{"one copy, never started", false, noShell, wantNotStarted},
 		// c1 runs well (the wrapper's answer); c2 is the unconfirmed one.
-		{"two copies, no shell", true, func(req deploytest.ExecRequest) deploytest.ExecReply {
-			if req.Copy == "c1" {
-				return deploytest.ExecReply{Stderr: "caravana-started 1\n"}
-			}
-			return noShellHook(req)
-		}, wantNoShellIn},
 		{"two copies, never started", true, func(req deploytest.ExecRequest) deploytest.ExecReply {
 			if req.Copy == "c1" {
 				return deploytest.ExecReply{Stderr: "caravana-started 1\n"}
@@ -182,8 +223,70 @@ func TestCopyRunResultNotConfirmed(t *testing.T) {
 			if strings.Contains(ev.Title, "(exit") || ev.ExitCode != nil || !strings.HasSuffix(ev.Title, " failed") {
 				t.Errorf("notification title = %q, exit %v; want no exit code in it", ev.Title, ev.ExitCode)
 			}
+			if strings.Contains(row.Error, "times in a row") || strings.Contains(row.Error, "has no shell") {
+				t.Errorf("a failed run says %q", row.Error)
+			}
 		})
 	}
+
+	// Case A in a copy (R24): the run is ok, with exit 0 and the note; no copy failed, so no needs-you item
+	// (and so no notification), and the action row is a success that carries the note.
+	for _, tc := range []struct {
+		name  string
+		all   bool
+		hook  func(deploytest.ExecRequest) deploytest.ExecReply
+		words string
+	}{
+		{"one copy, no shell", false, noShellHook, wantNoShell},
+		// c1 runs well, c2 has no shell: the note names c2.
+		{"two copies, no shell in the second", true, func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if req.Copy == "c1" {
+				return deploytest.ExecReply{Stderr: "caravana-started 1\n"}
+			}
+			return noShellHook(req)
+		}, wantNoShellIn},
+		// Both have no shell: the first copy is the one named.
+		{"two copies, no shell in both", true, noShellHook, "its result in copy c1 couldn't be confirmed: the image has no shell to check with"},
+	} {
+		t.Run("ok: "+tc.name, func(t *testing.T) {
+			l := newCopyLab(t)
+			l.nomad.OnExec(tc.hook)
+			row := l.waitSettled(l.runNow(l.createCopy("purge", tc.all, "sh", "-c", earlySentinel).ID).ID)
+			if row.Status != store.RunOK || row.ExitCode == nil || *row.ExitCode != 0 || row.Error != tc.words || row.OutputKept {
+				t.Errorf("row = %s exit %v %q; want ok, exit 0, %q", row.Status, row.ExitCode, row.Error, tc.words)
+			}
+			if items := attentionKinds(t, l.svc, AttentionScheduleFailed); len(items) != 0 {
+				t.Errorf("attention = %+v, want none: an ok run needs nobody", items)
+			}
+			var noted int
+			for _, a := range l.actions() {
+				if ActionResultUnknown(a) || a.Status != store.ActionSucceeded || a.ExitCode == nil || *a.ExitCode != 0 || a.Error != "" {
+					t.Errorf("action = %+v; want succeeded with exit 0", a)
+				}
+				if ActionUnconfirmedNoShell(a) {
+					noted++
+				}
+			}
+			if noted == 0 {
+				t.Errorf("no action row carries the note: %+v", l.actions())
+			}
+		})
+	}
+
+	// A copy that failed keeps the run's words (R24): a failed copy beats the note of another.
+	t.Run("a failed copy beats the note", func(t *testing.T) {
+		l := newCopyLab(t)
+		l.nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if req.Copy == "c1" {
+				return noShellHook(req)
+			}
+			return deploytest.ExecReply{Stderr: "caravana-started 1\n", ExitCode: 3}
+		})
+		row := l.waitSettled(l.runNow(l.createCopy("purge", true, "sh", "-c", "exit 3").ID).ID)
+		if row.Status != store.RunFailed || row.ExitCode == nil || *row.ExitCode != 3 || row.Error != "exit 3 in copy c2" {
+			t.Errorf("row = %s exit %v %q; want failed, exit 3 in copy c2", row.Status, row.ExitCode, row.Error)
+		}
+	})
 
 	t.Run("a followed exit code is any exit code", func(t *testing.T) {
 		l := newCopyLab(t)
@@ -245,19 +348,19 @@ func TestRunCommandNotConfirmedKeepsNoOutput(t *testing.T) {
 	}
 }
 
-func TestUnconfirmedWords(t *testing.T) {
+func TestNotStartedWords(t *testing.T) {
 	for _, tc := range []struct {
-		u     deploy.Unconfirmed
-		tries int
-		want  string
+		waited time.Duration
+		want   string
 	}{
-		{deploy.UnconfirmedNoShell, 1, "Nomad answered before the command started, and the image has no shell to check with"},
-		{deploy.UnconfirmedNotStarted, 5, "Nomad answered before the command started, 5 times in a row, so it may not have run"},
-		// The command's time ran out before a second try.
-		{deploy.UnconfirmedNotStarted, 1, "Nomad answered before the command started, so it may not have run"},
+		{15 * time.Second, "Nomad answered before the command started, and it hadn't started 15 s later, so it may not have run yet or may still start"},
+		// Whole seconds, and at least one.
+		{200 * time.Millisecond, "Nomad answered before the command started, and it hadn't started 1 s later, so it may not have run yet or may still start"},
+		{14600 * time.Millisecond, "Nomad answered before the command started, and it hadn't started 15 s later, so it may not have run yet or may still start"},
+		{65 * time.Second, "Nomad answered before the command started, and it hadn't started 1 min 5 s later, so it may not have run yet or may still start"},
 	} {
-		if got := UnconfirmedWords(tc.u, tc.tries); got != tc.want {
-			t.Errorf("UnconfirmedWords(%s, %d) = %q, want %q", tc.u, tc.tries, got, tc.want)
+		if got := NotStartedWords(tc.waited); got != tc.want {
+			t.Errorf("NotStartedWords(%v) = %q, want %q", tc.waited, got, tc.want)
 		}
 	}
 }
@@ -306,24 +409,35 @@ func TestCopyRunStillRunningAtTheLimit(t *testing.T) {
 	}
 }
 
-// The Operator overview's Live activity says of a command whose result couldn't be confirmed what the app's recent
-// actions say: a warning that it ran and can't be confirmed, never "didn't finish".
+// The Operator overview's Live activity (R25, R6c): a command whose start was never marked is a warning whose result
+// couldn't be confirmed, never "didn't finish"; a no-shell success is the plain exit 0 line.
 func TestActivityOfAnUnconfirmedCommand(t *testing.T) {
-	row := store.ActivityRow{Label: store.ActionRun, Status: store.ActionFailed, Program: "php", Trigger: "console",
-		Error: unconfirmedReason(deploy.UnconfirmedNoShell, 1)}
-	kind, status, p := actionWords(row, []TextPart{{Text: "whoami"}})
-	var b strings.Builder
-	for _, part := range p {
-		b.WriteString(part.Text)
+	text := func(p []TextPart) string {
+		var b strings.Builder
+		for _, part := range p {
+			b.WriteString(part.Text)
+		}
+		return b.String()
 	}
-	if kind != ActivityCommand || status != ActivityWarning || !strings.Contains(b.String(), "php ran in whoami") ||
-		!strings.HasSuffix(b.String(), "; its result couldn't be confirmed.") || strings.Contains(b.String(), "didn't finish") {
-		t.Errorf("activity = %s %s %q", kind, status, b.String())
+	row := store.ActivityRow{Label: store.ActionRun, Status: store.ActionFailed, Program: "php", Trigger: "console",
+		Error: notStartedReason(15 * time.Second)}
+	kind, status, p := actionWords(row, []TextPart{{Text: "whoami"}})
+	if kind != ActivityCommand || status != ActivityWarning || text(p) != "php ran in whoami from the console; its result couldn't be confirmed." {
+		t.Errorf("activity = %s %s %q", kind, status, text(p))
+	}
+	if !p[0].Mono {
+		t.Errorf("the program is not in mono: %+v", p)
 	}
 	// A command that timed out did not finish: those words stay.
 	row.Error = "timed out after 1m0s"
-	if _, status, _ := actionWords(row, []TextPart{{Text: "whoami"}}); status != ActivityFailed {
-		t.Errorf("a timed-out command is %s, want failed", status)
+	if _, status, p := actionWords(row, []TextPart{{Text: "whoami"}}); status != ActivityFailed || !strings.Contains(text(p), "didn't finish") {
+		t.Errorf("a timed-out command is %s %q, want failed, didn't finish", status, text(p))
+	}
+	// Case A: a success with exit 0, as any.
+	ok := store.ActivityRow{Label: store.ActionRun, Status: store.ActionSucceeded, Program: "php", Trigger: "console", ExitCode: new(0)}
+	kind, status, p = actionWords(ok, []TextPart{{Text: "whoami"}})
+	if kind != ActivityCommand || status != ActivityHealthy || text(p) != "php ran in whoami from the console, exit 0." {
+		t.Errorf("activity = %s %s %q", kind, status, text(p))
 	}
 }
 
@@ -335,7 +449,7 @@ func TestCopyRunLimitUsedByAnUnconfirmedCopy(t *testing.T) {
 	l.svc.deployer.Timing.UnansweredWaits = []time.Duration{time.Second}
 	l.nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{} }) // early, never starts
 	row := l.waitSettled(l.runNow(l.createCopy("purge", true, "sleep", "99").ID).ID)
-	want := "its result in copy c1 couldn't be confirmed: Nomad answered before the command started, so it may not have run"
+	want := "its result in copy c1 couldn't be confirmed: Nomad answered before the command started, and it hadn't started 1 s later, so it may not have run yet or may still start"
 	if row.Status != store.RunFailed || row.ExitCode != nil || row.Error != want {
 		t.Errorf("row = %s exit %v %q; want failed, %q", row.Status, row.ExitCode, row.Error, want)
 	}

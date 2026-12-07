@@ -295,7 +295,7 @@ func actionWords(r store.ActivityRow, name []TextPart) (kind, status string, p [
 		return ActivityCommand, ActivityWarning, parts(prog, " ran in ", name, " "+how+", exit "+strconv.Itoa(*r.ExitCode)+".")
 	case r.Status == store.ActionFailed && strings.HasPrefix(r.Error, resultUnconfirmed):
 		// Stored failed, but Caravana can't tell how it ended (task jjg7): a warning, as the app's
-		// recent actions show it, never "didn't finish".
+		// recent actions show it, never "didn't finish" (R6c, confirmed by the maintainer).
 		return ActivityCommand, ActivityWarning, parts(prog, " ran in ", name, " "+how+"; its result couldn't be confirmed.")
 	}
 	return ActivityCommand, ActivityFailed, parts(prog, " didn't finish in ", name, " "+how+".")

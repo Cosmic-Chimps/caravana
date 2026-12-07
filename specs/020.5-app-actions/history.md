@@ -71,21 +71,28 @@ and as the first line on stderr, runs the command as a child with no input, and 
 wrapper removes the result files older than a day. `Deployer.RunCommand` (`deploy/commandrun.go`) runs it: a marker first on
 stderr means the answer is real (the line is taken off); an answer with output or an exit code and no marker is real when the
 file shows the try started (Nomad closed the streams before the marker was copied: `OutputLost` when nothing came, and the command
-is never run again), else it means no shell in the image, and the command runs once more bare; exit 0 with nothing is followed in the file to its exit code (`OutputLost`) or,
-when the start was never marked within `Timing.UnansweredWaits`, run again, up to five tries or the command's time limit
-(`Unconfirmed` "not started", worded with the tries made); a bare answer that is again exit 0 with nothing is `Unconfirmed` "no shell". An exec, not a helper task: principle II's list does
+is never run again), else it means no shell in the image, and the command runs once more bare; exit 0 with nothing is followed in the file to its exit code (`OutputLost`). The owner's
+command is tried once and never run again (the maintainer's decision, 2026-12-07): a wrapper that marked no start within
+`Timing.UnansweredWaits` (about 15 s) or before the command's time limit may still start, and its result is `Unconfirmed` "not started",
+worded with the time waited (`ExecResult.Waited`); only a wrapper that proved it ran nothing (its input never arrived) is tried again, and the backup steps keep their own
+retries. A bare answer that is again exit 0 with nothing is exit 0 with `Unconfirmed` "no shell": the maintainer takes
+it for the success it nearly always is, with a note. An exec, not a helper task: principle II's list does
 not change. A program the wrapper can't find is exit 127 from `sh`, as Docker's own refusal was (the API had said `failedToStart`,
-which only a refusal of Nomad's gives). Known limit, the maintainer's call: in an image with no shell every command that exits 0
-without printing anything is "unknown", the real successes included (about 39 in 40).
+which only a refusal of Nomad's gives). A no-shell command that fails silently after exit 0 never reaches the owner (accepted).
 
 What the user sees. A followed run: "It finished with exit code 3. What it printed was lost: Nomad answered before the command
-started." with no output blocks and no "shown once" footer. An unconfirmed run: the warning pill "unknown" and "Its result
-couldn't be confirmed: ... Check whether it did what it should before running it again."; the action is stored `failed` (the
-API's status) with the reason, `service.ActionResultUnknown` tells it, and its row says "unknown" with the reason as detail.
-API 0.88.0: `CommandResult.outputLost` and `unconfirmed` (`no_shell`, `not_started`). A followed command still running at the 60 s limit isn't stopped (its exec has returned): it
-answers `timedOut` and `outputLost`, and the page says "It didn't finish in time and may still be running: … so Caravana couldn't
-stop it, …" (review, 2026-12-06). The Operator overview's Live activity says of an unknown run "`php` ran in whoami from the
-console; its result couldn't be confirmed." (warning). The wrapper's marker line gets its own room above the 64 KiB stderr limit.
+started." with no output blocks and no "shown once" footer. No shell, exit 0, nothing printed: the healthy pill "finished", "It
+finished with exit code 0. Its result couldn't be confirmed: the image has no shell to check with.", no output blocks; the action is
+stored `succeeded` with exit 0 and the note in its `reason` (`service.ActionUnconfirmedNoShell` tells it), and its row says "exit 0"
+with the note as detail in sans. A command that never marked its start: the warning pill "unknown" and "Its result couldn't be
+confirmed: Nomad answered before the command started, and it hadn't started 15 s later, so it may not have run yet or may still
+start. Check whether it ran before you run it again."; the action is stored `failed` (the API's status) with the reason,
+`service.ActionResultUnknown` tells it, and its row says "unknown" with the reason as detail. API 0.88.0: `CommandResult.outputLost`
+and `unconfirmed` (`no_shell` with exit 0, `not_started` with none). A followed command still running at the 60 s limit isn't
+stopped (its exec has returned): it answers `timedOut` and `outputLost`, and the page says "It didn't finish in time and may still
+be running: … so Caravana couldn't stop it, …" (review, 2026-12-06). The Operator overview's Live activity says of an unknown run
+"`php` ran in whoami from the console; its result couldn't be confirmed." (warning, R6c as the maintainer confirmed it), and of a no-shell success the plain exit 0 line. The
+wrapper's marker line gets its own room above the 64 KiB stderr limit.
 
 Lab, 2026-12-06, from this branch, one run at a time: `TestExecEarlyLab` passed (338 s). In the same copies, `sh -c 'exit 3'` by
 `Exec` was answered "exit 0" 2 times in 40 (unhardened); through `RunCommand`, 160 runs of `sh -c 'echo out; exit 3'` (80 hardened)
