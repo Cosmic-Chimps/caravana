@@ -143,8 +143,9 @@ builder.AddPostgres("db")
 | `WithCaravanaExclude` | Leaves the service out of the app. An app that already has that service loses it at the next deploy. | Sends nothing for the resource: its app, if there is one, stays as it is. The step warns when no app of that name exists. |
 
 Put `WithCaravanaSkipRedeploy` on a database or a cache, so a moved tag cannot replace it while you deploy the web app.
-To send a change to such an app afterwards, remove the call for one deploy. Use `WithCaravanaExclude` when something
-outside the AppHost decides, for example a CI setting that turns a resource off. In both cases the apps that wait for
+It also holds back the changes you mean to send: to send one, deploy once without the call, or make the call depend on
+a configuration value (for example `Deploy:RedeployPostgres=true`) and set it for that deploy.
+Use `WithCaravanaExclude` when something outside the AppHost decides, for example a CI setting that turns a resource off. In both cases the apps that wait for
 the resource do not wait for a deploy of it. The README's
 [Skip or exclude](https://github.com/Cosmic-Chimps/aspire-hosting-caravana#skip-or-exclude) has an example.
 
