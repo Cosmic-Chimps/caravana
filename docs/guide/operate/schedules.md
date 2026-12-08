@@ -87,7 +87,7 @@ A run's page is a record, not a live view. If the run is still going it says "St
 
 ## When a run in the running copy can't be confirmed
 
-A run in the running copy starts its command the way **Run a command** does, so it meets the same problem: now and then Nomad answers "exit code 0, no output" before the command has started. Caravana never counts that answer as a finished run, and it never runs the command a second time. [When Nomad answers before the command starts](commands.md#when-nomad-answers-before-the-command-starts) says how it finds the real exit code. For a schedule the outcomes are:
+A run in the running copy starts its command the way **Run a command** does, so it meets the same problem: now and then Nomad answers "exit code 0, no output" before the command has started, or ends the call with an error of its own although the command may have started. Caravana never counts either answer as a finished run, it does not take the error for a command that couldn't start, and it never runs the command a second time. [When Nomad answers before the command starts](commands.md#when-nomad-answers-before-the-command-starts) says how it finds the real exit code. For a schedule the outcomes are:
 
 - **The command ran and its exit code was read afterwards.** The run ends as any run does: "Finished in 48 s." for exit code 0, "Exited with code 3." for another one.
 - **The command hadn't started about 15 seconds later.** The run fails, with no exit code: "Its result couldn't be confirmed: Nomad answered before the command started, and it hadn't started 15 s later, so it may not have run yet or may still start." Nobody is watching a schedule, so this reaches you like any failed run: a needs-you item and a notification. Check whether the command ran before you use **Run now**.
@@ -95,6 +95,8 @@ A run in the running copy starts its command the way **Run a command** does, so 
 - **The image has no shell.** A command that exits with code 0 and prints nothing counts as a finished run, with a note: "Finished in 2 s. Its result couldn't be confirmed: the image has no shell to check with." It opens no needs-you item and sends no notification. Nothing can check such a command, so if it fails after that answer you are not told. When you need to know, have the command print a line when it succeeds, or use an image that has `sh`.
 
 With **In every copy**, the sentence names the first copy with the problem: "Its result in copy 1a2b3c4d couldn't be confirmed: …".
+
+A run in the running copy says it couldn't start only where Caravana runs the command without the script that notes its start, as in an image with no shell. There is then no file to read, and when Nomad refuses to run the command the run says "Couldn't start: the command couldn't start in its copy."
 
 ## What a run sees
 

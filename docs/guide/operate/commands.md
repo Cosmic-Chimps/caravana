@@ -74,8 +74,9 @@ On the **Running** tab, below the copies, **Run a command** has a form for each 
   part is shown.").
 - **The result.** The page shows the command, the copy and how it ended: **finished** with "It finished with
   exit code 0." or another exit code, **failed** with "It didn't finish in time, so it was stopped. What it
-  printed until then is below.", **not started** with the reason of a command Nomad refused to run, or
-  **unknown** when Caravana can't tell how it ended (see
+  printed until then is below.", **not started** with "It couldn't be started. This is what Nomad said:" and
+  Nomad's reason, for a command Nomad refuses to run in an image with no shell, or **unknown** when Caravana
+  can't tell how it ended (see
   [When Nomad answers before the command starts](#when-nomad-answers-before-the-command-starts)). Below that
   are the **Output (stdout)** and **Errors (stderr)**.
 - **The output is shown once and never kept.** It is in that one answer and nowhere else: not in the history,
@@ -116,10 +117,13 @@ nothing left. Its answer can take the limit and the stop together, so give a cli
 ### When Nomad answers before the command starts
 
 Now and then Nomad answers a command "exit code 0, no output" before the command has started, and the command
-then runs on. Caravana never takes that answer for the end of your command, and it never runs your command a
-second time. When the image has `sh`, it starts the command through a short script that notes the start and the
-exit code in a file in the copy, and it reads the real exit code from that file. Your command still runs as you
-typed it, and its output is its own. You see one of these instead of the usual result:
+then runs on. Nomad can also end the call with an error of its own, and the command may have started all the
+same. Caravana never takes either answer for the end of your command, it does not take the error for a command
+that couldn't start, and it never runs your command a second time. When the image has `sh`, it starts the
+command through a short script that notes the start and the exit code in a file in the copy, and it reads the
+real exit code from that file. Your command still runs as you typed it, and its output is its own. You see one
+of these instead of the usual result, and the sentence says "Nomad answered before the command started" for
+both kinds of answer:
 
 - **finished**, with "It finished with exit code 3. What it printed was lost: Nomad answered before the command
   started." The exit code is the command's own. The output is gone, so the page has no **Output (stdout)** and no
@@ -140,7 +144,15 @@ there as it is. A command that exits with code 0 and prints nothing is then coun
 note: "It finished with exit code 0. Its result couldn't be confirmed: the image has no shell to check with."
 Nothing can check such a command. If Nomad answered early and the command fails afterwards, you are not told.
 A command that prints a line when it succeeds gives an answer Caravana can take as real, and so does any exit
-code other than 0.
+code other than 0. Without the script there is also no file to read, so when Nomad refuses to run the command
+there, the result is **not started**: "It couldn't be started. This is what Nomad said:", with Nomad's reason
+below. Only where the command runs without the script is an error from Nomad taken for a command that didn't
+start.
+
+Over the API, `runCommand` says the same with `outputLost` and `unconfirmed`: `outputLost` comes with the
+command's real `exitCode`, or with `timedOut`; `unconfirmed` is `not_started` for the **unknown** result, with
+no `exitCode`, and `no_shell` for the note. `failedToStart` is the **not started** result, with Nomad's reason
+in `stderr`.
 
 The file is `caravana-run-<time>-<id>.result` in the copy's `/alloc/data` folder, which [Files](#files) lists
 under `alloc/data`. It holds the start and the exit code, never the command or its output. A later command
