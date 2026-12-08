@@ -174,3 +174,7 @@ back. With the fix (e0d84212) the r3wk steps passed 10 of 10, the gzcc steps 10 
 `-timeout` that is now too short for it, on a Docker Hub token timeout, and on the `con042` job the timed-out run left); no run
 needed the step's second echo or hit a dropped exec. The dropped exec's shapes are covered by unit tests (`TestRunCommand`,
 `TestCopyRun`, the API's and the console's Run a command tests).
+
+Kept by the maintainer, 2026-12-08: an exec Nomad refuses outright waits about 15 s and is said as unconfirmed (`not_started`),
+never "couldn't start" at once; and the words stay "Nomad answered before the command started" (console and `api/openapi.yaml`)
+for a dropped exec too, as the guide says the sentence covers both.
