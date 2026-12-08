@@ -31,7 +31,9 @@ to deploy, and running the host. Its sources are the Markdown in [docs/](docs/gu
 Sign in to the console to create apps, deploy, follow rollouts, read logs, set secrets and
 back up databases. Everything the console does is also in the HTTP API
 ([api/openapi.yaml](api/openapi.yaml)), with API tokens made under Settings. Coding agents can
-read and act on an installation through `caravana mcp`: [docs/mcp.md](docs/mcp.md).
+read and act on an installation through `caravana mcp`: [docs/mcp.md](docs/mcp.md). A .NET Aspire
+AppHost deploys with `aspire deploy`, as one app or as one app per resource:
+[docs/guide/deploy/aspire.md](docs/guide/deploy/aspire.md).
 
 ## Develop
 
