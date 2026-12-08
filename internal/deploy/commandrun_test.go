@@ -320,6 +320,26 @@ func TestRunCommandStopsWhatRunsPastItsLimit(t *testing.T) {
 		}
 	})
 
+	t.Run("a dropped exec whose command runs on is followed to the deadline and stopped", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if try, round, _, ok := stopRequest(req); ok {
+				return stopMark(try, round, 0)
+			}
+			file, try, _ := wrapped(req)
+			nomad.WriteAllocFile(id, file, fmt.Sprintf("caravana-session %d 4321\ncaravana-started %d\n", try, try))
+			return deploytest.ExecReply{Fail: "io: read/write on closed pipe"} // Nomad gave up; the command goes on
+		})
+		res, err := run(d, id, 150*time.Millisecond)
+		if err != nil || !res.TimedOut || !res.OutputLost || !res.Stopped || res.ExitCode != nil || !slices.Equal(stops(nomad), []string{"TERM#1"}) {
+			t.Errorf("result = %+v, err = %v, stops %v", res, err, stops(nomad))
+		}
+		if n := len(nomad.Commands()); n != 2 { // the wrapper once, the stop once
+			t.Errorf("%d execs, want the wrapper's and one stop", n)
+		}
+	})
+
 	t.Run("a followed command that never started is not stopped", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		d.Timing.UnansweredWaits = []time.Duration{time.Second, time.Second}
@@ -438,6 +458,55 @@ func TestRunCommand(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
 		res, err := run(d, id) // the fake answers exit 0 with nothing, and no file is written
+		if err != nil || res.ExitCode != nil || res.Unconfirmed != UnconfirmedNotStarted || res.OutputLost || len(nomad.Execs()) != 1 {
+			t.Errorf("result = %+v, err = %v after %d execs; want not started after one", res, err, len(nomad.Execs()))
+		}
+	})
+
+	// Lab, 2026-12-07 (task gzcc): Nomad ended the exec with "io: read/write on closed pipe" 5 ms
+	// into its session while the wrapper was running. It is followed like an early answer.
+	t.Run("an exec Nomad drops after the wrapper started is followed to the command's exit code", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			file, _, _ := wrapped(req)
+			nomad.WriteAllocFile(id, file, "caravana-started 1\ncaravana-exit 1 3\n")
+			return deploytest.ExecReply{Fail: "io: read/write on closed pipe"}
+		})
+		res, err := run(d, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.ExitCode == nil || *res.ExitCode != 3 || !res.OutputLost || res.Unconfirmed != "" || res.TimedOut ||
+			len(res.Stdout) != 0 || len(res.Stderr) != 0 || len(nomad.Execs()) != 1 {
+			t.Errorf("result = %+v after %d execs", res, len(nomad.Execs()))
+		}
+	})
+
+	t.Run("a dropped exec whose wrapper says its input never arrived is run again", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			file, try, _ := wrapped(req)
+			if try == 1 {
+				nomad.WriteAllocFile(id, file, "caravana-no-input 1\n")
+				return deploytest.ExecReply{Fail: "io: read/write on closed pipe"}
+			}
+			return markerReply(try, "ok\n", "", 0)
+		})
+		res, err := run(d, id)
+		if err != nil || res.ExitCode == nil || *res.ExitCode != 0 || string(res.Stdout) != "ok\n" || len(nomad.Execs()) != 2 {
+			t.Errorf("result = %+v, err = %v after %d execs", res, err, len(nomad.Execs()))
+		}
+	})
+
+	t.Run("a dropped exec that marked nothing is not run again: not started", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+			return deploytest.ExecReply{Fail: "io: read/write on closed pipe"}
+		})
+		res, err := run(d, id)
 		if err != nil || res.ExitCode != nil || res.Unconfirmed != UnconfirmedNotStarted || res.OutputLost || len(nomad.Execs()) != 1 {
 			t.Errorf("result = %+v, err = %v after %d execs; want not started after one", res, err, len(nomad.Execs()))
 		}

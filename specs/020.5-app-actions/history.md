@@ -147,3 +147,30 @@ Lab steps, 2026-12-07, from this branch, one at a time: `app-actions` (65 s), `s
 Kept by the maintainer, 2026-12-07: `stopped` is always in `CommandResult` (`false` for a command that ended on its own); the stop's
 timing (TERM, 5 s, KILL, 45 s budget, so Run a command can answer after about 2 minutes); and a stop that isn't proven may let the
 next run of a schedule in a copy overlap the old command, which is said as "may still be running" and not held back.
+
+## An exec Nomad ends with an error may have run (tasks gzcc and r3wk, 2026-12-08)
+
+On main on 2026-12-07 two console lab steps failed once each, with no change near Run a command.
+
+- gzcc, `console-schedule-in-copy`: the run of `sh -c '… exit 3'` in a copy was settled `could_not_start` about 1 s after it
+  began. The lab VM's journal: Nomad's client logged "task exec session starting" for the wrapper at 22:21:52.525 and "task exec
+  session ended with an error: io: read/write on closed pipe" 5 ms later; at .561 Docker logged "exec attach failed: error
+  attaching stderr stream: … write: broken pipe". The wrapper writes its start marker on stderr first, so it was running when
+  Nomad gave up. Nomad's API client turns that websocket close text into a plain error, `Exec` wraps it as `ErrExecFailed`, and
+  `RunCommand` returned it at once: the outcome was misnamed, since the command had most likely run. `RunCommand` now follows
+  an `ErrExecFailed` of the wrapper's exec in its result file as it follows an early answer: an exit mark is the exit code
+  (`OutputLost`), a no-input mark runs the wrapper again (the one try allowed), a start still running at the limit is
+  `TimedOut` and stopped, and nothing marked within the window is `not_started`. The owner's command is still never run twice.
+  The bare command of an image with no shell keeps its `ErrExecFailed`, so `FailedToStart` and `could_not_start` come only
+  from there now (for a copy run; a schedule's own job can still be refused, 022).
+- r3wk, `console-app-actions`: the answer to `echo <sentinel>` was "It finished with exit code 0. What it printed was lost:
+  Nomad answered before the command started.", the right answer (jjg7). The test, not the product, changed: the console step
+  and the TestLab `app-actions` step run the echo again, up to 3 times, when the answer says the output was lost or the
+  result couldn't be confirmed, and log it.
+
+Lab, 2026-12-08: before the fix (main at 1fe589fb) the r3wk steps passed 8 of 8 and the gzcc steps 8 of 8: neither flake came
+back. With the fix (e0d84212) the r3wk steps passed 10 of 10, the gzcc steps 10 of 10, and the TestLab steps `app-actions` and
+`schedule-in-copy` passed, and a full `TestConsoleLab` passed (56 subtests, 48 min; earlier full runs stopped on a 30 min
+`-timeout` that is now too short for it, on a Docker Hub token timeout, and on the `con042` job the timed-out run left); no run
+needed the step's second echo or hit a dropped exec. The dropped exec's shapes are covered by unit tests (`TestRunCommand`,
+`TestCopyRun`, the API's and the console's Run a command tests).

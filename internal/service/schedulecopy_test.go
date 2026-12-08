@@ -305,9 +305,59 @@ func TestCopyRun(t *testing.T) {
 		}
 	})
 
-	t.Run("a command Nomad can't start", func(t *testing.T) {
+	// Nomad ends an exec with an error of its own after the wrapper started as well (lab,
+	// 2026-12-07): with nothing marked the command may still start, so the run fails with the
+	// not-started words, never "couldn't start", and the command is not run again.
+	t.Run("an exec Nomad drops, with nothing marked, is a run that didn't confirm its start", func(t *testing.T) {
 		l := newCopyLab(t)
 		l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
+			return deploytest.ExecReply{Fail: `exec: "nope": executable file not found`}
+		})
+		r := l.runNow(l.createCopy("purge", false, "nope").ID)
+		row := l.waitSettled(r.ID)
+		const words = "its result couldn't be confirmed: Nomad answered before the command started"
+		if row.Status != store.RunFailed || !strings.HasPrefix(row.Error, words) || row.ExitCode != nil {
+			t.Errorf("row = %s %q %v", row.Status, row.Error, row.ExitCode)
+		}
+		if acts := l.actions(); len(acts) != 1 || acts[0].Status != store.ActionFailed || !strings.HasPrefix(acts[0].Error, words) {
+			t.Errorf("actions = %+v", acts)
+		}
+		if n := len(l.nomad.Commands()); n != 1 {
+			t.Errorf("%d execs of the command, want 1: it is never run again", n)
+		}
+	})
+
+	// Lab, 2026-12-07 (task gzcc): Nomad ended the exec of `sh -c '... exit 3'` with "io:
+	// read/write on closed pipe" 5 ms into the session, while the wrapper ran. The run is failed, exit 3.
+	t.Run("an exec Nomad drops after the command ran is followed to its exit code", func(t *testing.T) {
+		l := newCopyLab(t)
+		l.nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if _, _, ok := deploytest.UnwrapCommand(req); ok {
+				l.nomad.WriteAllocFile(req.Copy, req.Command[4], "caravana-started 1\ncaravana-exit 1 3\n")
+			}
+			return deploytest.ExecReply{Fail: "io: read/write on closed pipe"}
+		})
+		r := l.runNow(l.createCopy("purge", false, "sh", "-c", "exit 3").ID)
+		row := l.waitSettled(r.ID)
+		if row.Status != store.RunFailed || row.Error != "exit 3" || row.ExitCode == nil || *row.ExitCode != 3 {
+			t.Errorf("row = %s %q %v", row.Status, row.Error, row.ExitCode)
+		}
+		if acts := l.actions(); len(acts) != 1 || acts[0].ExitCode == nil || *acts[0].ExitCode != 3 {
+			t.Errorf("actions = %+v", acts)
+		}
+		if n := len(l.nomad.Commands()); n != 1 {
+			t.Errorf("%d execs of the command, want 1: it is never run again", n)
+		}
+	})
+
+	// An image with no shell answers the wrapper's sh with exit 127 and Docker's own text, so the command
+	// is run bare, and Nomad can't start that: the run couldn't start.
+	t.Run("a command Nomad can't start, in an image with no shell", func(t *testing.T) {
+		l := newCopyLab(t)
+		l.nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if _, _, ok := deploytest.UnwrapCommand(req); ok {
+				return deploytest.ExecReply{Stdout: "OCI runtime exec failed: \"sh\": executable file not found\n", ExitCode: 127}
+			}
 			return deploytest.ExecReply{Fail: `exec: "nope": executable file not found`}
 		})
 		r := l.runNow(l.createCopy("purge", false, "nope").ID)
@@ -565,7 +615,7 @@ func TestCopyRunOutputIsNeverKept(t *testing.T) {
 	for name, reply := range map[string]deploytest.ExecReply{
 		"ok":          {Stdout: copySentinel, Stderr: copySentinel},
 		"failed":      {Stdout: copySentinel, Stderr: copySentinel, ExitCode: 2},
-		"no start":    {Fail: "exec: " + copySentinel},
+		"no start":    {Fail: "exec: " + copySentinel}, // Nomad drops the exec, nothing marked
 		"exit first":  {Stdout: copySentinel, ExitFirst: true},
 		"no exit":     {Stdout: copySentinel, NoExit: true},
 		"held, limit": {Stdout: copySentinel, Hold: true},

@@ -147,6 +147,10 @@ type gateRun struct {
 	TimedOut        bool   `json:"timedOut"`
 	FailedToStart   bool   `json:"failedToStart"`
 	StdoutTruncated bool   `json:"stdoutTruncated"`
+	// OutputLost and Unconfirmed say Nomad answered before the command started (CLAUDE.md, "Exec"):
+	// the output is gone, or the result couldn't be confirmed.
+	OutputLost  bool   `json:"outputLost"`
+	Unconfirmed string `json:"unconfirmed"`
 }
 
 // runIn runs a command in a copy through the API and returns the answer, the
@@ -278,7 +282,20 @@ func (g *gate) appActionsStep(t *testing.T) {
 	var later []string // every answer after the sentinel was printed
 
 	// 1. Run a command.
-	run, rawRun, cache := g.runIn(t, id, copies[0], "echo", sentinel)
+	// Nomad's Docker driver can answer an exec before the command started: Caravana says so and the
+	// output is gone (outputLost, or unconfirmed). That is the right answer, but it can't show the
+	// sentinel this step checks, so the echo is run again, up to 3 runs in all.
+	runs := 0
+	var run gateRun
+	var rawRun, cache string
+	for runs < 3 {
+		runs++
+		run, rawRun, cache = g.runIn(t, id, copies[0], "echo", sentinel)
+		if !run.OutputLost && run.Unconfirmed == "" {
+			break
+		}
+		t.Logf("runCommand echo (run %d of 3) was answered before the command started, its output was lost; running it again: %s", runs, rawRun)
+	}
 	if run.ExitCode == nil || *run.ExitCode != 0 || strings.TrimSpace(run.Stdout) != sentinel || run.TimedOut || run.FailedToStart {
 		t.Fatalf("runCommand echo = %s, want exit 0 with the sentinel on stdout", rawRun)
 	}
@@ -286,9 +303,9 @@ func (g *gate) appActionsStep(t *testing.T) {
 		t.Errorf("runCommand's Cache-Control = %q, want no-store", cache)
 	}
 	acts, rawActs := g.actionList(t, id)
-	if len(acts) != 1 || acts[0].Action != "run" || acts[0].Program != "echo" || acts[0].ExitCode == nil || *acts[0].ExitCode != 0 ||
+	if len(acts) != runs || acts[0].Action != "run" || acts[0].Program != "echo" || acts[0].ExitCode == nil || *acts[0].ExitCode != 0 ||
 		acts[0].CopyID != copies[0] || acts[0].Trigger != "manual" || acts[0].Status != "succeeded" {
-		t.Fatalf("listAppActions = %s, want one succeeded run of echo with exit 0 in %s", rawActs, copies[0])
+		t.Fatalf("listAppActions = %s, want %d run(s) of echo, the newest succeeded with exit 0 in %s", rawActs, runs, copies[0])
 	}
 	later = append(later, rawActs)
 
@@ -392,8 +409,8 @@ func (g *gate) appActionsStep(t *testing.T) {
 	for _, a := range acts {
 		kinds[a.Action]++
 	}
-	if kinds["run"] != 3 || kinds["restart"] != 1 || kinds["stop"] != 1 || kinds["start"] != 1 {
-		t.Errorf("listAppActions = %s, want three runs, a restart, a stop and a start", rawActs)
+	if kinds["run"] != runs+2 || kinds["restart"] != 1 || kinds["stop"] != 1 || kinds["start"] != 1 {
+		t.Errorf("listAppActions = %s, want %d runs (the echo, exit 3, the missing program), a restart, a stop and a start", rawActs, runs+2)
 	}
 	for _, a := range later {
 		if strings.Contains(a, sentinel) {

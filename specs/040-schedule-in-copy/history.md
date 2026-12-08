@@ -19,7 +19,7 @@ fresh one, so a service with volumes can have a timed maintenance command.
   rows, the SQLite file, the log, the answers and the feed). Each copy gets an `app_actions` row `run` with trigger
   `app.TriggerSchedule` ("schedule", "on a schedule" in the console and the feed; not a deployment trigger). Outcomes: exit 0
   `ok`, "exit N" (with `allCopies` "exit N in copy 1a2b3c4d", the first failure; the others still run), the limit
-  `stopped_at_limit`, an exec Nomad can't start `could_not_start`, a vanished copy or Nomad down `failed` in `execFailure`'s words.
+  `stopped_at_limit`, a bare command (image with no shell) Nomad can't start `could_not_start` (an exec of the wrapper that Nomad ends with an error is followed in its result file, gzcc), a vanished copy or Nomad down `failed` in `execFailure`'s words.
 - The clock: a copy schedule's slot while the app is stopped is a `skipped` row "the app is stopped" (`skipSlot`), where a fresh
   schedule's slot waits as before; a slot with no healthy copy (`ErrNoRunningCopy`) or a deploy going waits like 022's, until it
   is an hour old. `schedule_skipping` is never raised for a stopped app.
