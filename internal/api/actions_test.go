@@ -85,7 +85,15 @@ func TestRunCommand(t *testing.T) {
 		}
 	})
 
+	// An image with no shell answers the wrapper's sh with exit 127 and Docker's own text, so the command is
+	// run bare, and Nomad can't start that.
 	t.Run("a program the image doesn't have is a 200 saying so", func(t *testing.T) {
+		e.Nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if _, _, ok := deploytest.UnwrapCommand(req); ok {
+				return deploytest.ExecReply{Stdout: "OCI runtime exec failed: \"sh\": executable file not found\n", ExitCode: 127}
+			}
+			return deploytest.ExecReply{Fail: "exec: nope: not found"}
+		})
 		status, _, raw := run("c1", `{"command": ["nope"]}`)
 		checkSchema(t, doc, raw, "CommandResult")
 		got := decodeAs[struct {
@@ -95,6 +103,25 @@ func TestRunCommand(t *testing.T) {
 		}](t, raw)
 		if status != http.StatusOK || !got.FailedToStart || got.ExitCode != nil || !strings.Contains(got.Stderr, "not found") {
 			t.Errorf("answer = %d %s", status, raw)
+		}
+	})
+
+	// An exec Nomad ends with an error may have started the wrapper (lab, 2026-12-07): with nothing marked the
+	// answer is unconfirmed, not failedToStart, and none of Nomad's text is in it.
+	t.Run("an exec Nomad drops, with nothing marked, is unconfirmed, not failedToStart", func(t *testing.T) {
+		e.Nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+			return deploytest.ExecReply{Fail: "io: read/write on closed pipe"}
+		})
+		_, _, raw := run("c1", `{"command": ["nope"]}`)
+		checkSchema(t, doc, raw, "CommandResult")
+		got := decodeAs[struct {
+			ExitCode      *int   `json:"exitCode"`
+			Stderr        string `json:"stderr"`
+			FailedToStart bool   `json:"failedToStart"`
+			Unconfirmed   string `json:"unconfirmed"`
+		}](t, raw)
+		if got.FailedToStart || got.ExitCode != nil || got.Unconfirmed != "not_started" || got.Stderr != "" {
+			t.Errorf("answer = %s", raw)
 		}
 	})
 

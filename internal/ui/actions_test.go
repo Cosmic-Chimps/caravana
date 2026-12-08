@@ -249,14 +249,34 @@ func TestRunCommandInTheConsole(t *testing.T) {
 		}
 	})
 
+	// An image with no shell answers the wrapper's sh with exit 127 and Docker's own text, so the command
+	// is run bare, and Nomad can't start that.
 	t.Run("a program the image lacks is said plainly", func(t *testing.T) {
-		e.Nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
+		e.Nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if _, _, ok := deploytest.UnwrapCommand(req); ok {
+				return deploytest.ExecReply{Stdout: "OCI runtime exec failed: \"sh\": executable file not found\n", ExitCode: 127}
+			}
 			return deploytest.ExecReply{Fail: `exec: "nope": executable file not found in $PATH`}
 		})
 		resp, body := e.runIn(t, actCopy1, "nope")
 		got := text(body)
 		if resp.StatusCode != http.StatusOK || !strings.Contains(got, "It couldn't be started") || !strings.Contains(got, "executable file not found") ||
 			!strings.Contains(got, "not started") {
+			t.Errorf("run = %d: %s", resp.StatusCode, got)
+		}
+	})
+
+	// Nomad can end the wrapper's exec with an error after the command started (lab, 2026-12-07), so with
+	// nothing marked in its result file the page says its result couldn't be confirmed, not that it
+	// couldn't start, and shows none of Nomad's text.
+	t.Run("an exec Nomad drops is an unconfirmed result, not a failure to start", func(t *testing.T) {
+		e.Nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
+			return deploytest.ExecReply{Fail: "io: read/write on closed pipe"}
+		})
+		resp, body := e.runIn(t, actCopy1, "nope")
+		got := text(body)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(got, "Its result couldn't be confirmed") ||
+			strings.Contains(got, "It couldn't be started") || strings.Contains(got, "closed pipe") {
 			t.Errorf("run = %d: %s", resp.StatusCode, got)
 		}
 	})

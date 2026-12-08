@@ -313,9 +313,40 @@ func TestRunCommand(t *testing.T) {
 		}
 	})
 
-	t.Run("a command that doesn't exist is a result, not an error", func(t *testing.T) {
+	// Nomad ends an exec with an error of its own after the wrapper started as well (lab,
+	// 2026-12-07), so a dropped wrapper exec that marked nothing is not "failed to start":
+	// the command may have run, and is never run again.
+	t.Run("an exec Nomad drops, with nothing marked, is not started, never run again", func(t *testing.T) {
 		l := newActionLab(t)
 		l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply {
+			return deploytest.ExecReply{Fail: `exec: "nope": ` + argSentinel}
+		})
+		res, err := l.svc.RunCommand(ctx, "whoami", "c1", []string{"nope", argSentinel}, app.TriggerManual)
+		if err != nil || res.FailedToStart || res.ExitCode != nil || res.Unconfirmed != deploy.UnconfirmedNotStarted ||
+			res.Stdout != "" || res.Stderr != "" {
+			t.Fatalf("result = %+v, %v; want not started, with none of Nomad's text", res, err)
+		}
+		if n := len(l.nomad.Commands()); n != 1 {
+			t.Errorf("%d execs of the command, want 1: it is never run again", n)
+		}
+		acts, _ := l.svc.ListActions(ctx, "whoami", 1)
+		if len(acts) != 1 || acts[0].Status != store.ActionFailed || acts[0].Program != "nope" ||
+			!strings.HasPrefix(acts[0].Error, resultUnconfirmed) || strings.Contains(acts[0].Error, argSentinel) {
+			t.Errorf("action = %+v; want failed with the not-started reason, Nomad's text left out", acts)
+		}
+		if n := deployCount(l.env, "whoami"); n != 1 {
+			t.Errorf("deployments = %d, want the one", n)
+		}
+	})
+
+	// An image with no shell answers the wrapper's sh with exit 127 and Docker's own text, so the
+	// command is run bare; Nomad can't start that either: a result, not an error.
+	t.Run("a command that doesn't exist, in an image with no shell, is a result, not an error", func(t *testing.T) {
+		l := newActionLab(t)
+		l.nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if _, _, ok := deploytest.UnwrapCommand(req); ok {
+				return deploytest.ExecReply{Stdout: "OCI runtime exec failed: \"sh\": executable file not found\n", ExitCode: 127}
+			}
 			return deploytest.ExecReply{Fail: `exec: "nope": executable file not found in $PATH`}
 		})
 		res, err := l.svc.RunCommand(ctx, "whoami", "c1", []string{"nope", argSentinel}, app.TriggerManual)
@@ -328,6 +359,9 @@ func TestRunCommand(t *testing.T) {
 		acts, _ := l.svc.ListActions(ctx, "whoami", 1)
 		if len(acts) != 1 || acts[0].Status != store.ActionFailed || acts[0].Error != "failed to start" || acts[0].Program != "nope" {
 			t.Errorf("action = %+v; want failed to start, with Nomad's text left out", acts)
+		}
+		if n := deployCount(l.env, "whoami"); n != 1 {
+			t.Errorf("deployments = %d, want the one", n)
 		}
 	})
 
@@ -401,7 +435,7 @@ func TestRunCommandKeepsNoOutput(t *testing.T) {
 	l.nomad.OnCommand(func(r deploytest.ExecRequest) deploytest.ExecReply {
 		switch r.Command[0] {
 		case "nope":
-			return deploytest.ExecReply{Fail: "exec: nope: not found"}
+			return deploytest.ExecReply{Fail: "exec: nope: " + sentinel} // Nomad dropped the exec: not started
 		case "hang":
 			return deploytest.ExecReply{Stdout: sentinel, Stderr: sentinel, Hold: true}
 		}
@@ -413,7 +447,7 @@ func TestRunCommandKeepsNoOutput(t *testing.T) {
 	if err != nil || !strings.Contains(res.Stdout, sentinel) || !strings.Contains(res.Stderr, sentinel) {
 		t.Fatalf("the answer = %+v, %v; want the output, this once", res, err)
 	}
-	// A whole line in one item, a timeout, a missing program, a copy that
+	// A whole line in one item, a timeout, a dropped exec, a copy that
 	// isn't there: every way a run ends.
 	_, _ = l.svc.RunCommand(ctx, "whoami", "c2", []string{"echo -n " + argSentinel}, app.TriggerManual)
 	if r, err := l.svc.RunCommand(ctx, "whoami", "c1", []string{"hang", argSentinel}, app.TriggerManual); err != nil || !r.TimedOut {

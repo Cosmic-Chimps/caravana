@@ -255,7 +255,9 @@ func truncateBytes(s string, n int) string {
 // Errors: an unknown app, or a copy that isn't the app's, is store.ErrNotFound;
 // a bad command is a *app.FieldError on "command"; a copy that has ended or
 // isn't running is ErrCopyNotRunning; Nomad's own failures are deploy's.
-// A command that doesn't exist in the image is a result with FailedToStart.
+// A command that doesn't exist in an image with no shell, where Nomad can't start even the
+// bare command, is a result with FailedToStart; an exec Nomad drops while the wrapper may have
+// started is not (deploy.RunCommand follows it in the result file).
 // No lock is taken: a command doesn't change the app.
 func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command []string, trigger app.Trigger) (CommandResult, error) {
 	if _, err := s.store.GetApp(ctx, appID); err != nil {

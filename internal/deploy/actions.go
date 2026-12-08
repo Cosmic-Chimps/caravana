@@ -34,7 +34,9 @@ var (
 	// ErrJobNotFound: Nomad has no job for the app.
 	ErrJobNotFound = errors.New("nomad has no job for the app")
 	// ErrExecFailed: Nomad couldn't run the command (the program isn't in the
-	// image, say). The wrapped text is Nomad's.
+	// image, say). The wrapped text is Nomad's. Nomad also ends an exec this way after the
+	// command started (lab, 2026-12-07), so RunCommand doesn't take it for "couldn't
+	// start" when it comes from the wrapper's exec.
 	ErrExecFailed = errors.New("the command could not be run")
 )
 

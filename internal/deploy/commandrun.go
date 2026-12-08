@@ -24,13 +24,20 @@ import (
 // which signals every process of that session. That exec can be answered early too,
 // so it is proven as the others are: it marks what it found in the file and on
 // stdout, and what it did is read from there, never taken from an exit 0.
+//
+// An exec Nomad ends with an error of its own (ErrExecFailed) may have started the
+// wrapper too: on the lab (2026-12-07, task gzcc) Nomad ended a session with "io:
+// read/write on closed pipe" 5 ms after it began, and Docker then failed to copy the
+// wrapper's stderr, which the wrapper only writes once it runs. So RunCommand follows
+// such an exec in the result file like an early answer, never takes it for "couldn't
+// start", and runs again only a wrapper whose file says no input.
 
 // RunCommand runs command in the task of the copy as Exec does, and never takes an
-// early answer for the command's end. id is the action's ID, which names the
-// wrapper's result file. The owner's command is never run twice: a try is made
-// again only when the wrapper proved it ran nothing (its input never arrived), up
-// to one more than the number of Timing.UnansweredWaits. What the answer holds
-// decides:
+// early answer, or an exec it ended with an error, for the command's end. id is the
+// action's ID, which names the wrapper's result file. The owner's command is never
+// run twice: a try is made again only when the wrapper proved it ran nothing (its
+// input never arrived), up to one more than the number of Timing.UnansweredWaits.
+// What the answer holds decides:
 //
 //   - the wrapper's marker as the first line of stderr: the answer is the
 //     command's own; the marker is taken off stderr and the result returned.
@@ -45,10 +52,11 @@ import (
 //     Exec does. A bare answer of exit 0 with no output proves nothing either, but
 //     the maintainer takes it for the success it nearly always is: its ExitCode is
 //     0 and Unconfirmed is UnconfirmedNoShell, the note the pages show beside it.
-//   - exit 0 with no output and no marker: Nomad answered early. The wrapper's
-//     result file is followed (followCommand): its exit mark is the command's exit
-//     code (OutputLost is set, the output is gone), and a start with no end is
-//     followed until the context ends (TimedOut, OutputLost). A wrapper that marked
+//   - exit 0 with no output and no marker, or an exec Nomad ended with an error
+//     (ErrExecFailed, see above): Nomad answered early. The wrapper's result file is
+//     followed (followCommand): its exit mark is the command's exit code (OutputLost
+//     is set, the output is gone), and a start with no end is followed until the
+//     context ends (TimedOut, OutputLost). A wrapper that marked
 //     no start within the sum of UnansweredWaits, or before the caller's deadline,
 //     may still start: it is never run again, and the result has ExitCode nil and
 //     Unconfirmed UnconfirmedNotStarted.
@@ -58,8 +66,9 @@ import (
 // has TimedOut, and Stopped when a check found no process of the run left. A
 // command with no session mark (no /proc in the image, or the bare command of an
 // image with no shell) is not stopped: nothing is known to signal. Errors and
-// TimedOut are Exec's. A result file that can't be read is the error. The
-// caller's context ends the wait.
+// TimedOut are Exec's, except that an ErrExecFailed of the wrapper's exec is followed
+// as above; the bare command's is returned. A result file that can't be read is the
+// error. The caller's context ends the wait.
 func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command []string, limit int, id string) (ExecResult, error) {
 	waits := d.Timing.withDefaults().UnansweredWaits
 	now := time.Now()
@@ -71,7 +80,11 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 		// stderr gets room for the wrapper's marker line, so the command keeps its whole
 		// limit once the line is taken off.
 		res, err := d.Exec(ctx, copyID, task, args, strings.NewReader(nomadjob.StepInput("")), limit+nomadjob.CommandMarkLen(try))
-		if err != nil {
+		// An exec Nomad ended with an error of its own may have started the wrapper, so it
+		// isn't taken for "couldn't start": its result file is followed below, as for an
+		// early answer. Any other error is returned.
+		dropped := errors.Is(err, ErrExecFailed)
+		if err != nil && !dropped {
 			return res, err
 		}
 		mark, rest := nomadjob.SplitCommandMark(string(res.Stderr), try)
@@ -98,7 +111,7 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 			noInput = true
 		case mark == nomadjob.MarkNoResultFile:
 			return d.runBare(ctx, copyID, task, command, limit)
-		case !isEarlyAnswer(res):
+		case !dropped && !isEarlyAnswer(res):
 			// An answer that ran, without the marker: the image has no shell, or the
 			// wrapper ran and Nomad closed the streams before its output was copied (it
 			// returns as soon as Docker says the exec ended, lab 2026-11-13). The file
@@ -122,7 +135,8 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 			// printed: it ran nothing, so it is tried again as for MarkNoInput.
 			noInput = true
 		default:
-			answered := time.Now() // the wait for a start is counted from Nomad's early answer
+			// Nomad's early answer, or an exec it dropped: the file says what the wrapper did.
+			answered := time.Now() // the wait for a start is counted from Nomad's answer
 			marks, err := d.followCommand(ctx, copyID, nomadjob.CommandResultFile(path), try)
 			switch {
 			case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && !marks.Started:

@@ -46,7 +46,8 @@ Picked from the feature histories (linked in the index below); each history keep
 - Secrets: no page, answer, error, log line, job, export or SQLite file holds a secret value; tests
   search for a sentinel (`s3cret-sentinel-…`). A new secret-bearing path gets such a test.
 - Exec: Nomad can answer an alloc exec with exit 0 and no output while the command goes on running (its Docker driver
-  inspects the exec before it starts), so its output is lost. A step run by exec proves it ran with a marker (stdout or
+  inspects the exec before it starts), so its output is lost. It can also end an exec with an error (`ErrExecFailed`)
+  after the command started, so an error is no proof that nothing ran (gzcc, 020.5 history). A step run by exec proves it ran with a marker (stdout or
   a result file); an early-answered step is followed in its result file, run again only when it marked no start within
   `Timing.UnansweredWaits` (about 15 s), never taken for a success (`followStep`, 061 history). It can also start without its standard input, so a step's input ends with a line
   (`nomadjob.StepInputEnd`) and a script that doesn't find it does nothing and is run again. The sqlite engine's

@@ -61,8 +61,22 @@ func (c *console) appActions(t *testing.T) {
 	if !strings.Contains(body, `action="`+runPath+`"`) {
 		t.Fatalf("GET /apps/%s has no run form for copy %s:\n%s", id, copies[0], pageText(body))
 	}
-	resp, body := c.post(t, runPath, url.Values{"command": {"echo " + sentinel}})
-	got := pageText(body)
+	// Nomad's Docker driver can answer an exec before the command started (CLAUDE.md, "Exec"). Caravana
+	// then says so and shows no output: "What it printed was lost" with the exit code it read afterwards,
+	// or "Its result couldn't be confirmed". That is the right answer, but it can't show the output this
+	// step checks, so the same command is posted again, up to 3 posts in all. A command that echoes is
+	// harmless to run twice; the owner's own commands are never run again by Caravana.
+	var resp *http.Response
+	var got string
+	for post := 1; ; post++ {
+		resp, body = c.post(t, runPath, url.Values{"command": {"echo " + sentinel}})
+		got = pageText(body)
+		noOutput := strings.Contains(got, "What it printed was lost") || strings.Contains(got, "Its result couldn't be confirmed")
+		if !noOutput || post == 3 {
+			break
+		}
+		t.Logf("POST %s (post %d of 3) was answered before the command started, so its output was lost; posting it again: %s", runPath, post, got)
+	}
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" ||
 		!strings.Contains(got, sentinel) || !strings.Contains(got, "exit code 0") || !strings.Contains(got, "This output is shown once; it isn't kept.") {
 		t.Fatalf("POST %s = %d (Cache-Control %q), want 200 no-store showing the output and exit code 0 once:\n%s",
