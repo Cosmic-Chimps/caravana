@@ -31,8 +31,9 @@ reaches:
 | a project, an environment and an app name | one app in one environment | Deploy · app web of project shop in staging |
 
 A pipeline that deploys one app needs a token for that app name. A pipeline that deploys several apps of one project
-(a repository with many services, an Aspire AppHost) needs one token for the project, not a token per app and not a full
-API token. A workflow that must never reach production gets a token for `staging`.
+(a repository with many services, an Aspire AppHost deployed as [one app per resource](aspire.md#one-app-per-resource))
+needs one token for the project, not a token per app and not a full API token. A workflow that must never reach
+production gets a token for `staging`.
 
 For the apps it reaches, a deploy token may:
 
