@@ -114,6 +114,10 @@ it restarts the copies.
 Over the API, `runCommand` answers `timedOut` and `stopped`: `stopped` is `true` only when the check found
 nothing left. Its answer can take the limit and the stop together, so give a client about two minutes.
 
+If you close the page, or your API client goes away, before the command ends, Caravana stops it the same way.
+Nobody sees the result, so the app's [recent actions](#recent-actions) say it: "The request was closed before it
+finished.", or "… and the command may still be running." when Caravana couldn't confirm the stop.
+
 ### When Nomad answers before the command starts
 
 Now and then Nomad answers a command "exit code 0, no output" before the command has started, and the command
@@ -238,6 +242,14 @@ result couldn't be confirmed is listed as **unknown**, with the reason below it,
 exited with code 0 without printing in an image with no shell is listed as **exit 0**, with the note "Its result
 couldn't be confirmed: the image has no shell to check with." For a terminal session it shows the shell and how
 long it lasted.
+
+A command that Caravana ended before its limit is listed as **stopped**, with the cause below it: "The request was
+closed before it finished." for a command of yours, and for a [schedule's](schedules.md) command in the running copy
+"Its run was stopped.", "Its schedule was removed." or "The app was stopped." A command that was going when Caravana
+itself stopped says "Caravana stopped." When Caravana couldn't confirm that the command stopped, the row is
+**failed** and the cause goes on: "Its run was stopped, and the command may still be running." A command that was
+going when Caravana ended without stopping (a crash, a power loss) is **failed** with "Caravana restarted during it,
+and the command may still be running." Over the API all of these are `failed`, with the cause in `error`.
 
 It never shows a command's arguments or output. A command like `psql -c "select …"` is listed as `psql`, with
 its exit code. Do not rely on the history to know what was run; it only says that something was.
