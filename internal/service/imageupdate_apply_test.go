@@ -473,10 +473,14 @@ func TestAutoUpdates(t *testing.T) {
 		if err != nil || len(better) != 1 {
 			t.Fatalf("betterCandidates = %+v, %v", better, err)
 		}
+		// The end of the candidate's scan and the scanner's round start passes of their own. Lock waits for
+		// one that runs, and while it is held a pass that starts later does nothing: none can run inside the
+		// hour with the real revision, deploy and count the attempt.
+		e.svc.scan.autoRun.Lock()
+		defer e.svc.scan.autoRun.Unlock()
 		e.svc.clock.(*fakeClock).Advance(2 * time.Hour) // inside the hour
 		rec.Revision = "0000000000000000"               // what the pass read, before the owner saved
 		e.svc.autoUpdateApp(ctx, rec, better, e.svc.clock.Now().UTC())
-		time.Sleep(30 * time.Millisecond)
 		if n := len(deploymentsOf(t, e, "ver")); n != 1 {
 			t.Errorf("%d deployments, want none made on a stale revision", n)
 		}
