@@ -66,22 +66,24 @@ func (s *Service) noteOS(ctx context.Context) {
 	if state.Readable && !state.Updates.Known {
 		state.Updates = s.aptUpdates(ctx, now)
 	}
-	// The cause of the reboot is read before anything is stored, so the reboot and its cause become
-	// visible together: a page that sees the new reboot never sees the old cause.
+	// The cause of the reboot is read before anything is stored and stored with the reboot, so a
+	// page never sees a reboot with another reading's cause. When the history can't be read in
+	// full, the runs that could be read still name the cause of a new reboot (else none: the
+	// previous reboot's cause never stands for it); an unchanged reboot keeps the cause it has.
 	runs, historyErr := hostos.ReadHistory(s.hostRoot, osHistoryRuns)
 	if historyErr != nil {
 		s.log.Warn("read the host's package history", "error", historyErr)
 	}
 	st.mu.Lock()
-	if !st.rebootRead || !sameReboot(st.reboot, reboot) {
+	rebootChanged := !st.rebootRead || !sameReboot(st.reboot, reboot)
+	if rebootChanged {
 		st.reboot, st.rebootRead = reboot, true
 		changed = true
 	}
 	updatesChanged := !st.osRead || !sameOSState(st.os, state)
 	st.os, st.osRead, st.osReadAt = state, true, now
-	if historyErr == nil {
-		cause := rebootRunOf(reboot, runs)
-		if st.rebootRun != cause {
+	if historyErr == nil || rebootChanged {
+		if cause := rebootRunOf(reboot, runs); st.rebootRun != cause {
 			st.rebootRun = cause
 			updatesChanged = true
 		}
@@ -221,12 +223,19 @@ func samePtr[T comparable](a, b *T) bool {
 // osState is a copy of the newest reading of the host's OS files and when it was
 // made; ok is false before the first tick.
 func (s *Service) osState() (state hostos.State, readAt time.Time, ok bool) {
+	state, readAt, ok, _ = s.osStateAndCause()
+	return state, readAt, ok
+}
+
+// osStateAndCause is osState with the run that caused the reboot the state names,
+// both taken under one lock, so they come from the same tick.
+func (s *Service) osStateAndCause() (state hostos.State, readAt time.Time, ok bool, cause rebootRun) {
 	st := &s.sampler
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	state = st.os
 	state.Reboot.Packages = slices.Clone(state.Reboot.Packages)
-	return state, st.osReadAt, st.osRead
+	return state, st.osReadAt, st.osRead, st.rebootRun
 }
 
 // securityClock is when the count of waiting security updates first went above
