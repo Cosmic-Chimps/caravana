@@ -55,6 +55,9 @@ builder.AddDotnetProject("web", "../Shop.Web/Shop.Web.csproj")
 builder.Build().Run();
 ```
 
+The `/health` check works only if the app maps that path in Production; Aspire's ServiceDefaults doesn't by default (see
+[What you can say about a resource](#what-you-can-say-about-a-resource)).
+
 You also need a container registry that `aspire deploy` can push to and Caravana can pull from; if it is private, add it
 to Caravana first (see [Private registries](registries.md)). The package's README has the complete example, the list of
 settings, and [a GitHub Actions workflow](https://github.com/Cosmic-Chimps/aspire-hosting-caravana#github-actions) that
@@ -167,9 +170,10 @@ service.
 > [!WARNING]
 > The `MapDefaultEndpoints()` of Aspire's ServiceDefaults project maps `/health` and `/alive` only when the app runs in
 > Development, and an app deployed to Caravana runs in Production. An HTTP check on either path then always fails, and
-> Nomad reverts the deploy. Either take the two `MapHealthChecks` calls in the ServiceDefaults project's `Extensions.cs`
-> out of their `if (app.Environment.IsDevelopment())`, or leave the path out for a TCP check. The paths are then public
-> on the app's domains too; by default they answer only `Healthy` or `Unhealthy`.
+> the deploy fails (Nomad goes back to the running version, if there is one). Take the two `MapHealthChecks` calls in the
+> ServiceDefaults project's `Extensions.cs` out of their `if (app.Environment.IsDevelopment())`; the paths are then public
+> on the app's domains too, and by default they answer only `Healthy` or `Unhealthy`. Leaving the path out gives a TCP
+> check instead, but that only proves the port is open, so for a web app mapping the path is the better choice.
 
 ## Secrets
 
