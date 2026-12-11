@@ -7,3 +7,8 @@
   was stopped, but its command may still be running: Caravana couldn't confirm that it stopped.") and the copy's
   action says "and the command may still be running". A run that Caravana left open when it crashed says the same.
   Caravana waits for these stops when it is stopped normally (up to a minute per command).
+
+### Upgrade
+- Stopping or updating Caravana now waits for the commands running in copies to be stopped (up to about a minute).
+  Runs and command actions that a Caravana left open when it stopped without settling them are now settled as
+  failed, saying the command may still be running: check the copy (for example with `ps` in Run a command).

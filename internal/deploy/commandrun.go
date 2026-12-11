@@ -259,16 +259,18 @@ func (d *Deployer) stopCancelled(ctx context.Context, copyID, task, path string,
 }
 
 // copyEnded says whether the copy is gone (Nomad has no allocation of that ID) or its
-// allocation has ended: its container ended, and every process of the run with it. It is
-// what a stop round says by ErrCopyNotFound or ErrCopyNotRunning, for a stop that never
-// got as far as a round because the result file of an ended copy can't be read.
+// allocation has completed or failed: its container ended, and every process of the run
+// with it. It is for a stop that never got as far as a round, because the result file of
+// an ended copy can't be read. A lost allocation is not proof: its container may still
+// run on a node Nomad can't reach, and so may the command; the same goes for any status
+// that is not final (unknown, pending).
 func (d *Deployer) copyEnded(ctx context.Context, copyID string) bool {
 	alloc, _, err := d.nomad.Allocations().Info(copyID, (&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {
 		return statusOf(err) == http.StatusNotFound
 	}
 	switch alloc.ClientStatus {
-	case api.AllocClientStatusComplete, api.AllocClientStatusFailed, api.AllocClientStatusLost:
+	case api.AllocClientStatusComplete, api.AllocClientStatusFailed:
 		return true
 	}
 	return false

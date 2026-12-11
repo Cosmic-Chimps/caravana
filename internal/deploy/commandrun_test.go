@@ -471,6 +471,19 @@ func TestRunCommandStopsWhatIsCancelled(t *testing.T) {
 		})
 	}
 
+	// A lost allocation is no proof: its container may still run on a node Nomad can't reach,
+	// and so may the command.
+	t.Run("a copy that is lost is not proven stopped", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		holdingCommand(nomad, id, 0, counts(0, 0, 0))
+		time.AfterFunc(40*time.Millisecond, func() {
+			nomad.SetCopies("whoami", api.AllocationListStub{ID: id, TaskGroup: "web", ClientStatus: "lost", JobVersion: 1})
+		})
+		res, err := run(d, id, 100*time.Millisecond)
+		check(t, res, err, false, nil, nomad)
+	})
+
 	t.Run("a wrapper that never marks its start is not stopped: it may still start", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
