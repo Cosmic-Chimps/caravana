@@ -209,7 +209,10 @@ func run(ctx context.Context, args []string, getenv func(string) string,
 	// streamCtx is the parent of every request's context. shutdownAll cancels
 	// it first, which ends the open live streams; Shutdown alone waits for
 	// active requests, and a stream never finishes by itself.
-	streamCtx, endStreams := context.WithCancel(context.Background())
+	// It is cancelled with service.ErrStopping, so a Run a command that ends with it tells Caravana
+	// stopping from a client that went away.
+	streamCtx, cancelStreams := context.WithCancelCause(context.Background())
+	endStreams := func() { cancelStreams(service.ErrStopping) }
 	defer endStreams()
 	servers := []*http.Server{newServer(cfg.Listen, httpx.LogRequests(log, root(apiHandler, pages, svc)), streamCtx)}
 	if cfg.WebhookListen != "" {

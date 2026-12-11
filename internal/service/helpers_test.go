@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -177,6 +178,7 @@ func startServiceLogging(t *testing.T, st *store.Store, d *deploy.Deployer, sec 
 	if err := svc.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
+	processEnds.Store(svc, cancel)
 	t.Cleanup(func() {
 		cancel()
 		svc.Wait()
@@ -190,6 +192,17 @@ func startServiceLogging(t *testing.T, st *store.Store, d *deploy.Deployer, sec 
 		time.Sleep(time.Millisecond)
 	}
 	return svc
+}
+
+// processEnds holds, for each service a test started, the cancel of the context it was started with:
+// endProcess is the process ending (SIGTERM), after which a test calls Wait.
+var processEnds sync.Map // *Service -> context.CancelFunc
+
+// endProcess cancels the context svc was started with, as Caravana does when it is told to stop.
+func endProcess(svc *Service) {
+	if cancel, ok := processEnds.Load(svc); ok {
+		cancel.(context.CancelFunc)()
+	}
 }
 
 func whoami() app.App { return apptest.Whoami().App }

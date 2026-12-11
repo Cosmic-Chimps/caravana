@@ -52,6 +52,48 @@ func (g *gate) linesIn(t *testing.T, appID, copyID, file string) int {
 	return n
 }
 
+// createCopySchedule makes a schedule of the app's files service that runs `sh -c command` in the running copy, on
+// cron, and returns its ID. extra is more JSON members, each led by a comma.
+func (g *gate) createCopySchedule(t *testing.T, appID, name, command, extra, cron string) string {
+	t.Helper()
+	body := fmt.Sprintf(`{"app":%q,"service":"files","name":%q,"command":["sh","-c",%s],"cron":%q,"target":"copy"%s}`,
+		appID, name, mustJSON(t, command), cron, extra)
+	status, raw := g.send(t, http.MethodPost, "/v1/schedules", body)
+	var sc struct {
+		ID, Target string
+		AllCopies  bool
+		Memory     int `json:"memoryMB"`
+		Stop       int `json:"stopAfterSeconds"`
+	}
+	if err := json.Unmarshal(raw, &sc); status != http.StatusCreated || err != nil || sc.ID == "" || sc.Target != "copy" || sc.Memory != 0 {
+		t.Fatalf("createSchedule %s = %d: %s, want 201 with target copy and no memory", name, status, raw)
+	}
+	return sc.ID
+}
+
+// processesIn lists the processes of the copy whose command line holds mark, read with Run a command (`ps -o
+// pid,args`, without ps's own line). ps always prints a header, so an answer with no output is Nomad's early answer
+// (CLAUDE.md "Exec"), and ps runs again.
+func (g *gate) processesIn(t *testing.T, appID, copyID, mark string) []string {
+	t.Helper()
+	for range 5 {
+		run, _, _ := g.runIn(t, appID, copyID, "ps", "-o", "pid,args")
+		if strings.TrimSpace(run.Stdout) == "" {
+			time.Sleep(time.Second)
+			continue
+		}
+		var out []string
+		for _, line := range strings.Split(run.Stdout, "\n") {
+			if strings.Contains(line, mark) && !strings.Contains(line, "ps -o") {
+				out = append(out, strings.TrimSpace(line))
+			}
+		}
+		return out
+	}
+	t.Fatalf("ps in %s answered nothing five times", copyID)
+	return nil
+}
+
 // scheduleInCopyStep: schedules that run in the running copy, through the
 // public API with the gate's token, on a busybox service with a volume.
 //
@@ -68,6 +110,10 @@ func (g *gate) linesIn(t *testing.T, appID, copyID, file string) int {
 //     copy.
 //  4. slow's slot after its first run started is a skipped row, since its run
 //     is still going. slow is deleted (its exec is cancelled).
+//     Then (task b44w) a Run a command shows no `sleep 100` left in the copy: removing slow stopped its
+//     command, not only its exec. hold, a schedule that runs `sleep 300` (a 300 s limit), is run now and
+//     stopped: its run is `stopped` with "stopped by the owner", the copy's action row says "its run was
+//     stopped", and `ps` in the copy shows no `sleep 300`.
 //  5. The app is stopped: purge's next slot is a skipped row, "the app is
 //     stopped", and nothing runs in the copy.
 //  6. The sentinel is in no answer the step read, in Caravana's log, or in any
@@ -119,20 +165,7 @@ func (g *gate) scheduleInCopyStep(t *testing.T) {
 	// printf joins the sentinel from pieces, so the command never holds it whole.
 	purgeCmd := "echo grew >> /data/purge.txt; printf 's3cret-sentinel-0%s-%s\\n' 40 " + g.run + "; printf 's3cret-sentinel-0%s-%s\\n' 40 " + g.run + " >&2; exit 3"
 	create := func(name, command, extra string) string {
-		t.Helper()
-		body := fmt.Sprintf(`{"app":%q,"service":"files","name":%q,"command":["sh","-c",%s],"cron":"* * * * *","target":"copy"%s}`,
-			id, name, mustJSON(t, command), extra)
-		status, raw := g.send(t, http.MethodPost, "/v1/schedules", body)
-		var sc struct {
-			ID, Target string
-			AllCopies  bool
-			Memory     int `json:"memoryMB"`
-			Stop       int `json:"stopAfterSeconds"`
-		}
-		if err := json.Unmarshal(raw, &sc); status != http.StatusCreated || err != nil || sc.ID == "" || sc.Target != "copy" || sc.Memory != 0 {
-			t.Fatalf("createSchedule %s = %d: %s, want 201 with target copy and no memory", name, status, raw)
-		}
-		return sc.ID
+		return g.createCopySchedule(t, id, name, command, extra, "* * * * *")
 	}
 	g.refusal(t, http.StatusUnprocessableEntity, "invalid_field", "service", http.MethodPost, "/v1/schedules",
 		`{"app":"`+id+`","service":"files","name":"fresh","command":["true"],"cron":"0 3 * * *"}`)
@@ -236,6 +269,56 @@ func (g *gate) scheduleInCopyStep(t *testing.T) {
 	}
 	g.sendWant(t, http.StatusNoContent, http.MethodDelete, "/v1/schedules/"+slow, "")
 	g.refusal(t, http.StatusNotFound, "schedule_not_found", "", http.MethodGet, "/v1/schedules/"+slow, "")
+	// b44w: deleting slow cancelled its exec, and Caravana stops the command with it (up to a minute): none is left.
+	waitFor(t, "no `sleep 100` to be left in "+copyID+" once slow was removed", 2*time.Minute, func() bool {
+		return len(g.processesIn(t, id, copyID, "sleep 100")) == 0
+	})
+
+	// b44w: Stop on a run in the copy stops its command too, and the run is stopped by you.
+	hold := g.createCopySchedule(t, id, "hold", "sleep 300", `,"stopAfterSeconds":300`, "0 3 * * *")
+	var holdRun gateCopyRun
+	raw = g.sendWant(t, http.StatusAccepted, http.MethodPost, "/v1/schedules/"+hold+"/run", "")
+	if err := json.Unmarshal(raw, &holdRun); err != nil || holdRun.ID == "" {
+		t.Fatalf("run hold now: %v: %s", err, raw)
+	}
+	waitFor(t, "hold's run to be running with `sleep 300` in "+copyID, 2*time.Minute, func() bool {
+		for _, r := range g.copyRunsOf(t, hold) {
+			if r.ID == holdRun.ID && r.Status == "running" {
+				return len(g.processesIn(t, id, copyID, "sleep 300")) > 0
+			}
+		}
+		return false
+	})
+	g.sendWant(t, http.StatusAccepted, http.MethodPost, "/v1/schedules/"+hold+"/runs/"+holdRun.ID+"/stop", "")
+	waitFor(t, "hold's run to settle", 2*time.Minute, func() bool {
+		for _, r := range g.copyRunsOf(t, hold) {
+			if r.ID == holdRun.ID {
+				holdRun = r
+			}
+		}
+		return !holdRun.open()
+	})
+	if holdRun.Status != "stopped" || holdRun.Error != "stopped by the owner" || holdRun.ExitCode != nil {
+		t.Errorf("hold's stopped run = %+v, want stopped, \"stopped by the owner\", no exit code (R52)", holdRun)
+	}
+	acts, rawActs = g.actionList(t, id)
+	later = append(later, rawActs)
+	stoppedRow := false
+	for _, a := range acts {
+		if a.Action == "run" && a.Trigger == "schedule" && a.Error == "its run was stopped" {
+			stoppedRow = true
+			if a.Status != "failed" || a.ExitCode != nil || a.CopyID != copyID {
+				t.Errorf("hold's action = %+v, want failed (the API's status) with no exit code, in %s", a, copyID)
+			}
+		}
+	}
+	if !stoppedRow {
+		t.Errorf("listAppActions = %s, want a run of the schedule with the reason \"its run was stopped\" (R60)", rawActs)
+	}
+	if left := g.processesIn(t, id, copyID, "sleep 300"); len(left) > 0 {
+		t.Errorf("`sleep 300` is still running in %s after Stop: %q", copyID, left)
+	}
+	g.sendWant(t, http.StatusNoContent, http.MethodDelete, "/v1/schedules/"+hold, "")
 
 	// The file grew with the later slots too.
 	waitFor(t, "purge's file to grow past "+fmt.Sprint(grown)+" lines", 3*time.Minute, func() bool {

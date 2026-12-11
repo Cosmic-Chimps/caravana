@@ -161,7 +161,10 @@ type schedDetail struct {
 	// RunNow is offered when no run goes, primary when the last run failed and
 	// the page opened the row by itself (a row the owner opens has it secondary).
 	StopRun string
-	RunNow  bool
+	// StopsCommand says the run Stop this run stops goes in a running copy: Stop stops its command,
+	// and the confirmation says so (R59).
+	StopsCommand bool
+	RunNow       bool
 	// AppID is the app the schedule belongs to. NoRun and NoEdit say the person may not run it (deploy on
 	// the app) or change it (maintain): those buttons are not drawn (feature 053).
 	AppID         string
@@ -353,13 +356,14 @@ func runDuration(now time.Time, r service.ScheduleRun) (time.Duration, bool) {
 }
 
 // noteSentence is a stored reason or note as a sentence: a capital first letter and a period. The
-// short ID of the copy a reason names ("its result in copy abcd1234 couldn't be confirmed")
-// is drawn in mono, as a copy ID is everywhere on the page.
+// short ID of the copy a reason names ("its result in copy abcd1234 couldn't be confirmed", "its
+// command in copy abcd1234 may still be running") is drawn in mono, as a copy ID is everywhere on
+// the page.
 func noteSentence(reason string) sentence {
 	text := upperFirst(strings.TrimSuffix(reason, ".")) + "."
-	if rest, ok := strings.CutPrefix(text, "Its result in copy "); ok {
+	if before, rest, ok := strings.Cut(text, " in copy "); ok {
 		if short, tail, ok := strings.Cut(rest, " "); ok {
-			return sentence{plain("Its result in copy "), mono(short), plain(" " + tail)}
+			return sentence{plain(before + " in copy "), mono(short), plain(" " + tail)}
 		}
 	}
 	return plainS(text)
@@ -370,6 +374,11 @@ func noteSentence(reason string) sentence {
 // "Finished in 48 s.", "Skipped: the run before was still going.",
 // "Couldn't start: Nomad refused the job.".
 func runSentence(now time.Time, sc service.Schedule, r service.ScheduleRun) sentence {
+	if r.Stopping && runOpen(r.Status) {
+		// Caravana is stopping its command, which can take up to a minute: not "stopped" until it
+		// proved it, and nothing to press meanwhile.
+		return plainS("Stopping.")
+	}
 	switch r.Status {
 	case store.RunOK:
 		finished := plainS("Finished.")
@@ -463,6 +472,9 @@ func detailState(now time.Time, sc service.Schedule, runs []service.ScheduleRun)
 		return plainS("Made by Backups. Change the time or how many are kept in the app's Backups tab."), false
 	}
 	if i := slices.IndexFunc(runs, func(r service.ScheduleRun) bool { return runOpen(r.Status) }); i >= 0 {
+		if runs[i].Stopping {
+			return runSentence(now, sc, runs[i]), false
+		}
 		d, _ := runDuration(now, runs[i])
 		s := "Running for " + durationText(d) + "."
 		if sc.UsualSeconds != nil {
@@ -726,7 +738,11 @@ func detailOf(now time.Time, sc service.Schedule, runs []service.ScheduleRun, bu
 		}, where...)
 		d.EditHref = "/schedules/" + url.PathEscape(sc.ID) + "/edit"
 		if i := slices.IndexFunc(runs, func(r service.ScheduleRun) bool { return runOpen(r.Status) }); i >= 0 {
-			d.StopRun = runs[i].ID
+			// A run that is being stopped has nothing to press (R58); the row says "Stopping.".
+			if !runs[i].Stopping {
+				d.StopRun = runs[i].ID
+			}
+			d.StopsCommand = sc.Target == service.TargetCopy
 		} else {
 			d.RunNow = true
 			d.RunPrimary = byItself && sc.LastRun != nil && runFailed(sc.LastRun.Status)

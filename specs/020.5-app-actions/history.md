@@ -178,3 +178,44 @@ needed the step's second echo or hit a dropped exec. The dropped exec's shapes a
 Kept by the maintainer, 2026-12-08: an exec Nomad refuses outright waits about 15 s and is said as unconfirmed (`not_started`),
 never "couldn't start" at once; and the words stay "Nomad answered before the command started" (console and `api/openapi.yaml`)
 for a dropped exec too, as the guide says the sentence covers both.
+
+## A cancelled command is stopped too (task b44w, 2026-12-11)
+
+pp6d stopped a command only at its deadline. Every cancel still ended only the exec, and Nomad left the command running in
+the copy while Caravana said it was stopped: Stop on a schedule run in a copy and removing its schedule (`cancelCopyRun`
+cancels the exec's context), Caravana's process ending during a copy run (its background context), and Run a command whose
+request ends (the browser closes, or Caravana stopping cancels every request). In each, `Exec` returned `context.Canceled`
+and `RunCommand` returned it with no stop.
+
+Fix. `RunCommand` treats a cancel like its deadline: on every path where the caller's context is cancelled (the wrapper's
+exec, following an early answer or a dropped exec, reading the result file, the wait before another try, the bare command)
+it stops the command with `stopCommand` on a context of its own and returns `ExecResult.Cancelled` with `Stopped` only when a
+check finds none of it left. A wrapper that said its input never arrived ran nothing and is stopped with no stop exec; a
+bare command (no shell) can't be stopped; a copy that is gone or has ended has nothing left (`copyEnded`). The owner's
+command is never run again. A copy run is settled by its goroutine from the cause read after the stop (the run's stop
+reason; a row gone with its schedule; none: Caravana ending), and Caravana's process now settles its copy runs itself before
+`Wait` returns; `Wait` also waits for Run a command calls in flight (a closing flag and a WaitGroup under one mutex, so no
+Add races Wait; a late call is `ErrStopping`). The server cancels requests with the cause `service.ErrStopping`, which tells
+Caravana stopping from a client that went away. A crash still can't stop anything: the next process says the command may
+still be running (it has no way to find the wrapper's result file).
+
+The words (designer rulings R52–R73, b44w's task file): a proven Stop is unchanged ("Stopped by you."); one that isn't
+proven is a failed run, "The run was stopped, but its command may still be running: Caravana couldn't confirm that it
+stopped." (the app's stop, the schedule's removal and "the run ended when Caravana stopped" take the same shape, with the copy
+named when the run has several). A run being stopped reads "Stopping." with no Stop button (the stop can take 45 s), and
+Stop's confirmation says what it does for a running-copy schedule. The copy's action row is stored `failed` (the API's
+status is unchanged) with its cause (`its run was stopped`, `its schedule was removed`, `the app was stopped`, `Caravana
+stopped`, `the request was closed before it finished`), drawn idle "stopped" when proven (`service.ActionStoppedEarly`) and
+with ", and the command may still be running" when not (`ActionMayStillRun`). After a crash, a copy run is "lost while
+Caravana was restarting, and its command may still be running: …" (a job run keeps "lost while Caravana was restarting"),
+and a run action "Caravana restarted during it, and the command may still be running". API 0.89.1 (descriptions only).
+
+Lab, 2026-12-11, from this branch, one run at a time: `schedule-in-copy` (160 s, with two new checks: after `slow` is
+removed no `sleep 100` is left in the copy; `hold`, a `sleep 300` run now and stopped, is `stopped`, its action says "its run
+was stopped", and `ps` shows no `sleep 300`), `app-actions` (67 s), `console-app-actions` (55 s) and
+`console-schedule-in-copy` (29 s) passed. `TestStopAtLimitLab` with a new loop of commands cancelled after 3 s: run 1 stopped
+24 of 24 cancelled runs and 23 of 24 at the limit; run 2 passed, 24 of 24 and 24 of 24. Cancelled runs took 3 to 16 s; the two
+of 3 s needed no stop round (their wrapper had said its input never arrived, so nothing ran). Run 1's limit failure is not
+b44w's: try 1's wrapper got no input, try 2's wrapper was still blocked reading its input at the limit, marked no start and
+no session, and so could not be stopped or proven ("may still be running", the honest answer; the owner's command never ran).
+Follow-up task.

@@ -379,6 +379,216 @@ func TestRunCommandStopsWhatRunsPastItsLimit(t *testing.T) {
 	})
 }
 
+// wrapperRuns counts the times the owner's command was run through the wrapper.
+func wrapperRuns(nomad *deploytest.Nomad) int {
+	n := 0
+	for _, req := range nomad.Execs() {
+		if _, _, ok := wrapped(req); ok {
+			n++
+		}
+	}
+	return n
+}
+
+// A command whose caller's context is cancelled (not run out of time) is stopped like one that ran past its
+// deadline, never run again, and comes back as Cancelled with no error.
+func TestRunCommandStopsWhatIsCancelled(t *testing.T) {
+	ctx := context.Background()
+	run := func(d *Deployer, id string, after time.Duration) (ExecResult, error) {
+		cctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		time.AfterFunc(after, cancel)
+		return d.RunCommand(cctx, id, "web", []string{"sleep", "9"}, 1024, "act_1")
+	}
+	// check says what every cancelled result has in common, and which stop execs ran.
+	check := func(t *testing.T, res ExecResult, err error, wantStopped bool, wantStops []string, nomad *deploytest.Nomad) {
+		t.Helper()
+		if err != nil || !res.Cancelled || res.TimedOut || res.Stopped != wantStopped || res.ExitCode != nil {
+			t.Errorf("result = %+v, err = %v; want cancelled, stopped %v, no exit code, no error", res, err, wantStopped)
+		}
+		if got := stops(nomad); !slices.Equal(got, wantStops) {
+			t.Errorf("stops = %v, want %v", got, wantStops)
+		}
+	}
+	// counts says how many processes each signal finds; "0" is the check.
+	counts := func(term, kill, check int) func(int, int, string) deploytest.ExecReply {
+		return func(try, round int, signal string) deploytest.ExecReply {
+			n := map[string]int{"TERM": term, "KILL": kill, "0": check}[signal]
+			return stopMark(try, round, n)
+		}
+	}
+
+	tests := []struct {
+		name        string
+		stop        func(int, int, string) deploytest.ExecReply
+		wantStopped bool
+		wantStops   []string
+	}{
+		{"TERM was enough", counts(0, 9, 9), true, []string{"TERM#1"}},
+		{"TERM was not enough, KILL was", counts(2, 0, 9), true, []string{"TERM#1", "KILL#2"}},
+		{"the check found none after TERM and KILL", counts(2, 1, 0), true, []string{"TERM#1", "KILL#2", "0#3"}},
+		{"the check still found a process", counts(2, 1, 1), false, []string{"TERM#1", "KILL#2", "0#3"}},
+	}
+	for _, tc := range tests {
+		t.Run("a held command: "+tc.name, func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			holdingCommand(nomad, id, 4321, tc.stop)
+			res, err := run(d, id, 100*time.Millisecond)
+			check(t, res, err, tc.wantStopped, tc.wantStops, nomad)
+			if n := wrapperRuns(nomad); n != 1 {
+				t.Errorf("the wrapper ran %d times, want 1: the command is never run again", n)
+			}
+		})
+	}
+
+	t.Run("a command with no session mark is not stopped", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		holdingCommand(nomad, id, 0, counts(0, 0, 0))
+		res, err := run(d, id, 100*time.Millisecond)
+		check(t, res, err, false, nil, nomad)
+	})
+
+	// A copy that ended (its container and every process of the run with it) or is gone has
+	// nothing of the run left, even when the stop never found a session to signal.
+	for _, tc := range []struct {
+		name string
+		then func(nomad *deploytest.Nomad, id string)
+	}{
+		{"a copy that ended", func(nomad *deploytest.Nomad, id string) {
+			nomad.SetCopies("whoami", api.AllocationListStub{ID: id, TaskGroup: "web", ClientStatus: "complete", JobVersion: 1})
+		}},
+		{"a copy that is gone", func(nomad *deploytest.Nomad, id string) { nomad.SetCopies("whoami") }},
+	} {
+		t.Run(tc.name+" has nothing of the run left", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			holdingCommand(nomad, id, 0, counts(0, 0, 0))
+			time.AfterFunc(40*time.Millisecond, func() { tc.then(nomad, id) })
+			res, err := run(d, id, 100*time.Millisecond)
+			check(t, res, err, true, nil, nomad)
+		})
+	}
+
+	t.Run("a wrapper that never marks its start is not stopped: it may still start", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{Hold: true} })
+		res, err := run(d, id, 100*time.Millisecond)
+		check(t, res, err, false, nil, nomad)
+		if n := wrapperRuns(nomad); n != 1 {
+			t.Errorf("the wrapper ran %d times, want 1", n)
+		}
+	})
+
+	t.Run("a wrapper whose file says no input ran nothing: stopped with no stop exec", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			file, try, _ := wrapped(req)
+			nomad.WriteAllocFile(id, file, "caravana-no-input "+strconv.Itoa(try)+"\n")
+			return deploytest.ExecReply{Hold: true}
+		})
+		res, err := run(d, id, 100*time.Millisecond)
+		check(t, res, err, true, nil, nomad)
+		if n := wrapperRuns(nomad); n != 1 {
+			t.Errorf("the wrapper ran %d times, want 1", n)
+		}
+	})
+
+	t.Run("an early answer followed in the result file is stopped when cancelled", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if try, round, _, ok := stopRequest(req); ok {
+				return stopMark(try, round, 0)
+			}
+			file, try, _ := wrapped(req)
+			nomad.WriteAllocFile(id, file, fmt.Sprintf("caravana-session %d 4321\ncaravana-started %d\n", try, try))
+			return deploytest.ExecReply{} // answered early; the command goes on
+		})
+		res, err := run(d, id, 100*time.Millisecond)
+		check(t, res, err, true, []string{"TERM#1"}, nomad)
+		if n := wrapperRuns(nomad); n != 1 {
+			t.Errorf("the wrapper ran %d times, want 1", n)
+		}
+	})
+
+	t.Run("a dropped exec followed in the result file is stopped when cancelled", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if try, round, _, ok := stopRequest(req); ok {
+				return stopMark(try, round, 0)
+			}
+			file, try, _ := wrapped(req)
+			nomad.WriteAllocFile(id, file, fmt.Sprintf("caravana-session %d 4321\ncaravana-started %d\n", try, try))
+			return deploytest.ExecReply{Fail: "io: read/write on closed pipe"}
+		})
+		res, err := run(d, id, 100*time.Millisecond)
+		check(t, res, err, true, []string{"TERM#1"}, nomad)
+		if n := wrapperRuns(nomad); n != 1 {
+			t.Errorf("the wrapper ran %d times, want 1", n)
+		}
+	})
+
+	t.Run("a cancel in the wait before another try: nothing ran, so nothing is stopped and nothing runs again", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		d.Timing.UnansweredWaits = []time.Duration{5 * time.Second} // the wait the cancel interrupts
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			file, try, _ := wrapped(req)
+			nomad.WriteAllocFile(id, file, "caravana-no-input "+strconv.Itoa(try)+"\n")
+			return deploytest.ExecReply{Stderr: "caravana-no-input " + strconv.Itoa(try) + "\n", ExitCode: 1}
+		})
+		began := time.Now()
+		res, err := run(d, id, 100*time.Millisecond)
+		check(t, res, err, true, nil, nomad)
+		if n := wrapperRuns(nomad); n != 1 {
+			t.Errorf("the wrapper ran %d times, want 1: the cancel comes before the second try", n)
+		}
+		if time.Since(began) > 2*time.Second {
+			t.Errorf("returned after %v, want at the cancel, not the end of the wait", time.Since(began))
+		}
+	})
+
+	t.Run("a command with no shell, run bare, can't be stopped", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if _, _, ok := wrapped(req); ok {
+				return deploytest.ExecReply{Stdout: "OCI runtime exec failed: \"sh\": executable file not found\n", ExitCode: 127}
+			}
+			return deploytest.ExecReply{Hold: true} // the bare command runs on
+		})
+		res, err := run(d, id, 200*time.Millisecond)
+		check(t, res, err, false, nil, nomad)
+		if n := len(nomad.Execs()); n != 2 {
+			t.Errorf("%d execs, want the wrapper's and the bare command's", n)
+		}
+	})
+
+	t.Run("a cancel as the answer arrives is cancelled whichever read it ends", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		cctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		nomad.OnExec(func(deploytest.ExecRequest) deploytest.ExecReply {
+			cancel()
+			// An answer with output and no marker: the result file is read next, with the context gone.
+			return deploytest.ExecReply{Stdout: "x\n", ExitCode: 3}
+		})
+		res, err := d.RunCommand(cctx, id, "web", []string{"sleep", "9"}, 1024, "act_1")
+		if err != nil || !res.Cancelled || res.ExitCode != nil || res.Stopped {
+			t.Errorf("result = %+v, err = %v; want cancelled, not stopped (the wrapper marked nothing), no error", res, err)
+		}
+		if n := wrapperRuns(nomad); n != 1 {
+			t.Errorf("the wrapper ran %d times, want 1", n)
+		}
+	})
+}
+
 func TestRunCommand(t *testing.T) {
 	ctx := context.Background()
 	run := func(d *Deployer, id string) (ExecResult, error) {

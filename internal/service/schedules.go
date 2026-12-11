@@ -96,6 +96,9 @@ const (
 	stopLimit           = "limit"
 	stopAppStopped      = "app_stopped"
 	stopScheduleRemoved = "schedule_removed"
+	// stopCaravana is the cause of a copy run's cancel when Caravana is ending: the one
+	// reason that is never stored, since nobody is left to read it.
+	stopCaravana = "caravana"
 )
 
 // NewSchedule is what an owner sends to create a schedule, or, whole, to
@@ -203,13 +206,17 @@ type ScheduleRun struct {
 	// the IDs of the copies a TargetCopy run ran in (the run may have ended
 	// before it got to the later ones); [] for a TargetFresh run and for a
 	// skipped slot.
-	Target      string   `json:"target"`
-	Copies      []string `json:"copies"`
-	OutputKept  bool     `json:"outputKept"`
-	StdoutBytes int      `json:"stdoutBytes"`
-	StderrBytes int      `json:"stderrBytes"`
-	StdoutCut   bool     `json:"stdoutCut"`
-	StderrCut   bool     `json:"stderrCut"`
+	Target string   `json:"target"`
+	Copies []string `json:"copies"`
+	// Stopping says Caravana is ending the run: its stop reason is written and the run isn't
+	// settled yet (a command in a running copy is stopped first, which takes up to a minute).
+	// The console says "Stopping." and offers no Stop; the API doesn't carry it.
+	Stopping    bool `json:"-"`
+	OutputKept  bool `json:"outputKept"`
+	StdoutBytes int  `json:"stdoutBytes"`
+	StderrBytes int  `json:"stderrBytes"`
+	StdoutCut   bool `json:"stdoutCut"`
+	StderrCut   bool `json:"stderrCut"`
 }
 
 // ScheduleFilter narrows ListSchedules: an app ID, a project, or neither.
@@ -871,7 +878,7 @@ func runOf(r store.ScheduleRunRecord) ScheduleRun {
 		ExitCode: r.ExitCode, Error: r.Error, Note: r.Note, StartedAt: r.StartedAt, TaskStartedAt: r.TaskStartedAt,
 		FinishedAt: r.FinishedAt, Command: r.Command, JobVersion: r.JobVersion, OutputKept: r.OutputKept,
 		StdoutBytes: r.StdoutBytes, StderrBytes: r.StderrBytes, StdoutCut: r.StdoutCut, StderrCut: r.StderrCut,
-		Target: r.Target, Copies: r.Copies}
+		Target: r.Target, Copies: r.Copies, Stopping: r.StopReason != "" && (r.Status == store.RunStarting || r.Status == store.RunRunning)}
 	if out.Target == "" {
 		out.Target = TargetFresh
 	}

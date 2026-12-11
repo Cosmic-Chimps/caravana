@@ -34,8 +34,75 @@ import (
 // that ends takes the execs with it: the watcher of the next one settles the
 // run it finds open (settleOrphanCopyRun).
 
-// copyRunLost is the words of a copy run a process left open when it ended.
-const copyRunLost = "lost while Caravana was restarting"
+// copyRunLost is the words of a copy run a process left open when it ended. Its command
+// went on in the copy unless Caravana stopped it, and no process is left to say whether it
+// did. A run with a job has its own words for the same thing (jobRunLost): its job is asked
+// about, and Nomad's answer decides.
+const copyRunLost = "lost while Caravana was restarting, and its command may still be running: Caravana couldn't confirm that it stopped"
+
+// What a copy run whose exec was cancelled says. runEndedWithCaravana is the proven outcome
+// of Caravana stopping; unprovenRunWords makes the others.
+const runEndedWithCaravana = "the run ended when Caravana stopped"
+
+// cancelledCopy is the copy a run's cancel found a command going in, and what stopped it.
+type cancelledCopy struct {
+	copy Copy
+	// stopped says Caravana found no process of the command left (deploy.ExecResult.Stopped).
+	stopped bool
+	// cause is why the exec was cancelled: a stop reason of the run (stopOwner, stopAppStopped,
+	// stopScheduleRemoved) or stopCaravana.
+	cause string
+}
+
+// unprovenRunWords is the error of a run whose command Caravana ended and couldn't confirm
+// stopped, for the cause of the cancel (a stop reason, or stopCaravana). shortCopy is the copy
+// the command was going in when the run has several, else "".
+func unprovenRunWords(cause, shortCopy string) string {
+	subject := "the run was stopped"
+	switch cause {
+	case stopAppStopped:
+		subject = "the app was stopped"
+	case stopScheduleRemoved:
+		subject = "the schedule was removed"
+	case stopCaravana:
+		subject = runEndedWithCaravana
+	}
+	command := "its command"
+	if shortCopy != "" {
+		command += " in copy " + shortCopy
+	}
+	return subject + ", but " + command + " may still be running: Caravana couldn't confirm that it stopped"
+}
+
+// cancelReasonOf is the reason an action's row gives for a cancel's cause.
+func cancelReasonOf(cause string) string {
+	switch cause {
+	case stopOwner:
+		return ReasonRunStopped
+	case stopScheduleRemoved:
+		return ReasonScheduleRemoved
+	case stopAppStopped:
+		return ReasonAppStopped
+	}
+	return ReasonCaravanaStopped
+}
+
+// cancelCause says why the exec of a copy run was cancelled. The causes are written before
+// the cancel (a stop reason on the run), so it is read after the command's stop, from the
+// store, with a context of its own: the run's has ended. A run row that is gone went with its
+// schedule; one with no stop reason has no one to blame but Caravana ending.
+func (s *Service) cancelCause(runID string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), s.budget)
+	defer cancel()
+	r, err := s.store.GetRun(ctx, runID)
+	switch {
+	case err == nil && r.StopReason != "":
+		return r.StopReason
+	case errors.Is(err, store.ErrNotFound):
+		return stopScheduleRemoved
+	}
+	return stopCaravana
+}
 
 // pickCopies are the copies a run of service goes in: the healthy ones that
 // Nomad hasn't told to stop, oldest first (Nomad's create time, then the ID,
@@ -156,6 +223,8 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 	defer stopTimer()
 
 	var first *copyFailure
+	// cancelled is the copy whose command the cancel ended: the run is settled by it.
+	var cancelled *cancelledCopy
 	limitReached := false
 	// unconfirmed says the copy before ended with a result Caravana couldn't confirm (an early
 	// answer that was followed, or a start never marked): when the limit passed during it, its
@@ -165,13 +234,19 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 	// shell: a success with a note, which the run keeps when no copy fails.
 	var noShell *Copy
 	for _, c := range copies {
+		if ctx.Err() != nil {
+			break // stopped before this copy's command began: settled below
+		}
 		if execCtx.Err() != nil && ctx.Err() == nil {
 			// The limit passed while an earlier copy ran.
 			limitReached = !(unconfirmed && first != nil)
 			break
 		}
-		res, err := s.execOnSchedule(execCtx, run, c, limit)
+		res, cause, err := s.execOnSchedule(execCtx, run, c, limit)
 		unconfirmed = err == nil && (res.Unconfirmed == deploy.UnconfirmedNotStarted || res.OutputLost)
+		if res.Cancelled {
+			cancelled = &cancelledCopy{copy: c, stopped: res.Stopped, cause: cause}
+		}
 		if ctx.Err() != nil {
 			break // stopped, or the process is ending: settled below
 		}
@@ -234,13 +309,25 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 	st := store.RunSettlement{FinishedAt: s.clock.Now().UTC()}
 	switch {
 	case ctx.Err() != nil:
-		fresh, err := s.store.GetRun(settleCtx, run.ID)
-		if err != nil || fresh.StopReason == "" {
-			// The schedule was removed, or the process is ending: nobody is left
-			// to tell, or the next process settles the run it finds open.
-			return
+		// Stopped, the app stopped, the schedule removed, or Caravana ending, and RunCommand
+		// stopped the command before it returned. The run is settled here, also when the process
+		// is ending: Wait waits for this goroutine, so the next process has nothing to guess.
+		if cancelled == nil {
+			// The cancel came between the commands, or before the first: nothing of one is going.
+			cancelled = &cancelledCopy{stopped: true, cause: s.cancelCause(run.ID)}
 		}
-		st.Status, st.Error = runOutcome(fresh, deploy.RunState{}, limit)
+		short := ""
+		if len(copies) > 1 {
+			short = shortCopyID(cancelled.copy.ID)
+		}
+		switch {
+		case !cancelled.stopped:
+			st.Status, st.Error = store.RunFailed, unprovenRunWords(cancelled.cause, short)
+		case cancelled.cause == stopCaravana:
+			st.Status, st.Error = store.RunFailed, runEndedWithCaravana
+		default:
+			st.Status, st.Error = runOutcome(store.ScheduleRunRecord{StopReason: cancelled.cause}, deploy.RunState{}, limit)
+		}
 	case limitReached:
 		st.Status, st.Error = runOutcome(store.ScheduleRunRecord{StopReason: stopLimit}, deploy.RunState{}, limit)
 	case first != nil:
@@ -265,26 +352,34 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 // what the exec did. The output in the result stays with the caller, which
 // drops it: only its exit code and whether it timed out are used. The row
 // says what ended the command in words of ours, never the output and never
-// Nomad's text.
-func (s *Service) execOnSchedule(ctx context.Context, run store.ScheduleRunRecord, c Copy, limit time.Duration) (deploy.ExecResult, error) {
+// Nomad's text. cause is why the exec was cancelled when the result says
+// Cancelled (cancelCause), else "".
+func (s *Service) execOnSchedule(ctx context.Context, run store.ScheduleRunRecord, c Copy, limit time.Duration) (res deploy.ExecResult, cause string, err error) {
 	id, err := newID("act_")
 	if err != nil {
-		return deploy.ExecResult{}, err
+		return deploy.ExecResult{}, "", err
 	}
 	rec := store.ActionRecord{ID: id, AppID: run.AppID, Action: store.ActionRun, Trigger: string(app.TriggerSchedule),
 		Status: store.ActionRunning, CopyID: c.ID, Service: run.Service, Program: programOf(run.Command),
 		StartedAt: time.Now().UTC()}
-	if err := s.store.InsertAction(ctx, rec); err != nil {
+	// The row is written even when the run is being cancelled this very moment: the command is
+	// about to be run and stopped, and the row says what became of it.
+	insertCtx, cancelInsert := context.WithTimeout(context.WithoutCancel(ctx), s.budget)
+	defer cancelInsert()
+	if err := s.store.InsertAction(insertCtx, rec); err != nil {
 		s.log.Warn("record a schedule's command in a copy", "run", run.ID, "copy", c.ID, "error", err)
 	} else {
 		s.actionsChanged(run.AppID)
 	}
 
-	res, err := s.deployer.RunCommand(ctx, c.ID, run.Service, run.Command, commandOutputLimit, id)
+	res, err = s.deployer.RunCommand(ctx, c.ID, run.Service, run.Command, commandOutputLimit, id)
 	// Whatever came back, only what is below is used: the streams end here.
 	res.Stdout, res.Stderr = nil, nil
 
 	switch {
+	case err == nil && res.Cancelled:
+		cause = s.cancelCause(run.ID)
+		s.finishAction(rec.ID, run.AppID, store.ActionFailed, nil, cancelReason(cancelReasonOf(cause), res.Stopped))
 	case err == nil && res.TimedOut:
 		s.finishAction(rec.ID, run.AppID, store.ActionFailed, nil, timedOutReason(limit, res.Stopped))
 	case err == nil && res.Unconfirmed == deploy.UnconfirmedNotStarted:
@@ -302,7 +397,7 @@ func (s *Service) execOnSchedule(ctx context.Context, run store.ScheduleRunRecor
 		// Nomad's text can quote an argument, so only our words are logged.
 		s.log.Warn("a schedule's command didn't run in its copy", "run", run.ID, "copy", c.ID, "reason", execFailure(err))
 	}
-	return res, err
+	return res, cause, err
 }
 
 // stillRunningWords is the reason of a run whose command was still running at the run's limit
@@ -341,12 +436,13 @@ func (s *Service) cancelCopyRun(runID string) {
 // settleOrphanCopyRun settles a run in a running copy that the watcher finds
 // open and that no goroutine of this process has: a process that ended left
 // it, and the exec went with the process. There is no job to ask Nomad about
-// or to purge. A stop that was asked for is its outcome (the owner stopped
-// it, the app was stopped); otherwise it was lost.
-func (s *Service) settleOrphanCopyRun(ctx context.Context, r store.ScheduleRunRecord, sched store.ScheduleRecord) {
+// or to purge, and nobody left to say whether the command was stopped: a stop that was asked
+// for (a stop reason) was not proven, so it says the command may still be running in the
+// words of that stop (unprovenRunWords), and otherwise the run was lost (copyRunLost).
+func (s *Service) settleOrphanCopyRun(ctx context.Context, r store.ScheduleRunRecord) {
 	st := store.RunSettlement{Status: store.RunFailed, Error: copyRunLost, FinishedAt: s.clock.Now().UTC()}
 	if r.StopReason != "" {
-		st.Status, st.Error = runOutcome(r, deploy.RunState{}, s.runLimit(sched))
+		st.Error = unprovenRunWords(r.StopReason, "")
 	}
 	s.settleRun(ctx, r, st)
 }
