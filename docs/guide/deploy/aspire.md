@@ -164,6 +164,13 @@ service.
 | `WithCaravanaMemory` | The memory reservation and ceiling, written into the Compose file as `mem_reservation` and `mem_limit`. |
 | `WithCaravanaExclude`, `WithCaravanaSkipRedeploy` | See [Skip a resource, or leave it out](#skip-a-resource-or-leave-it-out). |
 
+> [!WARNING]
+> The `MapDefaultEndpoints()` of Aspire's ServiceDefaults project maps `/health` and `/alive` only when the app runs in
+> Development, and an app deployed to Caravana runs in Production. An HTTP check on either path then always fails, and
+> Nomad reverts the deploy. Either take the two `MapHealthChecks` calls in the ServiceDefaults project's `Extensions.cs`
+> out of their `if (app.Environment.IsDevelopment())`, or leave the path out for a TCP check. The paths are then public
+> on the app's domains too; by default they answer only `Healthy` or `Unhealthy`.
+
 ## Secrets
 
 A parameter marked `secret: true` is sent as a Caravana secret. The publisher moves every environment entry that holds it,
