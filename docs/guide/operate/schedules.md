@@ -68,9 +68,9 @@ A run in a new copy is stopped with its copy. In the running copy, the copy keep
 Open a schedule's row and use:
 
 - **Run now** starts one run at once, outside the timer. It is refused if the schedule's rule doesn't allow another run now.
-- **Stop this run** (shown while a run goes) asks for confirmation, then stops it. A run you stop counts as stopped by you, not as a failure, and sends nothing. For a run in the running copy this ends the run, but Caravana does not stop the command in the copy the way it does at the limit: the command may go on until it ends by itself.
+- **Stop this run** (shown while a run goes) asks for confirmation, then stops it. A run you stop counts as stopped by you, not as a failure, and sends nothing. For a run in the running copy, Caravana stops the command with every process it started, as it does [at the limit](#stop-after-memory-skip), which can take up to a minute. When it can't confirm that the command stopped, the run fails instead: "The run was stopped, but its command may still be running: Caravana couldn't confirm that it stopped." It reaches you like any failed run. When the run goes in several copies, the sentence names the copy the command was going in: "The run was stopped, but its command in copy 1a2b3c4d may still be running: …". While Caravana stops a run, the row and the run's page say "Stopping." and **Stop this run** is not shown.
 - **Pause** and **Resume** keep the schedule but skip its timer.
-- **Edit** and **Delete…**. Deleting removes the schedule and its run history. A run in progress is stopped.
+- **Edit** and **Delete…**. Deleting removes the schedule and its run history. A run in progress is stopped. In the running copy, Caravana stops its command the same way. The run's record goes with the schedule, so the app's [**Recent actions**](commands.md#recent-actions) list says how the stop went: "Its schedule was removed.", or "Its schedule was removed, and the command may still be running."
 
 A change to a schedule applies from its next run. Earlier runs keep the command they ran.
 
@@ -108,10 +108,22 @@ A run in the running copy is the same environment the service has, volumes inclu
 
 ## While the app is stopped or deploying
 
-- If the app is **stopped**, a slot for a new-copy schedule waits and is tried again for up to an hour; a slot for a running-copy schedule is recorded as skipped with "the app is stopped". Stopping the app also stops its runs.
+- If the app is **stopped**, a slot for a new-copy schedule waits and is tried again for up to an hour; a slot for a running-copy schedule is recorded as skipped with "the app is stopped". Stopping the app also stops its runs: "Stopped: the app was stopped." For a run in the running copy, Caravana stops the command too, and the run fails when it can't confirm that: "The app was stopped, but its command may still be running: Caravana couldn't confirm that it stopped."
 - While a deploy is going, or the app has no healthy version yet, a new run waits until the deploy ends (then it uses the new version). A slot waits for up to an hour and is then dropped.
 - A running-copy schedule also waits for a healthy copy to exist.
 - If Caravana itself was down when a slot came, it runs the slot once if it is less than an hour late.
+
+## When Caravana stops or restarts
+
+Caravana stops when its service is stopped or restarted, and when it is updated.
+
+When Caravana stops during a run in the running copy, it stops the command first, and the run fails with "The run ended when Caravana stopped." Caravana waits for that stop before it ends, up to about a minute. When it can't confirm that the command stopped, the run says so: "The run ended when Caravana stopped, but its command may still be running: Caravana couldn't confirm that it stopped."
+
+If Caravana ended without stopping (a crash, a power loss), the run fails with "Lost while Caravana was restarting, and its command may still be running: Caravana couldn't confirm that it stopped." Nothing stopped the command, so it may have gone on in the copy.
+
+When a run says its command may still be running, look for it in the copy before you use **Run now**: see [When a command runs past its limit](commands.md#when-a-command-runs-past-its-limit).
+
+A run in a new copy doesn't depend on Caravana: Nomad keeps running it, and Caravana reads how it ended when it is back. If Nomad no longer has the run by then, it fails with "Lost while Caravana was restarting."
 
 ## Built-in backup schedules
 
@@ -119,9 +131,9 @@ Each service with a backup policy appears in the list as `<service> backup`. It 
 
 ## Needs you and notifications
 
-- A schedule whose newest finished run failed (exit code other than 0, stopped at its limit, a command that may still be running after its limit, could not start, or a result that couldn't be confirmed) puts an item on the Apps home's needs-you list: "the last run of `<schedule>` failed", with the reason in Caravana's words, never the command's output. The next successful run clears it.
+- A schedule whose newest finished run failed (exit code other than 0, stopped at its limit, a command that may still be running after its limit or after a stop, a run that ended when Caravana stopped, could not start, or a result that couldn't be confirmed) puts an item on the Apps home's needs-you list: "the last run of `<schedule>` failed", with the reason in Caravana's words, never the command's output. The next successful run clears it.
 - A schedule that skipped its last 3 slots in a row is a warning item.
-- A run stopped by you is not a failure.
+- A run stopped by you is not a failure, unless Caravana couldn't confirm that its command stopped.
 - Both go out through your [notification channels](notifications.md) as opened and resolved problems. The Schedules page's footer reminds you of that when you have channels.
 
 See [Monitoring and the needs-you list](monitoring.md) for the list.
