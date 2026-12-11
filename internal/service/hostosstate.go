@@ -66,6 +66,12 @@ func (s *Service) noteOS(ctx context.Context) {
 	if state.Readable && !state.Updates.Known {
 		state.Updates = s.aptUpdates(ctx, now)
 	}
+	// The cause of the reboot is read before anything is stored, so the reboot and its cause become
+	// visible together: a page that sees the new reboot never sees the old cause.
+	runs, historyErr := hostos.ReadHistory(s.hostRoot, osHistoryRuns)
+	if historyErr != nil {
+		s.log.Warn("read the host's package history", "error", historyErr)
+	}
 	st.mu.Lock()
 	if !st.rebootRead || !sameReboot(st.reboot, reboot) {
 		st.reboot, st.rebootRead = reboot, true
@@ -73,25 +79,19 @@ func (s *Service) noteOS(ctx context.Context) {
 	}
 	updatesChanged := !st.osRead || !sameOSState(st.os, state)
 	st.os, st.osRead, st.osReadAt = state, true, now
+	if historyErr == nil {
+		cause := rebootRunOf(reboot, runs)
+		if st.rebootRun != cause {
+			st.rebootRun = cause
+			updatesChanged = true
+		}
+	}
 	st.mu.Unlock()
 	s.noteSecuritySince(ctx, state, now)
 	if updatesChanged {
 		s.publish(Change{What: ChangeUpdates})
 	}
 
-	runs, err := hostos.ReadHistory(s.hostRoot, osHistoryRuns)
-	if err != nil {
-		s.log.Warn("read the host's package history", "error", err)
-	} else {
-		cause := rebootRunOf(reboot, runs)
-		st.mu.Lock()
-		causeChanged := st.rebootRun != cause
-		st.rebootRun = cause
-		st.mu.Unlock()
-		if causeChanged {
-			s.publish(Change{What: ChangeUpdates})
-		}
-	}
 	// Oldest first, so the rows are written in the order things happened. A run
 	// at or before the newest one this process has recorded is skipped without
 	// touching the store; the store's key stops the rest from repeating after a
