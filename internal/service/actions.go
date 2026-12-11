@@ -36,6 +36,9 @@ var (
 	// ErrAppBusy is stop, start or restart while a deploy, a volume backup or
 	// another action of the app holds its lock.
 	ErrAppBusy = errors.New("the app is busy: a deploy, a volume backup or another action is running; wait for it to finish")
+	// ErrStopping is a command asked for while Caravana is stopping: Wait has begun, and a command
+	// started now couldn't be stopped before the process exits.
+	ErrStopping = errors.New("the service is stopping")
 	// ErrCopyNotRunning is a command for a copy that isn't running. It is
 	// deploy's error, re-exported so the API and the console never import
 	// deploy.
@@ -119,17 +122,69 @@ func timedOutReason(limit time.Duration, stopped bool) string {
 	return timedOutWords + durationWords(limit) + mayStillRunWords
 }
 
-// ActionMayStillRun says whether the action is a command that was still running at its limit
-// and that Caravana couldn't prove stopped: the console draws its reason in words and the
-// Live activity says it "may still be running". Pages never match the reason's text.
+// The stored reasons of a command that Caravana ended before its limit: a Stop, the app's
+// stop, a schedule's removal, Caravana stopping, a request that closed. A command that
+// Caravana stopped and found no process of left has the reason alone (ActionStoppedEarly
+// tells it); one it couldn't confirm stopped has it followed by commandMayRunWords
+// (ActionMayStillRun tells it). Lower case like every stored reason: the pages capitalize them.
+const (
+	ReasonRunStopped      = "its run was stopped"
+	ReasonScheduleRemoved = "its schedule was removed"
+	ReasonAppStopped      = "the app was stopped"
+	ReasonCaravanaStopped = "Caravana stopped"
+	ReasonRequestClosed   = "the request was closed before it finished"
+	commandMayRunWords    = ", and the command may still be running"
+	// What a restart of Caravana leaves on an action it found running: a command it can't know
+	// stopped says so, the others (a restart, a stop) don't.
+	restartedDuring        = "Caravana restarted during it"
+	restartedDuringCommand = restartedDuring + commandMayRunWords
+)
+
+// cancelReason is the reason an action is stored with when its command was ended before its
+// limit for cause (one of the Reason constants): the cause alone when Caravana found no
+// process of it left, else with the words that say it may still be running.
+func cancelReason(cause string, stopped bool) string {
+	if stopped {
+		return cause
+	}
+	return cause + commandMayRunWords
+}
+
+// ActionMayStillRun says whether the action is a command that Caravana couldn't prove stopped
+// when it ended it: at its limit, or before it (a Stop, the app's stop, a schedule's removal,
+// Caravana stopping, a closed request, or a restart of Caravana that left it running). The
+// console draws its reason in words and the Live activity says it "may still be running".
+// Pages never match the reason's text.
 func ActionMayStillRun(a store.ActionRecord) bool {
 	return mayStillRun(a.Action, a.Status, a.Error)
 }
 
 // mayStillRun is ActionMayStillRun for the parts a row of the activity feed has.
 func mayStillRun(action, status, reason string) bool {
-	return action == store.ActionRun && status == store.ActionFailed &&
-		strings.HasPrefix(reason, timedOutWords) && strings.HasSuffix(reason, mayStillRunWords)
+	if action != store.ActionRun || status != store.ActionFailed {
+		return false
+	}
+	return strings.HasPrefix(reason, timedOutWords) && strings.HasSuffix(reason, mayStillRunWords) ||
+		strings.HasSuffix(reason, commandMayRunWords)
+}
+
+// ActionStoppedEarly says whether the action is a command that Caravana ended before its limit
+// and proved stopped (its reason is a Reason constant alone): it is stored failed (the API's
+// status), and the console draws it as stopped, with the cause.
+func ActionStoppedEarly(a store.ActionRecord) bool {
+	return stoppedEarly(a.Action, a.Status, a.Error)
+}
+
+// stoppedEarly is ActionStoppedEarly for the parts a row of the activity feed has.
+func stoppedEarly(action, status, reason string) bool {
+	if action != store.ActionRun || status != store.ActionFailed {
+		return false
+	}
+	switch reason {
+	case ReasonRunStopped, ReasonScheduleRemoved, ReasonAppStopped, ReasonCaravanaStopped, ReasonRequestClosed:
+		return true
+	}
+	return false
 }
 
 // CommandAnswerWithin is how long RunCommand can take to answer: the command's limit, the stop
@@ -258,8 +313,16 @@ func truncateBytes(s string, n int) string {
 // A command that doesn't exist in an image with no shell, where Nomad can't start even the
 // bare command, is a result with FailedToStart; an exec Nomad drops while the wrapper may have
 // started is not (deploy.RunCommand follows it in the result file).
+// A request that ends before the command does (the browser closed, Caravana stopping) has the
+// command stopped, as at its limit, and is an error wrapping context.Canceled; the record says
+// why (the Reason constants, ActionStoppedEarly and ActionMayStillRun). While Wait runs a call
+// is refused with ErrStopping, and Wait waits for the calls in flight.
 // No lock is taken: a command doesn't change the app.
 func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command []string, trigger app.Trigger) (CommandResult, error) {
+	if !s.beginCommand() {
+		return CommandResult{}, ErrStopping
+	}
+	defer s.commands.Done()
 	if _, err := s.store.GetApp(ctx, appID); err != nil {
 		return CommandResult{}, err
 	}
@@ -302,6 +365,15 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 	// never Nomad's text (which could repeat an argument).
 	var out CommandResult
 	switch {
+	case err == nil && res.Cancelled:
+		// The request ended before the command did, and nobody is left to read the answer:
+		// the record says it. RunCommand stopped the command, or couldn't confirm that it did.
+		cause := ReasonRequestClosed
+		if s.caravanaStopping(ctx) {
+			cause = ReasonCaravanaStopped
+		}
+		s.finishAction(rec.ID, appID, store.ActionFailed, nil, cancelReason(cause, res.Stopped))
+		return CommandResult{}, fmt.Errorf("run a command in copy %q: %w", copyID, context.Canceled)
 	case err == nil && res.TimedOut:
 		s.finishAction(rec.ID, appID, store.ActionFailed, nil, timedOutReason(s.commandTimeout, res.Stopped))
 	case err == nil && res.Unconfirmed == deploy.UnconfirmedNotStarted:
@@ -331,6 +403,30 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 		Waited:          res.Waited,
 	}
 	return out, nil
+}
+
+// beginCommand counts a Run a command call, and says false when Wait has begun: the call is
+// refused, since nothing would wait for its stop. The check and the Add are one step under the
+// mutex Wait takes to close, so a call is either counted before Wait looks, or refused.
+func (s *Service) beginCommand() bool {
+	s.commandMu.Lock()
+	defer s.commandMu.Unlock()
+	if s.commandsClosed {
+		return false
+	}
+	s.commands.Add(1)
+	return true
+}
+
+// caravanaStopping says whether a request that ended did so because Caravana is stopping, not
+// because its client went away: its context was cancelled with ErrStopping (the server cancels
+// every request that way when it shuts down), or the service's own background context ended.
+func (s *Service) caravanaStopping(ctx context.Context) bool {
+	if errors.Is(context.Cause(ctx), ErrStopping) {
+		return true
+	}
+	bg := s.background()
+	return bg != nil && bg.Err() != nil
 }
 
 // execFailure names why a command couldn't be run, in words of ours.
@@ -721,9 +817,11 @@ func (s *Service) runRestart(ctx context.Context, a app.App, actionID string, ta
 }
 
 // failInterruptedActions settles the actions a previous run left running: a
-// restart or a command needs the process that started it. Called from Start.
+// restart or a command needs the process that started it. A command it left may still be
+// running in its copy (Nomad never stops a command when its exec ends), and says so.
+// Called from Start.
 func (s *Service) failInterruptedActions(ctx context.Context) error {
-	n, err := s.store.FailRunningActions(ctx, "Caravana restarted during it", time.Now().UTC())
+	n, err := s.store.FailRunningActions(ctx, restartedDuring, restartedDuringCommand, time.Now().UTC())
 	if err != nil {
 		return fmt.Errorf("settle interrupted actions: %w", err)
 	}

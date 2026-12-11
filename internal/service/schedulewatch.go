@@ -85,8 +85,7 @@ func (s *Service) followScheduleRuns(ctx context.Context) (due time.Time) {
 		if r.Target == store.TargetCopy {
 			// No goroutine of this process has it: the process that started it
 			// ended, and its exec went with it.
-			sched, _ := s.store.GetSchedule(ctx, r.ScheduleID)
-			s.settleOrphanCopyRun(ctx, r, sched)
+			s.settleOrphanCopyRun(ctx, r)
 			continue
 		}
 		sched, ok := scheds[r.ScheduleID]
@@ -104,6 +103,10 @@ func (s *Service) followScheduleRuns(ctx context.Context) (due time.Time) {
 	return due
 }
 
+// jobRunLost is the words of a run with a job that Nomad no longer has: it can't say how it ended.
+// A copy run has its own (copyRunLost).
+const jobRunLost = "lost while Caravana was restarting"
+
 // followRun does what one open run's state in Nomad calls for. It returns when
 // the run needs a look again with no event to say so (zero when it doesn't: it
 // was settled, or it waits for Nomad to move).
@@ -115,7 +118,7 @@ func (s *Service) followRun(ctx context.Context, r store.ScheduleRunRecord, sche
 	case errors.Is(err, deploy.ErrRunGone):
 		// Nomad can't say how it ended, and the slot is recorded, so it isn't
 		// run again. Its variable may still be there.
-		s.settleRun(ctx, r, store.RunSettlement{Status: store.RunFailed, Error: "lost while Caravana was restarting", FinishedAt: now})
+		s.settleRun(ctx, r, store.RunSettlement{Status: store.RunFailed, Error: jobRunLost, FinishedAt: now})
 		s.purgeRun(ctx, jobID)
 		return time.Time{}
 	case err != nil:

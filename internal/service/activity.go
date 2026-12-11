@@ -298,8 +298,11 @@ func actionWords(r store.ActivityRow, name []TextPart) (kind, status string, p [
 		// app's recent actions show it, never "didn't finish" (R31, the maintainer's ruling).
 		return ActivityCommand, ActivityWarning, parts("Couldn't confirm that ", prog, " ran in ", name, " "+how+".")
 	case mayStillRun(store.ActionRun, r.Status, r.Error):
-		// Timed out and Caravana couldn't prove it stopped (ActionMayStillRun).
+		// Ended early or timed out, and Caravana couldn't prove it stopped (ActionMayStillRun).
 		return ActivityCommand, ActivityFailed, parts(prog, " didn't finish in ", name, " "+how+" and may still be running.")
+	case stoppedEarly(store.ActionRun, r.Status, r.Error):
+		// Ended early and proven stopped (ActionStoppedEarly): stored failed, said as it was.
+		return ActivityCommand, ActivityIdle, parts(prog, " was stopped in ", name, " "+how+".")
 	}
 	return ActivityCommand, ActivityFailed, parts(prog, " didn't finish in ", name, " "+how+".")
 }

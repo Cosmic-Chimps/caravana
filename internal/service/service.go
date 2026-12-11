@@ -86,6 +86,13 @@ type Service struct {
 
 	// App actions (feature 020.5), see actions.go.
 	commandTimeout time.Duration // how long a command may run
+	// commands counts the Run a command calls in flight, so Wait lets the stop of a command whose
+	// request ended with Caravana finish before the process exits. commandMu makes the check
+	// "no new call once Wait began" and the Add one step (beginCommand), so an Add never races
+	// with Wait.
+	commandMu      sync.Mutex
+	commandsClosed bool
+	commands       sync.WaitGroup
 	restartWait    time.Duration // how long a restart waits for one copy to come back
 
 	// Schedules (feature 022), see schedules.go, schedulerun.go,
@@ -728,9 +735,16 @@ func (s *Service) Start(ctx context.Context) error {
 // Wait ends by asking the store a question (Ping): with the store's single
 // connection it is answered only once the old one is gone, which makes closing
 // the store right after Wait safe (and a temp dir removable).
+//
+// It also waits for the Run a command calls in flight, each of which stops its command
+// (deploy.RunCommand) when its request ends, and refuses the ones that come after (ErrStopping).
 func (s *Service) Wait() {
 	s.backupWatcher.Wait()
 	s.watchers.Wait()
+	s.commandMu.Lock()
+	s.commandsClosed = true
+	s.commandMu.Unlock()
+	s.commands.Wait()
 	if s.store != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

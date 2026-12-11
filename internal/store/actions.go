@@ -138,13 +138,15 @@ func (s *Store) ListActions(ctx context.Context, appID string, limit int) ([]Act
 	return out, nil
 }
 
-// FailRunningActions marks every action still running as failed with msg, and
-// returns how many it changed. The service calls it at start: a restart that
-// was running when Caravana stopped has no one left to finish it.
-func (s *Store) FailRunningActions(ctx context.Context, msg string, at time.Time) (int, error) {
-	res, err := s.db.ExecContext(ctx,
-		"UPDATE app_actions SET status = 'failed', error = ?, finished_at = ? WHERE status = 'running'",
-		msg, formatTime(at))
+// FailRunningActions marks every action still running as failed, and returns how many it
+// changed: with runMsg when it is a command (action "run"), with msg otherwise. The service
+// calls it at start: an action that was running when Caravana stopped has no one left to
+// finish it, and a command it ran may still be running in its copy.
+func (s *Store) FailRunningActions(ctx context.Context, msg, runMsg string, at time.Time) (int, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE app_actions SET status = 'failed', finished_at = ?,
+			error = CASE WHEN action = 'run' THEN ? ELSE ? END
+		WHERE status = 'running'`, formatTime(at), runMsg, msg)
 	if err != nil {
 		return 0, fmt.Errorf("fail running actions: %w", err)
 	}

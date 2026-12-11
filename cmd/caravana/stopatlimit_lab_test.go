@@ -19,7 +19,8 @@ import (
 // one whose shell leaves a grandchild (TERM to the child alone would leave it), and one that ignores TERM (only the
 // KILL round ends it). Every run must come back TimedOut and Stopped, and afterwards no process of it may be left in
 // the copy. A run that Nomad answered early is followed and stopped the same way (OutputLost); how many there were
-// is logged, as an early answer can't be made on purpose.
+// is logged, as an early answer can't be made on purpose. Task b44w adds the same commands cancelled with their
+// context after 3 s instead of reaching a deadline: each must come back Cancelled and Stopped, with nothing left.
 //
 //	CARAVANA_LAB=1 go test ./cmd/caravana -run TestStopAtLimitLab -v -count=1 -timeout 20m
 func TestStopAtLimitLab(t *testing.T) {
@@ -122,5 +123,36 @@ func TestStopAtLimitLab(t *testing.T) {
 				res.TimedOut, res.Stopped, res.OutputLost, took.Round(100*time.Millisecond))
 		}
 		t.Logf("hardened=%v: %d runs stopped at their limit, %d of them followed after an early answer", hardened, runs, followed)
+
+		// Task b44w: a command whose caller's context is cancelled (the browser closed, a Stop, Caravana ending) is stopped
+		// the same way. Same copy, same kinds of command; every run must come back Cancelled and Stopped with no error and
+		// no exit code, and nothing of it may be left.
+		for i := range runs {
+			secs := fmt.Sprint(500 + i)
+			script := "sleep " + secs + "; echo after"
+			if i%2 == 1 {
+				script = "trap '' TERM; sleep " + secs + "; echo after"
+			}
+			runCtx, cancelRun := context.WithCancel(ctx)
+			time.AfterFunc(3*time.Second, cancelRun)
+			t0 := time.Now()
+			res, err := d.RunCommand(runCtx, alloc, service, []string{"sh", "-c", script}, 4096, fmt.Sprintf("b44w-%v-%d", hardened, i))
+			cancelRun()
+			took := time.Since(t0)
+			switch {
+			case err != nil:
+				t.Errorf("hardened=%v cancelled run %d: %v", hardened, i, err)
+			case !res.Cancelled || !res.Stopped || res.TimedOut || res.ExitCode != nil:
+				t.Errorf("hardened=%v cancelled run %d (%q): %+v, want Cancelled and Stopped", hardened, i, script, res)
+				file, ferr := d.Exec(ctx, alloc, service, []string{"sh", "-c", fmt.Sprintf("cat /alloc/data/caravana-run-*-b44w-%v-%d.result", hardened, i)}, nil, 4096)
+				t.Logf("its result file: %q (%v)", file.Stdout, ferr)
+			}
+			if procs := left(alloc, "sleep "+secs); len(procs) > 0 {
+				t.Errorf("hardened=%v cancelled run %d (%q): still running after the stop: %q", hardened, i, script, procs)
+			}
+			t.Logf("hardened=%v cancelled run %d (%q): Cancelled=%v Stopped=%v in %s", hardened, i, script,
+				res.Cancelled, res.Stopped, took.Round(100*time.Millisecond))
+		}
+		t.Logf("hardened=%v: %d runs stopped after a cancel", hardened, runs)
 	}
 }

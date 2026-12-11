@@ -3,10 +3,12 @@ package deploy
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
+	"github.com/hashicorp/nomad/api"
 )
 
 // A command of the owner's (Run a command, feature 020.5, and a schedule that runs in
@@ -65,10 +67,12 @@ import (
 // file, is stopped (stopCommand) once the caller's context has ended: the result
 // has TimedOut, and Stopped when a check found no process of the run left. A
 // command with no session mark (no /proc in the image, or the bare command of an
-// image with no shell) is not stopped: nothing is known to signal. Errors and
-// TimedOut are Exec's, except that an ErrExecFailed of the wrapper's exec is followed
-// as above; the bare command's is returned. A result file that can't be read is the
-// error. The caller's context ends the wait.
+// image with no shell) is not stopped: nothing is known to signal. A caller's context
+// that is cancelled instead (the browser closed, Caravana shutting down, a schedule
+// stopped) ends the wait the same way: the result has Cancelled and no error, and the
+// command is stopped as at a deadline (stopCancelled). Errors and TimedOut are Exec's,
+// except that an ErrExecFailed of the wrapper's exec is followed as above; the bare
+// command's is returned. A result file that can't be read is the error.
 func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command []string, limit int, id string) (ExecResult, error) {
 	waits := d.Timing.withDefaults().UnansweredWaits
 	now := time.Now()
@@ -84,6 +88,11 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 		// isn't taken for "couldn't start": its result file is followed below, as for an
 		// early answer. Any other error is returned.
 		dropped := errors.Is(err, ErrExecFailed)
+		if err != nil && cancelled(ctx) {
+			// Exec returns the context's error whatever the wrapper did, and Nomad never
+			// stops its command, so it may be running.
+			return d.stopCancelled(ctx, copyID, task, path, try), nil
+		}
 		if err != nil && !dropped {
 			return res, err
 		}
@@ -117,6 +126,9 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 			// returns as soon as Docker says the exec ended, lab 2026-11-13). The file
 			// tells which, and a command that ran is never run again.
 			text, _, err := d.readCopyFile(ctx, copyID, nomadjob.CommandResultFile(path))
+			if err != nil && cancelled(ctx) {
+				return d.stopCancelled(ctx, copyID, task, path, try), nil
+			}
 			if err != nil {
 				return ExecResult{}, err
 			}
@@ -143,6 +155,8 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 				return notStarted(time.Since(answered)), nil
 			case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
 				return ExecResult{TimedOut: true, OutputLost: true, Stopped: d.stopCommand(ctx, copyID, task, path, try)}, nil
+			case err != nil && cancelled(ctx):
+				return d.stopCancelled(ctx, copyID, task, path, try), nil
 			case err != nil:
 				return ExecResult{}, err
 			case marks.Exit != nil:
@@ -161,7 +175,9 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				return notStarted(time.Since(began)), nil
 			}
-			return ExecResult{}, ctx.Err()
+			// The try before said its input never arrived, so nothing of the command ran, and
+			// the next try is never made: there is nothing to stop.
+			return ExecResult{Cancelled: true, Stopped: true}, nil
 		}
 	}
 }
@@ -174,9 +190,13 @@ func isEarlyAnswer(res ExecResult) bool {
 
 // runBare runs the command as it is, for an image the wrapper can't run in. Its answer
 // is real; exit 0 with no output, which says nothing about whether it ran, is taken
-// for a success with the note UnconfirmedNoShell.
+// for a success with the note UnconfirmedNoShell. A bare command has no session mark,
+// so one cancelled with its context can't be stopped: the result is Cancelled, not Stopped.
 func (d *Deployer) runBare(ctx context.Context, copyID, task string, command []string, limit int) (ExecResult, error) {
 	res, err := d.Exec(ctx, copyID, task, command, nil, limit)
+	if err != nil && cancelled(ctx) {
+		return ExecResult{Cancelled: true}, nil
+	}
 	if err != nil {
 		return res, err
 	}
@@ -223,23 +243,63 @@ func (d *Deployer) followCommand(ctx context.Context, copyID, file string, try i
 	}
 }
 
-// stopCommand stops a command that ran past its limit and says whether a check found
-// no process of its run left. The caller's context has ended by now, so the stop has
-// its own, bounded by Timing.StopWait. The wrapper's session mark in the result file
-// names the run (nomadjob's stopScript says why that is exact). An exec can start
-// late, after its deadline (lab, 2026-12-07: a hardened copy's wrapper started after
-// its 4 s limit had passed), so the mark is waited for (sessionOf); a try with none is
-// not stopped. The stop is TERM, a wait of Timing.StopGrace, KILL, a wait of one
-// Timing.PollGap, and a last round that only counts; each round says how many
-// processes it found before it signalled, and the stop is done at the first that
-// found none. A round that can't be proven (stopRound) ends it, unsure.
+// cancelled says whether the caller's context ended by being cancelled, not by its
+// deadline: nobody waits for the command any more, and Nomad doesn't stop it.
+func cancelled(ctx context.Context) bool {
+	return errors.Is(ctx.Err(), context.Canceled)
+}
+
+// stopCancelled is the result of a command whose caller's context was cancelled before
+// it was known to have ended: it is stopped as one that ran past its deadline, so
+// Cancelled, and Stopped when a check found no process of its run left. The try may
+// never have started the wrapper, so unlike at a deadline the stop can find it marked
+// no input, which stopCommand takes for stopped: it ran nothing.
+func (d *Deployer) stopCancelled(ctx context.Context, copyID, task, path string, try int) ExecResult {
+	return ExecResult{Cancelled: true, Stopped: d.stopCommand(ctx, copyID, task, path, try)}
+}
+
+// copyEnded says whether the copy is gone (Nomad has no allocation of that ID) or its
+// allocation has completed or failed: its container ended, and every process of the run
+// with it. It is for a stop that never got as far as a round, because the result file of
+// an ended copy can't be read. A lost allocation is not proof: its container may still
+// run on a node Nomad can't reach, and so may the command; the same goes for any status
+// that is not final (unknown, pending).
+func (d *Deployer) copyEnded(ctx context.Context, copyID string) bool {
+	alloc, _, err := d.nomad.Allocations().Info(copyID, (&api.QueryOptions{}).WithContext(ctx))
+	if err != nil {
+		return statusOf(err) == http.StatusNotFound
+	}
+	switch alloc.ClientStatus {
+	case api.AllocClientStatusComplete, api.AllocClientStatusFailed:
+		return true
+	}
+	return false
+}
+
+// stopCommand stops a command whose caller's context has ended, by deadline or by
+// cancel, and says whether a check found no process of its run left. That context is
+// done by now, so the stop has its own, bounded by Timing.StopWait. The wrapper's
+// session mark in the result file names the run (nomadjob's stopScript says why that
+// is exact). An exec can start late, after its deadline (lab, 2026-12-07: a hardened
+// copy's wrapper started after its 4 s limit had passed), so the mark is waited for
+// (sessionOf); a try with none is not stopped, unless its copy ended (copyEnded). A try
+// the file says got no input ran nothing, so it is stopped with no stop exec. The stop is TERM, a wait of
+// Timing.StopGrace, KILL, a wait of one Timing.PollGap, and a last round that only
+// counts; each round says how many processes it found before it signalled, and the
+// stop is done at the first that found none. A round that can't be proven (stopRound)
+// ends it, unsure.
 func (d *Deployer) stopCommand(ctx context.Context, copyID, task, path string, try int) bool {
 	timing := d.Timing.withDefaults()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timing.StopWait)
 	defer cancel()
-	session := d.sessionOf(ctx, copyID, nomadjob.CommandResultFile(path), try)
+	session, noInput := d.sessionOf(ctx, copyID, nomadjob.CommandResultFile(path), try)
+	if noInput {
+		return true
+	}
 	if session == 0 {
-		return false
+		// No session to signal: unless the copy itself ended (its file can't be read then, so
+		// the mark is never found), nothing is known to stop.
+		return d.copyEnded(ctx, copyID)
 	}
 	round := 0
 	left, ok := d.stopRound(ctx, copyID, task, path, try, session, &round, "TERM")
@@ -266,7 +326,9 @@ func (d *Deployer) stopCommand(ctx context.Context, copyID, task, path string, t
 // the sum of Timing.UnansweredWaits, or when the file can't be read. The session alone
 // isn't enough: before its start mark the wrapper hasn't started the command, and a
 // stop round in that gap would find nothing and call a command stopped that starts next.
-func (d *Deployer) sessionOf(ctx context.Context, copyID, file string, try int) int {
+// noInput is true instead when the file says the wrapper never got its input: it ran
+// nothing, so there is no session.
+func (d *Deployer) sessionOf(ctx context.Context, copyID, file string, try int) (session int, noInput bool) {
 	timing := d.Timing.withDefaults()
 	var window time.Duration
 	for _, wait := range timing.UnansweredWaits {
@@ -276,16 +338,19 @@ func (d *Deployer) sessionOf(ctx context.Context, copyID, file string, try int) 
 	for {
 		text, found, err := d.readCopyFile(ctx, copyID, file)
 		if err != nil {
-			return 0
+			return 0, false
 		}
 		if found {
 			marks := nomadjob.ParseCommandResult(text, try)
-			if marks.Started || marks.NoInput {
-				return marks.Session
+			if marks.Started {
+				return marks.Session, false
+			}
+			if marks.NoInput {
+				return 0, true
 			}
 		}
 		if !time.Now().Before(giveUp) || !sleep(ctx, timing.PollGap) {
-			return 0
+			return 0, false
 		}
 	}
 }

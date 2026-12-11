@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.89.0
+  version: 0.89.1
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -6369,7 +6369,9 @@ paths:
       summary: Stop a run that is going.
       description: |
         The stop is asked: the command gets 10 seconds to end, then the run settles `stopped`
-        ("stopped by the owner"). 409 `run_not_running` for a run that has ended;
+        ("stopped by the owner"). For a run in a running copy, Caravana stops its command with every
+        process it started; when that can't be confirmed, the run ends `failed` and `error` says the
+        command may still be running. 409 `run_not_running` for a run that has ended;
         `builtin_schedule` for a backup's run.
       tags: [schedules]
       responses:
@@ -14096,7 +14098,10 @@ components:
           description: |
             Why a failed action failed, in Caravana's words; never command output. For a
             `terminal`, how it ended when the shell didn't exit: `idle for 15 minutes`,
-            `open for 60 minutes`, `connection lost`, `closed`, or a fixed sentence.
+            `open for 60 minutes`, `connection lost`, `closed`, or a fixed sentence. A command ended
+            early (its run stopped, its schedule removed, the request closed, Caravana stopping) is
+            `failed` with the cause; the cause ends "and the command may still be running" when
+            Caravana couldn't confirm that it stopped.
         startedAt: {type: string, format: date-time}
         finishedAt: {type: string, format: date-time}
 

@@ -409,9 +409,9 @@ func TestCopyRun(t *testing.T) {
 
 func TestStopCopyRun(t *testing.T) {
 	ctx := context.Background()
-	hold := func(l *copyLab) {
-		l.nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{Hold: true} })
-	}
+	// hold keeps the command running in its copy until the exec is cancelled, with a session the
+	// stop can signal and find nothing left of (R52, R53): the cancel is proven.
+	hold := func(l *copyLab) { holdPastLimit(l.nomad, 4321, false) }
 
 	t.Run("the owner stops it: the exec is cancelled and the run is stopped", func(t *testing.T) {
 		l := newCopyLab(t)
@@ -580,10 +580,18 @@ func TestFollowOrphanCopyRuns(t *testing.T) {
 	}
 
 	l.follow()
-	if row := l.stored(lost.ID); row.Status != store.RunFailed || row.Error != "lost while Caravana was restarting" || row.FinishedAt == nil {
+	// R67: nothing is left to say whether the command stopped, so the words say it may still be running; a run
+	// with a job keeps its own words (followRun, ErrRunGone).
+	const wantLost = "lost while Caravana was restarting, and its command may still be running: Caravana couldn't confirm that it stopped"
+	if row := l.stored(lost.ID); row.Status != store.RunFailed || row.Error != wantLost || row.FinishedAt == nil {
 		t.Errorf("lost run = %s %q", row.Status, row.Error)
 	}
-	if row := l.stored(stopped.ID); row.Status != store.RunStopped || row.Error != "stopped by the owner" {
+	if copyRunLost != wantLost || jobRunLost != "lost while Caravana was restarting" {
+		t.Errorf("copyRunLost = %q, jobRunLost = %q", copyRunLost, jobRunLost)
+	}
+	// A stop that was asked for but never proven (the process ended first) isn't "stopped by you" (R54).
+	const wantUnproven = "the run was stopped, but its command may still be running: Caravana couldn't confirm that it stopped"
+	if row := l.stored(stopped.ID); row.Status != store.RunFailed || row.ExitCode != nil || row.Error != wantUnproven {
 		t.Errorf("a run stopped before the process ended = %s %q", row.Status, row.Error)
 	}
 	if l.nomad.Purged(job(lost.ID)) || l.nomad.Stops(job(lost.ID)) != 0 {

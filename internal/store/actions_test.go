@@ -132,18 +132,19 @@ func TestFailRunningActions(t *testing.T) {
 	fin := t0.Add(time.Second)
 	finished := ActionRecord{ID: "act_2", AppID: "blog", Action: ActionStart, Trigger: "console", Status: ActionSucceeded,
 		StartedAt: t0, FinishedAt: &fin}
-	for _, r := range []ActionRecord{running, finished} {
+	command := ActionRecord{ID: "act_3", AppID: "blog", Action: ActionRun, Trigger: "console", Status: ActionRunning, StartedAt: t0}
+	for _, r := range []ActionRecord{running, finished, command} {
 		if err := s.InsertAction(ctx, r); err != nil {
 			t.Fatal(err)
 		}
 	}
 	at := t0.Add(time.Hour)
-	n, err := s.FailRunningActions(ctx, "Caravana restarted during it", at)
-	if err != nil || n != 1 {
-		t.Fatalf("FailRunningActions = %d, %v; want 1", n, err)
+	n, err := s.FailRunningActions(ctx, "Caravana restarted during it", "Caravana restarted during it, and the command may still be running", at)
+	if err != nil || n != 2 {
+		t.Fatalf("FailRunningActions = %d, %v; want 2", n, err)
 	}
 	got, err := s.ListActions(ctx, "blog", 10)
-	if err != nil || len(got) != 2 {
+	if err != nil || len(got) != 3 {
 		t.Fatalf("ListActions = %+v, %v", got, err)
 	}
 	for _, r := range got {
@@ -152,13 +153,18 @@ func TestFailRunningActions(t *testing.T) {
 			if r.Status != ActionFailed || r.Error != "Caravana restarted during it" || r.FinishedAt == nil || !r.FinishedAt.Equal(at) {
 				t.Errorf("interrupted action = %+v", r)
 			}
+		case "act_3":
+			// A command is told apart: it may still be running in its copy.
+			if r.Status != ActionFailed || r.Error != "Caravana restarted during it, and the command may still be running" || r.FinishedAt == nil || !r.FinishedAt.Equal(at) {
+				t.Errorf("interrupted command = %+v", r)
+			}
 		case "act_2":
 			if r.Status != ActionSucceeded || r.Error != "" {
 				t.Errorf("finished action changed: %+v", r)
 			}
 		}
 	}
-	if n, err := s.FailRunningActions(ctx, "again", at); err != nil || n != 0 {
+	if n, err := s.FailRunningActions(ctx, "again", "again", at); err != nil || n != 0 {
 		t.Errorf("second FailRunningActions = %d, %v; want 0", n, err)
 	}
 }

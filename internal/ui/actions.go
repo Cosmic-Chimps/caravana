@@ -292,8 +292,13 @@ func actionRowOf(now time.Time, a store.ActionRecord, viewer ...string) actionRo
 		row.Status = statusView{"healthy", "exit 0"}
 		row.Reason, row.ReasonProse = upperFirst(strings.TrimSuffix(a.Note, "."))+".", true
 	case service.ActionMayStillRun(a):
-		// Timed out and Caravana couldn't prove it stopped: failed, said in words.
+		// Ended at its limit or early and Caravana couldn't prove it stopped: failed, said in words.
 		row.Status = statusView{"failed", "failed"}
+		row.Error, row.ErrorProse = upperFirst(strings.TrimSuffix(a.Error, "."))+".", true
+	case service.ActionStoppedEarly(a):
+		// Ended before its limit (a Stop, the app's stop, a schedule's removal, Caravana stopping, a closed
+		// request) and proven stopped: stored failed (the API's status), drawn as what happened, with the cause.
+		row.Status = statusView{"idle", "stopped"}
 		row.Error, row.ErrorProse = upperFirst(strings.TrimSuffix(a.Error, "."))+".", true
 	case a.Status == store.ActionFailed:
 		row.Status = statusView{"failed", "failed"}

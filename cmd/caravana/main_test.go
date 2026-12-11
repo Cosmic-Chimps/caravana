@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/cli"
 	"github.com/cosmic-chimps/caravana/internal/httpx"
+	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store/storetest"
 )
 
@@ -278,6 +280,48 @@ func TestShutdownEndsOpenStreams(t *testing.T) {
 	// The client sees the stream end rather than hang.
 	if _, err := io.ReadAll(resp.Body); err != nil {
 		t.Logf("reading the ended stream: %v", err) // a reset is as good as a clean close
+	}
+}
+
+// A request in flight when Caravana stops sees service.ErrStopping as the cause of its
+// context's end, through the same streamContext that run builds, so a Run a command can
+// tell Caravana stopping from a browser that closed (task b44w).
+func TestShutdownTellsRequestsCaravanaIsStopping(t *testing.T) {
+	streamCtx, endStreams := streamContext()
+	defer endStreams()
+	causes := make(chan error, 1)
+	started := make(chan struct{})
+	srv := newServer("127.0.0.1:0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+		causes <- context.Cause(r.Context())
+	}), streamCtx)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go srv.Serve(l)
+
+	go func() {
+		if resp, err := http.Get("http://" + l.Addr().String() + "/"); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the request never reached the handler")
+	}
+	if err := shutdownAll(endStreams, []*http.Server{srv}); err != nil {
+		t.Fatalf("shutdownAll: %v", err)
+	}
+	select {
+	case cause := <-causes:
+		if !errors.Is(cause, service.ErrStopping) {
+			t.Errorf("cause = %v, want service.ErrStopping", cause)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the handler never saw its context end")
 	}
 }
 

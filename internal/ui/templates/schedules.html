@@ -114,7 +114,7 @@
       <details class="cv-confirm" id="schedule-{{.ID}}-stop">
         <summary class="cv-btn cv-btn-secondary cv-btn-sm">{{icon "square" 14}}Stop this run</summary>
         <form method="post" action="/schedules/{{.ID}}/runs/{{.StopRun}}/stop" class="cv-confirm-body">
-          <p>The run is stopped and counted as stopped by you.</p>
+          <p>{{if .StopsCommand}}Caravana stops its command in the copy, with every process it started. The run counts as stopped by you, or as failed if Caravana can't confirm that the command stopped.{{else}}The run is stopped and counted as stopped by you.{{end}}</p>
           <div><button type="submit" class="cv-btn cv-btn-danger cv-btn-sm">Stop the run</button></div>
         </form>
       </details>

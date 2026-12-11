@@ -73,5 +73,5 @@ A run's limit ended the exec, but Nomad doesn't stop the command (020.5's histor
 early answer, which replaces R14); one that couldn't be proven stopped is `failed` with no exit code: "its command didn't
 finish in 5 minutes and may still be running: Caravana couldn't confirm that it stopped" ("its command in copy abcd1234 …"
 with several copies, and the run ends there). The per-copy action row says "timed out after 5 minutes", or "… and may still
-be running" in sans. A Stop of a run (cancel) still ends only the exec: follow-up task.
+be running" in sans. A Stop of a run, a schedule's removal and Caravana stopping stop the command too (b44w, 020.5's history).
 Lab, 2026-12-07, from this branch, one step at a time: `schedule-in-copy` (146 s) and `console-schedule-in-copy` (30 s) passed.

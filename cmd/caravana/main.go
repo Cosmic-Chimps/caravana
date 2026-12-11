@@ -66,8 +66,10 @@ remote commands, for CI and scripts: they call the API with a token (docs/cli.md
 `
 
 // shutdownTimeout is how long in-flight requests get to finish on SIGINT or
-// SIGTERM.
-const shutdownTimeout = 10 * time.Second
+// SIGTERM. A Run a command request in flight is stopped before its handler returns:
+// the stop of the command in its copy has its own budget (deploy.DefaultStopWait),
+// which Shutdown must wait for. Streams are ended first, so only real requests wait.
+const shutdownTimeout = deploy.DefaultStopWait + 10*time.Second
 
 // serviceHook, when not nil, is called with the service just before it
 // starts. Only the lab tests set it, to shorten the schedules' clock and run
@@ -209,7 +211,7 @@ func run(ctx context.Context, args []string, getenv func(string) string,
 	// streamCtx is the parent of every request's context. shutdownAll cancels
 	// it first, which ends the open live streams; Shutdown alone waits for
 	// active requests, and a stream never finishes by itself.
-	streamCtx, endStreams := context.WithCancel(context.Background())
+	streamCtx, endStreams := streamContext()
 	defer endStreams()
 	servers := []*http.Server{newServer(cfg.Listen, httpx.LogRequests(log, root(apiHandler, pages, svc)), streamCtx)}
 	if cfg.WebhookListen != "" {
@@ -291,6 +293,14 @@ func newServer(addr string, h http.Handler, base context.Context) *http.Server {
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+}
+
+// streamContext returns the parent of every request's context and the function that ends
+// it. It is ended with service.ErrStopping as its cause, so a Run a command that ends with
+// it tells Caravana stopping from a client that went away.
+func streamContext() (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	return ctx, func() { cancel(service.ErrStopping) }
 }
 
 // shutdownAll stops every server, letting open requests finish within one

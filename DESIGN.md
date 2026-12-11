@@ -764,7 +764,9 @@ answer a command before it started, with exit 0 and no output; Caravana never ta
   "Stopped at the 5 min limit.". When that can't be proven, it "didn't finish in time and may still be running:
   Caravana couldn't confirm that it stopped", with what to check. A schedule run in that state is a failed run, and
   its recent actions row reads "Timed out after … and may still be running." in sans. A lost output adds its own
-  clause and never explains why the command couldn't be stopped.
+  clause and never explains why the command couldn't be stopped. A command Caravana ends before its limit (a Stop,
+  the app's stop, a schedule's removal, Caravana stopping, a closed request) is stopped the same way, with the same
+  two outcomes. A run stopped by you whose command can't be confirmed stopped is a failed run.
 - **A schedule run whose command never marked its start is a failed run**, not a warning: nobody is watching, so it
   reaches the owner as the failed runs do, with no exit code in its title ("Its result couldn't be confirmed: ..." in
   the needs-you line). A run whose command had no shell to check with is an ok run with the note ("Finished in 2 s.
