@@ -56,7 +56,8 @@ Picked from the feature histories (linked in the index below); each history keep
   Nomad never stops an exec's command when the exec ends, at its deadline or cancelled: the command runs on. A wrapper
   command past its limit, or whose caller cancelled (a Stop, a closed request, Caravana stopping), is stopped by its session
   on a context of its own, and called stopped only when a check finds none of it left (`stopCommand`, pp6d and b44w in the
-  020.5 history).
+  020.5 history). The wrapper marks its session before it reads its input, so one held there with no start mark is
+  stopped with the wrapper itself counted (pgrh); a lost or pending copy proves nothing (ggb9).
 - Needs-you: a new attention kind gets its words in `service.ProblemParts`
   (`TestEveryKindSaysTheSameWordsEverywhere` walks `service.AttentionKinds`).
 - Docs: a change that alters what a user sees or does updates its guide page under `docs/` and its
