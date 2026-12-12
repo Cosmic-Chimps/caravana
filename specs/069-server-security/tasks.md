@@ -50,5 +50,5 @@ packages>` and `gofmt -l .`; the last runs the full CI list (CLAUDE.md "Commands
 
 - [x] T010 `deploy/dev/install-test.sh` `check_security` and `ONLY=security`; shellcheck.
 - [x] T011 `changelog.d/069-server-security.md`; `specs/069-server-security/history.md`; CLAUDE.md feature line.
-- [ ] T012 Runs: the lab step (lab lock), `ONLY=security` install-test on Debian and Ubuntu, the CI list with
+- [x] T012 Runs: the lab step (lab lock), `ONLY=security` install-test on Debian and Ubuntu, the CI list with
   `go test -race` on the changed packages (`internal/ui` with `-timeout 40m`).
