@@ -75,10 +75,10 @@ On the **Running** tab, below the copies, **Run a command** has a form for each 
 - **The result.** The page shows the command, the copy and how it ended: **finished** with "It finished with
   exit code 0." or another exit code, **failed** with "It didn't finish in time, so it was stopped. What it
   printed until then is below.", **not started** with "It couldn't be started. This is what Nomad said:" and
-  Nomad's reason, for a command Nomad refuses to run in an image with no shell, or **unknown** when Caravana
-  can't tell how it ended (see
-  [When Nomad answers before the command starts](#when-nomad-answers-before-the-command-starts)). Below that
-  are the **Output (stdout)** and **Errors (stderr)**.
+  Nomad's reason, for a command Nomad refuses to run in an image with no shell, **not started** with "It never
+  ran: …" for a command Nomad never delivered to its copy, or **unknown** when Caravana can't tell how it ended
+  (see [When Nomad answers before the command starts](#when-nomad-answers-before-the-command-starts)). Below
+  that are the **Output (stdout)** and **Errors (stderr)**.
 - **The output is shown once and never kept.** It is in that one answer and nowhere else: not in the history,
   not in a log line, not in a notice, not in the address. Reload the page and it is gone. The page says "This
   output is shown once; it isn't kept."
@@ -106,6 +106,10 @@ The result is **failed**, and it says "stopped" only when that check found nothi
 
 A process that moves itself into a session of its own, as a daemon does when it detaches, is not stopped and not
 looked for by the check. A command that starts one can be called stopped while that process runs on.
+
+A command can also reach the limit without having started, because Nomad never delivered it to its copy. Caravana
+then stops what was waiting to start it, and when nothing of it is left the result is **not started**, not one of
+the two above: see [When Nomad answers before the command starts](#when-nomad-answers-before-the-command-starts).
 
 When the result says the command may still be running, look for it before you run it again: open the
 [Terminal](#terminal) and list the processes, if the image has `ps`. **Restart** ends whatever is left, because
@@ -148,16 +152,23 @@ same. Caravana never takes either answer for the end of your command, it does no
 that couldn't start, and it never runs your command a second time. When the image has `sh`, it starts the
 command through a short script that notes the start and the exit code in a file in the copy, and it reads the
 real exit code from that file. Your command still runs as you typed it, and its output is its own. You see one
-of these instead of the usual result, and the sentence says "Nomad answered before the command started" for
-both kinds of answer:
+of these instead of the usual result. Except for a command that never ran, the sentence says "Nomad answered
+before the command started" for both kinds of answer:
 
 - **finished**, with "It finished with exit code 3. What it printed was lost: Nomad answered before the command
   started." The exit code is the command's own. The output is gone, so the page has no **Output (stdout)** and no
   **Errors (stderr)**.
+- **not started**, with "It never ran: Nomad didn't deliver it to its copy within 15 s, and Caravana made sure it
+  won't start later. You can run it again." Caravana waits about 15 seconds for the command to start, and less
+  when the 60 second limit comes first. Then it stops the script, which is still waiting for Nomad and has not
+  started the command, and checks that nothing of it is left and that the file has no start. The command never
+  ran and can't start later, so you can run it again without looking first. It printed nothing, so the page has
+  no **Output (stdout)** and no **Errors (stderr)**. A command that waited this way until the 60 second limit
+  says the same with the time it waited, and never "It didn't finish in time".
 - **unknown**, with "Its result couldn't be confirmed: Nomad answered before the command started, and it hadn't
   started 15 s later, so it may not have run yet or may still start. Check whether it ran before you run it
-  again." Caravana waits about 15 seconds for the command to start, and less when the 60 second limit comes
-  first. It does not run the command again, because a late start would then run it twice.
+  again." This is what you see when Caravana can't stop the script, or can't confirm that nothing of it is
+  left. It does not run the command again, because a late start would then run it twice.
 - **failed**, with "It didn't finish in time, so it was stopped. What it printed was lost: Nomad answered before
   the command started." The command was still going at the 60 second limit, and Caravana stopped it as it stops
   [a command that runs past its limit](#when-a-command-runs-past-its-limit).
@@ -177,8 +188,9 @@ start.
 
 Over the API, `runCommand` says the same with `outputLost` and `unconfirmed`: `outputLost` comes with the
 command's real `exitCode`, or with `timedOut`; `unconfirmed` is `not_started` for the **unknown** result, with
-no `exitCode`, and `no_shell` for the note. `failedToStart` is the **not started** result, with Nomad's reason
-in `stderr`.
+no `exitCode`, and `no_shell` for the note. `neverRan` is `true` for the command that never ran: it comes with
+`stopped`, with no `exitCode` and no `unconfirmed`, and with `timedOut` when the limit passed first.
+`failedToStart` is the **not started** result of a command Nomad refused, with Nomad's reason in `stderr`.
 
 The file is `caravana-run-<time>-<id>.result` in the copy's `/alloc/data` folder, which [Files](#files) lists
 under `alloc/data`. It holds the start and the exit code, never the command or its output. A later command
@@ -261,6 +273,8 @@ at its limit is listed as **failed**, with `timed out after 1 minute` (a schedul
 there). One that Caravana couldn't confirm it stopped is **failed** with "Timed out after 1 minute and may still
 be running." A command whose
 result couldn't be confirmed is listed as **unknown**, with the reason below it, not as failed. A command that
+never ran is listed as **not started**, with the cause below it: "Nomad didn't deliver the command to its copy
+within 15 s." Over the API it is `failed`, with an `error` that begins `never ran:`. A command that
 exited with code 0 without printing in an image with no shell is listed as **exit 0**, with the note "Its result
 couldn't be confirmed: the image has no shell to check with." For a terminal session it shows the shell and how
 long it lasted.
