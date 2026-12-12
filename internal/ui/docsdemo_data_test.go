@@ -9,6 +9,8 @@ package ui
 import (
 	"context"
 	crand "crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"hash/fnv"
 	"maps"
@@ -679,6 +681,99 @@ func (d *docsDemo) seedDocsServers(t *testing.T) {
 			}
 		}
 	}()
+	d.seedDocsServerSecurity(t)
+}
+
+// docsFirstNodeToken is the node token the demo gives its first server, so the seed can report as its agent.
+// It is made up and opens nothing: the demo's store is a temporary folder that the run removes.
+const docsFirstNodeToken = "cvnd_docs-demo-first-server"
+
+// seedDocsServerSecurity has the first server's agent report what it read of SSH and open ports (feature 069):
+// a server as the installer leaves it, with Fail2ban added. Nothing in it needs the owner, so no needs-you item
+// opens on another screen. The console keeps a reading in memory only, so the agent reports again as a real one
+// does, and the page always says it was read two minutes ago. It must run after the service started.
+func (d *docsDemo) seedDocsServerSecurity(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	rows, err := d.Store.ListServers(ctx)
+	if err != nil {
+		t.Fatalf("ListServers: %v", err)
+	}
+	i := slices.IndexFunc(rows, func(r store.Server) bool { return r.First })
+	if i < 0 {
+		t.Fatal("the demo has no first server")
+	}
+	// The first server's token was made when it was adopted and isn't kept: the store takes the hash of this one.
+	sum := sha256.Sum256([]byte(docsFirstNodeToken))
+	if _, err := d.Store.RotateFirstServer(ctx, hex.EncodeToString(sum[:]), rows[i].PublicKey, rows[i].Endpoint); err != nil {
+		t.Fatalf("give the first server a node token: %v", err)
+	}
+	sync := func() error {
+		report := healthy(2, 3)
+		report.Agent, report.Role = docsDemoVersion, "server"
+		// An io block with no counter makes no rate: the server's Network and disk section goes on waiting, as
+		// it did before this server reported, and Monitoring gets no numbers of a few minutes.
+		report.IO = &service.NodeIO{At: time.Now().UnixMilli()}
+		report.Security = docsServerSecurity(time.Now().UTC())
+		_, err := d.Svc.NodeSync(ctx, docsFirstNodeToken, report)
+		return err
+	}
+	if err := sync(); err != nil {
+		t.Fatalf("NodeSync as the first server: %v", err)
+	}
+	go func() {
+		tick := time.NewTicker(20 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-t.Context().Done():
+				return
+			case <-tick.C:
+				_ = sync()
+			}
+		}
+	}()
+}
+
+// docsServerSecurity is the reading of the first server at now: SSH, web traffic and the network between servers
+// let in by the firewall, one port of the system's own that it blocks, key login only, Fail2ban with two
+// addresses banned, three logins and a day of failed attempts. Every address is from a documentation range.
+func docsServerSecurity(now time.Time) *service.NodeSecurity {
+	ago := func(d time.Duration) string { return now.Add(-d).Truncate(time.Minute).Format(time.RFC3339) }
+	return &service.NodeSecurity{
+		ReadAt: now.Add(-2 * time.Minute).Format(time.RFC3339),
+		SSH: service.NodeSSH{Installed: true, Ports: []int{22}, PasswordAuthentication: "no", KbdInteractiveAuthentication: "no",
+			UsePam: "yes", PubkeyAuthentication: "yes", PermitRootLogin: "prohibit-password", MaxAuthTries: 6},
+		Fail2ban: service.NodeFail2ban{Installed: true, Running: true, Jails: []service.NodeJail{
+			{Name: "sshd", CurrentlyFailed: 3, TotalFailed: 412, CurrentlyBanned: 2, TotalBanned: 37,
+				Banned: []string{"203.0.113.118", "203.0.113.201"}}}},
+		Sockets: service.NodeSockets{Interface: "eth0", Addresses: []string{"203.0.113.4"}, List: []service.NodeSocket{
+			{Protocol: "tcp", Address: "0.0.0.0", Port: 22, Process: "sshd"},
+			{Protocol: "tcp", Address: "::", Port: 22, Process: "sshd"},
+			{Protocol: "tcp", Address: "0.0.0.0", Port: 80, Process: "traefik"},
+			{Protocol: "tcp", Address: "0.0.0.0", Port: 443, Process: "traefik"},
+			{Protocol: "udp", Address: "0.0.0.0", Port: 51820},
+			{Protocol: "udp", Address: "::", Port: 51820},
+			{Protocol: "udp", Address: "0.0.0.0", Port: 5353, Process: "systemd-resolve"},
+			{Protocol: "udp", Address: "::", Port: 5353, Process: "systemd-resolve"},
+		}},
+		Firewall: service.NodeFirewall{Installed: true, Active: true, DefaultIncoming: "deny", Allow: []service.NodeRule{
+			{Ports: "22", Protocol: "tcp", From: "Anywhere"},
+			{Ports: "80,443", Protocol: "tcp", From: "Anywhere"},
+			{Ports: "51820", Protocol: "udp", From: "Anywhere"},
+		}},
+		Logins: service.NodeLogins{
+			Accepted: []service.NodeLogin{
+				{At: ago(2*time.Hour + 14*time.Minute), User: "ana", Method: "publickey", From: "203.0.113.20"},
+				{At: ago(26*time.Hour + 40*time.Minute), User: "root", Method: "publickey", From: "203.0.113.20"},
+				{At: ago(4*24*time.Hour + 3*time.Hour), User: "ana", Method: "publickey", From: "203.0.113.20"},
+			},
+			Failed: 143,
+			FailedTop: []service.NodeFailedFrom{{From: "203.0.113.118", Count: 61}, {From: "203.0.113.201", Count: 38},
+				{From: "203.0.113.77", Count: 12}},
+			LinesRead: 2210,
+		},
+	}
 }
 
 // docsRelease is a stand-in for GitHub's releases API that says 0.25.0 is out.

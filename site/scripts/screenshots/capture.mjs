@@ -216,6 +216,16 @@ const SCREENS = {
   'ops-overview': { path: '/ops', ready: 'main', h: 1100 },
   'ops-servers': { path: '/ops/servers', ready: 'main' },
   'ops-server': { path: '/ops/servers/hel-1', ready: 'main', h: 1100 },
+  // The lower row of the server's page: its facts, with the line that leads to SSH and open ports, and what happened on it.
+  'ops-server-facts': { path: '/ops/servers/hel-1', ready: '.cv-srvaside', h: 2000, clip: ['.cv-srvaside'] },
+  // SSH and open ports of the first server (feature 069), with the banned addresses of its jail opened.
+  'ops-server-ssh-ports': {
+    path: '/ops/servers/hel-1/ssh-and-ports', ready: '#logins', h: 1630,
+    steps: async (page) => {
+      await page.locator('#fail2ban details.cv-sshbans > summary').first().click();
+      await page.locator('#fail2ban details.cv-sshbans[open] .cv-sshbanlist').first().waitFor();
+    },
+  },
   'ops-updates': { path: '/ops/updates', ready: 'main', h: 1000 },
   // The same page on a server installed with --manual-updates.
   'ops-updates-manual': { path: '/ops/updates', ready: 'main', h: 1130, demo: 'manual-updates' },

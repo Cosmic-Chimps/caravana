@@ -99,7 +99,8 @@ The installer sets up, in this order of importance to you:
 - **A private network** for apps: an interface named `caravana0`. App ports live there and reach the
   internet only through Traefik.
 - **A firewall** (`ufw`): incoming traffic is denied except ports 22, 80 and 443, UDP 51820 (used
-  only between servers added later) and traffic on the private network between servers.
+  only between servers added later) and traffic on the private network between servers. The server's
+  [SSH and open ports](host/ssh-and-ports.md) page shows what listens and what the firewall lets in.
 - **Traefik**, as a Nomad job, with Let's Encrypt and one static route that sends your console domain
   to Caravana.
 - **Caravana**, under systemd as the `caravana` user, listening on `127.0.0.1:7070`.

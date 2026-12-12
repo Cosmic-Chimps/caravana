@@ -47,7 +47,7 @@ You need a machine you own, with Ubuntu 24.04 or 26.04 LTS, or Debian 12 or 13 (
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/ops-server-dark.png">
-  <img alt="Operator, a server's page: its roles, labels, memory and disk meters, and its copies." src="../../images/ops-server-light.png" width="760">
+  <img alt="Operator, the page of the server hel-1: ready, its roles, its CPU, memory and disk meters, the Network and disk and Space sections, and the first of the copies running on it." src="../../images/ops-server-light.png" width="760">
 </picture>
 
 The installer on the new server installs Docker, Nomad and the agent, joins, starts Nomad, and waits up to three minutes for the four checks, printing each as it passes. It ends with "This server joined as NAME." If it times out it shows the checks still open and exits with an error; the agent keeps trying every 30 seconds either way. If a server never gets ready, remove it (below) and make a new command.
@@ -60,7 +60,7 @@ The installer on the new server installs Docker, Nomad and the agent, joins, sta
 - The installer refuses a host that already has an address or route inside `10.97.0.0/16`, `10.98.0.0/24` or `10.99.0.0/24` on another interface: Caravana uses those private ranges between servers.
 - If your console runs on Traefik's own certificate (the installer's `--acme none`), the command the console shows adds `--insecure`, and the page warns that the new server can't check who it is talking to. Use this only on a network you trust.
 
-On a joined server only SSH (22) answers from the internet, plus WireGuard on 51820/udp. Apps' ports are on a private interface and reach the internet only through Traefik on the first server.
+On a joined server only SSH (22) answers from the internet, plus WireGuard on 51820/udp. Apps' ports are on a private interface and reach the internet only through Traefik on the first server. Each server's [SSH and open ports](ssh-and-ports.md) page lists what answers on it, and says how SSH is set and who logged in.
 
 ## Three servers
 
@@ -95,5 +95,6 @@ Caravana's **Update to X…** updates the first server. A joined server is updat
 - [Placement and moving work](../../placement-and-drain.md)
 - [Network blips](../../network-blips.md)
 - [Host I/O](../../host-io.md)
+- [SSH and open ports](ssh-and-ports.md)
 - [Reclaim space](../../reclaim-space.md)
 - [Keeping Caravana up to date](upgrade.md)

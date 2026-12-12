@@ -61,7 +61,11 @@ nothing and would have to outlive the copy. What keeps everything else closed is
 on the public address; every other app port stays on the private `caravana0` interface.
 
 If something else on the server listens on the same port on all addresses, the copy's mapping comes first and that
-process loses its outside traffic. Caravana can't see such a process; pick a free number.
+process loses its outside traffic. A deploy doesn't look for such a process; pick a free number.
+
+The server's [SSH and open ports](guide/host/ssh-and-ports.md) page lists every port an app publishes on it, with the
+app and service, beside what else listens on a public address of the server. A published port is listed there and
+never raised as a needs-you item, since you chose to publish it.
 
 ## Hosts
 
