@@ -75,9 +75,9 @@ type CommandResult struct {
 	Stdout, Stderr                   string
 	StdoutTruncated, StderrTruncated bool
 	TimedOut                         bool
-	// Stopped, with TimedOut or NeverRan, says Caravana stopped the command at its limit
-	// and found no process of it left in the copy. A timed out command that isn't Stopped
-	// may still be running (deploy.ExecResult.Stopped).
+	// Stopped, with TimedOut or NeverRan, says Caravana stopped the command at its limit, or
+	// what waited for it, and found no process of it left in the copy. A timed out command
+	// that isn't Stopped may still be running (deploy.ExecResult.Stopped).
 	Stopped       bool
 	FailedToStart bool
 	// NeverRan says Nomad never delivered the command to its copy: Caravana stopped what

@@ -126,11 +126,13 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 		}
 		if res.TimedOut {
 			// The command ran past the limit: what it printed until then is its own.
-			// A wrapper held at its read the whole limit ran nothing: stopCommand says so.
+			// A wrapper held at its read the whole limit ran nothing: stopCommand says so. The
+			// wait it is said with is the limit's, not the stop's.
+			waited := time.Since(tried)
 			out := d.stopCommand(ctx, copyID, task, path, try)
 			res.Stopped, res.NeverRan = out.stopped, out.neverRan
 			if res.NeverRan {
-				res.Waited = time.Since(tried)
+				res.Waited = waited
 			}
 			return res, nil
 		}
@@ -173,17 +175,19 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 			switch {
 			case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && !marks.Started:
 				// The limit passed with no start seen. The wrapper may be held at its read, or
-				// have started late: stopCommand waits for a late start, as at the limit.
+				// have started late: stopCommand waits for a late start, as at the limit. The wait
+				// the result is said with ends at the limit, before the stop.
+				waited := time.Since(answered)
 				out := d.stopCommand(ctx, copyID, task, path, try)
 				switch {
 				case out.neverRan:
-					return ExecResult{TimedOut: true, Stopped: true, NeverRan: true, Waited: time.Since(answered)}, nil
+					return ExecResult{TimedOut: true, Stopped: true, NeverRan: true, Waited: waited}, nil
 				case out.started:
 					// It started after Caravana stopped looking, so the command ran, and the
 					// stop ended it at the limit, like one followed from its start below.
 					return ExecResult{TimedOut: true, OutputLost: true, Stopped: out.stopped}, nil
 				}
-				return notStarted(time.Since(answered)), nil
+				return notStarted(waited), nil
 			case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
 				return ExecResult{TimedOut: true, OutputLost: true, Stopped: d.stopCommand(ctx, copyID, task, path, try).stopped}, nil
 			case err != nil && cancelled(ctx):
@@ -361,9 +365,12 @@ func (d *Deployer) stopCommand(ctx context.Context, copyID, task, path string, t
 // mark as stopCommand does, because a command that started in that wait is running
 // within its limit and must not be stopped. A wrapper that marked no session is not
 // stopped: there is nothing known to signal. When the stop proves the command never ran
-// (stopSession), so does the result. A wrapper that marked its start in the instant
-// before the stop shows in the read that follows it: the stop could not prove the command
-// never ran, so the result is the one of a wrapper that may still start, as before.
+// (stopSession), so does the result. A wrapper that marks its start in the instant
+// between the last read and the stop's first round is the one case this stop ends a
+// command that started: the read after the stop shows its start, the stop could not
+// prove the command never ran, and the result is still the one of a wrapper that may
+// still start (not_started, "check whether it ran"), as before 4n6f. Its own words are a
+// decision left to the maintainer (4n6f's review).
 func (d *Deployer) stopUnstarted(ctx context.Context, copyID, task, path string, try, session int, waited time.Duration) ExecResult {
 	if session == 0 {
 		return notStarted(waited)

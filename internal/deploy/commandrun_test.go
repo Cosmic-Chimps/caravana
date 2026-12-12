@@ -824,6 +824,11 @@ func TestRunCommandStopsAWrapperHeldAtItsInput(t *testing.T) {
 					res.ExitCode != nil || res.Unconfirmed != "" || res.Waited <= 0 {
 					t.Errorf("result = %+v, err = %v; want never ran, stopped, timed out %v, with the time waited", res, err, timedOut)
 				}
+				// At the deadline the wait is said up to the limit, not with the stop's own wait for a
+				// start (the window, 250 ms) added.
+				if timedOut && res.Waited >= p.limit+100*time.Millisecond {
+					t.Errorf("waited = %s, want about the limit, %s", res.Waited, p.limit)
+				}
 				if got := stops(nomad); !slices.Equal(got, []string{"TERM#1"}) {
 					t.Errorf("stops = %v, want one TERM round", got)
 				}
@@ -927,12 +932,15 @@ func TestRunCommandStopsAWrapperHeldAtItsInput(t *testing.T) {
 	t.Run("a wrapper whose own exec is held at its read to the limit never ran", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
+		// The stop waits 300 ms for a late start, which the wait the result is said with leaves out.
+		d.Timing.UnansweredWaits = []time.Duration{300 * time.Millisecond}
 		heldAtRead(nomad, id, 4321, counts(0))
 		tctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 		defer cancel()
 		res, err := d.RunCommand(tctx, id, "web", []string{"sleep", "9"}, 1024, "act_1")
-		if err != nil || !res.TimedOut || !res.Stopped || !res.NeverRan || res.ExitCode != nil || res.Waited <= 0 {
-			t.Errorf("result = %+v, err = %v; want timed out, stopped, never ran, with the time waited", res, err)
+		if err != nil || !res.TimedOut || !res.Stopped || !res.NeverRan || res.ExitCode != nil || res.Waited <= 0 ||
+			res.Waited >= 250*time.Millisecond {
+			t.Errorf("result = %+v, err = %v; want timed out, stopped, never ran, with the time waited up to the limit", res, err)
 		}
 		if n := wrapperRuns(nomad); n != 1 {
 			t.Errorf("the wrapper ran %d times, want 1", n)
