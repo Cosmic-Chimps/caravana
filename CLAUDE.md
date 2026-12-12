@@ -57,7 +57,9 @@ Picked from the feature histories (linked in the index below); each history keep
   command past its limit, or whose caller cancelled (a Stop, a closed request, Caravana stopping), is stopped by its session
   on a context of its own, and called stopped only when a check finds none of it left (`stopCommand`, pp6d and b44w in the
   020.5 history). The wrapper marks its session before it reads its input, so one held there with no start mark is
-  stopped with the wrapper itself counted (pgrh); a lost or pending copy proves nothing (ggb9).
+  stopped with the wrapper itself counted (pgrh), also when it was followed after an early answer, and a stop
+  that finds none of it left and no start mark after it proves the command never ran (`NeverRan`, 4n6f); a lost or
+  pending copy proves nothing (ggb9).
 - Needs-you: a new attention kind gets its words in `service.ProblemParts`
   (`TestEveryKindSaysTheSameWordsEverywhere` walks `service.AttentionKinds`).
 - Docs: a change that alters what a user sees or does updates its guide page under `docs/` and its

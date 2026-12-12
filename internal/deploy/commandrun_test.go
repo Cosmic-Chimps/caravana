@@ -93,6 +93,23 @@ func heldAtRead(nomad *deploytest.Nomad, copyID string, session int, stop func(t
 	})
 }
 
+// answeredAtRead scripts a wrapper held at its read whose exec Nomad answered early (reply): the result file has its
+// session (when session is not 0) and no start. Each stop exec is answered by stop.
+func answeredAtRead(nomad *deploytest.Nomad, copyID string, session int, reply deploytest.ExecReply, stop func(try, round int, signal string) deploytest.ExecReply) {
+	nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+		if try, round, signal, ok := stopRequest(req); ok {
+			return stop(try, round, signal)
+		}
+		if file, try, ok := wrapped(req); ok {
+			if session != 0 {
+				nomad.WriteAllocFile(copyID, file, "caravana-session "+strconv.Itoa(try)+" "+strconv.Itoa(session)+"\n")
+			}
+			return reply
+		}
+		return deploytest.ExecReply{}
+	})
+}
+
 // A command that runs past its limit is stopped with TERM, KILL and a check, and says so only when the check
 // found nothing of it left.
 func TestRunCommandStopsWhatRunsPastItsLimit(t *testing.T) {
@@ -127,8 +144,8 @@ func TestRunCommandStopsWhatRunsPastItsLimit(t *testing.T) {
 			id := execCopy(nomad, "running")
 			holdingCommand(nomad, id, 4321, tc.stop)
 			res, err := run(d, id, 100*time.Millisecond)
-			if err != nil || !res.TimedOut || res.Stopped != tc.wantStopped || res.ExitCode != nil {
-				t.Errorf("result = %+v, err = %v; want timed out, stopped %v", res, err, tc.wantStopped)
+			if err != nil || !res.TimedOut || res.Stopped != tc.wantStopped || res.NeverRan || res.ExitCode != nil {
+				t.Errorf("result = %+v, err = %v; want timed out, stopped %v, not never-ran: the command started", res, err, tc.wantStopped)
 			}
 			if got := stops(nomad); !slices.Equal(got, tc.wantStops) {
 				t.Errorf("stops = %v, want %v", got, tc.wantStops)
@@ -158,8 +175,9 @@ func TestRunCommandStopsWhatRunsPastItsLimit(t *testing.T) {
 			id := execCopy(nomad, "running")
 			heldAtRead(nomad, id, 4321, tc.stop)
 			res, err := run(d, id, 100*time.Millisecond)
-			if err != nil || !res.TimedOut || res.Stopped != tc.wantStopped || res.ExitCode != nil {
-				t.Errorf("result = %+v, err = %v; want timed out, stopped %v", res, err, tc.wantStopped)
+			// A stop that found none of the wrapper left, with no start in the file after it, proves the command never ran.
+			if err != nil || !res.TimedOut || res.Stopped != tc.wantStopped || res.NeverRan != tc.wantStopped || res.ExitCode != nil || (tc.wantStopped && res.Waited <= 0) {
+				t.Errorf("result = %+v, err = %v; want timed out, stopped and never ran %v, with the time waited", res, err, tc.wantStopped)
 			}
 			if got := stops(nomad); !slices.Equal(got, tc.wantStops) {
 				t.Errorf("stops = %v, want %v", got, tc.wantStops)
@@ -196,8 +214,8 @@ func TestRunCommandStopsWhatRunsPastItsLimit(t *testing.T) {
 			return deploytest.ExecReply{Hold: true}
 		})
 		res, err := run(d, id, 100*time.Millisecond)
-		if err != nil || !res.TimedOut || !res.Stopped || res.ExitCode != nil {
-			t.Errorf("result = %+v, err = %v; want timed out and stopped", res, err)
+		if err != nil || !res.TimedOut || !res.Stopped || !res.NeverRan || res.ExitCode != nil || res.Waited <= 0 {
+			t.Errorf("result = %+v, err = %v; want timed out, stopped and never ran, with the time waited", res, err)
 		}
 		if n := wrapperRuns(nomad); n != 2 {
 			t.Errorf("the wrapper ran %d times, want 2", n)
@@ -455,9 +473,9 @@ func TestRunCommandStopsWhatRunsPastItsLimit(t *testing.T) {
 		}
 	})
 
-	t.Run("a followed command that never started is not stopped", func(t *testing.T) {
+	t.Run("a followed command that never marked a session is not stopped", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
-		d.Timing.UnansweredWaits = []time.Duration{time.Second, time.Second}
+		d.Timing.UnansweredWaits = []time.Duration{300 * time.Millisecond, 300 * time.Millisecond}
 		id := execCopy(nomad, "running")
 		res, err := run(d, id, 150*time.Millisecond)
 		if err != nil || res.Stopped || res.Unconfirmed != UnconfirmedNotStarted || len(stops(nomad)) != 0 {
@@ -573,6 +591,9 @@ func TestRunCommandStopsWhatIsCancelled(t *testing.T) {
 			heldAtRead(nomad, id, 4321, tc.stop)
 			res, err := run(d, id, 100*time.Millisecond)
 			check(t, res, err, tc.wantStopped, tc.wantStops, nomad)
+			if res.NeverRan != tc.wantStopped {
+				t.Errorf("never ran = %v, want %v: the wrapper never marked its start", res.NeverRan, tc.wantStopped)
+			}
 			for _, req := range nomad.Execs() {
 				if _, _, _, ok := stopRequest(req); ok && stopLeader(req) != "1" {
 					t.Errorf("a stop's leader = %q, want 1: the wrapper is counted", stopLeader(req))
@@ -639,6 +660,9 @@ func TestRunCommandStopsWhatIsCancelled(t *testing.T) {
 		})
 		res, err := run(d, id, 100*time.Millisecond)
 		check(t, res, err, true, nil, nomad)
+		if !res.NeverRan {
+			t.Errorf("result = %+v; want never ran: the file says no input", res)
+		}
 		if n := wrapperRuns(nomad); n != 1 {
 			t.Errorf("the wrapper ran %d times, want 1", n)
 		}
@@ -692,6 +716,9 @@ func TestRunCommandStopsWhatIsCancelled(t *testing.T) {
 		began := time.Now()
 		res, err := run(d, id, 100*time.Millisecond)
 		check(t, res, err, true, nil, nomad)
+		if !res.NeverRan {
+			t.Errorf("result = %+v; want never ran: the try before said its input never arrived", res)
+		}
 		if n := wrapperRuns(nomad); n != 1 {
 			t.Errorf("the wrapper ran %d times, want 1: the cancel comes before the second try", n)
 		}
@@ -732,6 +759,246 @@ func TestRunCommandStopsWhatIsCancelled(t *testing.T) {
 		}
 		if n := wrapperRuns(nomad); n != 1 {
 			t.Errorf("the wrapper ran %d times, want 1", n)
+		}
+	})
+}
+
+// A wrapper held at its input has marked a session and no start. When Nomad answered its exec early, or dropped it,
+// the result file is followed, and such a wrapper is stopped, with the wrapper counted, at the end of the wait for a
+// start or at the caller's deadline. A stop that finds none of it left, with no start in the file after it, proves the
+// command never ran; anything less keeps the result "not started". The command is never run again.
+func TestRunCommandStopsAWrapperHeldAtItsInput(t *testing.T) {
+	ctx := context.Background()
+	counts := func(n int) func(int, int, string) deploytest.ExecReply {
+		return func(try, round int, _ string) deploytest.ExecReply { return stopMark(try, round, n) }
+	}
+	paths := []struct {
+		name  string
+		reply deploytest.ExecReply // the wrapper's exec
+		waits []time.Duration      // nil: the tests' short ones
+		limit time.Duration        // the caller's deadline; 0 is none
+	}{
+		{"answered early, the window ended", deploytest.ExecReply{}, nil, 0},
+		{"dropped, the window ended", deploytest.ExecReply{Fail: "io: read/write on closed pipe"}, nil, 0},
+		// The window outlasts the limit, so the deadline comes while the file is followed.
+		{"answered early, the deadline came", deploytest.ExecReply{}, []time.Duration{250 * time.Millisecond}, 100 * time.Millisecond},
+		{"dropped, the deadline came", deploytest.ExecReply{Fail: "io: read/write on closed pipe"}, []time.Duration{250 * time.Millisecond}, 100 * time.Millisecond},
+	}
+	for _, p := range paths {
+		t.Run(p.name, func(t *testing.T) {
+			timedOut := p.limit != 0
+			setup := func(t *testing.T, session int, stop func(int, int, string) deploytest.ExecReply) (*Deployer, *deploytest.Nomad, string) {
+				t.Helper()
+				d, _, nomad := newTestDeployer(t)
+				if p.waits != nil {
+					d.Timing.UnansweredWaits = p.waits
+				}
+				id := execCopy(nomad, "running")
+				answeredAtRead(nomad, id, session, p.reply, stop)
+				return d, nomad, id
+			}
+			run := func(d *Deployer, id string) (ExecResult, error) {
+				rctx := ctx
+				if p.limit != 0 {
+					var cancel context.CancelFunc
+					rctx, cancel = context.WithTimeout(ctx, p.limit)
+					defer cancel()
+				}
+				return d.RunCommand(rctx, id, "web", []string{"sleep", "9"}, 1024, "act_1")
+			}
+			// notStarted says the result is the one of a wrapper that may still start, and that it was never run again.
+			notStarted := func(t *testing.T, res ExecResult, err error, nomad *deploytest.Nomad) {
+				t.Helper()
+				if err != nil || res.NeverRan || res.Stopped || res.TimedOut || res.ExitCode != nil || res.Unconfirmed != UnconfirmedNotStarted {
+					t.Errorf("result = %+v, err = %v; want not started", res, err)
+				}
+				if n := wrapperRuns(nomad); n != 1 {
+					t.Errorf("the wrapper ran %d times, want 1: the command is never run again", n)
+				}
+			}
+
+			t.Run("a stop that finds none proves the command never ran", func(t *testing.T) {
+				d, nomad, id := setup(t, 4321, counts(0))
+				res, err := run(d, id)
+				if err != nil || !res.NeverRan || !res.Stopped || res.TimedOut != timedOut || res.OutputLost || res.Cancelled ||
+					res.ExitCode != nil || res.Unconfirmed != "" || res.Waited <= 0 {
+					t.Errorf("result = %+v, err = %v; want never ran, stopped, timed out %v, with the time waited", res, err, timedOut)
+				}
+				if got := stops(nomad); !slices.Equal(got, []string{"TERM#1"}) {
+					t.Errorf("stops = %v, want one TERM round", got)
+				}
+				for _, req := range nomad.Execs() {
+					if _, _, _, ok := stopRequest(req); ok && (stopLeader(req) != "1" || req.Command[6] != "4321") {
+						t.Errorf("a stop's arguments = %q; want session 4321 and the leader", req.Command[3:])
+					}
+				}
+				if n := wrapperRuns(nomad); n != 1 {
+					t.Errorf("the wrapper ran %d times, want 1: the command is never run again", n)
+				}
+			})
+
+			t.Run("a stop that keeps finding the wrapper proves nothing", func(t *testing.T) {
+				d, nomad, id := setup(t, 4321, counts(1))
+				res, err := run(d, id)
+				notStarted(t, res, err, nomad)
+				if got := stops(nomad); !slices.Equal(got, []string{"TERM#1", "KILL#2", "0#3"}) {
+					t.Errorf("stops = %v, want TERM, KILL and the check", got)
+				}
+			})
+
+			t.Run("a stop that marks nothing proves nothing", func(t *testing.T) {
+				d, nomad, id := setup(t, 4321, func(int, int, string) deploytest.ExecReply { return deploytest.ExecReply{} })
+				res, err := run(d, id)
+				notStarted(t, res, err, nomad)
+			})
+
+			t.Run("a wrapper that marked no session is not stopped", func(t *testing.T) {
+				d, nomad, id := setup(t, 0, counts(0))
+				res, err := run(d, id)
+				notStarted(t, res, err, nomad)
+				if got := stops(nomad); len(got) != 0 {
+					t.Errorf("stops = %v, want none: there is no session to signal", got)
+				}
+			})
+
+			t.Run("a read of the file after the stop that fails proves nothing", func(t *testing.T) {
+				var nomadRef *deploytest.Nomad
+				d, nomad, id := setup(t, 4321, func(try, round int, _ string) deploytest.ExecReply {
+					nomadRef.FailFS(403) // the file can't be read after the stop's round
+					return stopMark(try, round, 0)
+				})
+				nomadRef = nomad
+				res, err := run(d, id)
+				notStarted(t, res, err, nomad)
+			})
+
+			// The wrapper marks its start before it runs the command: one that marked it as it was stopped may have run it.
+			t.Run("a wrapper that marks its start as it is stopped did not never run", func(t *testing.T) {
+				var nomadRef *deploytest.Nomad
+				var id string
+				d, nomad, id := setup(t, 4321, func(try, round int, _ string) deploytest.ExecReply {
+					file := nomadRef.Execs()[0].Command[4]
+					nomadRef.WriteAllocFile(id, file, fmt.Sprintf("caravana-session %d 4321\ncaravana-started %d\n", try, try))
+					return stopMark(try, round, 0)
+				})
+				nomadRef = nomad
+				res, err := run(d, id)
+				if res.NeverRan {
+					t.Errorf("result = %+v; the wrapper marked its start, so it is not proven never to have run", res)
+				}
+				if n := wrapperRuns(nomad); n != 1 {
+					t.Errorf("the wrapper ran %d times, want 1: the command is never run again", n)
+				}
+				if timedOut {
+					// The limit passed and the wrapper started: the command ran, and the stop ended it at the limit.
+					if err != nil || !res.TimedOut || !res.OutputLost || !res.Stopped || res.ExitCode != nil || res.Unconfirmed != "" {
+						t.Errorf("result = %+v, err = %v; want timed out, output lost, stopped", res, err)
+					}
+					return
+				}
+				if err != nil || res.TimedOut || res.ExitCode != nil || res.Unconfirmed != UnconfirmedNotStarted {
+					t.Errorf("result = %+v, err = %v; want not started", res, err)
+				}
+			})
+
+			if p.limit == 0 {
+				t.Run("a cancel during the stop is a cancelled result that says what the stop proved", func(t *testing.T) {
+					cctx, cancel := context.WithCancel(ctx)
+					defer cancel()
+					d, _, nomad := newTestDeployer(t)
+					id := execCopy(nomad, "running")
+					answeredAtRead(nomad, id, 4321, p.reply, func(try, round int, _ string) deploytest.ExecReply {
+						cancel()
+						return stopMark(try, round, 0)
+					})
+					res, err := d.RunCommand(cctx, id, "web", []string{"sleep", "9"}, 1024, "act_1")
+					if err != nil || !res.Cancelled || !res.Stopped || !res.NeverRan || res.TimedOut || res.ExitCode != nil {
+						t.Errorf("result = %+v, err = %v; want cancelled, stopped, never ran", res, err)
+					}
+					if n := wrapperRuns(nomad); n != 1 {
+						t.Errorf("the wrapper ran %d times, want 1", n)
+					}
+				})
+			}
+		})
+	}
+
+	// The wrapper's own exec held at its read to the limit: the same proof.
+	t.Run("a wrapper whose own exec is held at its read to the limit never ran", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		heldAtRead(nomad, id, 4321, counts(0))
+		tctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		defer cancel()
+		res, err := d.RunCommand(tctx, id, "web", []string{"sleep", "9"}, 1024, "act_1")
+		if err != nil || !res.TimedOut || !res.Stopped || !res.NeverRan || res.ExitCode != nil || res.Waited <= 0 {
+			t.Errorf("result = %+v, err = %v; want timed out, stopped, never ran, with the time waited", res, err)
+		}
+		if n := wrapperRuns(nomad); n != 1 {
+			t.Errorf("the wrapper ran %d times, want 1", n)
+		}
+	})
+
+	t.Run("a wrapper held at its read to the limit that marks its start as it is stopped did not never run", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		heldAtRead(nomad, id, 4321, func(try, round int, _ string) deploytest.ExecReply {
+			file := nomad.Execs()[0].Command[4]
+			nomad.WriteAllocFile(id, file, fmt.Sprintf("caravana-session %d 4321\ncaravana-started %d\n", try, try))
+			return stopMark(try, round, 0)
+		})
+		tctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		defer cancel()
+		res, err := d.RunCommand(tctx, id, "web", []string{"sleep", "9"}, 1024, "act_1")
+		if err != nil || !res.TimedOut || !res.Stopped || res.NeverRan || res.ExitCode != nil {
+			t.Errorf("result = %+v, err = %v; want timed out, stopped, not never ran", res, err)
+		}
+	})
+}
+
+// A wrapper whose input never arrived on any try ran nothing, and no try is left to start it: the result says the
+// command never ran, with no stop exec.
+func TestRunCommandNeverRanWhenTheInputNeverArrives(t *testing.T) {
+	ctx := context.Background()
+	noInput := func(nomad *deploytest.Nomad, id string) {
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			file, try, _ := wrapped(req)
+			nomad.WriteAllocFile(id, file, "caravana-no-input "+strconv.Itoa(try)+"\n")
+			return deploytest.ExecReply{Stderr: "caravana-no-input " + strconv.Itoa(try) + "\n", ExitCode: 1}
+		})
+	}
+
+	t.Run("every try", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		noInput(nomad, id)
+		res, err := d.RunCommand(ctx, id, "web", []string{"sleep", "9"}, 1024, "act_1")
+		tries := len(d.Timing.UnansweredWaits) + 1
+		if err != nil || !res.NeverRan || !res.Stopped || res.TimedOut || res.Cancelled || res.ExitCode != nil || res.Unconfirmed != "" || res.Waited <= 0 {
+			t.Errorf("result = %+v, err = %v; want never ran, stopped, with the time waited", res, err)
+		}
+		if n := wrapperRuns(nomad); n != tries || len(stops(nomad)) != 0 {
+			t.Errorf("the wrapper ran %d times, want %d; stops %v, want none", n, tries, stops(nomad))
+		}
+	})
+
+	t.Run("the deadline in the wait before another try", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		d.Timing.UnansweredWaits = []time.Duration{5 * time.Second} // the wait the deadline interrupts
+		id := execCopy(nomad, "running")
+		noInput(nomad, id)
+		tctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		defer cancel()
+		began := time.Now()
+		res, err := d.RunCommand(tctx, id, "web", []string{"sleep", "9"}, 1024, "act_1")
+		if err != nil || !res.NeverRan || !res.Stopped || !res.TimedOut || res.Cancelled || res.ExitCode != nil || res.Unconfirmed != "" || res.Waited <= 0 {
+			t.Errorf("result = %+v, err = %v; want timed out, stopped, never ran, with the time waited", res, err)
+		}
+		if n := wrapperRuns(nomad); n != 1 || len(stops(nomad)) != 0 {
+			t.Errorf("the wrapper ran %d times, want 1: the deadline comes before the second try; stops %v, want none", n, stops(nomad))
+		}
+		if time.Since(began) > 2*time.Second {
+			t.Errorf("returned after %v, want at the deadline, not the end of the wait", time.Since(began))
 		}
 	})
 }
@@ -942,7 +1209,7 @@ func TestRunCommand(t *testing.T) {
 		}
 	})
 
-	t.Run("a wrapper whose input never arrives on every try: not started", func(t *testing.T) {
+	t.Run("a wrapper whose input never arrives on every try: never ran", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		id := execCopy(nomad, "running")
 		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
@@ -951,8 +1218,9 @@ func TestRunCommand(t *testing.T) {
 		})
 		res, err := run(d, id)
 		tries := len(d.Timing.UnansweredWaits) + 1
-		if err != nil || res.ExitCode != nil || res.Unconfirmed != UnconfirmedNotStarted || len(nomad.Execs()) != tries {
-			t.Errorf("result = %+v, err = %v after %d execs; want not started after %d", res, err, len(nomad.Execs()), tries)
+		if err != nil || res.ExitCode != nil || res.Unconfirmed != "" || !res.NeverRan || !res.Stopped || res.TimedOut || res.Cancelled || res.Waited <= 0 ||
+			len(nomad.Execs()) != tries {
+			t.Errorf("result = %+v, err = %v after %d execs; want never ran after %d", res, err, len(nomad.Execs()), tries)
 		}
 	})
 

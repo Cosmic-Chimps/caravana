@@ -53,16 +53,22 @@ type ExecResult struct {
 	StdoutTruncated, StderrTruncated bool
 	// TimedOut says the caller's context ran out before the program ended.
 	TimedOut bool
-	// Stopped, with TimedOut or Cancelled, says the command was still running when the
-	// caller's context ended and Caravana stopped it: a check found no process of its run
-	// left (RunCommand), or the wrapper had run nothing. A command that isn't Stopped may
-	// still be running in the copy.
+	// Stopped, with TimedOut, Cancelled or NeverRan, says the command was still running
+	// when the caller's context ended, or could still have started, and Caravana stopped
+	// it: a check found no process of its run left (RunCommand), or the wrapper had run
+	// nothing. A command that isn't Stopped may still be running in the copy.
 	Stopped bool
 	// Cancelled says the caller's context was cancelled, not run out of time, before
 	// the command was known to have ended. RunCommand then stopped it, and Stopped says a
 	// check found none of it left; a Cancelled result that isn't Stopped may still be
 	// running, or may still start. It has no exit code.
 	Cancelled bool
+	// NeverRan says Caravana proved the try never ran the owner's command: its input
+	// never arrived, or a stop that counted the wrapper found none of it left and it never
+	// marked its start (RunCommand). The result is Stopped, has no exit code and no
+	// Unconfirmed; TimedOut says the limit passed first, Cancelled that the caller
+	// cancelled.
+	NeverRan bool
 	// OutputLost says Nomad answered before the command started and the exit code was
 	// read from the command's result file: the command ran, its output is gone
 	// (RunCommand).
@@ -72,7 +78,8 @@ type ExecResult struct {
 	// UnconfirmedNotStarted with a nil ExitCode, the command may still start.
 	Unconfirmed Unconfirmed
 	// Waited is how long RunCommand waited for a start that never came, with
-	// UnconfirmedNotStarted: the pages say it ("it hadn't started 15 s later").
+	// UnconfirmedNotStarted or NeverRan: the pages say it ("it hadn't started 15 s
+	// later", "Nomad didn't deliver it to its copy within 15 s").
 	Waited time.Duration
 }
 

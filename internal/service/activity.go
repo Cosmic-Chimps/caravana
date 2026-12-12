@@ -293,6 +293,10 @@ func actionWords(r store.ActivityRow, name []TextPart) (kind, status string, p [
 		return ActivityCommand, ActivityHealthy, parts(prog, " ran in ", name, " "+how+", exit 0.")
 	case r.ExitCode != nil:
 		return ActivityCommand, ActivityWarning, parts(prog, " ran in ", name, " "+how+", exit "+strconv.Itoa(*r.ExitCode)+".")
+	case neverRan(store.ActionRun, r.Status, r.Error):
+		// Nomad never delivered it and Caravana proved it never ran (ActionNeverRan): failed, said as
+		// it was, never "didn't finish" or "couldn't confirm".
+		return ActivityCommand, ActivityFailed, parts(prog, " never ran in ", name, " "+how+".")
 	case r.Status == store.ActionFailed && strings.HasPrefix(r.Error, resultUnconfirmed):
 		// Stored failed, but Caravana can't tell whether it ran (task jjg7): a warning, as the
 		// app's recent actions show it, never "didn't finish" (R31, the maintainer's ruling).

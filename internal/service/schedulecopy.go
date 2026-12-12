@@ -227,8 +227,9 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 	var cancelled *cancelledCopy
 	limitReached := false
 	// unconfirmed says the copy before ended with a result Caravana couldn't confirm (an early
-	// answer that was followed, or a start never marked): when the limit passed during it, its
-	// reason settles the run, not "stopped", since Caravana stopped nothing.
+	// answer that was followed, or a start never marked), or with a command that never ran: when
+	// the limit passed during it, its reason settles the run, not "stopped", since Caravana
+	// stopped no command that ran.
 	unconfirmed := false
 	// noShell is the first copy whose command exited 0 without printing in an image with no
 	// shell: a success with a note, which the run keeps when no copy fails.
@@ -243,7 +244,7 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 			break
 		}
 		res, cause, err := s.execOnSchedule(execCtx, run, c, limit)
-		unconfirmed = err == nil && (res.Unconfirmed == deploy.UnconfirmedNotStarted || res.OutputLost)
+		unconfirmed = err == nil && (res.Unconfirmed == deploy.UnconfirmedNotStarted || res.OutputLost || res.NeverRan)
 		if res.Cancelled {
 			cancelled = &cancelledCopy{copy: c, stopped: res.Stopped, cause: cause}
 		}
@@ -252,6 +253,19 @@ func (s *Service) execInCopies(ctx context.Context, cancel context.CancelFunc, r
 		}
 		var failure *copyFailure
 		switch {
+		case err == nil && res.NeverRan:
+			// Nomad never delivered the command and Caravana stopped what waited for it and found
+			// nothing of it left: it never ran, so the run couldn't start, with no exit code, never
+			// "stopped at the limit", also when the limit passed first.
+			short := ""
+			if len(copies) > 1 {
+				short = shortCopyID(c.ID)
+			}
+			failure = &copyFailure{status: store.RunCouldNotStart, words: neverRanRunWords(res.Waited, short)}
+			if res.TimedOut {
+				// The limit ended the run in this copy, as for a command still running at it.
+				first, failure = failure, nil
+			}
 		case err == nil && res.TimedOut && res.Stopped:
 			// Still running at the limit, early answer or not, and Caravana stopped it and found
 			// nothing of it left: the run is stopped at its limit.
@@ -380,6 +394,8 @@ func (s *Service) execOnSchedule(ctx context.Context, run store.ScheduleRunRecor
 	case err == nil && res.Cancelled:
 		cause = s.cancelCause(run.ID)
 		s.finishAction(rec.ID, run.AppID, store.ActionFailed, nil, cancelReason(cancelReasonOf(cause), res.Stopped))
+	case err == nil && res.NeverRan:
+		s.finishAction(rec.ID, run.AppID, store.ActionFailed, nil, neverRanReason(res.Waited))
 	case err == nil && res.TimedOut:
 		s.finishAction(rec.ID, run.AppID, store.ActionFailed, nil, timedOutReason(limit, res.Stopped))
 	case err == nil && res.Unconfirmed == deploy.UnconfirmedNotStarted:
@@ -398,6 +414,18 @@ func (s *Service) execOnSchedule(ctx context.Context, run store.ScheduleRunRecor
 		s.log.Warn("a schedule's command didn't run in its copy", "run", run.ID, "copy", c.ID, "reason", execFailure(err))
 	}
 	return res, cause, err
+}
+
+// neverRanRunWords is the reason of a schedule's run whose command Nomad never delivered to a
+// copy, which Caravana proved never ran: waited is how long it waited for it. shortCopy is the
+// copy's short ID when the run went in several copies, else "". The run is could_not_start, and the
+// pages say "Couldn't start: " before it.
+func neverRanRunWords(waited time.Duration, shortCopy string) string {
+	copyWords := "its copy"
+	if shortCopy != "" {
+		copyWords = "copy " + shortCopy
+	}
+	return "Nomad didn't deliver the command to " + copyWords + " within " + waitedWords(waited)
 }
 
 // stillRunningWords is the reason of a run whose command was still running at the run's limit

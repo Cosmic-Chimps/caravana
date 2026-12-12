@@ -753,6 +753,11 @@ answer a command before it started, with exit 0 and no output; Caravana never ta
   check. Caravana never runs the command again. The recent actions row is quiet: warning, "unknown", with the reason
   in sans; there is no exit chip. A schedule run in that state is a failed run. Live activity draws it as a warning:
   "Couldn't confirm that `php` ran in whoami from the console.", never "didn't finish".
+- **Never ran** is an unknown command that Caravana stopped and proved had not started: the failed pill "not
+  started", "It never ran: Nomad didn't deliver it to its copy within 15 s, and Caravana made sure it won't start
+  later. You can run it again.", no output blocks. Its recent actions row is failed "not started" with the cause in
+  sans; Live activity "`php` never ran in whoami from the console."; a schedule run in that state is `could_not_start`,
+  a failed run. A held command at the limit says the same, never "stopped at the limit".
 - **No shell, exit 0, nothing printed** is a success with a note: "finished", a healthy "exit 0", and "Its result
   couldn't be confirmed: the image has no shell to check with." in sans. No Output or Errors blocks, no warning, no
   needs-you item, no notification, and Live activity unchanged.

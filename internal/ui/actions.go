@@ -284,6 +284,12 @@ func actionRowOf(now time.Time, a store.ActionRecord, viewer ...string) actionRo
 	switch {
 	case a.Status == store.ActionRunning:
 		row.Status = statusView{"rolling", "running"}
+	case service.ActionNeverRan(a):
+		// A command Nomad never delivered, which Caravana proved never ran: stored failed (the API's
+		// status), and the row says "not started" with the cause in words, never "unknown", "stopped"
+		// or an exit chip. It can be run again.
+		row.Status = statusView{"failed", "not started"}
+		row.Error, row.ErrorProse = upperFirst(strings.TrimSuffix(strings.TrimPrefix(a.Error, service.NeverRanWords), "."))+".", true
 	case service.ActionResultUnknown(a):
 		// A command whose result couldn't be confirmed is stored failed (the API's status), and the
 		// row says what Caravana knows: not that it failed, but that it can't tell.
@@ -585,6 +591,13 @@ func resultOf(line, copyID string, res service.CommandResult, svcName string) *r
 		Stdout: res.Stdout, Stderr: res.Stderr, StdoutCut: res.StdoutTruncated, StderrCut: res.StderrTruncated,
 		Started: !res.FailedToStart}
 	switch {
+	case res.NeverRan:
+		// Nomad never delivered the command and Caravana stopped what waited for it and found nothing of
+		// it left, at the limit or before it: a failure that is known, so no "unknown", no "didn't finish
+		// in time" and no output to show. Started is false, so the pill says "not started".
+		out.Kind, out.Started, out.NoOutput = "failed", false, true
+		out.Outcome = sentence{plain("It never ran: " + service.NeverRanDelivery(res.Waited) +
+			", and Caravana made sure it won't start later. You can run it again.")}
 	case res.Unconfirmed == deploy.UnconfirmedNotStarted:
 		out.Kind, out.Unknown, out.NoOutput = "warning", true, true
 		out.Outcome = sentence{plain("Its result couldn't be confirmed: " + service.NotStartedWords(res.Waited) +
