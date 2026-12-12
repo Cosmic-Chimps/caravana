@@ -41,6 +41,12 @@
 # its data purged and whoami's job and variables deleted, and the installer's --restore brings it back from the
 # bucket with the recovery key.
 #
+# Feature 069's server security is its own run: ONLY=security, on a fresh VM (install, admin, the check: about
+# ten minutes). The agent's reading is made fresh (two failed SSH logins to the VM's own address, the last
+# reading removed, the agent started at once), and GET /v1/servers/<first>/security must say what the VM really
+# has: sshd's settings, the sockets on a public address with whose they are, ufw, Fail2ban not installed and
+# the failed logins counted. It prints the ports and sshd's lines for the log and no address of a login.
+#
 # Let's Encrypt and the public ports need a real VM: deploy/vm/host.sh prove covers those.
 set -euo pipefail
 
@@ -553,6 +559,53 @@ check_host_io() {
   [ "$(jsonq 'len(d["io"]["disk"]["devices"]) >= 1' <<<"$out")" = True ] ||
     die "the I/O has no disk device:\n$(jsonq 'd["io"]' <<<"$out")"
   [ "$(jsonq '0 <= d["io"]["disk"]["busyPercent"] <= 100' <<<"$out")" = True ] || die "the disk's busy share isn't 0 to 100:\n$(jsonq 'd["io"]' <<<"$out")"
+}
+
+# check_security: feature 069. The agent reads sshd's settings, Fail2ban, the sockets on a public address, ufw and the
+# SSH logins every 5 minutes and sends them in its sync. The check makes two failed logins to the VM's own address
+# (a user that doesn't exist, no key), removes the agent's last reading and starts it at once, then waits for
+# GET /v1/servers/<the first server>/security to have facts (no reason) and checks what the VM really has: sshd
+# known, port 22 as SSH with the firewall letting it in, Traefik on 80 and 443, WireGuard's UDP port, ufw active,
+# Fail2ban not installed (the images don't have it) and at least one failed login. It prints the ports and sshd's
+# lines for the log, and only a count of the logins: never an address. Needs TOKEN and ADDR.
+check_security() {
+  local name out end
+  name="$(api -fsS "https://$DOMAIN/v1/servers" | jsonq 'd["servers"][0]["name"]')" || die "GET /v1/servers failed"
+  # Two failed attempts: sshd logs "Invalid user" for each, with no password and no key tried (BatchMode).
+  for _ in 1 2; do
+    vm ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 \
+      "baduser@$ADDR" true >/dev/null 2>&1 || true
+  done
+  sleep 2
+  # The agent reads when its last reading is missing: remove it and run the unit (a oneshot the timer starts every 30 s).
+  vm sudo rm -f /etc/caravana-node/security.json
+  vm sudo systemctl start caravana-node.service
+  end=$((SECONDS + 180))
+  while :; do
+    out="$(api -fsS "https://$DOMAIN/v1/servers/$name/security")" || die "GET /v1/servers/$name/security failed"
+    [ "$(jsonq 'd["reason"]' <<<"$out")" = "" ] && break
+    [ "$SECONDS" -lt "$end" ] || die "the first server's security is still unknown after 3 minutes (reason $(jsonq 'd["reason"]' <<<"$out"))"
+    sleep 5
+  done
+  say "ports (kind port/protocol firewall):"
+  jsonq '"\n".join("  %s %d/%s %s" % (p["kind"], p["port"], p["protocol"], p["firewall"]) for p in d["ports"])' <<<"$out"
+  say "sshd:"
+  jsonq '"\n".join("  %s=%s" % (k, d["ssh"][k]) for k in ("known", "passwordLogin", "rootLogin", "maxAuthTries", "keyLogin", "ports"))' <<<"$out"
+  say "firewall, Fail2ban and logins:"
+  jsonq '"  firewall=%s fail2ban=%s failed logins=%d accepted logins=%d" % (d["firewall"]["state"], d["fail2ban"]["state"], d["logins"]["failed"], len(d["logins"]["accepted"]))' <<<"$out"
+  [ "$(jsonq 'd["managed"]' <<<"$out")" = True ] || die "the first server should be managed:\n$out"
+  [ "$(jsonq 'd["ssh"]["known"]' <<<"$out")" = True ] || die "sshd's settings should be known:\n$(jsonq 'd["ssh"]' <<<"$out")"
+  [ "$(jsonq 'any(p["port"] == 22 and p["protocol"] == "tcp" and p["kind"] == "ssh" and p["firewall"] == "allowed" for p in d["ports"])' <<<"$out")" = True ] ||
+    die "port 22/tcp should be SSH, with the firewall letting it in:\n$(jsonq 'd["ports"]' <<<"$out")"
+  for port in 80 443; do
+    [ "$(jsonq "any(p['port'] == $port and p['protocol'] == 'tcp' and p['kind'] == 'traefik' for p in d['ports'])" <<<"$out")" = True ] ||
+      die "port $port/tcp should be Caravana's web traffic:\n$(jsonq 'd["ports"]' <<<"$out")"
+  done
+  [ "$(jsonq 'any(p["port"] == 51820 and p["protocol"] == "udp" and p["kind"] == "wireguard" for p in d["ports"])' <<<"$out")" = True ] ||
+    die "port 51820/udp should be the mesh's WireGuard:\n$(jsonq 'd["ports"]' <<<"$out")"
+  [ "$(jsonq 'd["firewall"]["state"]' <<<"$out")" = active ] || die "ufw should be active:\n$(jsonq 'd["firewall"]' <<<"$out")"
+  [ "$(jsonq 'd["fail2ban"]["state"]' <<<"$out")" = not_installed ] || die "Fail2ban isn't on the image, so it should be not_installed:\n$(jsonq 'd["fail2ban"]' <<<"$out")"
+  [ "$(jsonq 'd["logins"]["failed"] >= 1' <<<"$out")" = True ] || die "the two failed logins should be counted:\n$(jsonq 'd["logins"]["failed"]' <<<"$out")"
 }
 
 # check_map_count: feature 060. The installer leaves a floor of 262144 memory maps (OpenSearch's need): the file
@@ -1562,6 +1615,27 @@ main_console_address() {
   echo "INSTALL TEST PASSED (console-address, $IMAGE)"
 }
 
+# main_security: ONLY=security. A fresh VM, one install, the admin and check_security: about ten minutes instead of
+# the whole run. KEEP=1 keeps the VM.
+main_security() {
+  command -v limactl >/dev/null || die "Lima isn't installed"
+  trap cleanup EXIT
+  rm -rf "$WORK" && mkdir -p "$WORK"
+  local v1 out
+  v1="0.0.0-dev.$(date +%s)"
+  V1="$v1"
+  say "building release $v1"
+  release "$v1"
+  start_vm
+  say "install $v1"
+  out="$(install "$v1" --email "$EMAIL" --domain "$DOMAIN" --acme none --address "$ADDR")" || { echo "$out"; die "install"; }
+  printf '%s\n' "$PASSWORD" | vm sudo caravana admin init --email "$EMAIL" >/dev/null
+  TOKEN="$(vm sudo caravana admin create-token --name install-test </dev/null)"
+  say "the server's security as its agent reads it (feature 069)"
+  check_security
+  echo "INSTALL TEST PASSED (security, $IMAGE)"
+}
+
 # main_certificates: ONLY=certificates. A fresh VM, one install and feature 034's host checks: the rendered
 # static configuration (the 023, 025 and 047 checks read it), an older Traefik job replaced, and
 # check_certificates_host. About ten minutes. KEEP=1 keeps the VM.
@@ -1852,5 +1926,6 @@ case "${ONLY:-}" in
   console-address) main_console_address "$@" ;;
   certificates) main_certificates "$@" ;;
   restore) main_restore "$@" ;;
-  *) echo "ONLY=$ONLY isn't a check: console-address, certificates or restore" >&2; exit 2 ;;
+  security) main_security "$@" ;;
+  *) echo "ONLY=$ONLY isn't a check: console-address, certificates, restore or security" >&2; exit 2 ;;
 esac

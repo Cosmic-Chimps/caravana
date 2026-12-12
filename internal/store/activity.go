@@ -38,6 +38,7 @@ var ServerProblemKinds = []string{
 	"out_of_memory", "restarting", // the copies on it
 	"caravana_update_failed",                     // an update of Caravana that didn't go through (feature 030)
 	"server_down", "server_certificate_expiring", // a server of the cluster (feature 031)
+	"server_ssh_password_login", "server_port_open", // what a server exposes (feature 069)
 }
 
 // OpenedProblemKinds are the needs-you kinds whose "opened" (and "worsened") entry the feed
@@ -50,6 +51,7 @@ var OpenedProblemKinds = []string{
 	"domain_dns_elsewhere", "domain_cert_expiring", "domain_cert_refused",
 	"os_reboot_required", "os_security_updates", "no_backup_destination",
 	"server_down", "server_certificate_expiring",
+	"server_ssh_password_login", "server_port_open", // feature 069; no row of their own
 	"scale_at_max",
 	"image_vulnerable",
 	"caravana_image_vulnerable",                                   // one of Caravana's own images (feature 065); no row of its own

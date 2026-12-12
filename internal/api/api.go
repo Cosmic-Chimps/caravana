@@ -103,6 +103,7 @@ func (s *server) routes() []route {
 		{http.MethodPost, "/v1/servers/{name}/drain", s.drainServer, false, false},
 		{http.MethodDelete, "/v1/servers/{name}/drain", s.undrainServer, false, false},
 		{http.MethodGet, "/v1/servers/{name}/space", s.getServerSpace, false, false},
+		{http.MethodGet, "/v1/servers/{name}/security", s.getServerSecurity, false, false},
 		{http.MethodGet, "/v1/servers/{name}/cleanups", s.listServerCleanups, false, false},
 		{http.MethodPost, "/v1/servers/{name}/cleanups", s.cleanServer, false, false},
 		{http.MethodGet, "/v1/servers/{name}/cleanups/{id}", s.getServerCleanup, false, false},
@@ -356,7 +357,7 @@ func (s *server) handler(routes []route) http.Handler {
 }
 
 // serverSubPattern and serverSubRoutes: Go's router can't tell GET /v1/servers/joins/{id} (getServerJoin)
-// from GET /v1/servers/{name}/space or /cleanups, since both match /v1/servers/joins/space and neither is
+// from GET /v1/servers/{name}/space, /cleanups or /security, since both match /v1/servers/joins/space and neither is
 // more specific, so registering the pair panics. The routes table (and the contract) keep each operation
 // at its own path; handler registers these under the one pattern below, of which joins/{id} is the more
 // specific, and dispatches on the last segment. A request for a path that is neither answers the same 404
@@ -366,6 +367,7 @@ const serverSubPattern = "/v1/servers/{name}/{sub}"
 var serverSubRoutes = map[string]string{
 	"GET /v1/servers/{name}/space":    "space",
 	"GET /v1/servers/{name}/cleanups": "cleanups",
+	"GET /v1/servers/{name}/security": "security",
 }
 
 // jsonOnly sits in front of the mux so the API never answers with a redirect

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.91.0
+  version: 0.92.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -984,6 +984,60 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ServerSpace"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenScope"
+        "404":
+          description: "`server_not_found`: no server has that name."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /v1/servers/{name}/security:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: A server's name (a Nomad node Caravana doesn't manage has one too).
+        schema: {type: string}
+    get:
+      operationId: getServerSecurity
+      summary: Read how a server is set up against the internet.
+      description: |
+        What the server's agent read of its security (feature 069), as Caravana understands it: how sshd is
+        set (`ssh`: whether a person can log in with a password, root login, tries per connection, ports), what
+        Fail2ban holds (`fail2ban`), the ports it listens on from a public address and whose they are
+        (`ports`: SSH, Caravana's own, Docker's, an app's published port, or other), whether the firewall lets
+        each in, and the last SSH logins and the failed attempts of 24 hours (`logins`). The agent reads every
+        5 minutes and the answer carries its last reading (`readAt`). Nothing here changes the server.
+
+        `reason` is empty when the facts are known; else `no_agent` (a node Caravana doesn't manage),
+        `agent_too_old` (an agent older than this feature: run the installer on it again) or `waiting` (no
+        reading since Caravana started: the agent's next sync, within a minute, brings it). Without facts `ssh`,
+        `fail2ban`, `firewall` and `logins` are `null`, and `ports` still lists the ports apps publish on the
+        server (a copy running there, feature 041). `stale` is true when the server hasn't synced for more than
+        15 minutes: the facts are then its last reading. A part the agent couldn't read has its own `error` and
+        the others still fill.
+
+        The answer holds addresses (banned, logged in, failed) and user names: it is for owners and admins, a
+        member gets 403 `forbidden`, a deploy token 403 `token_scope`, and it is `Cache-Control: no-store`.
+        No address or user name is kept anywhere else: not in SQLite, a log, the audit log, a notification or
+        a backup.
+      tags: [servers]
+      responses:
+        "200":
+          description: The server's security.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServerSecurity"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -16228,6 +16282,312 @@ components:
           maxItems: 4096
           items: {type: string, pattern: "^sha256:[0-9a-f]{64}$"}
         dockerVolumes: {type: boolean}
+    ServerSecurity:
+      type: object
+      additionalProperties: false
+      description: |
+        How a server is set up against the internet (feature 069), from its agent's last reading. Without
+        facts (`reason` isn't empty) `ssh`, `fail2ban`, `firewall` and `logins` are `null`.
+      required: [server, managed, reason, lastReport, stale, readAt, ssh, fail2ban, firewall, ports, portsError,
+        publishedUnavailable, logins]
+      properties:
+        server: {type: string}
+        managed: {type: boolean, description: "False for a Nomad node Caravana doesn't manage: it has no agent."}
+        reason:
+          type: string
+          enum: ["", no_agent, agent_too_old, waiting]
+          description: |
+            Empty when the facts are known. `no_agent`: a node Caravana doesn't manage. `agent_too_old`: the
+            agent syncs and sends no security reading (an agent older than this feature). `waiting`: no
+            reading since Caravana started, or the last one couldn't be used.
+        lastReport:
+          oneOf:
+            - {type: string, format: date-time}
+            - type: "null"
+          description: The server's newest sync; `null` when it has made none.
+        stale: {type: boolean, description: "True when the server hasn't synced for more than 15 minutes: the facts are then its last reading."}
+        readAt:
+          oneOf:
+            - {type: string, format: date-time}
+            - type: "null"
+          description: When the agent read the facts; `null` without facts.
+        ssh:
+          oneOf:
+            - $ref: "#/components/schemas/SecuritySSH"
+            - type: "null"
+        fail2ban:
+          oneOf:
+            - $ref: "#/components/schemas/SecurityFail2ban"
+            - type: "null"
+        firewall:
+          oneOf:
+            - $ref: "#/components/schemas/SecurityFirewall"
+            - type: "null"
+        ports:
+          type: array
+          description: |
+            The sockets the server listens on from a public address (the wildcard address, or an address of its
+            default route's interface), one entry per protocol and port, and the ports apps publish on it (a
+            copy of the app runs there, feature 041). In this order: the ports that need the owner
+            (`needsYou`), the published ones, SSH and Caravana's own, then the rest; each group by port number.
+          items:
+            $ref: "#/components/schemas/SecurityPort"
+        portsError:
+          type: string
+          description: The agent's error reading the sockets; empty when it read them (the ones it could read are listed).
+        publishedUnavailable:
+          type: boolean
+          description: True when Nomad couldn't be read, so the ports apps publish aren't listed.
+        logins:
+          oneOf:
+            - $ref: "#/components/schemas/SecurityLogins"
+            - type: "null"
+    SecuritySSH:
+      type: object
+      additionalProperties: false
+      description: How sshd applies its settings (`sshd -T`, without a connection, so `Match` blocks aren't applied).
+      required: [known, error, passwordLogin, passwordAuthentication, keyboardInteractive, usePam, rootLogin,
+        maxAuthTries, keyLogin, ports]
+      properties:
+        known: {type: boolean, description: "False when sshd isn't installed or its settings couldn't be read (`error`, when it says why)."}
+        error: {type: string}
+        passwordLogin:
+          type: boolean
+          description: "A person can log in with a password: password authentication is on, or keyboard-interactive is on with PAM."
+        passwordAuthentication: {type: boolean}
+        keyboardInteractive: {type: boolean}
+        usePam: {type: boolean}
+        rootLogin:
+          type: string
+          enum: ["", "yes", keys_only, forced_commands_only, "no"]
+          description: "`keys_only` is sshd's `prohibit-password` (and its old name `without-password`). Empty when sshd didn't say."
+        maxAuthTries: {type: integer, minimum: 0}
+        keyLogin: {type: boolean, description: "Public-key authentication is on."}
+        ports: {type: array, items: {type: integer, minimum: 1, maximum: 65535}}
+    SecurityFail2ban:
+      type: object
+      additionalProperties: false
+      required: [state, error, jails]
+      properties:
+        state:
+          type: string
+          enum: [not_installed, not_running, running, unreadable]
+        error: {type: string}
+        jails:
+          type: array
+          description: "`sshd` first, then by name."
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, currentlyFailed, totalFailed, currentlyBanned, totalBanned, banned, bannedMore]
+            properties:
+              name: {type: string}
+              currentlyFailed: {type: integer, minimum: 0}
+              totalFailed: {type: integer, minimum: 0}
+              currentlyBanned: {type: integer, minimum: 0}
+              totalBanned: {type: integer, minimum: 0}
+              banned: {type: array, maxItems: 50, items: {type: string}, description: "The addresses banned now, at most 50."}
+              bannedMore: {type: integer, minimum: 0, description: "How many more are banned than `banned` lists."}
+    SecurityFirewall:
+      type: object
+      additionalProperties: false
+      description: The firewall (`ufw`), the one the installer sets.
+      required: [state, error, defaultIncoming, truncated]
+      properties:
+        state: {type: string, enum: [active, inactive, not_installed, unreadable]}
+        error: {type: string}
+        defaultIncoming: {type: string, enum: ["", deny, reject, allow]}
+        truncated: {type: boolean, description: "The firewall has rules the agent didn't keep: more than the 64 it reads, or one it can't state (a rule naming a destination address). A port none of the kept rules covers is then `unknown`."}
+    SecurityPort:
+      type: object
+      additionalProperties: false
+      required: [protocol, port, addresses, process, kind, firewall, open, needsYou]
+      properties:
+        protocol: {type: string, enum: [tcp, udp]}
+        port: {type: integer, minimum: 1, maximum: 65535}
+        addresses:
+          type: array
+          items: {type: string}
+          description: The addresses the socket is bound to, IPv4 first (`0.0.0.0`, `::`); empty for a published port.
+        process: {type: string, description: "The program that holds the socket; empty for a kernel socket (WireGuard's), one whose owner isn't known, and a published port."}
+        kind:
+          type: string
+          enum: [ssh, traefik, wireguard, nomad, caravana, docker, published, other]
+          description: |
+            Whose it is: SSH, Caravana's own (`traefik` on 80 and 443, `wireguard` on the mesh port, `nomad`,
+            `caravana`), `docker` (a container published outside Caravana), `published` (an app's published
+            port) or `other`.
+        app: {type: string, description: "For `published`, the ID of the app that publishes it."}
+        service: {type: string, description: "For `published`, its service."}
+        firewall:
+          type: string
+          enum: [allowed, blocked, bypassed, no_firewall, unknown]
+          description: |
+            What the firewall does about the port: `allowed` (a rule or the default lets it in), `blocked`,
+            `bypassed` (a published or Docker port: the mapping is made before the firewall's rules),
+            `no_firewall` (`ufw` isn't installed or isn't active) or `unknown` (the firewall couldn't be read, or it has
+            rules the agent didn't keep and none it kept covers the port: `truncated`).
+        open: {type: boolean, description: "The internet can reach it: `firewall` is neither `blocked` nor `unknown`."}
+        needsYou: {type: boolean, description: "It is open and is `other` or `docker`, bar the DHCP client's ports: what `server_port_open` names."}
+        database: {type: boolean, description: "For `published`: the container port is a database's (5432, 3306, 6379, 27017), so anyone can try its password."}
+    SecurityLogins:
+      type: object
+      additionalProperties: false
+      description: Who logged in over SSH and who tried, from sshd's messages in the journal.
+      required: [error, accepted, failed, failedTop, truncated]
+      properties:
+        error: {type: string}
+        accepted:
+          type: array
+          maxItems: 10
+          description: The newest accepted logins of the last 7 days.
+          items:
+            type: object
+            additionalProperties: false
+            required: [at, user, method, from]
+            properties:
+              at: {type: string, format: date-time}
+              user: {type: string}
+              method: {type: string, description: "`publickey`, `password`, `keyboard-interactive/pam`, …"}
+              from: {type: string, description: "The peer's address, or `unknown`."}
+        failed: {type: integer, minimum: 0, description: "Failed connections of the last 24 hours."}
+        failedTop:
+          type: array
+          maxItems: 5
+          description: The addresses that failed most, with their counts.
+          items:
+            type: object
+            additionalProperties: false
+            required: [from, count]
+            properties:
+              from: {type: string}
+              count: {type: integer, minimum: 1}
+        truncated: {type: boolean, description: "The journal read stopped at its line limit before it reached back 7 days."}
+    NodeSecurity:
+      type: object
+      additionalProperties: false
+      description: |
+        What an agent read of its server's security (feature 069): sshd's settings, Fail2ban, the sockets on
+        public addresses, the firewall and the SSH logins. The agent reads at most every 5 minutes and sends the
+        last reading in every sync. Caravana checks it (sizes, addresses, ports, texts, a time within an hour of
+        its own), keeps it in memory only and never stores it. A block that fails the checks is dropped and the
+        sync still succeeds. Every part may carry an `error` (at most 200 printable characters) instead of, or
+        beside, its facts: the others still fill. The agent takes nothing for it from Caravana.
+      required: [readAt, ssh, fail2ban, sockets, firewall, logins]
+      properties:
+        readAt: {type: string, format: date-time}
+        ssh:
+          type: object
+          additionalProperties: false
+          required: [installed, ports, passwordAuthentication, kbdInteractiveAuthentication, usePam, pubkeyAuthentication,
+            permitRootLogin, maxAuthTries]
+          properties:
+            installed: {type: boolean}
+            error: {type: string, maxLength: 200}
+            ports: {type: array, maxItems: 16, items: {type: integer, minimum: 1, maximum: 65535}}
+            passwordAuthentication: {type: string, enum: ["", "yes", "no"]}
+            kbdInteractiveAuthentication: {type: string, enum: ["", "yes", "no"]}
+            usePam: {type: string, enum: ["", "yes", "no"]}
+            pubkeyAuthentication: {type: string, enum: ["", "yes", "no"]}
+            permitRootLogin: {type: string, enum: ["", "yes", "no", prohibit-password, without-password, forced-commands-only]}
+            maxAuthTries: {type: integer, minimum: 0}
+        fail2ban:
+          type: object
+          additionalProperties: false
+          required: [installed, running, jails]
+          properties:
+            installed: {type: boolean}
+            running: {type: boolean}
+            error: {type: string, maxLength: 200}
+            jails:
+              type: array
+              maxItems: 16
+              items:
+                type: object
+                additionalProperties: false
+                required: [name, currentlyFailed, totalFailed, currentlyBanned, totalBanned, banned]
+                properties:
+                  name: {type: string, minLength: 1, maxLength: 64}
+                  currentlyFailed: {type: integer, minimum: 0}
+                  totalFailed: {type: integer, minimum: 0}
+                  currentlyBanned: {type: integer, minimum: 0}
+                  totalBanned: {type: integer, minimum: 0}
+                  banned: {type: array, maxItems: 50, items: {type: string}, description: "Addresses or prefixes."}
+        sockets:
+          type: object
+          additionalProperties: false
+          required: [interface, addresses, list]
+          properties:
+            error: {type: string, maxLength: 200}
+            interface: {type: string, maxLength: 15, description: "The default route's interface."}
+            addresses: {type: array, maxItems: 16, items: {type: string}, description: "Its addresses."}
+            list:
+              type: array
+              maxItems: 64
+              items:
+                type: object
+                additionalProperties: false
+                required: [protocol, address, port, process]
+                properties:
+                  protocol: {type: string, enum: [tcp, udp]}
+                  address: {type: string}
+                  port: {type: integer, minimum: 1, maximum: 65535}
+                  process: {type: string, maxLength: 15}
+            truncated: {type: boolean}
+        firewall:
+          type: object
+          additionalProperties: false
+          required: [installed, active, defaultIncoming, allow]
+          properties:
+            installed: {type: boolean}
+            active: {type: boolean}
+            error: {type: string, maxLength: 200}
+            defaultIncoming: {type: string, enum: ["", deny, reject, allow]}
+            allow:
+              type: array
+              maxItems: 64
+              items:
+                type: object
+                additionalProperties: false
+                required: [ports, protocol, from]
+                properties:
+                  ports: {type: string, maxLength: 64, description: "`22`, `80,443`, `60000:61000`, or empty for any."}
+                  protocol: {type: string, enum: ["", tcp, udp]}
+                  interface: {type: string, maxLength: 15}
+                  from: {type: string, description: "`Anywhere`, an address or a prefix."}
+                  v6: {type: boolean}
+            truncated: {type: boolean}
+        logins:
+          type: object
+          additionalProperties: false
+          required: [accepted, failed, failedTop, linesRead]
+          properties:
+            error: {type: string, maxLength: 200}
+            accepted:
+              type: array
+              maxItems: 10
+              items:
+                type: object
+                additionalProperties: false
+                required: [at, user, method, from]
+                properties:
+                  at: {type: string, format: date-time}
+                  user: {type: string, maxLength: 64}
+                  method: {type: string, maxLength: 32}
+                  from: {type: string}
+            failed: {type: integer, minimum: 0}
+            failedTop:
+              type: array
+              maxItems: 5
+              items:
+                type: object
+                additionalProperties: false
+                required: [from, count]
+                properties:
+                  from: {type: string}
+                  count: {type: integer, minimum: 1}
+            linesRead: {type: integer, minimum: 0}
+            truncated: {type: boolean}
     NodeReport:
       type: object
       additionalProperties: false
@@ -16252,6 +16612,8 @@ components:
           description: The issuer the agent last rendered into Nomad's config; absent when it rendered none.
         space:
           $ref: "#/components/schemas/NodeSpace"
+        security:
+          $ref: "#/components/schemas/NodeSecurity"
         io:
           type: object
           additionalProperties: false
@@ -16428,7 +16790,8 @@ components:
             server_cpu_high, server_memory_high,
             os_reboot_required, os_security_updates, caravana_update_failed, server_down, server_certificate_expiring,
             copies_unplaced, server_move_incomplete, scale_at_max, image_vulnerable, caravana_image_vulnerable,
-            certificate_expiring, self_backup_no_key, self_backup_failed, self_backup_old]
+            certificate_expiring, self_backup_no_key, self_backup_failed, self_backup_old,
+            server_ssh_password_login, server_port_open]
           description: |
             What needs a person. `schedule_failed`: a schedule's latest run that ended, not
             counting skipped slots and runs stopped on purpose, failed (an exit code other than 0,
@@ -16520,8 +16883,15 @@ components:
             by 2 apps, has 11 fixable packages, the worst zlib 1.3.2-r1 (CVE-2026-0001, critical). It clears
             when a Caravana update pins a fixed image."). The owner can't change such an image, so the same
             findings are not `image_vulnerable` items of the apps. It exists only while the image scanner is
-            installed, and goes when an update of Caravana pins an image without the findings. Clients should
-            accept kinds they don't know.
+            installed, and goes when an update of Caravana pins an image without the findings. The two security
+            kinds (feature 069) are about a server (`getServerSecurity`), warnings, with `server` and no `appId`
+            or address: `server_ssh_password_login`, sshd lets a person log in with a password ("SSH on fsn-1
+            accepts password logins."), and `server_port_open`, one item per server, a port is open to the
+            internet that is neither Caravana's own nor an app's published port ("Port 5432/tcp (postgres) on
+            fsn-1 is open to the internet, and it isn't Caravana's or an app's."; `detail` names up to three
+            ports, then how many more). Both are judged from the agent's last reading, also when the server
+            has stopped syncing, until a fresh reading clears them; a server whose reading Caravana doesn't
+            hold (it just started, an older agent) isn't judged. Clients should accept kinds they don't know.
         destination:
           type: string
           description: |
@@ -16567,7 +16937,7 @@ components:
           description: For `certificate_expiring`, the DNS names the certificate covers.
         server:
           type: string
-          description: The server's name, for `server_down`, `server_certificate_expiring` and `server_move_incomplete` (`getServer`), and for `disk_nearly_full`, `server_cpu_high` and `server_memory_high` when the cluster has more than one server.
+          description: The server's name, for `server_down`, `server_certificate_expiring`, `server_move_incomplete`, `server_ssh_password_login` and `server_port_open` (`getServer`), and for `disk_nearly_full`, `server_cpu_high` and `server_memory_high` when the cluster has more than one server.
         queued:
           type: integer
           minimum: 1
@@ -16606,7 +16976,7 @@ components:
         level:
           type: string
           enum: [warning, failed]
-          description: For `disk_nearly_full`, `warning` from 85 % used and `failed` from 95 %. For `server_cpu_high` and `server_memory_high`, `warning`. For `caravana_update_failed`, `failed` for a run that failed and `warning` for the other states. For `server_down`, `failed`; for `server_certificate_expiring` and `server_move_incomplete`, `warning`. For `image_vulnerable`, `failed` when an advisory is critical, else `warning`. For `certificate_expiring`, `failed` once the certificate has ended, else `warning`. For `self_backup_failed`, `failed`; for the other `self_backup_*` kinds, `warning`. For `caravana_image_vulnerable`, `warning`. For `domain_dns_elsewhere`, `warning` when every address DNS gave that isn't this host's is Cloudflare's (the domain is behind Cloudflare's proxy and has no certificate of its own yet, while visitors reach it through Cloudflare; `detail` says so), else `failed`.
+          description: For `disk_nearly_full`, `warning` from 85 % used and `failed` from 95 %. For `server_cpu_high` and `server_memory_high`, `warning`. For `caravana_update_failed`, `failed` for a run that failed and `warning` for the other states. For `server_down`, `failed`; for `server_certificate_expiring`, `server_move_incomplete`, `server_ssh_password_login` and `server_port_open`, `warning`. For `image_vulnerable`, `failed` when an advisory is critical, else `warning`. For `certificate_expiring`, `failed` once the certificate has ended, else `warning`. For `self_backup_failed`, `failed`; for the other `self_backup_*` kinds, `warning`. For `caravana_image_vulnerable`, `warning`. For `domain_dns_elsewhere`, `warning` when every address DNS gave that isn't this host's is Cloudflare's (the domain is behind Cloudflare's proxy and has no certificate of its own yet, while visitors reach it through Cloudflare; `detail` says so), else `failed`.
         image:
           type: string
           description: For `caravana_image_vulnerable` (feature 065), the digest of the Caravana image (`repo@sha256:...`).

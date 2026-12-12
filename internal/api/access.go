@@ -404,6 +404,7 @@ var accessRules = map[string]accessRule{
 	"POST /v1/servers/{name}/drain":                  admin(),
 	"DELETE /v1/servers/{name}/drain":                admin(),
 	"GET /v1/servers/{name}/space":                   admin(),
+	"GET /v1/servers/{name}/security":                admin(),
 	"GET /v1/servers/{name}/cleanups":                admin(),
 	"POST /v1/servers/{name}/cleanups":               admin(),
 	"GET /v1/servers/{name}/cleanups/{id}":           admin(),

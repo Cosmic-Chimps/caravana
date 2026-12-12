@@ -130,6 +130,11 @@ type NodeReport struct {
 	// IO is the server's network and disk counters since boot (feature 055); nil for an agent that
 	// doesn't say, or whose /proc couldn't be read. A block that doesn't pass checkIO is dropped.
 	IO *NodeIO `json:"io,omitempty"`
+	// Security is what the server exposes (feature 069): sshd's settings, Fail2ban, the sockets on public
+	// addresses, the firewall and the SSH logins. The console keeps the newest block of each server in
+	// memory and never stores it; nil for an agent older than the feature. A block that doesn't pass
+	// checkSecurity is dropped.
+	Security *NodeSecurity `json:"security,omitempty"`
 	// TraefikStore says Traefik's certificate store folder is on this server (feature 056): only then
 	// is the agent handed a drop of earlier certificates. An agent older than the feature doesn't say
 	// it. CertificateDrop is how the last drop request this agent handled went; nil when it handled none.
@@ -728,6 +733,8 @@ func (s *Service) NodeSync(ctx context.Context, nodeToken string, report NodeRep
 		s.log.Warn("the io block of a sync was dropped", "server", row.Name, "why", dropped)
 	}
 	report.IO = nil
+	// So is what the server exposes: addresses and user names stay out of the stored report.
+	s.securityNote(row.Index, row.Name, &report, now)
 	body, err := json.Marshal(report)
 	if err != nil {
 		return NodeAnswer{}, fmt.Errorf("sync: %w", err)
@@ -1089,6 +1096,7 @@ func (s *Service) RemoveServer(ctx context.Context, nameOrID string) error {
 		return fmt.Errorf("remove server: %w", err)
 	}
 	s.hostIO.forget(row.Index)
+	s.serverSecurity.forget(row.Index)
 	s.noteSetting(ctx, audit.ActionRemoved, serverResource(row.ID, row.Name), nil)
 	if err := s.reconcileRoles(ctx); err != nil {
 		return err

@@ -260,6 +260,8 @@
       </div>
       {{/* Under the facts panel, in its section: the same column, the same 12px gap as a panel's label. */}}
       {{with .ReadOn}}<p class="cv-srvreadon"><a href="/ops/updates">Updates</a> and restarts are read on <span class="cv-inline-mono text-fg-1">{{.Name}}</span> only.</p>{{end}}
+      {{/* SSH and open ports (feature 069, R4): one way to the page, or why there is none. */}}
+      {{with .Security}}<p class="cv-srvreadon">{{if .Href}}<a href="{{.Href}}">SSH and open ports</a> are read by this server's agent every 5 minutes.{{else}}SSH and open ports aren't read on this server: Caravana doesn't manage it.{{end}}</p>{{end}}
     </section>
     {{if not .Remote}}
     <section aria-labelledby="srv-recent-title">

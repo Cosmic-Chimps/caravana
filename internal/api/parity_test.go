@@ -368,7 +368,7 @@ var consoleParity = map[string]parity{
 	"GET /ops/servers/new":                {ops: []string{"listServers", "getUpdates"}},
 	"POST /ops/servers":                   {ops: []string{"addServer"}},
 	"GET /ops/servers/{name}":             {ops: []string{"getServer", "getHost", "listCopies", "listAttention", "listActivity", "listApps", "listProjects", "getServerSpace"}},
-	"GET /ops/servers/{kind}/{rest}":      {ops: []string{"getServerJoin", "listServers", "getServer", "listCopies", "listApps", "getServerSpace"}},
+	"GET /ops/servers/{kind}/{rest}":      {ops: []string{"getServerJoin", "listServers", "getServer", "listCopies", "listApps", "getServerSpace", "getServerSecurity"}},
 	"POST /ops/servers/{name}/remove":     {ops: []string{"removeServer"}},
 	"POST /ops/servers/{name}/labels":     {ops: []string{"putServerLabels"}},
 	"POST /ops/servers/{name}/move":       {ops: []string{"drainServer"}},

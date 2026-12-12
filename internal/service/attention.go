@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -79,6 +80,11 @@ const (
 	AttentionSelfBackupNoKey  AttentionKind = "self_backup_no_key"
 	AttentionSelfBackupFailed AttentionKind = "self_backup_failed"
 	AttentionSelfBackupOld    AttentionKind = "self_backup_old"
+	// The items of a server's security (feature 069, from the agent's last security block): sshd accepts
+	// password logins, and a port is open to the internet that is neither Caravana's own nor an app's
+	// published port. Per server, always warnings, with no address (attention_security.go).
+	AttentionSSHPasswordLogin AttentionKind = "server_ssh_password_login"
+	AttentionServerPortOpen   AttentionKind = "server_port_open"
 )
 
 // skippingAt is how many skipped slots in a row make a schedule an item: each
@@ -181,6 +187,10 @@ type AttentionItem struct {
 	// left, its final state and the updater's one-line reason. The item has no app; Detail is its
 	// sentence and Level says failed (state failed) or warning (the other states).
 	UpdateRunID, UpdateVersion, UpdateFrom, UpdateState, UpdateReason string
+	// Ports are the ports server_port_open names (at most three: "5432/tcp" and the program that holds
+	// it) and PortsMore how many more there are (feature 069). The item carries no address.
+	Ports     []AttentionPort
+	PortsMore int
 	// Server is the name of the server of the server kinds (feature 031); ExpiresAt is then, for
 	// server_certificate_expiring, when its certificate ends. The items have no app; Detail is their
 	// sentence. A disk_nearly_full item has it too, when the cluster has more than one server.
@@ -231,6 +241,17 @@ type AttentionItem struct {
 	Detail string
 }
 
+// AttentionPort is a port a server_port_open item names. Process is the program that holds it, "" when the
+// agent couldn't say.
+type AttentionPort struct {
+	Port     int
+	Protocol string
+	Process  string
+}
+
+// Name is the port as the page writes it: "5432/tcp".
+func (p AttentionPort) Name() string { return strconv.Itoa(p.Port) + "/" + p.Protocol }
+
 // Attention is the needs-you list.
 type Attention struct {
 	Items []AttentionItem // newest first
@@ -261,6 +282,10 @@ type Attention struct {
 	// ServersUnknown says Nomad's nodes couldn't be read: server_down is missing because it couldn't be
 	// judged, not because the servers are up, so the notifier sends no "resolved" for it.
 	ServersUnknown bool
+	// SecurityUnjudged names the servers whose security block the console doesn't hold (feature 069): one that
+	// has made no sync since the console started, an older agent, a server with no agent. The two security
+	// kinds of such a server are neither opened nor resolved, so a console restart sends no "resolved".
+	SecurityUnjudged []string
 	// ScansOff says the image scanner isn't installed: image_vulnerable isn't derived, and the
 	// notifier sends no "resolved" for it (feature 044).
 	ScansOff bool
@@ -336,6 +361,12 @@ func (s *Service) Attention(ctx context.Context) (Attention, error) {
 	}
 	out.ServersUnknown = !serversKnown
 	out.Items = append(out.Items, serverItems...)
+	securityItems, securityUnjudged, err := s.securityItems(ctx, s.clock.Now().UTC())
+	if err != nil {
+		return Attention{}, fmt.Errorf("attention: %w", err)
+	}
+	out.SecurityUnjudged = securityUnjudged
+	out.Items = append(out.Items, securityItems...)
 	placementItems, placementKnown := s.placementItems(ctx, apps, s.clock.Now().UTC())
 	if !placementKnown {
 		out.CopiesUnknown = true // copies_unplaced comes from Nomad's job summaries, like the copy kinds

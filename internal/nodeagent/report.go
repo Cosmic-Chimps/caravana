@@ -64,6 +64,11 @@ type Report struct {
 	// least 262144 and the installer sets that. Left out (0) when /proc can't say, and for an agent older
 	// than the feature.
 	VMMaxMapCount int64 `json:"vmMaxMapCount,omitempty"`
+	// Security is what the server exposes (feature 069): sshd's settings, Fail2ban, the sockets on public
+	// addresses, the firewall and the ssh logins. The agent reads it every five minutes and sends the kept
+	// read in every report; absent for an agent older than the feature. A console older than 069 refuses a
+	// sync that carries it (unknown_field), so an agent must not be newer than its console.
+	Security *SecurityReport `json:"security,omitempty"`
 }
 
 // Facts are what a join tells the console about a new server (api.md §4, POST /v1/join).
@@ -140,6 +145,7 @@ func (a *Agent) Report(ctx context.Context, st State) Report {
 		r.Space = a.space(ctx, st)
 	}
 	r.IO = a.ioReport(ctx, st)
+	r.Security = a.security(ctx, st)
 	return r
 }
 

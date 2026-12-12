@@ -1,0 +1,76 @@
+# 069 Server security (branch `alta/fiery-halo-2rjf`)
+
+Feature 069 (`specs/069-server-security`, task `jmcd`, "32 · A server security page"): the read half. Each server's node agent reads, every 5
+minutes, how sshd is set, what Fail2ban holds, which sockets listen on a public address, what ufw lets in and who logged in over SSH; the console
+words it on a page of its own (`/ops/servers/{name}/ssh-and-ports`), in `GET /v1/servers/{name}/security` and in two needs-you kinds. Changing
+anything on the server is the later half. `plan.md` D1-D13 are the decisions; the designer's rulings R1-R33 are in the task file. API 0.92.0, no
+migration, no new module, no new runtime dependency, constitution unchanged.
+
+## What was built
+
+- **The agent** (`internal/nodeagent/security.go`): `Report.Security *SecurityReport` (`security`, `omitempty`). Each part is read on its own and has its
+  own `error`; the read is kept in `/etc/caravana-node/security.json` (0600) and goes in every sync, read again when the file is missing, unreadable, five
+  minutes old or from another agent version. Parsers are pure and have table tests on output captured on all four systems
+  (`testdata/security/<system>/`): `parseSshdT`, `parseFail2ban*`, `parseProcNet`, `parseIPAddrShow`, `parseUfwVerbose`, `parseJournalLogins`. The
+  socket owners come from a walk of `/proc/<pid>/fd` under the agent's root.
+- **The console** (`internal/service/serversecurity.go`): `NodeSecurity` decodes leniently, `checkSecurity` drops a block with one log line that names
+  the reason and never its text, and `serverSecurityState` keeps the newest block per server in memory (never SQLite, the stored report, a log line, the
+  audit log or a self-backup; after a restart a server waits for its next sync). `Service.ServerSecurity` is the one view the page and the API draw:
+  each socket's kind (`classifySocket`), the firewall's verdict per row (`firewallVerdict`: allowed, blocked, bypassed, no_firewall, unknown), the ports
+  apps publish from Nomad's copies and the stored services (041), password login, Fail2ban and firewall states, the reasons (`no_agent`,
+  `agent_too_old`, `waiting`) and `Stale` (15 minutes). Rows come in the page's order (R16).
+- **Needs-you**: `server_ssh_password_login` and `server_port_open` (warning), judged from the state held (also a stale one, until a fresh reading clears
+  them), not judged for a server with no block so a restart neither opens nor resolves them; words in `ProblemParts` only, no address.
+- **The page** (`internal/ui/opsssh.go`, `templates/opsssh.html`, the `cv-ssh…` classes in `internal/ui/style/input.css`): four sections (Open ports, SSH,
+  Fail2ban, Logins over SSH), built by the pure `sshViewOf` from `service.ServerSecurityView` alone. Read-only: no form, no post; the only controls are a
+  jail's `<details>` and the Copy buttons of `cv-cmd`. The server page has the line under its facts (R4) and draws the two items as banners through
+  `hostItemsFor`; the page itself draws no banner. `GET /ops/servers/{kind}/{rest}` already caught the path, so `showServerSub` dispatches
+  `ssh-and-ports` and no route or access rule was added (the `consoleAccess` entry covers it; `TestSSHPageIsReadOnly` checks a member gets 403). The
+  page asks for nothing live: a reload shows a newer reading ("Last read 3 min ago" is the time of the reading, which moves every 5 minutes).
+- **Tests**: `internal/ui/opsssh_test.go` (the words of R6-R9, R11, R17, R18, R21, R24, R25, R26-R27 through the server page's banners, every mark, the
+  order of the rows, a 39-character IPv6 address in Listens on, the ban list, From and the failed list, no form or post, a member refused, the sentinel
+  `203.0.113.77` in no needs-you sentence), `cmd/caravana/console_ops_security_test.go` (lab step `console-ops-security`, below), and
+  `deploy/dev/install-test.sh` `check_security` (`ONLY=security`).
+
+## Decisions and deviations from the designer's rulings
+
+- With a reason (R6-R8) the page still lists the ports apps publish on the server, under the reason line: the console knows them from Nomad without an
+  agent, and the lab's unmanaged node can show one. R10's failed sockets part likewise lists only the published ports after its line.
+- Not in the rulings, added as one line each: the firewall couldn't be read (idle line above the table, Firewall column "unknown"); sshd isn't
+  installed (idle line); the agent found no socket on a public address; Nomad couldn't be read so published ports aren't listed (a `cv-note`); a stale
+  notice past two hours says hours or days instead of "142 minutes"; the SSH row's mark has "needs you: " for screen readers; a `cv-note` under the SSH
+  rows that settings inside a `Match` block aren't seen (spec decision 7 says the page says so).
+- Not drawn: the logins' `truncated` flag (20,000 lines read and the oldest younger than 7 days); the API carries it.
+- `jsonq` (the script's own python helper) is used in `check_security`, not `jq`.
+
+## Facts found
+
+- **sshd's process and logs.** Ubuntu 26.04 (OpenSSH 10.2) is socket-activated: port 22 is held by `systemd` as well as `sshd`, and a unit runs per connection
+  (`sshd@…service`), so `journalctl -u ssh` has no login lines. OpenSSH 9.8+ logs them as `sshd-session`, 10 adds `sshd-auth`; Ubuntu 24.04 and Debian 12
+  log `sshd`, Debian 13 `sshd-session`. The agent reads by `SYSLOG_IDENTIFIER`; `classifySocket` takes `systemd` on sshd's own ports as SSH.
+- **`PermitRootLogin`.** `sshd -T` prints the old `without-password` on Debian 12 and 13 and Ubuntu 24.04, `prohibit-password` on 26.04: both are "with a
+  key only" (`rootLoginWord`). The page's note names `prohibit-password`.
+- **ufw pads its columns** with spaces to the widest cell and prints app profiles in parentheses (`22/tcp (OpenSSH)`, `22/tcp (OpenSSH (v6))`), ranges
+  (`60000:61000/udp`), `Anywhere on lo` and `(v6)` twins; the parser reads the three columns by a regular expression and drops the profile names.
+- **Debian listens for LLMNR (5355) and mDNS (5353)** through `systemd-resolve` on a wildcard address (TCP and UDP, IPv4 and IPv6); with ufw's default deny
+  they are blocked, but with the firewall off they are `server_port_open` rows ("Not Caravana's or an app's"). The DHCP client's `68/udp` and `546/udp`
+  are bound to the interface address and are never an item.
+- **WireGuard's mesh socket is a kernel socket**: `51820/udp` has no `/proc/<pid>/fd` owner, so its process is empty and it is told by the port.
+- **`UNKNOWN` over Lima.** Lima forwards SSH over a vsock, so an accepted login reads `from UNKNOWN port 65535`; it is kept as `unknown`. Failed attempts
+  made from inside the VM to its own address have the address (`Invalid user baduser from 192.168.5.15`).
+- **With key-only login a failed key logs no `Failed` line**, only `Connection closed by authenticating user … [preauth]`; a failed attempt is one
+  connection (address and port) with any of the three lines and no `Accepted` (spec decision 4).
+- **`/var/log/auth.log` is missing on Debian 12 and 13** cloud images, which is why the journal is read.
+- **The lab's node is unmanaged**, so a lab step can only show `no_agent` and the ports an app publishes; the agent's facts are checked by
+  `install-test.sh`.
+
+## Lab and install-test results
+
+- `TestConsoleLab` step `console-ops-security` (the unmanaged node: R6's sentence, the published port of an app the step deploys listed as published by it,
+  going around the firewall; the API's `no_agent` answer with the same port; the server page's line with no link): **passed** 2026-12-12 (24 s).
+- `deploy/dev/install-test.sh` with `ONLY=security`: **passed** 2026-12-12 on `debian-12` and `ubuntu-24.04` (about 4 minutes each). On both: 22/tcp
+  `ssh` allowed, 80/tcp and 443/tcp `traefik` allowed, 51820/udp `wireguard` allowed (WireGuard's kernel socket: no owner, told by its port), 68/udp
+  (DHCP client) and 5353/udp (mDNS) `other` blocked, and on Debian 5355/tcp and udp (LLMNR) `other` blocked; sshd known, password login off, root
+  login `keys_only`, 6 tries, key login on, port 22; ufw active; Fail2ban `not_installed`; the check's two failed logins counted (2), three accepted.
+  Not run on `ubuntu-26.04` and `debian-13`: their parsers are covered by the fixtures captured on fresh VMs of both (and the lab, 26.04).
+- The full `install-test.sh` doesn't run `check_security` yet; add it after `check_host_io` once `ONLY=security` has passed on the four images.
