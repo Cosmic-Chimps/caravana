@@ -6,14 +6,14 @@ packages>` and `gofmt -l .`; the last runs the full CI list (CLAUDE.md "Commands
 
 ## Phase A: the agent reads (US1, US2, US3)
 
-- [ ] T001 [FR-001, FR-009] Fixtures: `internal/nodeagent/testdata/security/<debian-12|debian-13|ubuntu-24.04|ubuntu-26.04>/`
+- [x] T001 [FR-001, FR-009] Fixtures: `internal/nodeagent/testdata/security/<debian-12|debian-13|ubuntu-24.04|ubuntu-26.04>/`
   from the captures (research R2-R5; personal user names replaced by `ubuntu`/`debian`, key fingerprints shortened).
-- [ ] T002 [FR-001] `internal/nodeagent/security.go`: `SecurityReport` and its parts; pure parsers `parseSshdT`,
+- [x] T002 [FR-001] `internal/nodeagent/security.go`: `SecurityReport` and its parts; pure parsers `parseSshdT`,
   `parseFail2banPing`, `parseFail2banStatus`, `parseFail2banJail`, `parseProcNet` (tcp/udp, v4/v6, states 0A/07),
   `parseIPAddrShow`, `parseUfwVerbose`, `parseJournalLogins` (D6 rules, `now` given). `security_test.go`: tables on every
   system's fixtures plus odd lines (a `MESSAGE` byte array, `UNKNOWN`, IPv4-mapped IPv6, an app profile in ufw, a range,
   a jail with no bans, 60 bans).
-- [ ] T003 [FR-001, FR-002, FR-003] `Agent.securityRead` (each part on its own, D1-D6, the process walk of `/proc/<pid>/fd`
+- [x] T003 [FR-001, FR-002, FR-003] `Agent.securityRead` (each part on its own, D1-D6, the process walk of `/proc/<pid>/fd`
   under `a.path`, the non-systemd holder), `Agent.security(ctx)` (the 5-minute cadence, `security.json` 0600, the
   version check) and `Report.Security` (`omitempty`); `Report` calls it. Tests with a fake root and the fake runner:
   the cadence, a part failing, not installed (Fail2ban, ufw, sshd), the caps.

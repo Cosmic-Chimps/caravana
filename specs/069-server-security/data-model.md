@@ -21,7 +21,7 @@ and the console's view (in memory, and the API's answer).
 - `ssh`: `known`, `error`, `passwordLogin` (bool), `passwordAuthentication`, `keyboardInteractive`, `rootLogin`
   (`yes`, `keys_only`, `forced_commands_only`, `no`), `maxAuthTries`, `keyLogin`, `ports`.
 - `fail2ban`: `state` (`not_installed`, `not_running`, `running`, `unreadable`), `error`, `jails[]` as the agent's
-  with `bannedMore` (total banned minus the listed).
+  with `bannedMore` (banned now minus the listed).
 - `firewall`: `state` (`active`, `inactive`, `not_installed`, `unreadable`), `defaultIncoming`.
 - `ports[]`: `protocol`, `port`, `address` (`""` for a published port), `process`, `kind` (`ssh`, `traefik`,
   `wireguard`, `nomad`, `caravana`, `docker`, `published`, `other`), `app`, `service` (published only), `firewall`

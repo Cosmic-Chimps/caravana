@@ -62,6 +62,16 @@ type fakeRunner struct {
 	// Docker that doesn't say prints, so the agent uses /var/lib/docker.
 	dockerRootDir string
 	du            func(args []string) ([]byte, error)
+	// programs answers an exact call (the program and its arguments joined by spaces, as call.String says)
+	// with the output and the error of a read-only program of feature 069: sshd, fail2ban-client, ufw,
+	// ip -o addr and journalctl. A call that isn't in it gets the answers above, or nothing.
+	programs map[string]fakeProgram
+}
+
+// fakeProgram is what a program printed, and the error it ended with.
+type fakeProgram struct {
+	out string
+	err error
 }
 
 func newRunner() *fakeRunner {
@@ -84,6 +94,10 @@ func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) ([]by
 	if err, ok := f.failOn[name+" "+firstWord(args)]; ok {
 		f.mu.Unlock()
 		return nil, err
+	}
+	if p, ok := f.programs[c.String()]; ok {
+		f.mu.Unlock()
+		return []byte(p.out), p.err
 	}
 	switch {
 	case name == "ping":
@@ -155,11 +169,11 @@ func (f *fakeRunner) commands() []string {
 	var out []string
 	for _, c := range f.calls {
 		switch c.name {
-		case "ping", "uname", "docker", "nomad", "df", "du":
+		case "ping", "uname", "docker", "nomad", "df", "du", "journalctl":
 			continue
 		}
-		if c.name == "ip" && len(c.args) > 0 && c.args[0] == "-4" {
-			continue // the default route's interface, asked before anything is changed
+		if c.name == "ip" && len(c.args) > 0 && (c.args[0] == "-4" || c.args[0] == "-o") {
+			continue // the default route's interface, asked before anything is changed, and the read of its addresses
 		}
 		s := c.String()
 		if c.name == "wg" {
@@ -390,8 +404,8 @@ func (a *testAgent) snapshot(t *testing.T) map[string]string {
 		if err != nil {
 			return err
 		}
-		if fi.IsDir() {
-			return nil
+		if fi.IsDir() || strings.HasSuffix(p, securityFile) {
+			return nil // the security read is a cache every report may renew (feature 069), not a change
 		}
 		b, _ := os.ReadFile(p)
 		out[strings.TrimPrefix(p, a.root)] = fi.Mode().Perm().String() + string(b)
