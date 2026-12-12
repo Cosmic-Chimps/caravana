@@ -370,9 +370,12 @@ func (s *Service) Updates(ctx context.Context) (UpdatesView, error) {
 	}
 	now := s.clock.Now().UTC()
 	node := s.hostNode()
-	state, _, read := s.osState()
+	state, _, read, cause := s.osStateAndCause()
 	if !read {
+		// Before the sampler's first tick: read the files now, the cause too (the tick logs a failed read).
 		state = s.readOSNow()
+		aptRuns, _ := hostos.ReadHistory(s.hostRoot, osHistoryRuns)
+		cause = rebootRunOf(state.Reboot, aptRuns)
 	}
 
 	var v UpdatesView
@@ -381,14 +384,12 @@ func (s *Service) Updates(ctx context.Context) (UpdatesView, error) {
 		return UpdatesView{}, err
 	}
 	v.OS = s.osUpdates(state, node, now)
-	s.sampler.mu.Lock()
-	if run := s.sampler.rebootRun; run.Found && v.OS.Reboot.Required {
-		v.OS.Reboot.InstalledAt, v.OS.Reboot.InstalledBy = run.At, "hand"
-		if run.Automatic {
+	if cause.Found && v.OS.Reboot.Required {
+		v.OS.Reboot.InstalledAt, v.OS.Reboot.InstalledBy = cause.At, "hand"
+		if cause.Automatic {
 			v.OS.Reboot.InstalledBy = "unattended"
 		}
 	}
-	s.sampler.mu.Unlock()
 	v.History = updateHistory(events, runs, node, state.Distro.Name())
 
 	u := &s.updates

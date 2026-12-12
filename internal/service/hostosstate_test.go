@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -239,5 +240,92 @@ func TestHostRootFromAFolder(t *testing.T) {
 	}
 	if r := l.svc.hostReboot(); r == nil || !r.Required || !strings.HasPrefix(r.InstalledKernel, "6.8.0-149") {
 		t.Errorf("reboot = %+v", r)
+	}
+}
+
+// brokenHistory is hostFiles with a current apt log that can't be read (a folder stands where the
+// file should be), so ReadHistory fails and returns no run.
+func brokenHistory(marked bool, since time.Time) fstest.MapFS {
+	files := hostFiles(marked, since)
+	files["var/log/apt/history.log"] = &fstest.MapFile{Mode: fs.ModeDir | 0o755}
+	return files
+}
+
+// installer is who the Updates page says installed what the reboot is for, and when.
+func installer(t *testing.T, l *samplerLab) (at time.Time, by string) {
+	t.Helper()
+	v, err := l.svc.Updates(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v.OS.Reboot.InstalledAt, v.OS.Reboot.InstalledBy
+}
+
+// The first load of the Updates page, before the sampler has ticked, already says who installed
+// what the reboot is for.
+func TestUpdatesNamesTheCauseBeforeTheFirstTick(t *testing.T) {
+	l := nodeLab(t)
+	l.svc.SetHostRoot(hostFiles(true, time.Date(2026, 10, 28, 6, 13, 30, 0, time.UTC)))
+	if _, _, read := l.svc.osState(); read {
+		t.Fatal("setup: the sampler has ticked")
+	}
+	at, by := installer(t, l)
+	if want := time.Date(2026, 10, 28, 6, 12, 44, 0, time.UTC); !at.Equal(want) || by != "unattended" {
+		t.Errorf("installed at %v by %q, want %v by unattended", at, by, want)
+	}
+}
+
+// When apt's history can't be read, a new reboot is never given the cause of the one before it.
+func TestAnUnreadableHistoryNeverKeepsThePreviousRebootsCause(t *testing.T) {
+	l := nodeLab(t)
+	since := time.Date(2026, 10, 28, 6, 13, 30, 0, time.UTC)
+	l.svc.SetHostRoot(hostFiles(true, since))
+	l.tick(t, 1)
+	if at, by := installer(t, l); at.IsZero() || by != "unattended" {
+		t.Fatalf("setup: installed at %v by %q, want the kernel run", at, by)
+	}
+
+	// A new marker that names a package no readable run installed, and a history that fails.
+	files := brokenHistory(true, since.Add(time.Hour))
+	files["run/reboot-required.pkgs"] = &fstest.MapFile{Data: []byte("some-other-package\n")}
+	l.svc.SetHostRoot(files)
+	l.tick(t, 2)
+	if at, by := installer(t, l); !at.IsZero() || by != "" {
+		t.Errorf("installed at %v by %q, want no installer named for the new reboot", at, by)
+	}
+}
+
+// A history that fails while the reboot is the same keeps the cause it had.
+func TestAnUnreadableHistoryKeepsTheCauseOfTheSameReboot(t *testing.T) {
+	l := nodeLab(t)
+	since := time.Date(2026, 10, 28, 6, 13, 30, 0, time.UTC)
+	// The installed kernel is read from apt's history, so /boot says the same when it can't be read:
+	// the reboot reading stays the same.
+	boot := &fstest.MapFile{Data: []byte("kernel")}
+	files := hostFiles(true, since)
+	files["boot/vmlinuz-6.8.0-149-generic"] = boot
+	l.svc.SetHostRoot(files)
+	l.tick(t, 1)
+	files = brokenHistory(true, since)
+	files["boot/vmlinuz-6.8.0-149-generic"] = boot
+	l.svc.SetHostRoot(files)
+	l.tick(t, 2)
+	if at, by := installer(t, l); !at.Equal(time.Date(2026, 10, 28, 6, 12, 44, 0, time.UTC)) || by != "unattended" {
+		t.Errorf("installed at %v by %q, want the kernel run kept", at, by)
+	}
+}
+
+// A damaged rotated log still lets the current one name the cause of a new reboot.
+func TestADamagedRotatedLogStillNamesTheCauseOfANewReboot(t *testing.T) {
+	l := nodeLab(t)
+	since := time.Date(2026, 10, 28, 6, 13, 30, 0, time.UTC)
+	l.svc.SetHostRoot(hostFiles(false, time.Time{}))
+	l.tick(t, 1)
+	files := hostFiles(true, since)
+	files["var/log/apt/history.log.1.gz"] = &fstest.MapFile{Data: []byte("not gzip")}
+	l.svc.SetHostRoot(files)
+	l.tick(t, 2)
+	if at, by := installer(t, l); at.IsZero() || by != "unattended" {
+		t.Errorf("installed at %v by %q, want the kernel run found in the current log", at, by)
 	}
 }
