@@ -40,6 +40,9 @@ func stopRequest(req deploytest.ExecRequest) (try, round int, signal string, ok 
 	return try, round, req.Command[8], true
 }
 
+// stopLeader is the leader argument of a stop's arguments: "1" when it counts and signals the wrapper too.
+func stopLeader(req deploytest.ExecRequest) string { return req.Command[9] }
+
 // stopMark is the stop script's answer: how many processes of the run it found.
 func stopMark(try, round, n int) deploytest.ExecReply {
 	return deploytest.ExecReply{Stdout: fmt.Sprintf("caravana-stop %d %d %d\n", try, round, n)}
@@ -70,6 +73,21 @@ func holdingCommand(nomad *deploytest.Nomad, copyID string, session int, stop fu
 			}
 			nomad.WriteAllocFile(copyID, file, text)
 			return deploytest.ExecReply{Stderr: "caravana-started " + strconv.Itoa(try) + "\n", Hold: true}
+		}
+		return deploytest.ExecReply{}
+	})
+}
+
+// heldAtRead scripts a wrapper that Nomad started with its input open and never delivered: it marks its session
+// and sits at its read, so the result file has no start mark, and its exec holds. Each stop exec is answered by stop.
+func heldAtRead(nomad *deploytest.Nomad, copyID string, session int, stop func(try, round int, signal string) deploytest.ExecReply) {
+	nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+		if try, round, signal, ok := stopRequest(req); ok {
+			return stop(try, round, signal)
+		}
+		if file, try, ok := wrapped(req); ok {
+			nomad.WriteAllocFile(copyID, file, "caravana-session "+strconv.Itoa(try)+" "+strconv.Itoa(session)+"\n")
+			return deploytest.ExecReply{Hold: true}
 		}
 		return deploytest.ExecReply{}
 	})
@@ -125,9 +143,74 @@ func TestRunCommandStopsWhatRunsPastItsLimit(t *testing.T) {
 				if req.Command[4] != nomad.Execs()[0].Command[4] || req.Command[6] != "4321" || req.Command[5] != "1" {
 					t.Errorf("a stop's arguments = %q; want the wrapper's file, try 1 and session 4321", req.Command[3:])
 				}
+				if stopLeader(req) != "0" {
+					t.Errorf("a stop of a started try has leader %q, want 0: the wrapper is left out", stopLeader(req))
+				}
 			}
 		})
 	}
+
+	// A wrapper held at its read marked a session and no start: its stop counts and signals the wrapper too,
+	// in every round, and says stopped only when that count finds none.
+	for _, tc := range tests {
+		t.Run("a wrapper held at its read: "+tc.name, func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			heldAtRead(nomad, id, 4321, tc.stop)
+			res, err := run(d, id, 100*time.Millisecond)
+			if err != nil || !res.TimedOut || res.Stopped != tc.wantStopped || res.ExitCode != nil {
+				t.Errorf("result = %+v, err = %v; want timed out, stopped %v", res, err, tc.wantStopped)
+			}
+			if got := stops(nomad); !slices.Equal(got, tc.wantStops) {
+				t.Errorf("stops = %v, want %v", got, tc.wantStops)
+			}
+			for _, req := range nomad.Execs() {
+				if _, _, _, ok := stopRequest(req); ok && stopLeader(req) != "1" {
+					t.Errorf("a stop's leader = %q, want 1: the wrapper is counted", stopLeader(req))
+				}
+			}
+			if n := wrapperRuns(nomad); n != 1 {
+				t.Errorf("the wrapper ran %d times, want 1", n)
+			}
+		})
+	}
+
+	// Try 1 never got its input, so try 2 ran; try 2's wrapper sits at its read past the limit. It marked a
+	// session and no start, so it is stopped with the wrapper counted, and the command ran at most never.
+	t.Run("a second try held at its read is stopped, and the command never ran", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		id := execCopy(nomad, "running")
+		nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if try, round, _, ok := stopRequest(req); ok {
+				if try != 2 {
+					t.Errorf("a stop for try %d, want try 2", try)
+				}
+				return stopMark(try, round, 0)
+			}
+			file, try, _ := wrapped(req)
+			if try == 1 {
+				nomad.WriteAllocFile(id, file, "caravana-session 1 4000\ncaravana-no-input 1\n")
+				return deploytest.ExecReply{Stderr: "caravana-no-input 1\n", ExitCode: 1}
+			}
+			nomad.WriteAllocFile(id, file, "caravana-session 1 4000\ncaravana-no-input 1\ncaravana-session 2 4321\n")
+			return deploytest.ExecReply{Hold: true}
+		})
+		res, err := run(d, id, 100*time.Millisecond)
+		if err != nil || !res.TimedOut || !res.Stopped || res.ExitCode != nil {
+			t.Errorf("result = %+v, err = %v; want timed out and stopped", res, err)
+		}
+		if n := wrapperRuns(nomad); n != 2 {
+			t.Errorf("the wrapper ran %d times, want 2", n)
+		}
+		if got := stops(nomad); !slices.Equal(got, []string{"TERM#1"}) {
+			t.Errorf("stops = %v, want one TERM round", got)
+		}
+		for _, req := range nomad.Execs() {
+			if _, _, _, ok := stopRequest(req); ok && (stopLeader(req) != "1" || req.Command[6] != "4321") {
+				t.Errorf("a stop's arguments = %q; want session 4321 and the leader", req.Command[3:])
+			}
+		}
+	})
 
 	t.Run("a command with no session mark is not stopped", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
@@ -449,6 +532,25 @@ func TestRunCommandStopsWhatIsCancelled(t *testing.T) {
 		res, err := run(d, id, 100*time.Millisecond)
 		check(t, res, err, false, nil, nomad)
 	})
+
+	// A wrapper held at its read has a session and no start: cancelled, it is stopped with the wrapper counted.
+	for _, tc := range tests {
+		t.Run("a wrapper held at its read: "+tc.name, func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			heldAtRead(nomad, id, 4321, tc.stop)
+			res, err := run(d, id, 100*time.Millisecond)
+			check(t, res, err, tc.wantStopped, tc.wantStops, nomad)
+			for _, req := range nomad.Execs() {
+				if _, _, _, ok := stopRequest(req); ok && stopLeader(req) != "1" {
+					t.Errorf("a stop's leader = %q, want 1: the wrapper is counted", stopLeader(req))
+				}
+			}
+			if n := wrapperRuns(nomad); n != 1 {
+				t.Errorf("the wrapper ran %d times, want 1: the command is never run again", n)
+			}
+		})
+	}
 
 	// A copy that ended (its container and every process of the run with it) or is gone has
 	// nothing of the run left, even when the stop never found a session to signal.

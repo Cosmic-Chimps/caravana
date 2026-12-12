@@ -284,9 +284,9 @@ func startWrapper(t *testing.T, file string, try int, setsid bool, command ...st
 }
 
 // runStop runs the stop script with the local sh and returns its stdout and exit code.
-func runStop(t *testing.T, file string, try, session, round int, signal, stdin string) (string, int) {
+func runStop(t *testing.T, file string, try, session, round int, signal string, leader bool, stdin string) (string, int) {
 	t.Helper()
-	args := StopCommandArgs(file, try, session, round, signal)
+	args := StopCommandArgs(file, try, session, round, signal, leader)
 	cmd := exec.Command("/bin/sh", args[1:]...)
 	cmd.Stdin = strings.NewReader(stdin)
 	out, err := cmd.Output()
@@ -335,14 +335,42 @@ func TestCommandRunMarksItsSession(t *testing.T) {
 	}
 }
 
-func TestStopCommandArgs(t *testing.T) {
-	args := StopCommandArgs("/alloc/data/caravana-run-1-act_1.result", 2, 4321, 7, "TERM")
-	want := []string{"sh", "-c", stopScript, "caravana", "/alloc/data/caravana-run-1-act_1.result", "2", "4321", "7", "TERM"}
-	if strings.Join(args, "\x00") != strings.Join(want, "\x00") {
-		t.Errorf("args = %q", args)
+// A wrapper marks its session before it reads its input, so one that never gets its input marks a session and
+// no start, and one that gets it marks the session line first.
+func TestCommandRunWithoutInputMarksItsSession(t *testing.T) {
+	if !hasProc() {
+		t.Skip("no /proc on this machine: the wrapper marks no session")
 	}
-	if !IsStopArgs(args) {
-		t.Error("IsStopArgs is false for the stop's own arguments")
+	file := filepath.Join(t.TempDir(), "caravana-run-100-act_1.result")
+	args := CommandRunArgs(file, 3, 0, []string{"/bin/sh", "-c", "echo x"})
+	cmd := exec.Command("/bin/sh", args[1:]...)
+	cmd.Stdin = strings.NewReader("")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	_ = cmd.Wait()
+	marks := ParseCommandResult(readFile(t, file), 3)
+	if marks.Session != pid || !marks.NoInput || marks.Started {
+		t.Errorf("marks = %+v (file %q), want session %d and no input", marks, readFile(t, file), pid)
+	}
+}
+
+func TestStopCommandArgs(t *testing.T) {
+	for _, leader := range []bool{false, true} {
+		args := StopCommandArgs("/alloc/data/caravana-run-1-act_1.result", 2, 4321, 7, "TERM", leader)
+		lead := "0"
+		if leader {
+			lead = "1"
+		}
+		want := []string{"sh", "-c", stopScript, "caravana", "/alloc/data/caravana-run-1-act_1.result", "2", "4321", "7", "TERM", lead}
+		if strings.Join(args, "\x00") != strings.Join(want, "\x00") {
+			t.Errorf("leader %v: args = %q", leader, args)
+		}
+		if !IsStopArgs(args) {
+			t.Errorf("leader %v: IsStopArgs is false for the stop's own arguments", leader)
+		}
 	}
 	if IsStopArgs(CommandRunArgs("/alloc/data/f", 1, 0, []string{"a", "b"})) {
 		t.Error("IsStopArgs is true for the wrapper's arguments, which are as many")
@@ -361,7 +389,7 @@ func TestStopScriptTakesNoInterpolation(t *testing.T) {
 func TestStopScriptWithoutInputDoesNothing(t *testing.T) {
 	for _, stdin := range []string{"", "something else\n"} {
 		file := filepath.Join(t.TempDir(), "caravana-run-100-act_1.result")
-		out, code := runStop(t, file, 2, 1, 5, "KILL", stdin)
+		out, code := runStop(t, file, 2, 1, 5, "KILL", false, stdin)
 		if code != 1 || out != "caravana-stop-no-input 2 5\n" {
 			t.Errorf("stdin %q: got %q, exit %d", stdin, out, code)
 		}
@@ -379,7 +407,7 @@ func TestStopScriptWithoutProcFindsNothing(t *testing.T) {
 		t.Skip("this machine has /proc")
 	}
 	file := filepath.Join(t.TempDir(), "caravana-run-100-act_1.result")
-	out, code := runStop(t, file, 1, 4242, 1, "TERM", StepInput(""))
+	out, code := runStop(t, file, 1, 4242, 1, "TERM", false, StepInput(""))
 	if code != 0 || out != "caravana-stop 1 1 0\n" {
 		t.Errorf("got %q, exit %d", out, code)
 	}
@@ -411,7 +439,7 @@ func TestStopScriptStopsTheWholeSession(t *testing.T) {
 	}
 	// The command is its own child of the wrapper: wait for its shell and the sleep to be there.
 	for {
-		out, _ := runStop(t, file, 1, pid, 1, "0", StepInput(""))
+		out, _ := runStop(t, file, 1, pid, 1, "0", false, StepInput(""))
 		if m := ParseStopMarks(out, 1, 1); m.Found && m.Left >= 2 {
 			break
 		}
@@ -421,7 +449,7 @@ func TestStopScriptStopsTheWholeSession(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	out, code := runStop(t, file, 1, pid, 2, "TERM", StepInput(""))
+	out, code := runStop(t, file, 1, pid, 2, "TERM", false, StepInput(""))
 	if m := ParseStopMarks(out, 1, 2); code != 0 || !m.Found || m.Left < 2 {
 		t.Fatalf("TERM round: %q, exit %d; want at least the shell and its sleep", out, code)
 	}
@@ -439,7 +467,7 @@ func TestStopScriptStopsTheWholeSession(t *testing.T) {
 	}
 	// The sleep may take a moment to be gone once its shell is: count until there is none.
 	for round := 3; ; round++ {
-		out, _ := runStop(t, file, 1, pid, round, "0", StepInput(""))
+		out, _ := runStop(t, file, 1, pid, round, "0", false, StepInput(""))
 		m := ParseStopMarks(out, 1, round)
 		if m.Found && m.Left == 0 {
 			break
@@ -453,6 +481,78 @@ func TestStopScriptStopsTheWholeSession(t *testing.T) {
 	text := readFile(t, file)
 	if m := ParseStopMarks(text, 1, 2); !m.Found || m.Left < 2 {
 		t.Errorf("the TERM round's mark in the file: %+v (%q)", m, text)
+	}
+}
+
+// startHeldWrapper starts the wrapper as startWrapper does, but with a standard input that is never written: it
+// sits at its read, as one does that Nomad started with its input open and never delivered (lab, 2026-12-11).
+func startHeldWrapper(t *testing.T, file string, try int, command ...string) (cmd *exec.Cmd, done <-chan error) {
+	t.Helper()
+	args := CommandRunArgs(file, try, 0, command)
+	cmd = exec.Command("/bin/sh", args[1:]...)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start the wrapper: %v", err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- cmd.Wait() }()
+	t.Cleanup(func() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // the session, whatever happens
+		_ = stdin.Close()
+	})
+	return cmd, ended
+}
+
+// A wrapper held at its read has marked its session and no start: a stop that leaves the wrapper out finds
+// nothing, which is why the stop of such a try counts it (leader). With the wrapper counted, a TERM round finds it
+// and ends it, a later count finds none, and the command never ran.
+func TestStopScriptStopsAWrapperHeldAtItsInput(t *testing.T) {
+	if !hasProc() {
+		t.Skip("no /proc on this machine")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "caravana-run-100-act_1.result")
+	ran := filepath.Join(dir, "ran")
+	cmd, done := startHeldWrapper(t, file, 1, "/bin/sh", "-c", "echo x > "+ran)
+	pid := cmd.Process.Pid
+
+	deadline := time.Now().Add(5 * time.Second)
+	for ParseCommandResult(readFile(t, file), 1).Session != pid {
+		if time.Now().After(deadline) {
+			t.Fatalf("no session line for %d in %q", pid, readFile(t, file))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if m := ParseCommandResult(readFile(t, file), 1); m.Started || m.NoInput {
+		t.Fatalf("the held wrapper marked %+v, want a session only", m)
+	}
+
+	out, _ := runStop(t, file, 1, pid, 1, "0", false, StepInput(""))
+	if m := ParseStopMarks(out, 1, 1); !m.Found || m.Left != 0 {
+		t.Errorf("a count without the leader: %q, want 0 (the wrapper is left out)", out)
+	}
+	out, code := runStop(t, file, 1, pid, 2, "TERM", true, StepInput(""))
+	if m := ParseStopMarks(out, 1, 2); code != 0 || !m.Found || m.Left != 1 {
+		t.Fatalf("TERM round with the leader: %q, exit %d; want the wrapper found", out, code)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the wrapper did not end after TERM")
+	}
+	out, _ = runStop(t, file, 1, pid, 3, "0", true, StepInput(""))
+	if m := ParseStopMarks(out, 1, 3); !m.Found || m.Left != 0 {
+		t.Errorf("a count with the leader after the stop: %q, want 0", out)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("the command ran")
+	}
+	if m := ParseCommandResult(readFile(t, file), 1); m.Started || m.Exit != nil {
+		t.Errorf("the result file says %+v after the stop, want no start", m)
 	}
 }
 
