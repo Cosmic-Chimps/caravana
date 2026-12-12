@@ -95,9 +95,10 @@ couldn't read (sshd, Fail2ban, sockets, the journal, the firewall) says so on it
 - **FR-008** Nothing on the page or in the API changes anything on the server: no button, no form.
 - **FR-009** Every parser has table tests with real output captured on each supported system.
 
-## Decisions for the maintainer to confirm
+## Decisions (confirmed by the maintainer, 2026-12-12)
 
-The spec flow ran without stopping; each open question took the recommended answer.
+The spec flow ran without stopping; each open question took the recommended answer, and the review raised six more.
+The maintainer confirmed all of them as built on 2026-12-12.
 
 1. **Read every 5 minutes, kept on the server, sent with every sync.** Reading every 30 s would start `fail2ban-client`
    (Python) and read the journal twice a minute on a 2 GB VM; once a read is kept, a console restart gets it back with
@@ -117,13 +118,26 @@ The spec flow ran without stopping; each open question took the recommended answ
 6. **Published ports (041) are explained, not an item.** The owner published them on purpose in the app's definition;
    the page says they are open while the copy runs, whatever the firewall says. Only Other and Docker ports that are open
    raise `server_port_open`; a published database port gets a line on the page instead (designer R18).
-10. **Its own page, "SSH and open ports"** (`/ops/servers/{name}/ssh-and-ports`), linked from the server page: the
-   server page is long, and "Security" already names Operator › Security, the image scanner (designer R1).
-11. **Items from a stale reading are kept** until a fresh reading clears them (designer's recommendation).
 7. **`sshd -T` without connection parameters**: `Match` blocks aren't applied, so a `Match` that turns passwords on for
    some users isn't seen. Said on the page under the settings.
 8. **Warning level** for both kinds: neither is an outage.
 9. **No "Read now" button.** It would be a request the agent acts on, which belongs with the later half.
+10. **Its own page, "SSH and open ports"** (`/ops/servers/{name}/ssh-and-ports`), linked from the server page: the
+    server page is long, and "Security" already names Operator › Security, the image scanner (designer R1).
+11. **Items from a stale reading are kept** until a fresh reading clears them (designer's recommendation).
+12. **A ufw rule lets a port in only on no interface or on the default route's interface.** A rule on another interface
+    (the mesh, a second public interface) doesn't make the port open (review).
+13. **ufw's DENY and REJECT rules are ignored**: a port is allowed by an ALLOW or LIMIT rule or the default, else blocked.
+14. **An allowance the agent can't state** (a rule naming a destination address, a source or interface it can't read)
+    marks the rule list truncated, as do rules past the 64 it keeps: a port no kept rule covers is then `unknown`, not
+    `blocked`, and isn't open. The page says so above the ports.
+15. **51820/udp is Caravana's mesh only as a kernel socket** (no process holds it). A program on that port reads as
+    neither Caravana's nor an app's: Caravana never runs a userspace WireGuard.
+16. **"unknown" is the Firewall cell's word** for a firewall the agent couldn't read or a cut rule list, and the line
+    above the ports for a cut list reads "The firewall (`ufw`) has rules the agent doesn't read, so for a port marked
+    unknown, one of them may let it in." Both are outside designer rulings R1–R33 and kept as built.
+17. **An agent must not be newer than its console.** A console older than 069 refuses a sync carrying the block
+    (`unknown_field`), so a console rollback needs the installer of the same version on every server (FR-002, changelog).
 
 ## Out of scope (the later half)
 

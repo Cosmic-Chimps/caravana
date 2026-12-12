@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain (answered by recommendation, listed under "Decisions for the maintainer to confirm")
+- [x] No [NEEDS CLARIFICATION] markers remain (answered by recommendation, listed under "Decisions", confirmed by the maintainer on 2026-12-12)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable (each story's Acceptance)
 - [x] Success criteria are technology-agnostic (no implementation details)
