@@ -419,12 +419,23 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 
 // StoppingWords is what the API and the console tell a person whose Run a command met Caravana
 // stopping (err wraps ErrStopping): the command was refused and not run, or it was running and was
-// cut short, in which case the app's actions say how it ended. Fixed words, never err's text.
+// cut short, in which case the app's recent actions say how it ended. Fixed words, never err's text.
 func StoppingWords(err error) string {
 	if errors.Is(err, context.Canceled) {
-		return "Caravana stopped while the command ran. The app's actions say how it ended."
+		return "Caravana stopped while the command ran. Recent actions say how it ended."
 	}
-	return "Caravana is stopping, so the command was not run. Try again once it is back."
+	return "Caravana is stopping, so nothing was run. Try again once it's back."
+}
+
+// StoppingRetryAfter is the Retry-After of a Run a command that met Caravana stopping (err wraps
+// ErrStopping): about the time a restart takes for a command that was refused, and none for one that
+// was running. That one ran, and may still be running when its stop wasn't proven, so asking again
+// could run the owner's command twice: the client reads the app's actions first.
+func StoppingRetryAfter(err error) time.Duration {
+	if errors.Is(err, context.Canceled) {
+		return 0
+	}
+	return 30 * time.Second
 }
 
 // beginCommand counts a Run a command call, and says false when Wait has begun: the call is

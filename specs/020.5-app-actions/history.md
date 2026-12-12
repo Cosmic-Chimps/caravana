@@ -241,8 +241,14 @@ ggb9, the rest of b44w's review (the lead's picks):
   stops in parallel 45 s, their settling 25 s, the store's last answer 5 s), past systemd's default 90 s. The unit has
   `TimeoutStopSec=150`, and a test ties it to the constant. The shutdown order stays (b44w's reviewer: a request in flight
   could start a watcher on a cancelled context).
-- A Run a command refused while Caravana stops (`ErrStopping`), or cut short by it, answers 503 `stopping` with
-  `Retry-After: 30` in the API and the console, instead of 500 (API 0.90.0).
+- A Run a command refused while Caravana stops (`ErrStopping`), or cut short by it, answers 503 `stopping` in the API
+  and the console, instead of 500 (API 0.90.0). Only the refused one has `Retry-After: 30` and keeps its typed line
+  (`service.StoppingRetryAfter`): one cut short ran, and may still be running, so a client that retried it would run
+  the owner's command twice (review finding).
+- Kept: a wrapper held at its input whose exec Nomad answered early or dropped, and that marks no start before the
+  limit, still ends `not_started` ("may still start") with no stop, as the maintainer kept for that path on
+  2026-12-08; only the paths that stop already (the limit inside the exec, a cancel) take the new leader stop. Making
+  the followed path stop it too would change that ruling's words, so it is a follow-up for the maintainer.
 - The copy ID of a failed run's detail ("its command in copy 1a2b3c4d …") is a mono part in the needs-you list.
 
 Lab, 2026-12-12, one run at a time: `TestStopAtLimitLab` passed 3 of 3 runs (72 of 72 runs stopped at their limit, 72 of

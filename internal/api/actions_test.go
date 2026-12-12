@@ -469,21 +469,23 @@ func TestActionErrors(t *testing.T) {
 	}
 }
 
-// A Run a command that meets Caravana stopping is a 503 `stopping` with a Retry-After: its words are fixed, and say
-// whether the command was never run or was cut short.
+// A Run a command that meets Caravana stopping is a 503 `stopping`: its words are fixed, and say whether the command
+// was never run (with a Retry-After) or was cut short (without one).
 func TestStoppingWords(t *testing.T) {
 	refused := actionError(service.ErrStopping)
 	inFlight := actionError(fmt.Errorf("run a command in copy %q: %w: %w", "c1", service.ErrStopping, context.Canceled))
-	if refused.Message != "Caravana is stopping, so the command was not run. Try again once it is back." {
+	if refused.Message != "Caravana is stopping, so nothing was run. Try again once it's back." {
 		t.Errorf("refused: %q", refused.Message)
 	}
-	if inFlight.Message != "Caravana stopped while the command ran. The app's actions say how it ended." {
+	if inFlight.Message != "Caravana stopped while the command ran. Recent actions say how it ended." {
 		t.Errorf("in flight: %q", inFlight.Message)
 	}
-	for _, e := range []*Error{refused, inFlight} {
-		if e.RetryAfter != 30*time.Second {
-			t.Errorf("RetryAfter = %v, want 30s", e.RetryAfter)
-		}
+	if refused.RetryAfter != 30*time.Second {
+		t.Errorf("refused: RetryAfter = %v, want 30s", refused.RetryAfter)
+	}
+	// The command cut short ran, and may still be running: no Retry-After, or a client could run it twice.
+	if inFlight.RetryAfter != 0 {
+		t.Errorf("in flight: RetryAfter = %v, want none", inFlight.RetryAfter)
 	}
 }
 

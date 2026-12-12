@@ -2249,9 +2249,11 @@ paths:
         `listAppActions` never shows it as a success; the `no_shell` one is `succeeded` with the
         note in `note`.
 
-        While Caravana is stopping (a restart, an update) a command is answered 503 `stopping`
-        with `Retry-After`: it was not run, or it was running and Caravana stopped it as it went
-        down, and `message` says which. `listAppActions` says how a command that was running ended.
+        While Caravana is stopping (a restart, an update) a command is answered 503 `stopping`:
+        it was not run, and the answer has `Retry-After`; or it was running and Caravana stopped it
+        as it went down, and the answer has no `Retry-After`. `message` says which. A command cut
+        short ran, and may still be running: read `listAppActions` for how it ended before asking
+        for it again, or it may run twice.
       tags: [apps]
       requestBody:
         required: true
@@ -2312,12 +2314,13 @@ paths:
           $ref: "#/components/responses/NomadUnavailable"
         "503":
           description: |
-            `stopping`: Caravana is stopping. Either the command was not run, or it was running and
-            Caravana stopped it (`message` says which; `listAppActions` shows how it ended). Try
-            again once Caravana is back.
+            `stopping`: Caravana is stopping. Either the command was not run (try again once
+            Caravana is back, after `Retry-After`), or it was running and Caravana stopped it (no
+            `Retry-After`: `listAppActions` shows how it ended; asking again could run it twice).
+            `message` says which.
           headers:
             Retry-After:
-              description: Seconds to wait before trying again.
+              description: Seconds to wait before trying again; only when the command was not run.
               schema: {type: integer}
           content:
             application/json:

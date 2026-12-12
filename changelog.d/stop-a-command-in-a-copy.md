@@ -11,9 +11,10 @@
 
 ### Changed
 - **Run a command answers 503 `stopping` while Caravana is stopping, not 500.** A command asked for as Caravana goes
-  down, or one that was running when it did, gets the code `stopping` and a `Retry-After` of 30 seconds, with
-  words that say whether the command was never run or was stopped as Caravana went down (the app's actions say how
-  it ended). The console's Run a command says the same, with the same header. API 0.90.0.
+  down, or one that was running when it did, gets the code `stopping`, with words that say whether the command was
+  never run or was stopped as Caravana went down. Only a command that was never run gets a `Retry-After` of 30
+  seconds: one that was cut short ran, so check its recent actions before asking for it again. The console's Run a
+  command says the same, with the same header. API 0.90.0.
 - **A copy's ID in the needs-you list is set in the mono face** where a failed schedule's run names it ("its command
   in copy 1a2b3c4d didn't finish in …"), as the other names in those sentences are. The words are unchanged.
 

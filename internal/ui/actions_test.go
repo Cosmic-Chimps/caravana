@@ -283,6 +283,23 @@ func TestRunCommandInTheConsole(t *testing.T) {
 }
 
 // Refusals draw the tab again with the reason and keep what was typed; none is a redirect.
+// A command asked for once Caravana is stopping is refused with a 503, the API's words and a Retry-After, and keeps
+// its typed line; nothing reaches Nomad. Its own env: the refusal lasts for the rest of the service's life.
+func TestRunCommandWhileStopping(t *testing.T) {
+	e := actionsEnv(t)
+	e.Svc.RefuseCommandsForTests()
+	resp, body := e.runIn(t, actCopy2, "true")
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(text(body), service.StoppingWords(service.ErrStopping)) {
+		t.Errorf("run = %d: %s", resp.StatusCode, text(body))
+	}
+	if ra := resp.Header.Get("Retry-After"); ra != "30" {
+		t.Errorf("Retry-After = %q, want 30", ra)
+	}
+	if n := len(e.Nomad.Execs()); n != 0 {
+		t.Errorf("%d commands reached Nomad, want none", n)
+	}
+}
+
 func TestRunCommandRefusals(t *testing.T) {
 	e := actionsEnv(t)
 	tests := []struct {
@@ -349,17 +366,6 @@ func TestRunCommandRefusals(t *testing.T) {
 			t.Errorf("run = %d: %s", resp.StatusCode, text(body))
 		}
 		e.Nomad.FailExec(0)
-	})
-
-	t.Run("Caravana stopping is a 503 with Retry-After and the API's words", func(t *testing.T) {
-		e.Svc.RefuseCommandsForTests()
-		resp, body := e.runIn(t, actCopy2, "true")
-		if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(text(body), service.StoppingWords(service.ErrStopping)) {
-			t.Errorf("run = %d: %s", resp.StatusCode, text(body))
-		}
-		if ra := resp.Header.Get("Retry-After"); ra != "30" {
-			t.Errorf("Retry-After = %q, want 30", ra)
-		}
 	})
 
 	t.Run("an unknown app is a 404 page", func(t *testing.T) {
