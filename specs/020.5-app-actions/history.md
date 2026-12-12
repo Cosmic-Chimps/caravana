@@ -245,7 +245,10 @@ ggb9, the rest of b44w's review (the lead's picks):
 - A Run a command refused while Caravana stops (`ErrStopping`), or cut short by it, answers 503 `stopping` in the API
   and the console, instead of 500 (API 0.90.0). Only the refused one has `Retry-After: 30` and keeps its typed line
   (`service.StoppingRetryAfter`): one cut short ran, and may still be running, so a client that retried it would run
-  the owner's command twice (review finding).
+  the owner's command twice (review finding). The console's page for a command cut short is read on a context of its
+  own: Caravana stopping cancels every request's context before the handler answers, and reading the page on it gave a
+  500 (found by docs-task, `TestRunCommandCutShortByCaravanaStopping`). The refused case is hard to reach over HTTP, as
+  `Wait` begins only once the servers have shut down; the contract keeps it.
 - Kept: a wrapper held at its input whose exec Nomad answered early or dropped, and that marks no start before the
   limit, still ends `not_started` ("may still start") with no stop, as the maintainer kept for that path on
   2026-12-08; only the paths that stop already (the limit inside the exec, a cancel) take the new leader stop. Making

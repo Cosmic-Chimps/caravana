@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -532,7 +533,12 @@ func (s *server) runCommand(w http.ResponseWriter, r *http.Request, session stri
 			Refusal: sentence{plain("That copy isn't running any more, so nothing was run. The copies below are the ones it has now.")}})
 	case errors.Is(err, service.ErrStopping):
 		// The same words and Retry-After as the API's 503. A command that was refused keeps its typed line and
-		// says when to try again; one that was running did run, so nothing invites running it again.
+		// says when to try again; one that was running did run, so nothing invites running it again. Caravana
+		// stopping cancels every request's context before its handler answers (cmd/caravana's endStreams), so the
+		// page is read on a context of its own, or the store's reads would fail and the answer be a 500.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+		defer cancel()
+		r = r.WithContext(ctx)
 		extras := runningExtras{Refusal: sentence{plain(service.StoppingWords(err))}}
 		if ra := service.StoppingRetryAfter(err); ra > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(ra.Seconds())))

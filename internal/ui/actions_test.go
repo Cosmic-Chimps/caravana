@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/deploy/deploytest"
+	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
@@ -283,6 +285,43 @@ func TestRunCommandInTheConsole(t *testing.T) {
 }
 
 // Refusals draw the tab again with the reason and keep what was typed; none is a redirect.
+// A command that is running when Caravana stops is cut short: the server cancels the request's context with
+// service.ErrStopping before the handler answers (cmd/caravana's endStreams), and the page still answers 503 with the
+// cut-short words, no Retry-After and no typed line, never the 500 of a page read on a cancelled context.
+func TestRunCommandCutShortByCaravanaStopping(t *testing.T) {
+	e := actionsEnv(t)
+	e.Nomad.OnCommand(func(req deploytest.ExecRequest) deploytest.ExecReply {
+		if nomadjob.IsStopArgs(req.Command) {
+			return deploytest.ExecReply{Stdout: fmt.Sprintf("caravana-stop %s %s 0\n", req.Command[5], req.Command[7])}
+		}
+		return deploytest.ExecReply{Hold: true}
+	})
+	base, stopping := context.WithCancelCause(context.Background())
+	srv := httptest.NewUnstartedServer(e.Server.routes())
+	srv.Config.BaseContext = func(net.Listener) context.Context { return base }
+	srv.Start()
+	t.Cleanup(srv.Close)
+	e.URL = srv.URL
+	go func() {
+		for len(e.Nomad.Execs()) == 0 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		stopping(service.ErrStopping)
+	}()
+
+	resp, body := e.runIn(t, actCopy2, "sleep 60")
+	cutShort := service.StoppingWords(fmt.Errorf("%w: %w", service.ErrStopping, context.Canceled))
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(text(body), cutShort) {
+		t.Fatalf("run = %d: %s", resp.StatusCode, text(body))
+	}
+	if ra := resp.Header.Get("Retry-After"); ra != "" {
+		t.Errorf("Retry-After = %q, want none: the command ran, and asking again could run it twice", ra)
+	}
+	if strings.Contains(body, `value="sleep 60"`) {
+		t.Error("the typed line is kept, which invites running the command again")
+	}
+}
+
 // A command asked for once Caravana is stopping is refused with a 503, the API's words and a Retry-After, and keeps
 // its typed line; nothing reaches Nomad. Its own env: the refusal lasts for the rest of the service's life.
 func TestRunCommandWhileStopping(t *testing.T) {
