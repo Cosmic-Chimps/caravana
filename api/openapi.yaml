@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.89.1
+  version: 0.90.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -2248,6 +2248,10 @@ paths:
         and it is not run again. That action is recorded `failed` with the reason, so
         `listAppActions` never shows it as a success; the `no_shell` one is `succeeded` with the
         note in `note`.
+
+        While Caravana is stopping (a restart, an update) a command is answered 503 `stopping`
+        with `Retry-After`: it was not run, or it was running and Caravana stopped it as it went
+        down, and `message` says which. `listAppActions` says how a command that was running ended.
       tags: [apps]
       requestBody:
         required: true
@@ -2306,6 +2310,19 @@ paths:
           $ref: "#/components/responses/Internal"
         "502":
           $ref: "#/components/responses/NomadUnavailable"
+        "503":
+          description: |
+            `stopping`: Caravana is stopping. Either the command was not run, or it was running and
+            Caravana stopped it (`message` says which; `listAppActions` shows how it ended). Try
+            again once Caravana is back.
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again.
+              schema: {type: integer}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /v1/apps/{id}/copies/{copyId}/files:
     parameters:
@@ -17395,7 +17412,7 @@ components:
                 `git_access_missing`, `git_host_key_unknown`, `build_registry_missing`, `build_not_found`,
                 `git_access_not_found`, `destination_not_found`, `destination_is_default`,
                 `destination_in_use`, `backup_missing`, `file_not_found`, `site_refused`, `site_too_large`,
-                `site_store_unavailable`, `site_archive_missing`, `not_a_site`.
+                `site_store_unavailable`, `site_archive_missing`, `not_a_site`, `stopping`.
               examples: [invalid_field]
             message:
               type: string

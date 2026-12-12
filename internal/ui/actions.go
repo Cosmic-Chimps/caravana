@@ -529,6 +529,12 @@ func (s *server) runCommand(w http.ResponseWriter, r *http.Request, session stri
 	case errors.Is(err, service.ErrCopyNotRunning):
 		s.runningPage(w, r, http.StatusConflict, id, runningExtras{
 			Refusal: sentence{plain("That copy isn't running any more, so nothing was run. The copies below are the ones it has now.")}})
+	case errors.Is(err, service.ErrStopping):
+		// The same words as the API's 503: Caravana is going down, and its page may not even be answered again
+		// for a moment, so the browser is told when to try.
+		w.Header().Set("Retry-After", "30")
+		s.runningPage(w, r, http.StatusServiceUnavailable, id, runningExtras{
+			Refusal: sentence{plain(service.StoppingWords(err))}, Typed: typed})
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't run a command", "app", id, "copy", copyID, "error", err)
 		text := "Nomad couldn't be reached or refused the command."

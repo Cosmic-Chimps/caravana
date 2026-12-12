@@ -351,6 +351,17 @@ func TestRunCommandRefusals(t *testing.T) {
 		e.Nomad.FailExec(0)
 	})
 
+	t.Run("Caravana stopping is a 503 with Retry-After and the API's words", func(t *testing.T) {
+		e.Svc.RefuseCommandsForTests()
+		resp, body := e.runIn(t, actCopy2, "true")
+		if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(text(body), service.StoppingWords(service.ErrStopping)) {
+			t.Errorf("run = %d: %s", resp.StatusCode, text(body))
+		}
+		if ra := resp.Header.Get("Retry-After"); ra != "30" {
+			t.Errorf("Retry-After = %q, want 30", ra)
+		}
+	})
+
 	t.Run("an unknown app is a 404 page", func(t *testing.T) {
 		resp, body := e.postForm(t, "/apps/ghost/copies/x/run", url.Values{"command": {"true"}})
 		if resp.StatusCode != http.StatusNotFound || !strings.Contains(text(body), "There's no app called ghost.") {

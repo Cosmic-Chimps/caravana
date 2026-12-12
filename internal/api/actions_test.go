@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -450,6 +451,8 @@ func TestActionErrors(t *testing.T) {
 		{service.ErrAppNotStopped, 409, "app_not_stopped"},
 		{service.ErrAppBusy, 409, "app_busy"},
 		{service.ErrCopyNotRunning, 409, "copy_not_running"},
+		{service.ErrStopping, 503, "stopping"},
+		{fmt.Errorf("run a command in copy %q: %w: %w", "c1", service.ErrStopping, context.Canceled), 503, "stopping"},
 		{errors.New("other"), 0, ""},
 	}
 	for _, tt := range tests {
@@ -463,6 +466,44 @@ func TestActionErrors(t *testing.T) {
 		if e == nil || e.Status != tt.status || e.Code != tt.code {
 			t.Errorf("actionError(%v) = %+v, want %d %s", tt.err, e, tt.status, tt.code)
 		}
+	}
+}
+
+// A Run a command that meets Caravana stopping is a 503 `stopping` with a Retry-After: its words are fixed, and say
+// whether the command was never run or was cut short.
+func TestStoppingWords(t *testing.T) {
+	refused := actionError(service.ErrStopping)
+	inFlight := actionError(fmt.Errorf("run a command in copy %q: %w: %w", "c1", service.ErrStopping, context.Canceled))
+	if refused.Message != "Caravana is stopping, so the command was not run. Try again once it is back." {
+		t.Errorf("refused: %q", refused.Message)
+	}
+	if inFlight.Message != "Caravana stopped while the command ran. The app's actions say how it ended." {
+		t.Errorf("in flight: %q", inFlight.Message)
+	}
+	for _, e := range []*Error{refused, inFlight} {
+		if e.RetryAfter != 30*time.Second {
+			t.Errorf("RetryAfter = %v, want 30s", e.RetryAfter)
+		}
+	}
+}
+
+// Over HTTP: a command asked for once Caravana is stopping is answered 503 with the code, the words and Retry-After,
+// and nothing reaches Nomad.
+func TestRunCommandWhileStopping(t *testing.T) {
+	e := deployedWithCopies(t)
+	doc := loadContract(t)
+	e.Service.RefuseCommandsForTests()
+	status, header, raw := call(t, http.MethodPost, e.URL+"/v1/apps/whoami/copies/c1/run", "application/json", `{"command": ["true"]}`)
+	got := decodeAs[errorBody](t, raw)
+	if status != http.StatusServiceUnavailable || got.Error.Code != "stopping" || got.Error.Message != service.StoppingWords(service.ErrStopping) {
+		t.Errorf("run = %d %s, want 503 stopping with its words", status, raw)
+	}
+	if ra := header.Get("Retry-After"); ra != "30" {
+		t.Errorf("Retry-After = %q, want 30", ra)
+	}
+	checkSchema(t, doc, raw, "Error")
+	if n := len(e.Nomad.Execs()); n != 0 {
+		t.Errorf("%d commands reached Nomad, want none", n)
 	}
 }
 

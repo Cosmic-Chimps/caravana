@@ -23,7 +23,12 @@ const (
 	codeAppNotStopped  = "app_not_stopped"
 	codeAppBusy        = "app_busy"
 	codeCopyNotRunning = "copy_not_running"
+	// codeStopping is a Run a command that met Caravana stopping; the client tries again once it is back.
+	codeStopping = "stopping"
 )
+
+// stoppingRetryAfter is the Retry-After of a 503 stopping: a restart of Caravana takes about this long.
+const stoppingRetryAfter = 30 * time.Second
 
 // actionError maps the action errors to their codes; mapError calls it.
 func actionError(err error) *Error {
@@ -36,6 +41,8 @@ func actionError(err error) *Error {
 		return &Error{Status: http.StatusConflict, Code: codeAppBusy, Message: err.Error()}
 	case errors.Is(err, service.ErrCopyNotRunning):
 		return &Error{Status: http.StatusConflict, Code: codeCopyNotRunning, Message: err.Error()}
+	case errors.Is(err, service.ErrStopping):
+		return &Error{Status: http.StatusServiceUnavailable, Code: codeStopping, Message: service.StoppingWords(err), RetryAfter: stoppingRetryAfter}
 	}
 	return nil
 }

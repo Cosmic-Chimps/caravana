@@ -37,7 +37,8 @@ var (
 	// another action of the app holds its lock.
 	ErrAppBusy = errors.New("the app is busy: a deploy, a volume backup or another action is running; wait for it to finish")
 	// ErrStopping is a command asked for while Caravana is stopping: Wait has begun, and a command
-	// started now couldn't be stopped before the process exits.
+	// started now couldn't be stopped before the process exits. A command that was running when
+	// Caravana began to stop wraps it too, with context.Canceled (StoppingWords tells them apart).
 	ErrStopping = errors.New("the service is stopping")
 	// ErrCopyNotRunning is a command for a copy that isn't running. It is
 	// deploy's error, re-exported so the API and the console never import
@@ -198,6 +199,14 @@ func (s *Service) CommandAnswerWithin() time.Duration {
 // SetCommandTimeoutForTests sets how long a command may run (60 s), so a test needs no minute to see one time out.
 func (s *Service) SetCommandTimeoutForTests(d time.Duration) {
 	s.commandTimeout = d
+}
+
+// RefuseCommandsForTests makes Run a command refuse every call with ErrStopping, as it does once Wait has begun,
+// without ending the service's watchers, so a test of a page or an endpoint can see the refusal.
+func (s *Service) RefuseCommandsForTests() {
+	s.commandMu.Lock()
+	defer s.commandMu.Unlock()
+	s.commandsClosed = true
 }
 
 // NotStartedWords is the part of an unknown command's reason after "its result couldn't be
@@ -373,6 +382,9 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 			cause = ReasonCaravanaStopped
 		}
 		s.finishAction(rec.ID, appID, store.ActionFailed, nil, cancelReason(cause, res.Stopped))
+		if cause == ReasonCaravanaStopped {
+			return CommandResult{}, fmt.Errorf("run a command in copy %q: %w: %w", copyID, ErrStopping, context.Canceled)
+		}
 		return CommandResult{}, fmt.Errorf("run a command in copy %q: %w", copyID, context.Canceled)
 	case err == nil && res.TimedOut:
 		s.finishAction(rec.ID, appID, store.ActionFailed, nil, timedOutReason(s.commandTimeout, res.Stopped))
@@ -403,6 +415,16 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 		Waited:          res.Waited,
 	}
 	return out, nil
+}
+
+// StoppingWords is what the API and the console tell a person whose Run a command met Caravana
+// stopping (err wraps ErrStopping): the command was refused and not run, or it was running and was
+// cut short, in which case the app's actions say how it ended. Fixed words, never err's text.
+func StoppingWords(err error) string {
+	if errors.Is(err, context.Canceled) {
+		return "Caravana stopped while the command ran. The app's actions say how it ended."
+	}
+	return "Caravana is stopping, so the command was not run. Try again once it is back."
 }
 
 // beginCommand counts a Run a command call, and says false when Wait has begun: the call is

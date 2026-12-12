@@ -2,6 +2,8 @@ package api
 
 import (
 	"net/http"
+	"strconv"
+	"time"
 )
 
 // Error codes. Clients must accept codes they don't know; new ones are listed
@@ -69,9 +71,11 @@ type Error struct {
 	Location string `json:"-"`
 	// Authenticate, when set, is sent as the WWW-Authenticate header.
 	Authenticate string `json:"-"`
-	Code         string `json:"code"`
-	Message      string `json:"message"`
-	Field        string `json:"field,omitempty"`
+	// RetryAfter, when set, is sent as the Retry-After header, in whole seconds.
+	RetryAfter time.Duration `json:"-"`
+	Code       string        `json:"code"`
+	Message    string        `json:"message"`
+	Field      string        `json:"field,omitempty"`
 }
 
 // Error makes *Error satisfy the error interface, so handlers can return it.
@@ -98,6 +102,9 @@ func writeError(w http.ResponseWriter, e *Error) {
 	}
 	if e.Authenticate != "" {
 		w.Header().Set("WWW-Authenticate", e.Authenticate)
+	}
+	if e.RetryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(e.RetryAfter.Round(time.Second).Seconds())))
 	}
 	writeJSON(w, e.Status, struct {
 		Error *Error `json:"error"`
