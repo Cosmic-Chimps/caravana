@@ -45,7 +45,8 @@ type securityAnswer struct {
 		} `json:"jails"`
 	} `json:"fail2ban"`
 	Firewall *struct {
-		State string `json:"state"`
+		State     string `json:"state"`
+		Truncated bool   `json:"truncated"`
 	} `json:"firewall"`
 	Ports []struct {
 		Protocol  string   `json:"protocol"`
@@ -208,6 +209,30 @@ func TestGetServerSecurity(t *testing.T) {
 		}
 		if v.Ports[0].Port != 22 || len(v.Ports[0].Addresses) != 2 || v.Ports[0].Addresses[0] != "0.0.0.0" || v.Ports[0].Addresses[1] != "::" {
 			t.Errorf("ssh row = %+v: one row for 0.0.0.0 and ::", v.Ports[0])
+		}
+	})
+
+	t.Run("a rule list the agent cut: a port no kept rule covers is unknown, and not open", func(t *testing.T) {
+		block := securityBlock(time.Now())
+		block["firewall"].(map[string]any)["truncated"] = true
+		if status := sync(block); status != http.StatusOK {
+			t.Fatalf("sync = %d", status)
+		}
+		v, raw := getSecurity(t, e, "fsn-sec")
+		if v.Firewall == nil || !v.Firewall.Truncated {
+			t.Fatalf("firewall.truncated isn't true: %s", raw)
+		}
+		for _, p := range v.Ports {
+			switch p.Port {
+			case 5432:
+				if p.Firewall != "unknown" || p.Open || p.NeedsYou {
+					t.Errorf("5432 = %+v, want unknown, not open", p)
+				}
+			case 22:
+				if p.Firewall != "allowed" || !p.Open {
+					t.Errorf("22 = %+v, want allowed by its kept rule", p)
+				}
+			}
 		}
 	})
 

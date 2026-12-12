@@ -329,7 +329,7 @@ func portsOf(v service.ServerSecurityView, rows []sshPortRow) *sshPorts {
 			out.Line = &sshLine{Mark: "idle", Text: sentence{plain("The agent couldn't read the firewall ("), mono("ufw"), plain("), so what it lets in isn't known.")}}
 		case service.FirewallActive:
 			if fw.Truncated {
-				out.Line = &sshLine{Mark: "idle", Text: sentence{plain("The firewall ("), mono("ufw"), plain(") has rules the agent doesn't read, so whether it lets in a port none of the others cover isn't known.")}}
+				out.Line = &sshLine{Mark: "idle", Text: sentence{plain("The firewall ("), mono("ufw"), plain(") has rules the agent doesn't read, so for a port marked unknown, one of them may let it in.")}}
 			}
 		}
 	}

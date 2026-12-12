@@ -22,10 +22,11 @@ and the console's view (in memory, and the API's answer).
   (`yes`, `keys_only`, `forced_commands_only`, `no`), `maxAuthTries`, `keyLogin`, `ports`.
 - `fail2ban`: `state` (`not_installed`, `not_running`, `running`, `unreadable`), `error`, `jails[]` as the agent's
   with `bannedMore` (banned now minus the listed).
-- `firewall`: `state` (`active`, `inactive`, `not_installed`, `unreadable`), `defaultIncoming`.
+- `firewall`: `state` (`active`, `inactive`, `not_installed`, `unreadable`), `defaultIncoming`, `truncated` (rules the agent didn't keep:
+  more than 64, or an allowance it can't state).
 - `ports[]`: `protocol`, `port`, `addresses` (every address of the socket, IPv4 first; none for a published port), `process`, `kind` (`ssh`, `traefik`,
   `wireguard`, `nomad`, `caravana`, `docker`, `published`, `other`), `app`, `service` (published only), `firewall`
-  (`allowed`, `blocked`, `bypassed`, `no_firewall`, `unknown` when ufw couldn't be read), `open` (bool), `needsYou` (an open `other` or `docker` row, not a DHCP client port), `database` (a published port
+  (`allowed`, `blocked`, `bypassed`, `no_firewall`, `unknown` when ufw couldn't be read, or when it is `truncated` and no kept rule covers the port), `open` (bool), `needsYou` (an open `other` or `docker` row, not a DHCP client port), `database` (a published port
   whose container port is 5432, 3306, 6379 or 27017, designer R18). Order (designer R16): the needs-you rows, published,
   SSH and Caravana's own, blocked; then by port.
 - `portsError`: the sockets part's error. `publishedUnavailable`: Nomad couldn't be read, so published ports aren't listed.

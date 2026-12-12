@@ -18,7 +18,7 @@ neither a server row nor a Nomad node. `Cache-Control: no-store`.
   "fail2ban": {"state": "running", "error": "",
                "jails": [{"name": "sshd", "currentlyFailed": 2, "totalFailed": 41, "currentlyBanned": 1, "totalBanned": 3,
                           "banned": ["203.0.113.7"], "bannedMore": 0}]},
-  "firewall": {"state": "active", "error": "", "defaultIncoming": "deny"},
+  "firewall": {"state": "active", "error": "", "defaultIncoming": "deny", "truncated": false},
   "ports": [
     {"protocol": "tcp", "port": 22, "addresses": ["0.0.0.0", "::"], "process": "sshd", "kind": "ssh", "firewall": "allowed", "open": true, "needsYou": false},
     {"protocol": "tcp", "port": 3478, "addresses": [], "process": "", "kind": "published", "app": "turn", "service": "coturn",
@@ -41,7 +41,8 @@ neither a server row nor a Nomad node. `Cache-Control: no-store`.
   client's 68/udp and 546/udp); `database` marks a published port whose container port is a database's.
   `publishedUnavailable` is true when Nomad couldn't be read, so the published ports aren't listed. A socket
   and a published port on the same protocol and port are one row, the socket's.
-- `firewall` per port may also be `unknown` (ufw couldn't be read); such a port isn't `open`.
+- `firewall` per port may also be `unknown` (ufw couldn't be read, or it has rules the agent didn't keep, `firewall.truncated`,
+  and none it kept covers the port); such a port isn't `open`.
 - `rootLogin`: `yes`, `keys_only` (`prohibit-password`, `without-password`), `forced_commands_only`, `no`.
 - `firewall` per port: `allowed`, `blocked`, `bypassed` (a published or Docker port: the mapping is before the
   firewall), `no_firewall` (ufw missing or inactive). `open` is `firewall` neither `blocked` nor `unknown`.
