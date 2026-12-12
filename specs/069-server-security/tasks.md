@@ -39,16 +39,16 @@ packages>` and `gofmt -l .`; the last runs the full CI list (CLAUDE.md "Commands
 
 ## Phase D: the console (US1-US4, US6)
 
-- [ ] T008 [FR-008] The page or section the designer ruled (R-placement), built from `service.ServerSecurity` with the
+- [x] T008 [FR-008] The page or section the designer ruled (R-placement), built from `service.ServerSecurity` with the
   rulings' words; its routes in `consoleAccess` (`admin()`), the parity table if console-only; `tools/ui-css.sh build`
   only if a class was added. Tests: known data, each reason, each Fail2ban and firewall state, a part's error, the
   published row, no form or button, a member refused.
-- [ ] T009 Lab: `cmd/caravana` console step `console-ops-security` (the lab's unmanaged node: the reason sentence, and an
+- [x] T009 Lab: `cmd/caravana` console step `console-ops-security` (the lab's unmanaged node: the reason sentence, and an
   app with a published port deployed by the step listed as published by it).
 
 ## Phase E: records and gates
 
-- [ ] T010 `deploy/dev/install-test.sh` `check_security` and `ONLY=security`; shellcheck.
-- [ ] T011 `changelog.d/069-server-security.md`; `specs/069-server-security/history.md`; CLAUDE.md feature line.
+- [x] T010 `deploy/dev/install-test.sh` `check_security` and `ONLY=security`; shellcheck.
+- [x] T011 `changelog.d/069-server-security.md`; `specs/069-server-security/history.md`; CLAUDE.md feature line.
 - [ ] T012 Runs: the lab step (lab lock), `ONLY=security` install-test on Debian and Ubuntu, the CI list with
   `go test -race` on the changed packages (`internal/ui` with `-timeout 40m`).

@@ -2941,3 +2941,94 @@
   .cv-pvchip { height: auto; min-height: 44px; padding: 0 12px; }
   .cv-pvacts .cv-btn { height: auto; min-height: 44px; }
 }
+
+/* ---------------------------------------------------------------------------
+   The SSH and open ports page (feature 069, the designer's rulings R1-R33): /ops/servers/{name}/ssh-and-ports.
+   Four sections, each a label over a panel; the tables are grid rows in the panel (DESIGN.md "Table and rows"):
+   a 36px Raised Control head in Label style, mono facts. Every table panel is its own container (cvssh): under
+   640px of its own width a row stacks, the first cell on the first line and each other cell label over value
+   (data-label). Text is never fg-4; only the marks are.
+   --------------------------------------------------------------------------- */
+@layer components {
+  .cv-page-ssh { max-width: 1440px; gap: 28px; padding: 30px 26px 64px; }
+  .cv-sshbody { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+  /* The anchors #ports, #ssh, #fail2ban and #logins stop under the top bar and a 12px gap. */
+  .cv-sshsec { display: flex; flex-direction: column; gap: 12px; min-width: 0; scroll-margin-top: calc(52px + 12px); }
+  .cv-sshread { margin: 0; font: 400 13px/1.4 var(--font-sans); color: var(--color-fg-3); }
+  .cv-sshread time { font: inherit; color: inherit; }
+
+  .cv-ssh { container-type: inline-size; container-name: cvssh; min-width: 0; }
+  .cv-sshline { padding: 14px 18px; }
+  .cv-sshline + .cv-sshtable, .cv-sshcmd + .cv-sshtable { border-top: 1px solid var(--color-line-1); }
+  .cv-sshcmd { padding: 0 18px 14px; }
+  .cv-sshempty { margin: 0; padding: 14px 18px; font-size: 14px; line-height: 1.5; color: var(--color-fg-2); }
+
+  .cv-sshtable { display: flex; flex-direction: column; min-width: 0; }
+  .cv-sshports { --cols: minmax(6.5rem, 8rem) minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 1.7fr) minmax(5.5rem, 7.5rem); }
+  .cv-sshjails { --cols: minmax(0, 1.4fr) repeat(4, minmax(4.5rem, 1fr)); }
+  .cv-sshjails .cv-sshrow { row-gap: 8px; }
+  .cv-sshlogins { --cols: minmax(10rem, 13rem) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1.6fr); }
+  .cv-sshhead, .cv-sshrow { display: grid; grid-template-columns: var(--cols); column-gap: 20px; padding: 0 18px; }
+  .cv-sshhead { height: 36px; align-items: center; background: var(--color-ink-2); }
+  .cv-sshrow { align-items: baseline; padding-block: 10px; font: 400 13px/1.45 var(--font-sans); color: var(--color-fg-2); }
+  .cv-sshrow + .cv-sshrow { border-top: 1px solid var(--color-line-1); }
+  .cv-sshhead > *, .cv-sshrow > * { min-width: 0; }
+  .cv-sshcell { overflow-wrap: anywhere; }
+  .cv-sshmono { font: 400 13px/1.45 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--color-fg-1); }
+  .cv-sshnum { text-align: left; }
+  .cv-sshfirst { color: var(--color-fg-1); }
+  .cv-sshaddr { display: block; }
+  .cv-sshnone { color: var(--color-fg-3); }
+  /* The needs-you mark hangs before the port; when a table has one, every port leaves room for it (7px + 8px). */
+  .cv-sshports .cv-sshfirst > .cv-mark { margin-right: 8px; position: relative; top: 0.05em; }
+  .cv-sshmarked .cv-sshfirst { padding-left: 15px; }
+  .cv-sshmarked .cv-sshfirst > .cv-mark { margin-left: -15px; }
+  /* A published database port's second line, in the deploy note's manner (fg-2, no mark). */
+  .cv-sshdb { display: block; margin-top: 2px; }
+  .cv-sshnotes { display: flex; flex-direction: column; gap: 6px; padding: 12px 18px 14px; border-top: 1px solid var(--color-line-1); }
+  .cv-sshnotes .cv-note { margin: 0; }
+  .cv-sshnotes .cv-inline-mono { color: var(--color-fg-2); }
+
+  /* A jail's banned addresses: a native disclosure under its row with the console's chevron. */
+  .cv-sshfull { grid-column: 1 / -1; min-width: 0; }
+  .cv-sshbans { min-width: 0; }
+  .cv-sshbansum { display: inline-flex; align-items: center; gap: 8px; list-style: none; cursor: pointer; font: 400 13px/1.45 var(--font-sans); color: var(--color-fg-2); }
+  .cv-sshbansum::-webkit-details-marker { display: none; }
+  .cv-sshbansum:hover { color: var(--color-fg-1); }
+  .cv-sshbans[open] .cv-chev-closed { display: none; }
+  .cv-sshbans[open] .cv-chev-open { display: block; }
+  .cv-sshbanlist { margin: 8px 0 0; font: 400 13px/1.6 var(--font-mono); color: var(--color-fg-1); overflow-wrap: anywhere; }
+  .cv-sshbanmore { font-family: var(--font-sans); color: var(--color-fg-2); }
+  .cv-sshnobans { margin: 0; font-size: 13px; line-height: 1.45; color: var(--color-fg-3); }
+
+  /* The SSH section's rows are the Space section's, with a sans value (a word, not a measure) and sshd's own
+     setting as a mono note. The fix under them is a sentence and a command. */
+  .cv-spaceval-sans { font-family: var(--font-sans); font-size: 14px; }
+  .cv-spaceval .cv-mark { margin-right: 4px; position: relative; top: 0.05em; }
+  .cv-spacenote-mono { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  .cv-sshfix { margin: 4px 0 0; font-size: 14px; line-height: 1.5; color: var(--color-fg-2); text-wrap: pretty; }
+
+  /* Logins: the failed attempts. */
+  .cv-sshfailed { margin: 0; font-size: 14px; line-height: 1.5; color: var(--color-fg-2); text-wrap: pretty; }
+  .cv-spacerow.cv-sshtop { grid-template-columns: minmax(0, 1fr) auto; }
+  .cv-sshfrom { font: 400 13px/1.45 var(--font-mono); color: var(--color-fg-1); overflow-wrap: anywhere; }
+  .cv-sshcount { white-space: nowrap; }
+  .cv-sshcountn { font: 400 13px/1.45 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--color-fg-1); }
+  .cv-sshcountunit { font: 400 13px/1.45 var(--font-sans); color: var(--color-fg-3); }
+  .cv-srvreadon + .cv-srvreadon { margin-top: 6px; }
+}
+
+/* Under 640px of the table's own width a row stacks: the first cell (the port, the jail, the time) on the first
+   line, the others label over value in two columns, the wide ones across. The head is gone: data-label says it. */
+@container cvssh (max-width: 639.98px) {
+  .cv-sshhead { display: none; }
+  .cv-sshrow { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; column-gap: 16px; padding-block: 12px; }
+  .cv-sshfirst, .cv-sshwide, .cv-sshfull { grid-column: 1 / -1; }
+  .cv-sshcell[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; font: 400 12px/1.3 var(--font-mono); color: var(--color-fg-3); }
+}
+@media (max-width: 639.98px) {
+  .cv-spacerow.cv-sshtop { grid-template-columns: minmax(0, 1fr) auto; }
+}
+@media (max-width: 899.98px) {
+  .cv-page-ssh { gap: 24px; padding: 24px 16px 40px; }
+}

@@ -131,6 +131,14 @@ type srvBody struct {
 	// updates are read (ReadOn) unless the server is down, whose page has nothing to say about updates.
 	Remote bool
 	ReadOn *srvReadOn
+	// Security is the line under the facts that says SSH and open ports are read (feature 069, R4).
+	Security *srvSecurityLine
+}
+
+// srvSecurityLine is R4's line: a link to the server's SSH and open ports page, or, on a server Caravana doesn't
+// manage, the sentence that says they aren't read (Href is empty).
+type srvSecurityLine struct {
+	Href string
 }
 
 // srvReadOn is the line that says where updates and restarts are read: on the server Caravana runs on.
@@ -484,7 +492,9 @@ func (s *server) loadOpsServer(r *http.Request, name string, extra srvExtras) (s
 			d.body.AgentNote = "This server's agent is " + a.Caravana + "; the console is " + strings.TrimPrefix(s.version, "v") + ". Run the newer installer on it."
 		}
 	}
+	d.body.Security = &srvSecurityLine{}
 	if managed {
+		d.body.Security.Href = sshPageHref(d.head.Name)
 		d.body.Facts = withLabelsFact(d.body.Facts, labelsFormOf(view, extra.LabelsText, extra.LabelsError))
 	}
 	if found && view.State != "down" && view.State != "disconnected" {

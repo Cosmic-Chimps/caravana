@@ -1796,6 +1796,7 @@ the ones after it idle and fg-3. It asks for itself every 5 s only while a check
 `hx-trigger`, so a finished join stops asking), and without script the page reloads every 10 s with a `noscript` meta
 refresh of the join's address. When all four pass, a rule, a sentence and the primary small button "Go to <name>".
 Removing a server is a confirmation page in the Stop page's shape; a server that runs is never offered it.
+Under the server page's facts panel one line in the `cv-srvreadon` shape leads to **SSH and open ports** (feature 069): "SSH and open ports are read by this server's agent every 5 minutes." with the link, or, on a server Caravana doesn't manage, the same words with no link.
 
 **Labels, and moving work off a server (feature 042).** A server's labels are the same small chips (`cv-slrole`, so no
 colour and no mark: a label says what a server is) under its name in the list and in the Labels row of the server
@@ -1818,6 +1819,58 @@ under the service's own form and posting by itself with the page's revision (a d
 Prefer (mono text, hints in fg-3) and Never on (one checkbox per managed server, and a name that is no server any more
 stays listed and checked, with "(not a server any more)", so saving never drops it). An app that keeps its Compose file
 shows the sentences and "Set through the API, in the Compose settings.", with no form.
+
+### SSH and open ports (feature 069)
+A read-only page per server, `/ops/servers/{name}/ssh-and-ports`: what on the server is open to the internet, and who
+logs in over SSH. It is its own page, not a section of the server page (the server page is long, and "Security" already
+names Operator › Security, the image scanner, so nothing here is titled Security). The title is "hel-1 · SSH and open
+ports", the back link `← hel-1` (`cv-srvback`) goes to the server page, and the sidebar's current item stays Servers.
+The head is Updates': the h1, a `cv-lede` ("What on `hel-1` is open to the internet, and who logs in over SSH.
+Caravana's agent reads it every 5 minutes; nothing here changes the server.") and one 13px fg-3 line, "Last read 3 min
+ago.", with the exact UTC time in its title and the viewer's own added by `ops.js`. Four sections follow, each a `cv-label`
+h2 over a `cv-panel`, with the anchors `#ports`, `#ssh`, `#fail2ban` and `#logins` (`scroll-margin-top: calc(52px +
+12px)`, so the two needs-you actions land under the top bar): Open ports, SSH, Fail2ban, Logins over SSH.
+
+**Nothing on it changes anything.** No form, no post, no primary button. The only controls are the native `<details>`
+of a jail's banned addresses and the Copy button the script reveals beside each `cv-cmd` command (the Updates pattern).
+The words are the designer's and are written once, in `internal/ui/opsssh.go`. Every text is fg-3 or brighter.
+
+**The tables** are Table and rows: grid rows in the panel, a 36px Raised Control head in Label style, mono facts (`cv-ssh…`,
+each panel its own container `cvssh`). Under 640px of the panel's own width a row stacks: the first cell (the port, the
+jail, the time) alone on the first line, the others label over value in two columns (the cell's `data-label`), the wide ones
+(Listens on, What it is, From) across. Open ports has Port (`5432/tcp`), Listens on (one address per line, `[::]` for the IPv6
+wildcard, `overflow-wrap: anywhere`), Program (`—` in fg-3 when unknown), What it is and Firewall. A socket is one row per
+port and protocol. **What it is** says whose the port is: "SSH", "Caravana: web traffic", "Caravana: network between
+servers", "Caravana: Nomad", "Caravana: console", "Published by <place label> › `service`" (the place muted, never the app's
+ID), "Docker, outside Caravana" and "Not Caravana's or an app's"; Traefik is never named. **Firewall** says "lets it in",
+"blocks it", "goes around it" (a Nomad- or Docker-published port) or "off". A published database port (container port 5432,
+3306, 6379 or 27017) has a second line in the deploy note's manner, fg-2 with no mark: "Anyone can reach this database and try
+its password." **Only a row that needs the owner has the 7px ◆ warning mark** before its port, with "needs you: " for screen
+readers; when a table has one, every port leaves room for it so the ports line up. Order: the rows that need the owner, the
+ports apps publish, SSH and Caravana's own, then the ports the firewall blocks, each by port number. Under the table, one
+`cv-note` for each kind of row that exists (a published port goes around the firewall; Docker's do too) and always the note
+that open means a public address with the firewall letting it in, and that a hosting provider's firewall isn't seen. A firewall
+that is off is the panel's first line, with the warning mark.
+
+**SSH** is the Space section's rows (`cv-spacerows`): the label in fg-1, the value, sshd's own setting as the note in mono fg-3.
+The value is a word, so it is sans (`cv-spaceval-sans`; a number, the tries and the ports, stays mono), and the note is mono
+(`cv-spacenote-mono`). "Password login: on" has the ◆ mark; root login, key login, tries and ports never do. Under the
+rows one `cv-note` says that settings inside a `Match` block aren't seen (`sshd -T` runs without connection parameters).
+When password login is on the panel ends with the fix as a sentence (which settings to turn off, in which file, and to check a second terminal
+first) and a `cv-cmd` with Copy. **Fail2ban** starts with its state line and an 8px mark (healthy when it runs with jails,
+warning with none or when it isn't running, idle when it isn't installed), then the command that fixes the state, then the jails
+table with `sshd` first; a jail with bans has a closed `<details>` under its row with the console's chevron, "Banned addresses · 3",
+and the addresses as a wrapping mono list (at most 50, then "and 12 more" in sans); one with none says "No address is banned."
+**Logins** are the newest ten accepted over seven days, the time with the clock partial and the viewer's own time on its own
+line, then, under a `cv-spacesub` label, "Failed in the last 24 hours": the count and the addresses that tried most, mono over a
+sans fg-3 "attempts".
+
+**A section the agent couldn't read** draws only "The agent couldn't read Fail2ban on its last reading." with the idle mark; the
+others draw normally. **A server with no reading** (not managed, an older agent, no first reading yet) says so in one line in
+place of SSH, Fail2ban and Logins; the ports apps publish on it are still listed, since the console knows them from Nomad. **A
+server that hasn't reported for 15 minutes** keeps its sections under a `cv-notice` with the warning mark ("No report from the
+agent on `hel-1` for 42 minutes. What follows is its last reading.") and keeps the "Last read" line. The page draws no banner:
+its ◆ rows carry the two needs-you items, which the server page draws as banners.
 
 ### Links that leave the console
 **The Leaving-Is-Marked Rule** (task 4t2d). A link whose target is outside the console (an app's

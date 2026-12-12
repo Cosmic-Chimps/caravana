@@ -1684,8 +1684,11 @@ func TestDownServerHasNoReadOnLine(t *testing.T) {
 	_, up := e.get(t, "/ops/servers/fsn-1")
 	e.Nomad.SetNodeStatusOf("node-2", "down")
 	_, down := e.get(t, "/ops/servers/fsn-1")
-	if !strings.Contains(up, "cv-srvreadon") || strings.Contains(down, "cv-srvreadon") || strings.Contains(down, "Recent on this server") {
-		t.Errorf("read-on line: up %v, down %v (a down server has neither it nor a Recent list)", strings.Contains(up, "cv-srvreadon"), strings.Contains(down, "cv-srvreadon"))
+	// The updates line only: the SSH and open ports line (069, R4) shares its class, and stays on a down server
+	// because its page still shows the last reading.
+	const readOn = "and restarts are read on"
+	if !strings.Contains(up, readOn) || strings.Contains(down, readOn) || strings.Contains(down, "Recent on this server") {
+		t.Errorf("read-on line: up %v, down %v (a down server has neither it nor a Recent list)", strings.Contains(up, readOn), strings.Contains(down, readOn))
 	}
 }
 

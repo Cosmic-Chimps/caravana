@@ -1,0 +1,212 @@
+{{/* The SSH and open ports page (/ops/servers/{name}/ssh-and-ports, feature 069, the designer's rulings R1-R33):
+     what on a server is open to the internet and who logs in over SSH, read by the server's agent. Nothing on
+     it changes anything: no form, no post. The only controls are the disclosures of a jail's banned addresses
+     and the Copy button the script reveals beside each command. The page is complete without script. Takes an
+     sshPage. */}}
+
+{{define "page-class"}} cv-page-ssh{{end}}
+
+{{define "head"}}<script src="{{asset "js/ops.js"}}" defer></script>{{end}}
+
+{{/* ssh-cmd: a command to run on the server, with its Copy button. Takes an sshCmd. */}}
+{{define "ssh-cmd"}}
+<div class="cv-upcmdrow">
+  <code class="cv-cmd cv-upcmd" id="{{.ID}}">{{.Text}}</code>
+  <button type="button" class="cv-btn cv-btn-secondary cv-btn-sm" data-copy="{{.ID}}" aria-label="Copy the command" hidden>Copy</button>
+</div>
+{{end}}
+
+{{/* ssh-line: a line of a panel: the mark, then the sentence. Takes an sshLine. */}}
+{{define "ssh-line"}}<p class="cv-spacewhy cv-sshline">{{if .Mark}}<span class="cv-mark cv-mark-lg cv-mark-{{.Mark}}" aria-hidden="true"></span>{{end}}<span>{{template "sentence" .Text}}</span></p>{{end}}
+
+{{/* ssh-unread: a section the agent couldn't read (R10): its one line, with the idle mark. Takes a sentence. */}}
+{{define "ssh-unread"}}<p class="cv-spacewhy cv-sshline"><span class="cv-mark cv-mark-lg cv-mark-idle" aria-hidden="true"></span><span>{{template "sentence" .}}</span></p>{{end}}
+
+{{define "ssh-ports"}}
+<section id="ports" class="cv-sshsec" aria-labelledby="ssh-ports-title">
+  <div class="cv-mnsec"><h2 class="cv-label" id="ssh-ports-title">Open ports</h2></div>
+  <div class="cv-panel cv-ssh">
+    {{with .Error}}{{template "ssh-unread" .}}{{end}}
+    {{with .Line}}{{template "ssh-line" .}}{{end}}
+    {{with .Empty}}{{template "ssh-unread" .}}{{end}}
+    {{if .Rows}}
+    <div class="cv-sshtable cv-sshports{{if .Marked}} cv-sshmarked{{end}}" role="table" aria-label="Ports open on this server">
+      <div class="cv-sshhead" role="row">
+        <span role="columnheader" class="cv-label">Port</span>
+        <span role="columnheader" class="cv-label">Listens on</span>
+        <span role="columnheader" class="cv-label">Program</span>
+        <span role="columnheader" class="cv-label">What it is</span>
+        <span role="columnheader" class="cv-label">Firewall</span>
+      </div>
+      {{range .Rows}}
+      <div class="cv-sshrow" role="row">
+        <div role="cell" class="cv-sshcell cv-sshfirst cv-sshmono">{{if .NeedsYou}}<span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span class="sr-only">needs you: </span>{{end}}{{.Port}}</div>
+        <div role="cell" class="cv-sshcell cv-sshwide cv-sshmono" data-label="Listens on">{{range .Listens}}<span class="cv-sshaddr">{{.}}</span> {{else}}<span class="cv-sshnone">—</span>{{end}}</div>
+        <div role="cell" class="cv-sshcell cv-sshmono" data-label="Program">{{with .Program}}{{.}}{{else}}<span class="cv-sshnone">—</span>{{end}}</div>
+        <div role="cell" class="cv-sshcell cv-sshwide" data-label="What it is">{{template "sentence" .What}}{{if .Database}} <span class="cv-deploy-note cv-sshdb">Anyone can reach this database and try its password.</span>{{end}}</div>
+        <div role="cell" class="cv-sshcell" data-label="Firewall">{{.Firewall}}</div>
+      </div>
+      {{end}}
+    </div>
+    {{end}}
+    {{if .Notes}}<div class="cv-sshnotes">{{range .Notes}}<p class="cv-note">{{template "sentence" .}}</p>
+    {{end}}</div>{{end}}
+  </div>
+</section>
+{{end}}
+
+{{define "ssh-ssh"}}
+<section id="ssh" class="cv-sshsec" aria-labelledby="ssh-ssh-title">
+  <div class="cv-mnsec">
+    <h2 class="cv-label" id="ssh-ssh-title">SSH</h2>
+    {{if .Rows}}<span class="cv-mnsec-meta">as <span class="cv-inline-mono text-fg-1">sshd -T</span> reports them</span>{{end}}
+  </div>
+  <div class="cv-panel cv-spacepanel">
+    {{with .Error}}{{template "ssh-unread" .}}{{end}}
+    {{if .Rows}}
+    <div class="cv-spacerows" role="table" aria-label="How sshd is set">
+      {{range .Rows}}
+      <div class="cv-spacerow" role="row">
+        <span role="rowheader" class="cv-spacelabel">{{.Label}}</span>
+        <span role="cell" class="cv-spaceval {{if .Mono}}cv-spaceval-mono{{else}}cv-spaceval-sans{{end}}">{{if .Mark}}<span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span class="sr-only">needs you: </span> {{end}}{{.Value}}</span>
+        <span role="cell" class="cv-spacenote cv-spacenote-mono">{{template "sentence" .Note}}</span>
+      </div>
+      {{end}}
+    </div>
+    {{end}}
+    {{if .Rows}}<p class="cv-note">Settings inside a <span class="cv-inline-mono text-fg-2">Match</span> block of sshd's configuration aren't seen here.</p>{{end}}
+    {{if .Fix}}
+    <p class="cv-sshfix">{{template "sentence" .Fix}}</p>
+    {{template "ssh-cmd" .FixCmd}}
+    {{end}}
+  </div>
+</section>
+{{end}}
+
+{{define "ssh-fail2ban"}}
+<section id="fail2ban" class="cv-sshsec" aria-labelledby="ssh-f2b-title">
+  <div class="cv-mnsec">
+    <h2 class="cv-label" id="ssh-f2b-title">Fail2ban</h2>
+    {{if .Jails}}<span class="cv-mnsec-meta">counts since Fail2ban last started</span>{{end}}
+  </div>
+  <div class="cv-panel cv-ssh">
+    {{with .Error}}{{template "ssh-unread" .}}{{end}}
+    {{with .State}}{{template "ssh-line" .}}{{end}}
+    {{with .Cmd}}<div class="cv-sshcmd">{{template "ssh-cmd" .}}</div>{{end}}
+    {{if .Jails}}
+    <div class="cv-sshtable cv-sshjails" role="table" aria-label="Fail2ban's jails">
+      <div class="cv-sshhead" role="row">
+        <span role="columnheader" class="cv-label">Jail</span>
+        <span role="columnheader" class="cv-label">Banned now</span>
+        <span role="columnheader" class="cv-label">Banned in all</span>
+        <span role="columnheader" class="cv-label">Failing now</span>
+        <span role="columnheader" class="cv-label">Failed in all</span>
+      </div>
+      {{range .Jails}}
+      <div class="cv-sshrow" role="row">
+        <div role="cell" class="cv-sshcell cv-sshfirst cv-sshmono">{{.Name}}</div>
+        <div role="cell" class="cv-sshcell cv-sshmono cv-sshnum" data-label="Banned now">{{.BannedNow}}</div>
+        <div role="cell" class="cv-sshcell cv-sshmono cv-sshnum" data-label="Banned in all">{{.BannedAll}}</div>
+        <div role="cell" class="cv-sshcell cv-sshmono cv-sshnum" data-label="Failing now">{{.FailingNow}}</div>
+        <div role="cell" class="cv-sshcell cv-sshmono cv-sshnum" data-label="Failed in all">{{.FailedAll}}</div>
+        <div role="cell" class="cv-sshfull">
+          {{if .HasBans}}
+          <details class="cv-sshbans">
+            <summary class="cv-sshbansum"><span class="cv-bchev" aria-hidden="true"><span class="cv-chev-closed">{{icon "chevron-right" 12}}</span><span class="cv-chev-open">{{icon "chevron-down" 12}}</span></span><span>Banned addresses · {{.BannedCount}}</span></summary>
+            <p class="cv-sshbanlist">{{range $i, $a := .Banned}}{{if $i}}, {{end}}{{$a}}{{end}}{{if .More}}<span class="cv-sshbanmore"> and {{.More}} more</span>{{end}}</p>
+          </details>
+          {{else}}
+          <p class="cv-sshnobans">No address is banned.</p>
+          {{end}}
+        </div>
+      </div>
+      {{end}}
+    </div>
+    {{end}}
+  </div>
+</section>
+{{end}}
+
+{{define "ssh-logins"}}
+<section id="logins" class="cv-sshsec" aria-labelledby="ssh-logins-title">
+  <div class="cv-mnsec">
+    <h2 class="cv-label" id="ssh-logins-title">Logins over SSH</h2>
+    {{if not .Error}}<span class="cv-mnsec-meta">last 7 days</span>{{end}}
+  </div>
+  <div class="cv-panel cv-ssh">
+    {{with .Error}}{{template "ssh-unread" .}}{{else}}
+    {{if .Accepted}}
+    <div class="cv-sshtable cv-sshlogins" role="table" aria-label="Logins over SSH">
+      <div class="cv-sshhead" role="row">
+        <span role="columnheader" class="cv-label">When</span>
+        <span role="columnheader" class="cv-label">User</span>
+        <span role="columnheader" class="cv-label">Method</span>
+        <span role="columnheader" class="cv-label">From</span>
+      </div>
+      {{range .Accepted}}
+      <div class="cv-sshrow" role="row">
+        <div role="cell" class="cv-sshcell cv-sshfirst" data-local-line>{{template "clock" .When}}</div>
+        <div role="cell" class="cv-sshcell cv-sshmono" data-label="User">{{.User}}</div>
+        <div role="cell" class="cv-sshcell{{if .MethodMono}} cv-sshmono{{end}}" data-label="Method">{{.Method}}</div>
+        <div role="cell" class="cv-sshcell cv-sshmono cv-sshwide" data-label="From">{{.From}}</div>
+      </div>
+      {{end}}
+    </div>
+    {{else}}
+    <p class="cv-sshempty">No one logged in over SSH in the last 7 days.</p>
+    {{end}}
+    {{end}}
+  </div>
+  {{if not .Error}}
+  <h3 class="cv-label cv-spacesub" id="ssh-failed-title">Failed in the last 24 hours</h3>
+  <div class="cv-panel cv-spacepanel" aria-labelledby="ssh-failed-title">
+    <p class="cv-sshfailed">{{.Failed}}{{with .FailedLead}} {{.}}{{end}}</p>
+    {{if .Top}}
+    <div class="cv-spacerows" role="table" aria-label="Addresses that tried most">
+      {{range .Top}}
+      <div class="cv-spacerow cv-sshtop" role="row">
+        <span role="rowheader" class="cv-sshfrom">{{.From}}</span>
+        <span role="cell" class="cv-sshcount"><span class="cv-sshcountn">{{.Count}}</span><span class="cv-sshcountunit">{{.Unit}}</span></span>
+      </div>
+      {{end}}
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}
+
+{{define "content"}}
+{{if .Missing}}
+<header class="cv-srvhead">
+  <a href="/ops/servers" class="cv-srvback">← Servers</a>
+  <div class="cv-srvtitle"><h1 class="cv-srvname">Server not found</h1></div>
+</header>
+<div class="cv-panel">
+  <div class="cv-empty">
+    {{if .Missing.Several}}
+    <p class="cv-empty-title">No server called <span class="cv-inline-mono text-fg-1">{{.Missing.Asked}}</span>.</p>
+    <a href="/ops/servers" class="cv-btn cv-btn-secondary cv-btn-sm">All servers</a>
+    {{else}}
+    <p class="cv-empty-title">No server called <span class="cv-inline-mono text-fg-1">{{.Missing.Asked}}</span>. This caravana has one: <span class="cv-inline-mono text-fg-1">{{.Missing.Real}}</span>.</p>
+    <a href="{{.Missing.Href}}" class="cv-btn cv-btn-secondary cv-btn-sm">Open {{.Missing.Real}}</a>
+    {{end}}
+  </div>
+</div>
+{{else}}
+<header class="cv-pagehead">
+  <a href="{{.Back}}" class="cv-srvback">← {{.Name}}</a>
+  <h1 class="cv-headline">SSH and open ports</h1>
+  <p class="cv-lede">{{template "sentence" .View.Lede}}</p>
+  {{with .View.Read.Text}}<p class="cv-sshread">Last read <time{{with $.View.Read.ISO}} datetime="{{.}}"{{end}}{{with $.View.Read.Exact}} title="{{.}}"{{end}} data-ops-time>{{.}}</time>.</p>{{end}}
+</header>
+<div class="cv-sshbody">
+  {{with .View.Stale}}<div role="status" class="cv-notice"><span class="cv-mark cv-mark-warning" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
+  {{with .View.Why}}<div class="cv-panel cv-spacepanel">{{template "ssh-unread" .}}</div>{{end}}
+  {{with .View.Ports}}{{template "ssh-ports" .}}{{end}}
+  {{with .View.SSH}}{{template "ssh-ssh" .}}{{end}}
+  {{with .View.F2B}}{{template "ssh-fail2ban" .}}{{end}}
+  {{with .View.Logins}}{{template "ssh-logins" .}}{{end}}
+</div>
+{{end}}
+{{end}}
