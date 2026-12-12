@@ -130,9 +130,10 @@ exit $c
 // wrapper's own end is the command's exit mark, so it is left out; a try that marked no start (the wrapper is
 // stuck reading input that never came) has no command, and the wrapper is the only process of the session
 // that could start one, so it is counted and signalled, and a count that finds none proves the command never
-// ran. The wrapper's PID can't have been given to another process while any process of the session lives, and
-// the wrapper is one of them, so signalling it is as safe as signalling the others. Its standard input is the
-// line StepInputEnd, as the wrapper's is.
+// ran. The wrapper's PID can't have been given to another process while any process of the session lives, the
+// wrapper included. A round after the session has emptied relies, as every round does, on PIDs not wrapping
+// round within the stop's few seconds, which would take the whole PID range. Its standard input is the line
+// StepInputEnd, as the wrapper's is.
 //
 // Without the input end line it marks "caravana-stop-no-input <try> <round>" in the file and on stdout and exits
 // 1: it did nothing, and is run again. Otherwise it walks /proc, and for each process whose session id is $3,

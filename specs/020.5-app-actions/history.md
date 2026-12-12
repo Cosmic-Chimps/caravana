@@ -231,7 +231,8 @@ Chosen over a timed `read` (`read -t` is not in dash, and a `sleep` timer would 
 the proof stays one count: the wrapper is the only process that could start the command, so a count of none, wrapper
 included, means the command never ran and never will; a wrapper that marks its start after `sessionOf` gave up is still
 covered, as every round signals and counts the whole session. The wrapper's PID can't be reused while any process of the
-session lives, the wrapper included, so signalling it is as exact as signalling the others. A try that marked its start
+session lives, the wrapper included; a round after the session emptied relies, as the other rounds do, on PIDs not
+wrapping round within the stop's few seconds. A try that marked its start
 is stopped as before, the wrapper left out (it marks the command's exit).
 
 ggb9, the rest of b44w's review (the lead's picks):
