@@ -265,10 +265,11 @@ func (d *Deployer) stopCancelled(ctx context.Context, copyID, task, path string,
 
 // copyEnded says whether the copy is gone (Nomad has no allocation of that ID) or its
 // allocation has completed or failed: its container ended, and every process of the run
-// with it. It is for a stop that never got as far as a round, because the result file of
-// an ended copy can't be read. A lost allocation is not proof: its container may still
-// run on a node Nomad can't reach, and so may the command; the same goes for any status
-// that is not final (unknown, pending).
+// with it. It is the one proof a stop takes from the copy instead of from a count: for a
+// stop that never got as far as a round, because the result file of an ended copy can't be
+// read, and for a round Nomad refused because the copy is not running (stopRound). A lost
+// allocation is not proof: its container may still run on a node Nomad can't reach, and
+// so may the command; the same goes for any status that is not final (unknown, pending).
 func (d *Deployer) copyEnded(ctx context.Context, copyID string) bool {
 	alloc, _, err := d.nomad.Allocations().Info(copyID, (&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {
@@ -375,13 +376,15 @@ func (d *Deployer) sessionOf(ctx context.Context, copyID, file string, try int) 
 // it found (before signalling), and false when it can't tell. The script marks what it
 // found on stdout and in the result file, and Nomad can answer an exec early, with
 // nothing: then the file is followed for the round's mark (followStop), as it is after
-// an exec Nomad refused or dropped. A copy that is gone or no longer running has no
-// process of the run left. A script that never got its input, or that marked nothing
-// within the window, did nothing, so the round is run again with a new number (*round
-// counts them for the whole stop, so a late mark of an earlier exec is never read as
-// this one's), as many times as RunCommand runs the wrapper. Running it again is safe:
-// it only signals the processes of the one session. leader says the wrapper itself is
-// counted and signalled with them, for a try that marked no start (stopCommand).
+// an exec Nomad refused or dropped. A copy that is gone has no process of the run left,
+// and neither has one whose allocation ended (copyEnded); one that is only not running
+// (lost, pending) may still have them, so the round can't tell. A script that never got
+// its input, or that marked nothing within the window, did nothing, so the round is run
+// again with a new number (*round counts them for the whole stop, so a late mark of an
+// earlier exec is never read as this one's), as many times as RunCommand runs the
+// wrapper. Running it again is safe: it only signals the processes of the one session.
+// leader says the wrapper itself is counted and signalled with them, for a try that
+// marked no start (stopCommand).
 func (d *Deployer) stopRound(ctx context.Context, copyID, task, path string, try, session int, leader bool, round *int, signal string) (int, bool) {
 	waits := d.Timing.withDefaults().UnansweredWaits
 	for attempt := 0; ; attempt++ {
@@ -389,9 +392,13 @@ func (d *Deployer) stopRound(ctx context.Context, copyID, task, path string, try
 		res, err := d.Exec(ctx, copyID, task, nomadjob.StopCommandArgs(path, try, session, *round, signal, leader),
 			strings.NewReader(nomadjob.StepInput("")), stopOutputLimit)
 		switch {
-		case errors.Is(err, ErrCopyNotFound) || errors.Is(err, ErrCopyNotRunning):
-			// The copy's container has ended, and every process of the run with it.
+		case errors.Is(err, ErrCopyNotFound):
+			// The copy is gone, and every process of the run with it.
 			return 0, true
+		case errors.Is(err, ErrCopyNotRunning):
+			// Exec refuses any allocation that is not running, which includes ones whose container
+			// may still run (lost, pending): only an ended copy is proof.
+			return 0, d.copyEnded(ctx, copyID)
 		case res.TimedOut:
 			return 0, false
 		}

@@ -222,6 +222,38 @@ func TestRunCommandStopsWhatRunsPastItsLimit(t *testing.T) {
 		}
 	})
 
+	// The copy's allocation changes while the command runs, so the stop's first exec is refused because the
+	// copy is not running. An ended copy (or one that is gone) has no process of the run left; a lost or
+	// pending one may still run its container on a node Nomad can't reach, so nothing is proven.
+	for _, tc := range []struct {
+		name        string
+		status      string // "" means the copy is gone
+		wantStopped bool
+	}{
+		{"lost", "lost", false},
+		{"pending", "pending", false},
+		{"complete", "complete", true},
+		{"failed", "failed", true},
+		{"gone", "", true},
+	} {
+		t.Run("a copy that turned "+tc.name+" before the stop's first exec", func(t *testing.T) {
+			d, _, nomad := newTestDeployer(t)
+			id := execCopy(nomad, "running")
+			holdingCommand(nomad, id, 4321, counts(0, 0, 0))
+			time.AfterFunc(40*time.Millisecond, func() {
+				if tc.status == "" {
+					nomad.SetCopies("whoami")
+					return
+				}
+				nomad.SetCopies("whoami", api.AllocationListStub{ID: id, TaskGroup: "web", ClientStatus: tc.status, JobVersion: 1})
+			})
+			res, err := run(d, id, 100*time.Millisecond)
+			if err != nil || !res.TimedOut || res.Stopped != tc.wantStopped {
+				t.Errorf("result = %+v, err = %v; want timed out, stopped %v", res, err, tc.wantStopped)
+			}
+		})
+	}
+
 	t.Run("a stop round Nomad answered early is followed in the result file", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		d.Timing.UnansweredWaits = []time.Duration{500 * time.Millisecond} // the window must outlast the script
