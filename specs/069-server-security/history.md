@@ -67,6 +67,10 @@ migration, no new module, no new runtime dependency, constitution unchanged.
 ## Lab and install-test results
 
 - `TestConsoleLab` step `console-ops-security` (the unmanaged node: R6's sentence, the published port of an app the step deploys listed as published by it,
-  going around the firewall; the API's `no_agent` answer with the same port; the server page's line with no link): to be filled.
-- `deploy/dev/install-test.sh` with `ONLY=security` (`IMAGE=ubuntu-24.04`, `ubuntu-26.04`, `debian-12`, `debian-13`): to be filled.
+  going around the firewall; the API's `no_agent` answer with the same port; the server page's line with no link): **passed** 2026-12-12 (24 s).
+- `deploy/dev/install-test.sh` with `ONLY=security`: **passed** 2026-12-12 on `debian-12` and `ubuntu-24.04` (about 4 minutes each). On both: 22/tcp
+  `ssh` allowed, 80/tcp and 443/tcp `traefik` allowed, 51820/udp `wireguard` allowed (WireGuard's kernel socket: no owner, told by its port), 68/udp
+  (DHCP client) and 5353/udp (mDNS) `other` blocked, and on Debian 5355/tcp and udp (LLMNR) `other` blocked; sshd known, password login off, root
+  login `keys_only`, 6 tries, key login on, port 22; ufw active; Fail2ban `not_installed`; the check's two failed logins counted (2), three accepted.
+  Not run on `ubuntu-26.04` and `debian-13`: their parsers are covered by the fixtures captured on fresh VMs of both (and the lab, 26.04).
 - The full `install-test.sh` doesn't run `check_security` yet; add it after `check_host_io` once `ONLY=security` has passed on the four images.
