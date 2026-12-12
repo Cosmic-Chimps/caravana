@@ -1321,3 +1321,22 @@ func TestPrintable(t *testing.T) {
 		})
 	}
 }
+
+// A socket of the kernel (WireGuard's UDP port) has no process: its inode is 0 or no process holds it, and
+// either way it is listed with an empty process rather than dropped or given another's name.
+func TestSocketsWithNoOwner(t *testing.T) {
+	a := newTestAgent(t, newConsole(t))
+	a.writeFiles(t, map[string]string{
+		"proc/net/tcp":  "",
+		"proc/net/tcp6": "",
+		"proc/net/udp": "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops\n" +
+			"  100: 00000000:CA6C 00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 0 2 0\n" +
+			"  101: 00000000:CA6D 00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 777 2 0\n",
+		"proc/net/udp6": "",
+	})
+	s := a.socketsRead(context.Background(), State{PublicInterface: "eth0"})
+	want := []ListeningSocket{{Protocol: "udp", Address: "0.0.0.0", Port: 0xCA6C}, {Protocol: "udp", Address: "0.0.0.0", Port: 0xCA6D}}
+	if !reflect.DeepEqual(s.List, want) {
+		t.Errorf("sockets = %+v, want %+v", s.List, want)
+	}
+}
