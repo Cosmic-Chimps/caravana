@@ -270,6 +270,14 @@ type DeployError struct {
 func (e *DeployError) Error() string { return e.Err.Error() }
 func (e *DeployError) Unwrap() error { return e.Err }
 
+const (
+	// DefaultBudget is the time one deploy's registry and Nomad work gets, and the time the
+	// write that settles a run or an action gets once its command has been stopped.
+	DefaultBudget = 25 * time.Second
+	// WaitPingTimeout is the longest Wait waits for the store's answer at its end.
+	WaitPingTimeout = 5 * time.Second
+)
+
 // New returns a Service. sec holds the apps' secret values (deploy.Variables
 // in production). Call Start before deploying.
 func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Logger) *Service {
@@ -282,7 +290,7 @@ func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Lo
 		bg:            context.Background(),
 		rolloutResync: defaultRolloutResync,
 		rolloutMinGap: time.Second,
-		budget:        25 * time.Second,
+		budget:        DefaultBudget,
 		retryGap:      time.Second,
 		backupPoll:    2 * time.Minute,
 
@@ -746,7 +754,7 @@ func (s *Service) Wait() {
 	s.commandMu.Unlock()
 	s.commands.Wait()
 	if s.store != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), WaitPingTimeout)
 		defer cancel()
 		// The error doesn't matter: a store that is already closed, or one
 		// that can't answer in time, has nothing left for Wait to protect.

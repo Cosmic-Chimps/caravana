@@ -326,6 +326,11 @@ func TestRunCommandRequestEnds(t *testing.T) {
 			if !errors.Is(err, context.Canceled) || res.ExitCode != nil || res.Stdout != "" || res.TimedOut {
 				t.Fatalf("RunCommand = %+v, %v; want an error wrapping context.Canceled", res, err)
 			}
+			// Caravana stopping also says ErrStopping, which the API and the console answer 503; a client that
+			// went away does not.
+			if got := errors.Is(err, ErrStopping); got != tc.stopping {
+				t.Errorf("errors.Is(err, ErrStopping) = %v, want %v", got, tc.stopping)
+			}
 			acts, _ := l.svc.ListActions(context.Background(), "whoami", 1)
 			if len(acts) != 1 || acts[0].Status != store.ActionFailed || acts[0].Error != tc.want ||
 				ActionStoppedEarly(acts[0]) != tc.proven || ActionMayStillRun(acts[0]) == tc.proven {

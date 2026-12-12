@@ -71,6 +71,36 @@ func decodeParts(s string) (out []TextPart, ok bool) {
 	return out, true
 }
 
+// copyIDParts is a sentence with the short copy ID after each " in copy " in mono, as the pages set the other names
+// in it ("its command in copy 1a2b3c4d didn't finish in 5 min"). The ID ends at a space or at one of ":,.)", and the
+// text of the parts joined is text.
+func copyIDParts(text string) []TextPart {
+	const marker = " in copy "
+	var out []TextPart
+	for {
+		i := strings.Index(text, marker)
+		if i < 0 {
+			break
+		}
+		rest := text[i+len(marker):]
+		end := strings.IndexAny(rest, " :,.)")
+		if end < 0 {
+			end = len(rest)
+		}
+		if end == 0 { // no ID follows: nothing to set in mono
+			out = append(out, txt(text[:i+len(marker)]))
+			text = rest
+			continue
+		}
+		out = append(out, txt(text[:i+len(marker)]), mono(rest[:end]))
+		text = rest[end:]
+	}
+	if text != "" {
+		out = append(out, txt(text))
+	}
+	return out
+}
+
 // labelParts says where an app is, the one wording of every sentence of the feed and of the
 // needs-you list: its ID for an app in Default's production, else "<project display> › <environment>
 // › <name>", the place muted (the environment in mono) and the name in mono. suffix ("/web") is glued
@@ -138,7 +168,7 @@ func ProblemParts(it AttentionItem, display func(string) string) []TextPart {
 		return parts("Backups are set up, but no backup destination is.")
 	case AttentionScheduleFailed:
 		// Detail is the run's sentence in Caravana's words ("Stopped at the 5 min limit."), never its output.
-		return parts(who, ": the last run of ", mono(it.Schedule), " failed. "+it.Detail)
+		return parts(who, ": the last run of ", mono(it.Schedule), " failed. ", copyIDParts(it.Detail))
 	case AttentionScheduleSkipping:
 		return parts(who, ": "+it.Detail)
 	case AttentionDiskNearlyFull:

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.89.1
+  version: 0.90.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -2248,6 +2248,12 @@ paths:
         and it is not run again. That action is recorded `failed` with the reason, so
         `listAppActions` never shows it as a success; the `no_shell` one is `succeeded` with the
         note in `note`.
+
+        While Caravana is stopping (a restart, an update) a command is answered 503 `stopping`:
+        it was not run, and the answer has `Retry-After`; or it was running and Caravana stopped it
+        as it went down, and the answer has no `Retry-After`. `message` says which. A command cut
+        short ran, and may still be running: read `listAppActions` for how it ended before asking
+        for it again, or it may run twice.
       tags: [apps]
       requestBody:
         required: true
@@ -2306,6 +2312,20 @@ paths:
           $ref: "#/components/responses/Internal"
         "502":
           $ref: "#/components/responses/NomadUnavailable"
+        "503":
+          description: |
+            `stopping`: Caravana is stopping. Either the command was not run (try again once
+            Caravana is back, after `Retry-After`), or it was running and Caravana stopped it (no
+            `Retry-After`: `listAppActions` shows how it ended; asking again could run it twice).
+            `message` says which.
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again; only when the command was not run.
+              schema: {type: integer}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /v1/apps/{id}/copies/{copyId}/files:
     parameters:
@@ -17395,7 +17415,7 @@ components:
                 `git_access_missing`, `git_host_key_unknown`, `build_registry_missing`, `build_not_found`,
                 `git_access_not_found`, `destination_not_found`, `destination_is_default`,
                 `destination_in_use`, `backup_missing`, `file_not_found`, `site_refused`, `site_too_large`,
-                `site_store_unavailable`, `site_archive_missing`, `not_a_site`.
+                `site_store_unavailable`, `site_archive_missing`, `not_a_site`, `stopping`.
               examples: [invalid_field]
             message:
               type: string

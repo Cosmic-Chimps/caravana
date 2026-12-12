@@ -219,3 +219,44 @@ of 3 s needed no stop round (their wrapper had said its input never arrived, so 
 b44w's: try 1's wrapper got no input, try 2's wrapper was still blocked reading its input at the limit, marked no start and
 no session, and so could not be stopped or proven ("may still be running", the honest answer; the owner's command never ran).
 Follow-up task.
+
+## A wrapper held at its input is stopped, and what b44w left (tasks pgrh and ggb9, 2026-12-12)
+
+pgrh. The case b44w's lab run left: Nomad can start the wrapper with its input open and never delivered, so it sits at
+`read` past the limit. It marked its session only after the read, so it marked neither a session nor a start, and
+`stopCommand` could neither stop nor prove anything ("may still be running", the wrapper left in the copy). The wrapper now
+marks its session before it reads its input. `sessionOf` returns the session with `started` false when no start mark comes
+within the window, and the stop then runs with the wrapper itself counted and signalled (`stopScript`'s leader argument).
+Chosen over a timed `read` (`read -t` is not in dash, and a `sleep` timer would be another process in the session) because
+the proof stays one count: the wrapper is the only process that could start the command, so a count of none, wrapper
+included, means the command never ran and never will; a wrapper that marks its start after `sessionOf` gave up is still
+covered, as every round signals and counts the whole session. The wrapper's PID can't be reused while any process of the
+session lives, the wrapper included; a round after the session emptied relies, as the other rounds do, on PIDs not
+wrapping round within the stop's few seconds. A try that marked its start
+is stopped as before, the wrapper left out (it marks the command's exit).
+
+ggb9, the rest of b44w's review (the lead's picks):
+- `stopRound` took any `ErrCopyNotRunning` for "the container ended", but `Exec` returns it for a lost or pending
+  allocation too, whose container may still run. Only `copyEnded` (gone, complete or failed) is proof now.
+- A clean stop can take 130 s (`longestCleanStop` in `cmd/caravana/main.go`: the HTTP drain 55 s, then the copy runs'
+  stops in parallel 45 s, their settling 25 s, the store's last answer 5 s), past systemd's default 90 s. The unit has
+  `TimeoutStopSec=150`, and a test ties it to the constant. The shutdown order stays (b44w's reviewer: a request in flight
+  could start a watcher on a cancelled context).
+- A Run a command refused while Caravana stops (`ErrStopping`), or cut short by it, answers 503 `stopping` in the API
+  and the console, instead of 500 (API 0.90.0). Only the refused one has `Retry-After: 30` and keeps its typed line
+  (`service.StoppingRetryAfter`): one cut short ran, and may still be running, so a client that retried it would run
+  the owner's command twice (review finding). The console's page for a command cut short is read on a context of its
+  own: Caravana stopping cancels every request's context before the handler answers, and reading the page on it gave a
+  500 (found by docs-task, `TestRunCommandCutShortByCaravanaStopping`). The refused case is hard to reach over HTTP, as
+  `Wait` begins only once the servers have shut down; the contract keeps it.
+- Kept: a wrapper held at its input whose exec Nomad answered early or dropped, and that marks no start before the
+  limit, still ends `not_started` ("may still start") with no stop, as the maintainer kept for that path on
+  2026-12-08; only the paths that stop already (the limit inside the exec, a cancel) take the new leader stop. Making
+  the followed path stop it too would change that ruling's words, so it is a follow-up for the maintainer.
+- The copy ID of a failed run's detail ("its command in copy 1a2b3c4d …") is a mono part in the needs-you list.
+
+Lab, 2026-12-12, one run at a time: `TestStopAtLimitLab` passed 3 of 3 runs (72 of 72 runs stopped at their limit, 72 of
+72 cancelled runs stopped; 5 followed after an early answer; the logs don't show whether a wrapper was held at its input,
+which happened once in 48 before), and the TestLab steps `schedule-in-copy` (200 s) and `app-actions` (69 s) passed. `deploy/dev/install-test.sh` passed on
+ubuntu-24.04 (27 min), with its new check that an upgrade rewrites a unit without `TimeoutStopSec` (1min 30s before, 2min
+30s after).
