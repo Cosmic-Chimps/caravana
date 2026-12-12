@@ -182,6 +182,13 @@ func (s *server) attentionRowAgain(now time.Time, it service.AttentionItem, pl p
 	case service.AttentionServerCertExpiring:
 		row.Mark = "warning"
 		row.Action, row.Href = "Open server", serverHref(it.Server)
+	case service.AttentionSSHPasswordLogin:
+		// What a server exposes (feature 069): a warning, with the page that reads it (designer R26, R27).
+		row.Mark = "warning"
+		row.Action, row.Href = "Open SSH and ports", serverHref(it.Server)+"/ssh-and-ports#ssh"
+	case service.AttentionServerPortOpen:
+		row.Mark = "warning"
+		row.Action, row.Href = "Open SSH and ports", serverHref(it.Server)+"/ssh-and-ports#ports"
 	case service.AttentionCopiesUnplaced:
 		// Copies Nomad can't place: the rules that cause it are on the service's Configure panel.
 		row.Action, row.Href = "Open placement", sectionHref(url.PathEscape(it.AppID), sectionServices)+"#placement-"+url.PathEscape(it.Service)
@@ -236,8 +243,9 @@ func (s *server) attentionRowAgain(now time.Time, it service.AttentionItem, pl p
 // place that says what a needs-you item is (the list, the host pages' banners) calls it.
 func problemSentence(it service.AttentionItem, pl places) sentence {
 	out := sentenceOfParts(service.ProblemParts(it, pl.display))
-	if it.Kind == service.AttentionOSRebootRequired {
-		// The kernels and packages are versions and names: they never break inside.
+	switch it.Kind {
+	case service.AttentionOSRebootRequired, service.AttentionServerPortOpen:
+		// The kernels and packages, and the ports, are versions and names: they never break inside.
 		for i := range out {
 			out[i].Nowrap = out[i].Mono
 		}

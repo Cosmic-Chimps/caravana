@@ -20,12 +20,12 @@ packages>` and `gofmt -l .`; the last runs the full CI list (CLAUDE.md "Commands
 
 ## Phase B: the console understands (US4, US5, US6)
 
-- [ ] T004 [FR-003, FR-005] `internal/service/serversecurity.go`: `NodeSecurity` (lenient decode), `checkSecurity`,
+- [x] T004 [FR-003, FR-005] `internal/service/serversecurity.go`: `NodeSecurity` (lenient decode), `checkSecurity`,
   `serverSecurityState` (note, forget, reason); `NodeReport.Security`; `NodeSync` notes and drops it before storing;
   `RemoveServer` forgets. Tests: each check, drop with a log line and the sync going on, the reasons.
-- [ ] T005 [FR-004] `classifySocket`, `firewallVerdict`, `passwordLogin`, `rootLoginWord`, the published ports of copies
+- [x] T005 [FR-004] `classifySocket`, `firewallVerdict`, `passwordLogin`, `rootLoginWord`, the published ports of copies
   on the node; `Service.ServerSecurity(ctx, name)` and `ServerSecurityView`. Table tests.
-- [ ] T006 [FR-006] Needs-you: `AttentionSSHPasswordLogin` (`server_ssh_password_login`), `AttentionServerPortOpen`
+- [x] T006 [FR-006] Needs-you: `AttentionSSHPasswordLogin` (`server_ssh_password_login`), `AttentionServerPortOpen`
   (`server_port_open`) in `attention.go` and `AttentionKinds`; judged in `attention_servers.go` from the state only, not
   judged without a block; words in `sentenceparts.go` (`ProblemParts`) per designer R-needs-you; the notifier's,
   activity's, UI's and API's server cases. Tests incl. `TestEveryKindSaysTheSameWordsEverywhere`, a sentinel address that
@@ -33,7 +33,7 @@ packages>` and `gofmt -l .`; the last runs the full CI list (CLAUDE.md "Commands
 
 ## Phase C: the API (US5)
 
-- [ ] T007 [FR-007] `api/openapi.yaml` 0.92.0: `GET /v1/servers/{name}/security`, `ServerSecurity`, the two kinds;
+- [x] T007 [FR-007] `api/openapi.yaml` 0.92.0: `GET /v1/servers/{name}/security`, `ServerSecurity`, the two kinds;
   `internal/api` handler; `accessRules` `admin()`; not in `scopeRules`. Tests: a real agent join and sync with a block
   (like `host_io_test.go`), members and deploy tokens refused, the contract test, no address in the log.
 

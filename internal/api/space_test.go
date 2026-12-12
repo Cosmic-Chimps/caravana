@@ -164,8 +164,8 @@ func TestGetServerSpace(t *testing.T) {
 	})
 }
 
-// The router can't hold GET /v1/servers/joins/{id} beside GET /v1/servers/{name}/space and /cleanups, so
-// handler dispatches the last two under one pattern. Every path must still answer what its operation says.
+// The router can't hold GET /v1/servers/joins/{id} beside GET /v1/servers/{name}/space, /cleanups and
+// /security, so handler dispatches the last three under one pattern. Every path must still answer what its operation says.
 func TestServerSubroutesKeepTheirAnswers(t *testing.T) {
 	e := newTestEnv(t, "")
 	withCluster(t, e)
@@ -175,7 +175,7 @@ func TestServerSubroutesKeepTheirAnswers(t *testing.T) {
 	if status != http.StatusOK || decodeAs[serverAnswer](t, raw).State != "waiting" {
 		t.Errorf("getServerJoin = %d %s", status, raw)
 	}
-	for _, path := range []string{"/v1/servers/joins/space", "/v1/servers/joins/cleanups"} {
+	for _, path := range []string{"/v1/servers/joins/space", "/v1/servers/joins/cleanups", "/v1/servers/joins/security"} {
 		status, _, raw = call(t, http.MethodGet, e.URL+path, "", "")
 		wantError(t, "GET "+path, status, raw, http.StatusNotFound, codeServerNotFound, "")
 	}
@@ -188,6 +188,9 @@ func TestServerSubroutesKeepTheirAnswers(t *testing.T) {
 	}
 	if status, _, _ = call(t, http.MethodGet, e.URL+"/v1/servers/hel-1/cleanups", "", ""); status != http.StatusOK {
 		t.Errorf("listServerCleanups = %d", status)
+	}
+	if status, _, _ = call(t, http.MethodGet, e.URL+"/v1/servers/hel-1/security", "", ""); status != http.StatusOK {
+		t.Errorf("getServerSecurity = %d", status)
 	}
 }
 

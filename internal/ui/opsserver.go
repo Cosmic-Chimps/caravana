@@ -605,7 +605,7 @@ func (s *server) hostItemsFor(now time.Time, att service.Attention, name string,
 			if !isLocal {
 				continue
 			}
-		case service.AttentionServerCertExpiring:
+		case service.AttentionServerCertExpiring, service.AttentionSSHPasswordLogin, service.AttentionServerPortOpen:
 			if it.Server != name {
 				continue
 			}
@@ -628,7 +628,8 @@ func (s *server) hostItemsFor(now time.Time, att service.Attention, name string,
 func isHostItem(kind service.AttentionKind) bool {
 	switch kind {
 	case service.AttentionDiskNearlyFull, service.AttentionServerCPUHigh, service.AttentionServerMemoryHigh,
-		"os_reboot_required", "os_security_updates", service.AttentionServerCertExpiring:
+		"os_reboot_required", "os_security_updates", service.AttentionServerCertExpiring,
+		service.AttentionSSHPasswordLogin, service.AttentionServerPortOpen:
 		return true
 	}
 	return false

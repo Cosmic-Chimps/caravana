@@ -39,8 +39,9 @@ type attentionItemJSON struct {
 	// level (warning). server names the server when the cluster has more than one; there is no appId.
 	Threshold   *float64 `json:"threshold,omitempty"`
 	HeldMinutes *int     `json:"heldMinutes,omitempty"`
-	// server_down and server_certificate_expiring (feature 031): the server's name. The certificate
-	// kind's end is expiresAt above; the items have no appId.
+	// server_down and server_certificate_expiring (feature 031), and server_ssh_password_login and
+	// server_port_open (feature 069): the server's name. The certificate kind's end is expiresAt above;
+	// the items have no appId.
 	Server string `json:"server,omitempty"`
 	// backup_failed and backup_copy_failed (feature 052): the backup destination the failed backup was
 	// going to, or the one the failed copy was going to.
@@ -87,6 +88,9 @@ func toAttentionItemJSON(it service.AttentionItem) attentionItemJSON {
 	}
 	if it.Kind == service.AttentionServerMoveIncomplete {
 		out.Server, out.Level, out.Left = it.Server, string(it.Level), it.Left
+	}
+	if it.Kind == service.AttentionSSHPasswordLogin || it.Kind == service.AttentionServerPortOpen {
+		out.Server, out.Level = it.Server, string(it.Level) // warning; detail names the ports and programs, never an address
 	}
 	if it.Kind == service.AttentionDomainDNSElsewhere {
 		out.Level = string(it.Level) // warning behind Cloudflare's proxy, else failed

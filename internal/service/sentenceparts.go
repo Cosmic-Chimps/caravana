@@ -197,6 +197,10 @@ func ProblemParts(it AttentionItem, display func(string) string) []TextPart {
 		return serverCertParts(it)
 	case AttentionServerMoveIncomplete:
 		return serverMoveParts(it)
+	case AttentionSSHPasswordLogin:
+		return sshPasswordParts(it)
+	case AttentionServerPortOpen:
+		return portOpenParts(it)
 	case AttentionCopiesUnplaced:
 		return copiesUnplacedParts(it, where)
 	case AttentionScaleAtMax:
@@ -246,7 +250,7 @@ var AttentionKinds = []AttentionKind{
 	AttentionDiskNearlyFull, AttentionServerCPUHigh, AttentionServerMemoryHigh,
 	AttentionOSRebootRequired, AttentionOSSecurityUpdates,
 	AttentionCaravanaUpdateFailed,
-	AttentionServerDown, AttentionServerCertExpiring,
+	AttentionServerDown, AttentionServerCertExpiring, AttentionSSHPasswordLogin, AttentionServerPortOpen,
 	AttentionCopiesUnplaced, AttentionServerMoveIncomplete, AttentionScaleAtMax,
 	AttentionImageVulnerable, AttentionCaravanaImageVulnerable, AttentionCertificateExpiring,
 	AttentionSelfBackupNoKey, AttentionSelfBackupFailed, AttentionSelfBackupOld,

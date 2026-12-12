@@ -65,7 +65,7 @@ var walkClasses = map[string][]string{
 		"POST /v1/templates/check", "PUT /v1/templates/settings",
 		"GET /v1/servers", "POST /v1/servers", "GET /v1/servers/joins/{id}", "GET /v1/servers/{name}", "DELETE /v1/servers/{name}",
 		"PUT /v1/servers/{name}/labels", "POST /v1/servers/{name}/drain", "DELETE /v1/servers/{name}/drain",
-		"GET /v1/servers/{name}/space", "GET /v1/servers/{name}/cleanups", "POST /v1/servers/{name}/cleanups",
+		"GET /v1/servers/{name}/space", "GET /v1/servers/{name}/security", "GET /v1/servers/{name}/cleanups", "POST /v1/servers/{name}/cleanups",
 		"GET /v1/servers/{name}/cleanups/{id}", "POST /v1/volumes/{name}/deletions", "GET /v1/volumes/{name}/deletions/{id}",
 		"GET /v1/cleanup/settings", "PUT /v1/cleanup/settings",
 		"GET /v1/alerts/settings", "PUT /v1/alerts/settings",

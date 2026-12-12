@@ -154,6 +154,12 @@ func problemEvent(it AttentionItem, base string, at time.Time) notify.Event {
 	case AttentionServerMoveIncomplete:
 		ev.Title = "Move-off incomplete: " + it.Server
 		ev.Text, ev.Detail = it.Detail, ""
+	case AttentionSSHPasswordLogin:
+		ev.Title = "SSH accepts passwords: " + it.Server
+		ev.Text, ev.Detail = it.Detail, ""
+	case AttentionServerPortOpen:
+		ev.Title = "Port open to the internet: " + it.Server
+		ev.Text, ev.Detail = it.Detail, ""
 	case AttentionCopiesUnplaced:
 		ev.Title = where + ": copies can't be placed"
 		ev.Text, ev.Detail = it.Detail, "" // the sentence is the whole fact
@@ -324,6 +330,10 @@ func problemPath(kind AttentionKind, appID, subject string) string {
 		return "/ops/updates"
 	case AttentionServerDown, AttentionServerCertExpiring, AttentionServerMoveIncomplete:
 		return "/ops/servers/" + url.PathEscape(subject)
+	case AttentionSSHPasswordLogin:
+		return "/ops/servers/" + url.PathEscape(subject) + "/ssh-and-ports#ssh"
+	case AttentionServerPortOpen:
+		return "/ops/servers/" + url.PathEscape(subject) + "/ssh-and-ports#ports"
 	case AttentionImageVulnerable:
 		return "/apps/" + url.PathEscape(appID) + "/security" // the app's Security tab
 	case AttentionCertificateExpiring:
@@ -523,6 +533,9 @@ func problemSubject(it AttentionItem) string {
 // (server_cpu_high, server_memory_high) come from the same host samples as the disks.
 type judged struct {
 	Copies, Disks, OS, Servers bool
+	// SecurityUnjudged names the servers whose security block the console doesn't hold (feature 069): their
+	// two security kinds are neither opened nor resolved.
+	SecurityUnjudged []string
 	// Scans is true while the image scanner is installed (feature 044): image_vulnerable is judged
 	// only then, so removing the add-on sends no burst of "resolved".
 	Scans         bool
@@ -540,16 +553,23 @@ func problemHostSlot[K ~string](kind K, key string) (slot string, ok bool) {
 	switch AttentionKind(kind) {
 	case AttentionDiskNearlyFull:
 		return parts[2], true
-	case AttentionServerCPUHigh, AttentionServerMemoryHigh:
+	case AttentionServerCPUHigh, AttentionServerMemoryHigh, AttentionSSHPasswordLogin, AttentionServerPortOpen:
 		return parts[3], true
 	}
 	return "", false
 }
 
-// hostSlotUnjudged says the server of a disk or load problem wasn't judged by this check.
+// hostSlotUnjudged says the server of a disk, load or security problem wasn't judged by this check: its host
+// sample was too old, or the console holds no security block for it.
 func hostSlotUnjudged[K ~string](kind K, key string, j judged) bool {
 	slot, ok := problemHostSlot(kind, key)
-	return ok && slices.Contains(j.DisksUnjudged, slot)
+	if !ok {
+		return false
+	}
+	if k := AttentionKind(kind); k == AttentionSSHPasswordLogin || k == AttentionServerPortOpen {
+		return slices.Contains(j.SecurityUnjudged, slot)
+	}
+	return slices.Contains(j.DisksUnjudged, slot)
 }
 
 // allJudged is a check that could read everything.
@@ -702,7 +722,7 @@ func (s *Service) checkProblems(ctx context.Context) error {
 	}
 	display := s.projectDisplay(ctx)
 	now := s.clock.Now().UTC()
-	changes := diffProblems(prev, att.Items, judged{Copies: !att.CopiesUnknown, Disks: !att.DisksUnknown, OS: !att.OSUnknown, Servers: !att.ServersUnknown, Scans: !att.ScansOff, DisksUnjudged: att.DisksUnjudged}, exists, now, s.resolveAfter)
+	changes := diffProblems(prev, att.Items, judged{Copies: !att.CopiesUnknown, Disks: !att.DisksUnknown, OS: !att.OSUnknown, Servers: !att.ServersUnknown, Scans: !att.ScansOff, DisksUnjudged: att.DisksUnjudged, SecurityUnjudged: att.SecurityUnjudged}, exists, now, s.resolveAfter)
 
 	check := store.ProblemCheck{Seen: changes.Seen, SeenAt: now, Removed: slices.Clone(changes.Dropped), Dropped: changes.Dropped}
 	var opened, resolved []notify.Event

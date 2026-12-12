@@ -147,6 +147,9 @@ type Service struct {
 	sampler    samplerState
 	// hostIO is each server's newest I/O counters and rates, from the agents' syncs (feature 055, hostio.go).
 	hostIO hostIOState
+	// serverSecurity is each server's newest security block, from the agents' syncs (feature 069,
+	// serversecurity.go).
+	serverSecurity serverSecurityState
 
 	// aliasFailing is true while reading the versions that scale steps made
 	// fails, so the failure is logged once (feature 043, see autoscale.go).
