@@ -75,6 +75,7 @@ export const sidebar = [
       { label: 'Network blips', slug: 'host/network-blips' },
       { label: 'Network and disk', slug: 'host/io' },
       { label: 'Where Caravana connects', slug: 'host/outbound' },
+      { label: 'SSH and open ports', slug: 'host/ssh-and-ports' },
       { label: 'Reclaim space', slug: 'host/reclaim-space' },
       { label: 'Image scanning', slug: 'host/image-scanning' },
       { label: 'Console address', slug: 'host/console-address' },
