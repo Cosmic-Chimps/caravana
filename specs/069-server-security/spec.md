@@ -60,7 +60,7 @@ container run by hand with `-p 5432:5432` raises the second; undoing either clea
 ### US6 (P2): know why there is nothing
 A server whose facts can't be shown says why in one sentence, never an empty or zeroed section: a node Caravana doesn't
 manage (the lab's) has no agent; an older agent doesn't read security (run the installer again); an agent that stopped
-reporting has no report for N minutes; a console that just started waits for the agent's next report. Each part the agent
+reporting for more than 15 minutes shows its last reading under a line saying so; a console that just started waits for the agent's next report. Each part the agent
 couldn't read (sshd, Fail2ban, sockets, the journal, the firewall) says so on its own and the others still show.
 
 ## Requirements
@@ -116,7 +116,10 @@ The spec flow ran without stopping; each open question took the recommended answ
    has a private address: it still counts, since that is where the internet's traffic arrives.
 6. **Published ports (041) are explained, not an item.** The owner published them on purpose in the app's definition;
    the page says they are open while the copy runs, whatever the firewall says. Only Other and Docker ports that are open
-   raise `server_port_open`. (Designer ruling R-needs-you may refine this; see the task file.)
+   raise `server_port_open`; a published database port gets a line on the page instead (designer R18).
+10. **Its own page, "SSH and open ports"** (`/ops/servers/{name}/ssh-and-ports`), linked from the server page: the
+   server page is long, and "Security" already names Operator › Security, the image scanner (designer R1).
+11. **Items from a stale reading are kept** until a fresh reading clears them (designer's recommendation).
 7. **`sshd -T` without connection parameters**: `Match` blocks aren't applied, so a `Match` that turns passwords on for
    some users isn't seen. Said on the page under the settings.
 8. **Warning level** for both kinds: neither is an outage.

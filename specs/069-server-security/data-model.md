@@ -16,8 +16,8 @@ and the console's view (in memory, and the API's answer).
 
 ## The console's view (`service.ServerSecurityView`; the API's `ServerSecurity`)
 
-- `server`, `managed`, `reason` (`""`, `no_agent`, `agent_too_old`, `stale`, `waiting`), `since` (for `stale`),
-  `readAt`.
+- `server`, `managed`, `reason` (`""`, `no_agent`, `agent_too_old`, `waiting`), `lastReport` (the last sync),
+  `stale` (no sync for more than 15 minutes: the facts are the last reading), `readAt`.
 - `ssh`: `known`, `error`, `passwordLogin` (bool), `passwordAuthentication`, `keyboardInteractive`, `rootLogin`
   (`yes`, `keys_only`, `forced_commands_only`, `no`), `maxAuthTries`, `keyLogin`, `ports`.
 - `fail2ban`: `state` (`not_installed`, `not_running`, `running`, `unreadable`), `error`, `jails[]` as the agent's
@@ -25,15 +25,17 @@ and the console's view (in memory, and the API's answer).
 - `firewall`: `state` (`active`, `inactive`, `not_installed`, `unreadable`), `defaultIncoming`.
 - `ports[]`: `protocol`, `port`, `address` (`""` for a published port), `process`, `kind` (`ssh`, `traefik`,
   `wireguard`, `nomad`, `caravana`, `docker`, `published`, `other`), `app`, `service` (published only), `firewall`
-  (`allowed`, `blocked`, `bypassed`, `no_firewall`), `open` (bool). Order: Caravana's own, published, docker, other;
-  then port.
+  (`allowed`, `blocked`, `bypassed`, `no_firewall`), `open` (bool), `needsYou` (an open `other` or `docker` row, not a DHCP client port), `database` (a published port
+  whose container port is 5432, 3306, 6379 or 27017, designer R18). Order (designer R16): the needs-you rows, published,
+  SSH and Caravana's own, blocked; then by port.
 - `portsError`: the sockets part's error.
 - `logins`: `error`, `accepted[]`, `failed`, `failedTop[]`, `truncated`.
 
 ## In memory (`serverSecurityState`)
 
 Per server index: `block *NodeSecurity`, `at time.Time` (the sync that carried it), `lastHad bool`. Forgotten when the
-server is removed. Not judged for needs-you when `block == nil` or the server's last sync is older than 3 minutes.
+server is removed. Not judged for needs-you when `block == nil`; a stale block is still judged (kept until a fresh
+reading clears the items).
 
 ## Needs-you items
 

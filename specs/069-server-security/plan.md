@@ -58,7 +58,8 @@ and 13, Ubuntu 24.04 and 26.04 (`docs/history/supported-systems.md`).
   A user name is cut to 64 bytes of printable text.
 - **D7 Console: in memory.** `serverSecurityState` (like `hostIOState`): per server index, the last block, when it
   came, and whether the last sync had one. `NodeSync` notes it and sets `report.Security = nil` before storing the
-  report. `RemoveServer` forgets. Reasons: `no_agent`, `agent_too_old`, `stale` (no sync for 3 minutes), `waiting`.
+  report. `RemoveServer` forgets. Reasons: `no_agent`, `agent_too_old`, `waiting` (no block since the console started). Stale
+  (no sync for more than 15 minutes, designer R9) is not a reason: the view keeps the last reading and says since when.
 - **D8 Console: checks.** `checkSecurity` (pure, like `checkIO`): sizes of D1-D6, addresses parse, ports 1-65535,
   `readAt` within 10 minutes of the console's clock or older (a read up to 1 hour old is fine; older is `stale`), texts
   printable and bounded. A block that fails is dropped with one log line naming why (never its text); it never fails the
@@ -75,15 +76,19 @@ and 13, Ubuntu 24.04 and 26.04 (`docs/history/supported-systems.md`).
 - **D10 Needs-you.** In `attention_servers.go`, from the in-memory state only: `server_ssh_password_login` when
   `PasswordLogin`; `server_port_open` when an `other` or `docker` row is open, except the DHCP clients (`68/udp`,
   `546/udp`), with the ports (at most 5 named, then a count) and process names, no address. Level warning. Key
-  `kind|||<server>`. Not judged (`judged`) for a server without a usable block, so a console restart neither opens nor
+  `kind|||<server>`. Judged from the last block held, also when it is stale (designer's decision: kept until a fresh
+  reading clears them); not judged (`judged`) for a server without a block, so a console restart neither opens nor
   resolves them. Words in `sentenceparts.go` (designer R-needs-you), and the kinds join `AttentionKinds`, the notifier's
   and the activity's server cases, the UI's and the API's server-item handling.
 - **D11 API.** `GET /v1/servers/{name}/security`, schema `ServerSecurity` ([contracts/api.md](./contracts/api.md)),
   `Cache-Control: no-store`; rule `admin()` in `accessRules`; not in `scopeRules` (deploy tokens refused); 0.92.0.
   The two kinds join the `AttentionKind` enum.
-- **D12 Console page.** As ruled by the designer (task file, R-placement and the rest); built from
-  `service.ServerSecurity` only, with the console's existing components and no new CSS unless ruled; no button or
-  form. Its route(s) get `admin()` in `consoleAccess`; a part route for SSE refresh on `sse:servers` like `srv-space`.
+- **D12 Console page.** Designer rulings R1-R33 (task file): its own page `GET /ops/servers/{name}/ssh-and-ports`
+  ("SSH and open ports", not "Security": Operator › Security is the image scanner), sections Open ports, SSH,
+  Fail2ban, Logins over SSH; a line on the server page linking it (R4); the two items as banners on the server page
+  (R29), none on the sub-page. Built from `service.ServerSecurity` only; new `cv-ssh…` table classes and a sans value
+  modifier of `cv-spacerow` (`tools/ui-css.sh build`), recorded in DESIGN.md (R32). No button or form but the Copy
+  buttons of `cv-cmd`. Routes get `admin()` in `consoleAccess`; the needs-you action "Open SSH and ports".
 - **D13 Logging and privacy.** The agent prints nothing of the block. The console logs only reasons. Addresses and
   user names appear only in the page and the API answer for owners and admins.
 

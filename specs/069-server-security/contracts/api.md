@@ -10,7 +10,8 @@ neither a server row nor a Nomad node. `Cache-Control: no-store`.
   "server": "fsn-1",
   "managed": true,
   "reason": "",
-  "since": null,
+  "lastReport": "2026-12-12T16:44:30Z",
+  "stale": false,
   "readAt": "2026-12-12T16:40:00Z",
   "ssh": {"known": true, "error": "", "passwordLogin": false, "passwordAuthentication": false, "keyboardInteractive": false,
           "rootLogin": "keys_only", "maxAuthTries": 6, "keyLogin": true, "ports": [22]},
@@ -30,8 +31,9 @@ neither a server row nor a Nomad node. `Cache-Control: no-store`.
 }
 ```
 
-- `reason` is `""` when the facts are known; else `no_agent` (a node Caravana doesn't manage), `agent_too_old`,
-  `stale` (with `since`, the last sync) or `waiting` (no block since the console started). Without facts, `ssh`,
+- `reason` is `""` when the facts are known; else `no_agent` (a node Caravana doesn't manage), `agent_too_old` or
+  `waiting` (no block since the console started). `stale` is true when the server hasn't synced for more than 15
+  minutes: the facts are then its last reading. Without facts, `ssh`,
   `fail2ban`, `firewall` and `logins` are `null`; `ports` still lists the published ports of copies on the node.
 - `rootLogin`: `yes`, `keys_only` (`prohibit-password`, `without-password`), `forced_commands_only`, `no`.
 - `firewall` per port: `allowed`, `blocked`, `bypassed` (a published or Docker port: the mapping is before the
