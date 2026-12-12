@@ -68,7 +68,7 @@ A run in a new copy is stopped with its copy. In the running copy, the copy keep
 Open a schedule's row and use:
 
 - **Run now** starts one run at once, outside the timer. It is refused if the schedule's rule doesn't allow another run now.
-- **Stop this run** (shown while a run goes) asks for confirmation, then stops it. A run you stop counts as stopped by you, not as a failure, and sends nothing. For a run in the running copy, Caravana stops the command with every process it started, as it does [at the limit](#stop-after-memory-skip), which can take up to a minute. When it can't confirm that the command stopped, the run fails instead: "The run was stopped, but its command may still be running: Caravana couldn't confirm that it stopped." It reaches you like any failed run. When the run goes in several copies, the sentence names the copy the command was going in: "The run was stopped, but its command in copy 1a2b3c4d may still be running: …". While Caravana stops a run, the row and the run's page say "Stopping." and **Stop this run** is not shown.
+- **Stop this run** (shown while a run goes) asks for confirmation, then stops it. A run you stop counts as stopped by you, not as a failure, and sends nothing. For a run in the running copy, Caravana stops the command with every process it started, as it does [at the limit](#stop-after-memory-skip), which can take up to 45 seconds. When it can't confirm that the command stopped, the run fails instead: "The run was stopped, but its command may still be running: Caravana couldn't confirm that it stopped." It reaches you like any failed run. When the run goes in several copies, the sentence names the copy the command was going in: "The run was stopped, but its command in copy 1a2b3c4d may still be running: …". While Caravana stops a run, the row and the run's page say "Stopping." and **Stop this run** is not shown.
 - **Pause** and **Resume** keep the schedule but skip its timer.
 - **Edit** and **Delete…**. Deleting removes the schedule and its run history. A run in progress is stopped. In the running copy, Caravana stops its command the same way. The run's record goes with the schedule, so the app's [**Recent actions**](commands.md#recent-actions) list says how the stop went: "Its schedule was removed.", or "Its schedule was removed, and the command may still be running."
 
@@ -117,11 +117,13 @@ A run in the running copy is the same environment the service has, volumes inclu
 
 Caravana stops when its service is stopped or restarted, and when it is updated.
 
-When Caravana stops during a run in the running copy, it stops the command first, and the run fails with "The run ended when Caravana stopped." Caravana waits for that stop before it ends, up to about a minute. When it can't confirm that the command stopped, the run says so: "The run ended when Caravana stopped, but its command may still be running: Caravana couldn't confirm that it stopped."
+When Caravana stops during a run in the running copy, it stops the command first, and the run fails with "The run ended when Caravana stopped." Caravana waits for that stop before it ends, up to 45 seconds. When it can't confirm that the command stopped, the run says so: "The run ended when Caravana stopped, but its command may still be running: Caravana couldn't confirm that it stopped."
 
 If Caravana ended without stopping (a crash, a power loss), the run fails with "Lost while Caravana was restarting, and its command may still be running: Caravana couldn't confirm that it stopped." Nothing stopped the command, so it may have gone on in the copy.
 
 When a run says its command may still be running, look for it in the copy before you use **Run now**: see [When a command runs past its limit](commands.md#when-a-command-runs-past-its-limit).
+
+A **Run a command** that is going when Caravana stops is stopped the same way: see [When Caravana stops during a command](commands.md#when-caravana-stops-during-a-command). Stopping the commands and recording their runs makes Caravana itself slower to stop, up to about 130 seconds: see [On an installed host](../reference/settings.md#on-an-installed-host).
 
 A run in a new copy doesn't depend on Caravana: Nomad keeps running it, and Caravana reads how it ended when it is back. If Nomad no longer has the run by then, it fails with "Lost while Caravana was restarting."
 

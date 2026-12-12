@@ -118,6 +118,28 @@ If you close the page, or your API client goes away, before the command ends, Ca
 Nobody sees the result, so the app's [recent actions](#recent-actions) say it: "The request was closed before it
 finished.", or "… and the command may still be running." when Caravana couldn't confirm the stop.
 
+### When Caravana stops during a command
+
+Caravana stops when its service is stopped or restarted, and when it is updated. A command that is running in a
+copy then is stopped first, the way Caravana stops
+[a command that runs past its limit](#when-a-command-runs-past-its-limit), and Caravana waits for that stop, 45
+seconds at most, before it ends.
+
+The page you were waiting for doesn't have the command's result. Once the console answers again, the app's
+[recent actions](#recent-actions) say how the command ended: **stopped** with "Caravana stopped.", or **failed**
+with "Caravana stopped, and the command may still be running." when Caravana couldn't confirm the stop. Read
+that row before you run the command again. The command did run, so running it again without looking may run it
+twice.
+
+Over the API, `runCommand` answers `503` with the code `stopping`, and `message` says which of two things
+happened:
+
+- "Caravana stopped while the command ran. Recent actions say how it ended." The command ran and was cut short.
+  The answer has no `Retry-After` header, because asking again could run the command twice: read
+  `listAppActions` first.
+- "Caravana is stopping, so nothing was run. Try again once it's back." The command came too late and was never
+  started, so it leaves no action. The answer has `Retry-After: 30`, and asking again is safe.
+
 ### When Nomad answers before the command starts
 
 Now and then Nomad answers a command "exit code 0, no output" before the command has started, and the command

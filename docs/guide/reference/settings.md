@@ -52,6 +52,13 @@ EnvironmentFile=/etc/caravana/extra.env
 
 *As of writing, the drop-in is standard systemd behavior and not something the installer tests.*
 
+A stop or a restart of Caravana takes longer when a command is running in a copy, for a
+[schedule's run](../operate/schedules.md#when-caravana-stops-or-restarts) or a
+[Run a command](../operate/commands.md#when-caravana-stops-during-a-command): Caravana stops the command and
+records how it ended before it ends itself, which can take up to about 130 seconds. Caravana's systemd unit,
+`/etc/systemd/system/caravana.service`, gives it 150 seconds (`TimeoutStopSec=150`) before systemd ends it.
+The installer writes the unit, like the settings file, every time it runs.
+
 To change the console's domain, do not edit `CARAVANA_PUBLIC_URL`: use **Operator › Console address**,
 which checks the new name, moves the route and updates the file for you
 ([Console address](../../console-address.md)).
