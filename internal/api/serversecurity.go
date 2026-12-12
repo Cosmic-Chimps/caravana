@@ -63,6 +63,7 @@ type firewallJSON struct {
 	State           string `json:"state"`
 	Error           string `json:"error"`
 	DefaultIncoming string `json:"defaultIncoming"`
+	Truncated       bool   `json:"truncated"`
 }
 
 // securityPortJSON is schema SecurityPort. app and service name the app that publishes a published port (the
@@ -121,7 +122,7 @@ func toServerSecurityJSON(v service.ServerSecurityView) serverSecurityJSON {
 		}
 	}
 	if f := v.Firewall; f != nil {
-		out.Firewall = &firewallJSON{State: f.State, Error: f.Error, DefaultIncoming: f.DefaultIncoming}
+		out.Firewall = &firewallJSON{State: f.State, Error: f.Error, DefaultIncoming: f.DefaultIncoming, Truncated: f.Truncated}
 	}
 	for _, p := range v.Ports {
 		out.Ports = append(out.Ports, securityPortJSON{Protocol: p.Protocol, Port: p.Port, Addresses: nonNil(p.Addresses),

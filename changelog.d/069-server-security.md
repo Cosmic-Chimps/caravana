@@ -12,3 +12,12 @@
   port an app publishes is its owner's own choice: it is listed on the page and raised nowhere.
 - **`GET /v1/servers/{name}/security`** answers the same for the API (owners and admins; deploy tokens are refused),
   and the two items are new kinds of `GET /v1/attention`. API 0.92.0.
+
+### Upgrade
+- **Rerun the installer on each server to get an agent that reads SSH and open ports.** On the first server, Update in
+  Operator › Updates (or the installer command); on a joined server, its join command again. Until then its page says
+  the agent is older. After the rerun, a server that accepts password logins over SSH, or has a port open to the
+  internet that isn't Caravana's or an app's, shows the new needs-you items and notifies its channels at once.
+- **Once the agents are updated, roll the console back only together with the installer of the same version on every
+  server.** A console older than this one refuses the syncs of a newer agent, so its servers would read as not
+  reporting.

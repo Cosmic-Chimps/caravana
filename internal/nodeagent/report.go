@@ -66,8 +66,8 @@ type Report struct {
 	VMMaxMapCount int64 `json:"vmMaxMapCount,omitempty"`
 	// Security is what the server exposes (feature 069): sshd's settings, Fail2ban, the sockets on public
 	// addresses, the firewall and the ssh logins. The agent reads it every five minutes and sends the kept
-	// read in every report; absent for an agent older than the feature, and for a console that predates it,
-	// which ignores it.
+	// read in every report; absent for an agent older than the feature. A console older than 069 refuses a
+	// sync that carries it (unknown_field), so an agent must not be newer than its console.
 	Security *SecurityReport `json:"security,omitempty"`
 }
 

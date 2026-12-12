@@ -296,7 +296,8 @@ func portWhat(p service.SecurityPort, pl places) sentence {
 	return plainS("Not Caravana's or an app's")
 }
 
-// firewallWords is the Firewall cell (R14). "unknown" is for a firewall the agent couldn't read.
+// firewallWords is the Firewall cell (R14). "unknown" is for a firewall the agent couldn't read, or one with rules
+// it didn't keep that might cover the port (the line above the table says so).
 func firewallWords(verdict string) string {
 	switch verdict {
 	case service.SecurityFWAllowed:
@@ -326,6 +327,10 @@ func portsOf(v service.ServerSecurityView, rows []sshPortRow) *sshPorts {
 			out.Line = &sshLine{Mark: "warning", Text: sentence{plain("There is no firewall ("), mono("ufw"), plain(" isn't installed), so every port here is open to the internet.")}}
 		case service.FirewallUnreadable:
 			out.Line = &sshLine{Mark: "idle", Text: sentence{plain("The agent couldn't read the firewall ("), mono("ufw"), plain("), so what it lets in isn't known.")}}
+		case service.FirewallActive:
+			if fw.Truncated {
+				out.Line = &sshLine{Mark: "idle", Text: sentence{plain("The firewall ("), mono("ufw"), plain(") has rules the agent doesn't read, so whether it lets in a port none of the others cover isn't known.")}}
+			}
 		}
 	}
 	if len(rows) == 0 && out.Error == nil {

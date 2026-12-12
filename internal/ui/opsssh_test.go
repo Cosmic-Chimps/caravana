@@ -284,7 +284,10 @@ func TestSSHPageSaysWhenThereIsNoFirewall(t *testing.T) {
 	mustContain(t, "a missing firewall", text(body), "There is no firewall (ufw isn't installed), so every port here is open to the internet.")
 	// An active firewall says nothing above the table.
 	_, body = sshPageOf(t, nil)
-	mustNotContain(t, "an active firewall", text(body), "so every port here is open to the internet")
+	mustNotContain(t, "an active firewall", text(body), "so every port here is open to the internet", "rules the agent doesn't read")
+	// One with rules the agent didn't keep says why a port reads "unknown".
+	_, body = sshPageOf(t, func(s *service.NodeSecurity) { s.Firewall.Truncated = true })
+	mustContain(t, "a cut rule list", text(body), "The firewall (ufw) has rules the agent doesn't read, so whether it lets in a port none of the others cover isn't known.")
 }
 
 // The words of a server with no reading (R6-R8), and the ports apps publish, which the console knows without one.

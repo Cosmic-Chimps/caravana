@@ -592,8 +592,12 @@ func TestParseUfwVerbose(t *testing.T) {
 				"80/tcp                     ALLOW FWD   Anywhere", "22/tcp                     ALLOW IN    Anywhere"),
 			want: FirewallSecurity{Active: true, DefaultIncoming: "deny", Allow: []FirewallRule{{Ports: "22", Protocol: "tcp", From: "Anywhere"}}},
 		},
-		"a rule the agent can't state is left out": {
+		"an allowance the agent can't state is left out and marks the list cut": {
 			in:   rules("192.0.2.5 80/tcp            ALLOW IN    Anywhere", "22/tcp                     ALLOW IN    not-an-address", "22/tcp                     ALLOW IN    Anywhere"),
+			want: FirewallSecurity{Active: true, DefaultIncoming: "deny", Truncated: true, Allow: []FirewallRule{{Ports: "22", Protocol: "tcp", From: "Anywhere"}}},
+		},
+		"a destination address on a deny rule changes nothing": {
+			in:   rules("203.0.113.5 5432/tcp       DENY IN     Anywhere", "22/tcp                     ALLOW IN    Anywhere"),
 			want: FirewallSecurity{Active: true, DefaultIncoming: "deny", Allow: []FirewallRule{{Ports: "22", Protocol: "tcp", From: "Anywhere"}}},
 		},
 		"default allow and reject": {

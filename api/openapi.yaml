@@ -16392,11 +16392,12 @@ components:
       type: object
       additionalProperties: false
       description: The firewall (`ufw`), the one the installer sets.
-      required: [state, error, defaultIncoming]
+      required: [state, error, defaultIncoming, truncated]
       properties:
         state: {type: string, enum: [active, inactive, not_installed, unreadable]}
         error: {type: string}
         defaultIncoming: {type: string, enum: ["", deny, reject, allow]}
+        truncated: {type: boolean, description: "The firewall has rules the agent didn't keep: more than the 64 it reads, or one it can't state (a rule naming a destination address). A port none of the kept rules covers is then `unknown`."}
     SecurityPort:
       type: object
       additionalProperties: false
@@ -16424,7 +16425,8 @@ components:
           description: |
             What the firewall does about the port: `allowed` (a rule or the default lets it in), `blocked`,
             `bypassed` (a published or Docker port: the mapping is made before the firewall's rules),
-            `no_firewall` (`ufw` isn't installed or isn't active) or `unknown` (the firewall couldn't be read).
+            `no_firewall` (`ufw` isn't installed or isn't active) or `unknown` (the firewall couldn't be read, or it has
+            rules the agent didn't keep and none it kept covers the port: `truncated`).
         open: {type: boolean, description: "The internet can reach it: `firewall` is neither `blocked` nor `unknown`."}
         needsYou: {type: boolean, description: "It is open and is `other` or `docker`, bar the DHCP client's ports: what `server_port_open` names."}
         database: {type: boolean, description: "For `published`: the container port is a database's (5432, 3306, 6379, 27017), so anyone can try its password."}

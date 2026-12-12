@@ -732,6 +732,9 @@ type SecurityFirewall struct {
 	State           string
 	Error           string
 	DefaultIncoming string
+	// Truncated says the firewall has rules the agent didn't keep (more than it reads, or one it can't state):
+	// a port none of the kept rules covers is then "unknown", not "blocked".
+	Truncated bool
 }
 
 // SecurityLogins is who logged in over SSH and who tried: the newest accepted logins, the failed connections
@@ -827,7 +830,7 @@ func fillSecurity(out *ServerSecurityView, sec *NodeSecurity) {
 	})
 
 	fw := sec.Firewall
-	out.Firewall = &SecurityFirewall{Error: fw.Error, DefaultIncoming: fw.DefaultIncoming}
+	out.Firewall = &SecurityFirewall{Error: fw.Error, DefaultIncoming: fw.DefaultIncoming, Truncated: fw.Truncated}
 	switch {
 	case !fw.Installed:
 		out.Firewall.State = FirewallNotInstalled

@@ -676,9 +676,9 @@ var (
 // reads the default for incoming traffic and the rules that let traffic in (ALLOW IN, ALLOW, LIMIT IN, which
 // lets traffic in with a rate limit). Each rule's "to" column becomes ports, protocol and interface; the
 // names of application profiles in parentheses are dropped, ufw prints their ports too; "(v6)" marks the
-// IPv6 twin of a rule. A rule the agent can't state in these words (one that names a destination address)
-// is left out: the firewall then reads as closed to what it opens, so the console never calls a port
-// open that the agent didn't see allowed. At most maxFirewallRules are kept.
+// IPv6 twin of a rule. An allowance the agent can't state in these words (one that names a destination
+// address) is left out and marks the list Truncated, as do rules past maxFirewallRules: the console then calls
+// a port no kept rule covers "unknown", never "blocked".
 func parseUfwVerbose(out string) (FirewallSecurity, error) {
 	f := FirewallSecurity{Allow: []FirewallRule{}}
 	sawStatus := false
@@ -702,6 +702,9 @@ func parseUfwVerbose(out string) (FirewallSecurity, error) {
 		}
 		rule, ok := parseUfwRule(m[1], m[2], m[3])
 		if !ok {
+			if ufwLetsIn(m[2]) {
+				f.Truncated = true // an allowance the agent can't state: what it opens isn't known
+			}
 			continue
 		}
 		if len(f.Allow) >= maxFirewallRules {
@@ -716,11 +719,18 @@ func parseUfwVerbose(out string) (FirewallSecurity, error) {
 	return f, nil
 }
 
-// parseUfwRule reads the three columns of a rule line: To, Action, From.
-func parseUfwRule(to, action, from string) (FirewallRule, bool) {
+// ufwLetsIn says a rule's action lets traffic in: ALLOW IN, ALLOW, LIMIT IN and LIMIT.
+func ufwLetsIn(action string) bool {
 	switch action {
 	case "ALLOW IN", "ALLOW", "LIMIT IN", "LIMIT":
-	default:
+		return true
+	}
+	return false
+}
+
+// parseUfwRule reads the three columns of a rule line: To, Action, From.
+func parseUfwRule(to, action, from string) (FirewallRule, bool) {
+	if !ufwLetsIn(action) {
 		return FirewallRule{}, false
 	}
 	r := FirewallRule{V6: strings.Contains(to, "(v6)") || strings.Contains(from, "(v6)")}

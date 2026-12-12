@@ -15,6 +15,32 @@ const publicBase = "https://caravana.example.com"
 // notedAt is "when it was noticed", for items that know no time of their own.
 var notedAt = time.Date(2026, 10, 17, 3, 0, 41, 0, time.UTC)
 
+// The two security kinds (feature 069): the title names the server, says "Ports" for more than one, and the link
+// goes to the section of the server's SSH and open ports page.
+func TestProblemEventOfASecurityItem(t *testing.T) {
+	port := func(n int) AttentionPort { return AttentionPort{Port: n, Protocol: "tcp", Process: "nc"} }
+	for _, tc := range []struct {
+		name, title, path string
+		item              AttentionItem
+	}{
+		{"password login", "SSH accepts passwords: hel-1", "/ops/servers/hel-1/ssh-and-ports#ssh",
+			AttentionItem{Kind: AttentionSSHPasswordLogin, Server: "hel-1"}},
+		{"one port", "Port open to the internet: hel-1", "/ops/servers/hel-1/ssh-and-ports#ports",
+			AttentionItem{Kind: AttentionServerPortOpen, Server: "hel-1", Ports: []AttentionPort{port(5432)}}},
+		{"two ports", "Ports open to the internet: hel-1", "/ops/servers/hel-1/ssh-and-ports#ports",
+			AttentionItem{Kind: AttentionServerPortOpen, Server: "hel-1", Ports: []AttentionPort{port(5432), port(6379)}}},
+		{"one port and more", "Ports open to the internet: hel-1", "/ops/servers/hel-1/ssh-and-ports#ports",
+			AttentionItem{Kind: AttentionServerPortOpen, Server: "hel-1", Ports: []AttentionPort{port(5432)}, PortsMore: 2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := problemEvent(tc.item, publicBase, time.Now())
+			if ev.Title != tc.title || ev.URL != publicBase+tc.path {
+				t.Errorf("title, URL = %q, %q; want %q, %q", ev.Title, ev.URL, tc.title, publicBase+tc.path)
+			}
+		})
+	}
+}
+
 // Every kind of needs-you item has a title, a sentence in the console's words,
 // its raw detail and a link to the page the console would send the owner to
 // (research R6). Without a public address there is no link.

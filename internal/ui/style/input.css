@@ -2969,7 +2969,7 @@
   .cv-sshports { --cols: minmax(6.5rem, 8rem) minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 1.7fr) minmax(5.5rem, 7.5rem); }
   .cv-sshjails { --cols: minmax(0, 1.4fr) repeat(4, minmax(4.5rem, 1fr)); }
   .cv-sshjails .cv-sshrow { row-gap: 8px; }
-  .cv-sshlogins { --cols: minmax(10rem, 13rem) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1.6fr); }
+  .cv-sshlogins { --cols: minmax(10rem, 13rem) minmax(0, 0.8fr) minmax(max-content, 0.8fr) minmax(0, 1.6fr); }
   /* sshd's method names (keyboard-interactive) never break at their hyphen. */
   .cv-sshlogins .cv-sshcell[data-label="Method"] { overflow-wrap: normal; white-space: nowrap; }
   .cv-sshhead, .cv-sshrow { display: grid; grid-template-columns: var(--cols); column-gap: 20px; padding: 0 18px; }
