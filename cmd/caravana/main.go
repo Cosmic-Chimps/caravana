@@ -71,6 +71,16 @@ remote commands, for CI and scripts: they call the API with a token (docs/cli.md
 // which Shutdown must wait for. Streams are ended first, so only real requests wait.
 const shutdownTimeout = deploy.DefaultStopWait + 10*time.Second
 
+// longestCleanStop is the longest a clean stop (SIGTERM) can take, and what systemd's
+// TimeoutStopSec in deploy/install/caravana.service must allow for, or systemd kills Caravana
+// before the runs it stopped are settled (a test ties the two). It is the parts, one after the other:
+//   - shutdownTimeout: the HTTP servers drain, and a Run a command in flight stops its command;
+//   - deploy.DefaultStopWait: then the background context ends, and each schedule run in a copy stops its
+//     command (the runs go in parallel, one goroutine each, and a run stops the command of one copy);
+//   - service.DefaultBudget: and each of them then settles its run in the store;
+//   - service.WaitPingTimeout: last, Wait asks the store a question.
+const longestCleanStop = shutdownTimeout + deploy.DefaultStopWait + service.DefaultBudget + service.WaitPingTimeout
+
 // serviceHook, when not nil, is called with the service just before it
 // starts. Only the lab tests set it, to shorten the schedules' clock and run
 // limit (feature 022, research R8) without a setting an owner could see; a

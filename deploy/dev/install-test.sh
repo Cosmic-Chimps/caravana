@@ -1776,6 +1776,10 @@ PY
 
   say "upgrade to $v2 with whoami answering throughout"
   local flag="$WORK/watching" fails
+  # A host installed before the unit had a TimeoutStopSec: take the line out, as that host's unit has it.
+  vm sudo sed -i '/^TimeoutStopSec=/d' /etc/systemd/system/caravana.service
+  vm sudo systemctl daemon-reload
+  [ "$(vm systemctl show -p TimeoutStopUSec --value caravana)" = 1min\ 30s ] || die "the unit without TimeoutStopSec should have systemd's default of 1min 30s"
   touch "$flag"
   watch_app "$flag" >"$WORK/fails" &
   install "$v2" >/dev/null || die "the upgrade to $v2 failed"
@@ -1783,6 +1787,7 @@ PY
   wait
   fails="$(cat "$WORK/fails")"
   [ "$fails" = 0 ] || die "whoami failed $fails times during the upgrade"
+  [ "$(vm systemctl show -p TimeoutStopUSec --value caravana)" = 2min\ 30s ] || die "the upgrade should have rewritten the unit with TimeoutStopSec=150 (2min 30s), got $(vm systemctl show -p TimeoutStopUSec --value caravana)"
   grep -q "\"version\":\"$v2\"" < <(vm_curl "https://$DOMAIN/v1/health") || die "$v2 isn't the one answering"
   api -fsS -o /dev/null "https://$DOMAIN/v1/tokens" || die "the API token didn't survive the upgrade"
   check_updates_host reads

@@ -12,6 +12,10 @@ EnvironmentFile=/etc/caravana/caravana.env
 ExecStart=/opt/caravana/current/caravana
 Restart=on-failure
 RestartSec=2
+# A clean stop waits for the commands Caravana runs in copies to be stopped and their runs settled, up to
+# 130 s (longestCleanStop in cmd/caravana/main.go); systemd's default of 90 s would kill Caravana first. 150 s is that
+# plus a margin. A test in cmd/caravana fails when this is below it.
+TimeoutStopSec=150
 # Caravana only needs its data directory and the network.
 NoNewPrivileges=yes
 ProtectSystem=strict
