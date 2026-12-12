@@ -31,6 +31,9 @@ func TestProblemParts(t *testing.T) {
 	}{
 		{"schedule failed", AttentionItem{Kind: AttentionScheduleFailed, AppID: "clock", Schedule: "slow", Detail: "Stopped at the 5 min limit."},
 			"clock: the last run of slow failed. Stopped at the 5 min limit.", "clock|slow"},
+		{"schedule failed with a copy in its detail", AttentionItem{Kind: AttentionScheduleFailed, AppID: "clock", Schedule: "slow",
+			Detail: "Its command in copy 1a2b3c4d didn't finish in 5 min."},
+			"clock: the last run of slow failed. Its command in copy 1a2b3c4d didn't finish in 5 min.", "clock|slow|1a2b3c4d"},
 		{"out of memory", AttentionItem{Kind: AttentionOutOfMemory, AppID: "metabase", Service: "web", Copies: []string{"a", "b"}},
 			"2 copies of metabase/web ran out of memory.", "metabase/web"},
 		{"restarting one", AttentionItem{Kind: AttentionRestarting, AppID: "whoami", Service: "web", Copies: []string{"a"}},
@@ -167,5 +170,37 @@ func TestLabelParts(t *testing.T) {
 	}
 	if plainText(got) != "Shop › staging › web" {
 		t.Errorf("text = %q", plainText(got))
+	}
+}
+
+// copyIDParts sets the short copy ID after " in copy " in mono and changes none of the words.
+func TestCopyIDParts(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		text string
+		mono string // the mono parts, joined by "|"
+	}{
+		{"no copy", "Stopped at the 5 min limit.", ""},
+		{"nothing", "", ""},
+		{"one copy", "Its command in copy 1a2b3c4d didn't finish in 5 min.", "1a2b3c4d"},
+		{"the ID ends the sentence", "Exited with code 3 in copy 1a2b3c4d.", "1a2b3c4d"},
+		{"an ID followed by a colon", "The run was stopped, but its command in copy 1a2b3c4d: may still be running", "1a2b3c4d"},
+		{"an ID in parentheses", "(its result in copy 1a2b3c4d)", "1a2b3c4d"},
+		{"an ID at the very end", "exit 3 in copy 1a2b3c4d", "1a2b3c4d"},
+		{"two copies", "Ran in copy aaaa1111, and in copy bbbb2222 too", "aaaa1111|bbbb2222"},
+		{"the marker with no ID", "stopped in copy ", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := copyIDParts(tc.text)
+			var monos []string
+			for _, p := range got {
+				if p.Mono {
+					monos = append(monos, p.Text)
+				}
+			}
+			if plainText(got) != tc.text || strings.Join(monos, "|") != tc.mono {
+				t.Errorf("copyIDParts(%q) = %+v, want the same text with mono %q", tc.text, got, tc.mono)
+			}
+		})
 	}
 }
