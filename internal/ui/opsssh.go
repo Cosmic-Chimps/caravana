@@ -198,6 +198,10 @@ func (s *server) showSSHPorts(w http.ResponseWriter, r *http.Request, name strin
 func sshViewOf(now time.Time, v service.ServerSecurityView, pl places) sshView {
 	out := sshView{Lede: sentence{plain("What on "), mono(v.Server),
 		plain(" is open to the internet, and who logs in over SSH. Caravana's agent reads it every 5 minutes; nothing here changes the server.")}}
+	if v.Reason == service.SecurityNoAgent || v.Reason == service.SecurityAgentTooOld {
+		// No agent reads this server, or its agent doesn't read these: the lede says only what the page is for.
+		out.Lede = sentence{plain("What on "), mono(v.Server), plain(" is open to the internet, and who logs in over SSH.")}
+	}
 
 	if v.Reason != "" {
 		out.Why = securityWhy(v)

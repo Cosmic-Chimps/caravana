@@ -592,3 +592,28 @@ func TestServerPageLinksToSSHAndPorts(t *testing.T) {
 	mustNotContain(t, "the SSH page", text(page), "accepts password logins", "is open to the internet, and it isn't Caravana's or an app's")
 	mustNotContain(t, "the SSH page", page, "cv-dmbanner")
 }
+
+// The lede says the agent reads every 5 minutes only where an agent does: a server Caravana doesn't manage, and
+// one whose agent is too old to read SSH and open ports, get its first sentence alone (review, designer must).
+func TestSSHViewLedeOnlyClaimsAReadingWhereOneIsMade(t *testing.T) {
+	const full = "What on hel-1 is open to the internet, and who logs in over SSH. Caravana's agent reads it every 5 minutes; nothing here changes the server."
+	const short = "What on hel-1 is open to the internet, and who logs in over SSH."
+	cases := []struct {
+		reason string
+		want   string
+	}{
+		{"", full},
+		{service.SecurityWaiting, full},
+		{service.SecurityNoAgent, short},
+		{service.SecurityAgentTooOld, short},
+	}
+	for _, c := range cases {
+		v := service.ServerSecurityView{Server: "hel-1", Managed: c.reason != service.SecurityNoAgent, Reason: c.reason}
+		if c.reason == "" {
+			v = knownView()
+		}
+		if got := sshViewOf(sshNow, v, places{}).Lede.String(); got != c.want {
+			t.Errorf("reason %q: lede = %q, want %q", c.reason, got, c.want)
+		}
+	}
+}

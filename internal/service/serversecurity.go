@@ -476,7 +476,7 @@ func rootLoginWord(v string) string {
 // classifySocket says whose a listening socket is. sshPorts are sshd's own ports: sshd (or the sshd-session of
 // OpenSSH 9.8 and later) holds one, or systemd for a socket it holds for sshd; when sshd's ports are not known
 // (its settings couldn't be read) the process name alone says it for sshd itself. Traefik holds 80 and 443,
-// WireGuard's mesh port is a kernel socket, and the rest is told by the process: Nomad, Caravana (and its node
+// WireGuard's mesh port is a kernel socket (no process holds it), and the rest is told by the process: Nomad, Caravana (and its node
 // agent), Docker's userland proxy. Anything else is "other".
 func classifySocket(protocol string, port int, process string, sshPorts []int) string {
 	sshPort := len(sshPorts) == 0 || slices.Contains(sshPorts, port)
@@ -489,8 +489,8 @@ func classifySocket(protocol string, port int, process string, sshPorts []int) s
 		return SocketCaravana
 	case process == "traefik" && (port == 80 || port == 443):
 		return SocketTraefik
-	case protocol == "udp" && port == mesh.Port:
-		return SocketWireGuard
+	case protocol == "udp" && port == mesh.Port && process == "":
+		return SocketWireGuard // a kernel socket: a program bound to the port is someone else's
 	case protocol == "tcp" && sshPort && (process == "sshd" || process == "sshd-session"):
 		return SocketSSH
 	case protocol == "tcp" && slices.Contains(sshPorts, port) && process == "systemd":
@@ -525,10 +525,12 @@ func ruleCovers(r NodeRule, protocol string, port int) bool {
 // firewallVerdict says whether ufw lets the internet reach a port. A published (Nomad) or Docker port is
 // mapped before ufw's rules see the packet, so it is "bypassed". Without a firewall (not installed, or not
 // active) every port is reachable: "no_firewall". An unreadable firewall says nothing: "unknown". Otherwise
-// "allowed" when the default for incoming traffic is allow, or a rule from anywhere, on no interface in
-// particular, covers the port and protocol; else "blocked". IPv4 and IPv6 are not told apart: ufw writes a
-// rule for both.
-func firewallVerdict(kind, protocol string, port int, fw NodeFirewall) string {
+// "allowed" when the default for incoming traffic is allow, or a rule from anywhere covers the port and
+// protocol on no interface in particular or on publicIface, the interface of the default route (where the
+// internet's traffic arrives; a rule on the mesh or on lo doesn't open a port to the internet). With no such
+// rule the port is "blocked", or "unknown" when the agent cut the rule list (Truncated): a rule it left out may
+// open it. IPv4 and IPv6 are not told apart: ufw writes a rule for both.
+func firewallVerdict(kind, protocol string, port int, fw NodeFirewall, publicIface string) string {
 	switch {
 	case kind == SocketDocker || kind == SocketPublished:
 		return SecurityFWBypassed
@@ -540,9 +542,13 @@ func firewallVerdict(kind, protocol string, port int, fw NodeFirewall) string {
 		return SecurityFWAllowed
 	}
 	for _, r := range fw.Allow {
-		if r.From == "Anywhere" && r.Interface == "" && ruleCovers(r, protocol, port) {
+		onPublic := r.Interface == "" || (publicIface != "" && r.Interface == publicIface)
+		if r.From == "Anywhere" && onPublic && ruleCovers(r, protocol, port) {
 			return SecurityFWAllowed
 		}
+	}
+	if fw.Truncated {
+		return SecurityFWUnknown
 	}
 	return SecurityFWBlocked
 }
@@ -609,7 +615,7 @@ func securitySockets(sec *NodeSecurity) []SecurityPort {
 			return !strings.Contains(row.Addresses[a], ":") && strings.Contains(row.Addresses[b], ":")
 		})
 		row.Kind = classifySocket(row.Protocol, row.Port, row.Process, sec.SSH.Ports)
-		row.Firewall = firewallVerdict(row.Kind, row.Protocol, row.Port, sec.Firewall)
+		row.Firewall = firewallVerdict(row.Kind, row.Protocol, row.Port, sec.Firewall, sec.Sockets.Interface)
 		row.Open = row.Firewall != SecurityFWBlocked && row.Firewall != SecurityFWUnknown
 		row.NeedsYou = row.Open && (row.Kind == SocketOther || row.Kind == SocketDocker) && !isDHCPClient(row.Protocol, row.Port)
 	}

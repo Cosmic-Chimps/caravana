@@ -28,7 +28,7 @@ no command, path, jail name or address comes from the console.
 - Every part may carry `error` (at most 200 printable bytes) instead of, or beside, its facts: the others still fill.
 - `truncated: true` on `sockets`, `firewall` and `logins` when the agent cut the list (64, 64) or the journal (20,000
   lines before 7 days).
-- Absent: an agent older than 069. A console older than 069 ignores the field.
+- Absent: an agent older than 069. A console older than 069 refuses a sync that carries it (`unknown_field`, as for every earlier report block), so agents must not be newer than the console; a rollback of the console needs the installer of the same version on every server.
 
 ## The console's checks
 

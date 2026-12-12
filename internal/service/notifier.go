@@ -159,6 +159,9 @@ func problemEvent(it AttentionItem, base string, at time.Time) notify.Event {
 		ev.Text, ev.Detail = it.Detail, ""
 	case AttentionServerPortOpen:
 		ev.Title = "Port open to the internet: " + it.Server
+		if len(it.Ports)+it.PortsMore > 1 {
+			ev.Title = "Ports open to the internet: " + it.Server
+		}
 		ev.Text, ev.Detail = it.Detail, ""
 	case AttentionCopiesUnplaced:
 		ev.Title = where + ": copies can't be placed"

@@ -71,7 +71,9 @@ and 13, Ubuntu 24.04 and 26.04 (`docs/history/supported-systems.md`).
   `deployer.AllCopies` (running copies on this node) and the stored apps' `Port.Published`, kind `published` with app
   and service. Firewall verdict per row by `firewallVerdict` (pure): `bypassed` for docker and published (DNAT before
   ufw, 041 research R2), `no_firewall` when ufw is missing or inactive, `allowed` when an `ALLOW IN` rule from
-  `Anywhere` with no interface covers the port and protocol (or the default incoming is allow), else `blocked`. A row
+  `Anywhere` on no interface or on the default route's interface covers the port and protocol (or the default incoming is
+  allow), else `blocked`, or `unknown` when the agent cut the rule list (review, must 1). WireGuard is a udp socket on
+  `mesh.Port` that no process holds. A row
   is open when its verdict isn't `blocked`.
 - **D10 Needs-you.** In `attention_servers.go`, from the in-memory state only: `server_ssh_password_login` when
   `PasswordLogin`; `server_port_open` when an `other` or `docker` row is open, except the DHCP clients (`68/udp`,

@@ -1841,7 +1841,7 @@ jail, the time) alone on the first line, the others label over value in two colu
 (Listens on, What it is, From) across. Open ports has Port (`5432/tcp`), Listens on (one address per line, `[::]` for the IPv6
 wildcard, `overflow-wrap: anywhere`), Program (`—` in fg-3 when unknown), What it is and Firewall. A socket is one row per
 port and protocol. **What it is** says whose the port is: "SSH", "Caravana: web traffic", "Caravana: network between
-servers", "Caravana: Nomad", "Caravana: console", "Published by <place label> › `service`" (the place muted, never the app's
+servers", "Caravana: Nomad", "Caravana: console", "Published by <place label>/`service`" (e.g. "Published by Shop › staging › `db`/`postgres`"; the place muted, never the app's
 ID), "Docker, outside Caravana" and "Not Caravana's or an app's"; Traefik is never named. **Firewall** says "lets it in",
 "blocks it", "goes around it" (a Nomad- or Docker-published port) or "off". A published database port (container port 5432,
 3306, 6379 or 27017) has a second line in the deploy note's manner, fg-2 with no mark: "Anyone can reach this database and try

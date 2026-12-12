@@ -77,7 +77,7 @@ couldn't read (sshd, Fail2ban, sockets, the journal, the firewall) says so on it
   - SSH logins from the journal (`journalctl`, the messages of sshd, sshd-session and sshd-auth), newest first, in the
     last 7 days, at most 20,000 lines.
 - **FR-002** The agent reads these at most every 5 minutes, keeps its last read on the server, and sends it in every
-  report as an optional block. A report without the block (an older agent) is accepted, and an older console ignores it.
+  report as an optional block. A report without the block (an older agent) is accepted. A console older than 069 refuses a sync that carries it (`unknown_field`, as for every earlier report block), so agents must not be newer than the console; a rollback of the console needs the installer of the same version on every server.
 - **FR-003** Each part is bounded: at most 64 sockets, 16 jails, 50 banned addresses per jail (with the total), 10
   successful logins, 5 top failed addresses, 64 firewall rules; texts are cut to their limits. A block the console can't
   use is dropped with a log line naming why, never failing the sync.

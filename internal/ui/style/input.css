@@ -2959,6 +2959,8 @@
 
   .cv-ssh { container-type: inline-size; container-name: cvssh; min-width: 0; }
   .cv-sshline { padding: 14px 18px; }
+  /* In a space panel, which pads its content already, the line takes the panel's padding. */
+  .cv-spacepanel > .cv-sshline { padding: 0; }
   .cv-sshline + .cv-sshtable, .cv-sshcmd + .cv-sshtable { border-top: 1px solid var(--color-line-1); }
   .cv-sshcmd { padding: 0 18px 14px; }
   .cv-sshempty { margin: 0; padding: 14px 18px; font-size: 14px; line-height: 1.5; color: var(--color-fg-2); }
@@ -2968,6 +2970,8 @@
   .cv-sshjails { --cols: minmax(0, 1.4fr) repeat(4, minmax(4.5rem, 1fr)); }
   .cv-sshjails .cv-sshrow { row-gap: 8px; }
   .cv-sshlogins { --cols: minmax(10rem, 13rem) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1.6fr); }
+  /* sshd's method names (keyboard-interactive) never break at their hyphen. */
+  .cv-sshlogins .cv-sshcell[data-label="Method"] { overflow-wrap: normal; white-space: nowrap; }
   .cv-sshhead, .cv-sshrow { display: grid; grid-template-columns: var(--cols); column-gap: 20px; padding: 0 18px; }
   .cv-sshhead { height: 36px; align-items: center; background: var(--color-ink-2); }
   .cv-sshrow { align-items: baseline; padding-block: 10px; font: 400 13px/1.45 var(--font-sans); color: var(--color-fg-2); }

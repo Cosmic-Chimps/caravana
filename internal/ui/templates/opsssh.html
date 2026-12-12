@@ -28,7 +28,7 @@
   <div class="cv-panel cv-ssh">
     {{with .Error}}{{template "ssh-unread" .}}{{end}}
     {{with .Line}}{{template "ssh-line" .}}{{end}}
-    {{with .Empty}}{{template "ssh-unread" .}}{{end}}
+    {{with .Empty}}<p class="cv-spacewhy cv-sshline">{{template "sentence" .}}</p>{{end}}
     {{if .Rows}}
     <div class="cv-sshtable cv-sshports{{if .Marked}} cv-sshmarked{{end}}" role="table" aria-label="Ports open on this server">
       <div class="cv-sshhead" role="row">

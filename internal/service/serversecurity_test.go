@@ -217,6 +217,7 @@ func TestClassifySocket(t *testing.T) {
 		{"tcp", 8080, "traefik", nil, SocketOther},
 		{"tcp", 80, "nginx", nil, SocketOther},
 		{"udp", 51820, "", []int{22}, SocketWireGuard},
+		{"udp", 51820, "nc", []int{22}, SocketOther}, // a program on the mesh port is not WireGuard's kernel socket
 		{"tcp", 51820, "", nil, SocketOther},
 		{"tcp", 4646, "nomad", nil, SocketNomad},
 		{"udp", 4648, "nomad", nil, SocketNomad},
@@ -262,6 +263,9 @@ func TestFirewallVerdict(t *testing.T) {
 		{"a list with a range", SocketOther, "tcp", 6000, active("deny", anywhere("22,5000:7000", "tcp")), SecurityFWAllowed},
 		{"any port, one protocol", SocketOther, "tcp", 9999, active("deny", anywhere("", "tcp")), SecurityFWAllowed},
 		{"a rule on an interface only", SocketOther, "tcp", 22, active("deny", NodeRule{Ports: "22", Protocol: "tcp", Interface: "caravana-mesh", From: "Anywhere"}), SecurityFWBlocked},
+		{"a rule on the public interface", SocketOther, "tcp", 5432, active("deny", NodeRule{Ports: "5432", Protocol: "tcp", Interface: "eth0", From: "Anywhere"}), SecurityFWAllowed},
+		{"a rule list the agent cut", SocketOther, "tcp", 5432, NodeFirewall{Installed: true, Active: true, DefaultIncoming: "deny", Allow: []NodeRule{anywhere("22", "tcp")}, Truncated: true}, SecurityFWUnknown},
+		{"a cut list that still covers it", SocketOther, "tcp", 22, NodeFirewall{Installed: true, Active: true, DefaultIncoming: "deny", Allow: []NodeRule{anywhere("22", "tcp")}, Truncated: true}, SecurityFWAllowed},
 		{"a rule from one address only", SocketOther, "tcp", 22, active("deny", NodeRule{Ports: "22", Protocol: "tcp", From: "198.51.100.4"}), SecurityFWBlocked},
 		{"the default allows", SocketOther, "tcp", 5432, active("allow"), SecurityFWAllowed},
 		{"reject is not allow", SocketOther, "tcp", 5432, active("reject"), SecurityFWBlocked},
@@ -273,7 +277,7 @@ func TestFirewallVerdict(t *testing.T) {
 		{"ufw couldn't be read", SocketOther, "tcp", 5432, NodeFirewall{Installed: true, Error: "boom"}, SecurityFWUnknown},
 	}
 	for _, c := range cases {
-		if got := firewallVerdict(c.kind, c.protocol, c.port, c.fw); got != c.want {
+		if got := firewallVerdict(c.kind, c.protocol, c.port, c.fw, "eth0"); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
