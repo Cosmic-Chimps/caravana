@@ -43,6 +43,8 @@ Caravana can update itself without ever getting root.
 4. The installer copies Caravana's data aside, installs the new version, and waits up to a minute for it to answer its health check. If it doesn't, the installer puts the previous version and its data back.
 5. A panel on the page follows the run: updated, rolled back, failed or refused. You can reload the page while Caravana restarts; it picks the run up again.
 
+If a command is running in a copy when the update starts, for a schedule's run or a **Run a command**, Caravana stops it and records how it ended before it stops itself. The running version can then take up to about 130 seconds to stop, and the console is away that much longer. The schedule's run fails with "The run ended when Caravana stopped.": see [When Caravana stops or restarts](../operate/schedules.md#when-caravana-stops-or-restarts).
+
 When a release changes the image that serves [static sites](../deploy/static-sites.md#the-image-that-serves-it), Caravana redeploys each running site on it by itself a minute after the new version starts. Those deploys show in each site's history as *by Caravana*; the sites keep serving while they roll.
 
 A rolled-back, failed, refused or lost update puts an item on the needs-you list and sends a notification, and it stays there until a later update succeeds. The updater's status and the installer's output are kept on the server, readable only by root:

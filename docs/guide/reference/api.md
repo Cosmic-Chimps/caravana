@@ -129,6 +129,7 @@ absent when no single field is.
 | 413, 415 | `body_too_large`, `unsupported_media_type` | The body is too big, or not JSON. |
 | 422 | `image_not_found`, `registry_auth_failed`, `invalid_field` | The deploy could not start: the image does not exist or the registry refused the credentials. Settings and query parameters, and the `Caravana-Origin-*` headers, get `invalid_field` with 422 instead of 400. |
 | 502 | `registry_unavailable`, `nomad_unavailable`, `nomad_rejected` | A registry or Nomad could not be used. |
+| 503 | `stopping` | Caravana is stopping for a restart or an update. `runCommand` answers it, with a `Retry-After` header only when the command was not run: see [When Caravana stops during a command](../operate/commands.md#when-caravana-stops-during-a-command). |
 
 Most codes are listed in the description of the `Error` schema in the OpenAPI file; each operation's
 description names the ones it adds.
