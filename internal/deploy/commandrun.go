@@ -30,7 +30,10 @@ import (
 // (lab, 2026-12-11, task pgrh) sits at its read: it marks a session and no start, and
 // it has not run the command. Its stop signals and counts the wrapper itself too, the
 // only process that could ever start the command, so a count that finds none proves
-// the command never ran and never will.
+// the command never ran and never will. The same stop ends a followed early answer whose
+// file shows that session and no start by the end of the wait for one, or by the caller's
+// deadline: with a read of the file after the stop that still shows no start, the result
+// says the command never ran (NeverRan), where it used to say only that it may still start.
 //
 // An exec Nomad ends with an error of its own (ErrExecFailed) may have started the
 // wrapper too: on the lab (2026-12-07, task gzcc) Nomad ended a session with "io:
@@ -63,14 +66,22 @@ import (
 //     (ErrExecFailed, see above): Nomad answered early. The wrapper's result file is
 //     followed (followCommand): its exit mark is the command's exit code (OutputLost
 //     is set, the output is gone), and a start with no end is followed until the
-//     context ends (TimedOut, OutputLost). A wrapper that marked
-//     no start within the sum of UnansweredWaits, or before the caller's deadline,
-//     may still start: it is never run again, and the result has ExitCode nil and
-//     Unconfirmed UnconfirmedNotStarted.
+//     context ends (TimedOut, OutputLost). A wrapper that marked a session and no
+//     start within the sum of UnansweredWaits, or before the caller's deadline, is
+//     held at its read, or about to start: it is stopped with the wrapper counted
+//     (stopSession), and when that proves none of it left and a read of the file
+//     after the stop still shows no start, the result has NeverRan and Stopped (and
+//     TimedOut at the deadline), ExitCode nil. Otherwise it may still start: it is
+//     never run again, and the result has ExitCode nil and Unconfirmed
+//     UnconfirmedNotStarted. A wrapper that marked no session is not stopped, and
+//     gets the same result.
+//   - a wrapper whose input never arrived on any try, the file's word on every one:
+//     nothing ran and nothing can start, so the result has NeverRan and Stopped.
 //
 // A command that runs past the deadline, in its exec or followed in its result
 // file, is stopped (stopCommand) once the caller's context has ended: the result
-// has TimedOut, and Stopped when a check found no process of the run left. A
+// has TimedOut, and Stopped when a check found no process of the run left, and
+// NeverRan when the wrapper was held at its read and so ran nothing. A
 // command with no session mark (no /proc in the image, or the bare command of an
 // image with no shell) is not stopped: nothing is known to signal. A caller's context
 // that is cancelled instead (the browser closed, Caravana shutting down, a schedule
@@ -86,6 +97,7 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 	cutoff := nomadjob.CommandResultCutoff(now)
 	for try := 1; ; try++ {
 		args := nomadjob.CommandRunArgs(path, try, cutoff, command)
+		tried := time.Now()
 		// stderr gets room for the wrapper's marker line, so the command keeps its whole
 		// limit once the line is taken off.
 		res, err := d.Exec(ctx, copyID, task, args, strings.NewReader(nomadjob.StepInput("")), limit+nomadjob.CommandMarkLen(try))
@@ -114,15 +126,21 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 		}
 		if res.TimedOut {
 			// The command ran past the limit: what it printed until then is its own.
-			res.Stopped = d.stopCommand(ctx, copyID, task, path, try)
+			// A wrapper held at its read the whole limit ran nothing: stopCommand says so. The
+			// wait it is said with is the limit's, not the stop's.
+			waited := time.Since(tried)
+			out := d.stopCommand(ctx, copyID, task, path, try)
+			res.Stopped, res.NeverRan = out.stopped, out.neverRan
+			if res.NeverRan {
+				res.Waited = waited
+			}
 			return res, nil
 		}
-		noInput := false
 		switch {
 		case mark == nomadjob.MarkStarted:
 			return res, nil
 		case mark == nomadjob.MarkNoInput:
-			noInput = true
+			// It ran nothing: the wrapper is run again below.
 		case mark == nomadjob.MarkNoResultFile:
 			return d.runBare(ctx, copyID, task, command, limit)
 		case !dropped && !isEarlyAnswer(res):
@@ -150,16 +168,28 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 			}
 			// The wrapper ran and said its input never arrived, but Nomad lost what it
 			// printed: it ran nothing, so it is tried again as for MarkNoInput.
-			noInput = true
 		default:
 			// Nomad's early answer, or an exec it dropped: the file says what the wrapper did.
 			answered := time.Now() // the wait for a start is counted from Nomad's answer
 			marks, err := d.followCommand(ctx, copyID, nomadjob.CommandResultFile(path), try)
 			switch {
 			case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && !marks.Started:
-				return notStarted(time.Since(answered)), nil
+				// The limit passed with no start seen. The wrapper may be held at its read, or
+				// have started late: stopCommand waits for a late start, as at the limit. The wait
+				// the result is said with ends at the limit, before the stop.
+				waited := time.Since(answered)
+				out := d.stopCommand(ctx, copyID, task, path, try)
+				switch {
+				case out.neverRan:
+					return ExecResult{TimedOut: true, Stopped: true, NeverRan: true, Waited: waited}, nil
+				case out.started:
+					// It started after Caravana stopped looking, so the command ran, and the
+					// stop ended it at the limit, like one followed from its start below.
+					return ExecResult{TimedOut: true, OutputLost: true, Stopped: out.stopped}, nil
+				}
+				return notStarted(waited), nil
 			case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
-				return ExecResult{TimedOut: true, OutputLost: true, Stopped: d.stopCommand(ctx, copyID, task, path, try)}, nil
+				return ExecResult{TimedOut: true, OutputLost: true, Stopped: d.stopCommand(ctx, copyID, task, path, try).stopped}, nil
 			case err != nil && cancelled(ctx):
 				return d.stopCancelled(ctx, copyID, task, path, try), nil
 			case err != nil:
@@ -167,22 +197,23 @@ func (d *Deployer) RunCommand(ctx context.Context, copyID, task string, command 
 			case marks.Exit != nil:
 				return ExecResult{ExitCode: marks.Exit, OutputLost: true}, nil
 			case !marks.NoInput:
-				// No start within the window: it may still start, so it is never run again.
-				return notStarted(time.Since(answered)), nil
+				// No start within the window, the caller's context alive: the wrapper may still
+				// start, so it is never run again.
+				return d.stopUnstarted(ctx, copyID, task, path, try, marks.Session, time.Since(answered)), nil
 			}
-			noInput = true
 		}
-		// Only a wrapper that said its input never arrived gets here: it ran nothing.
-		if !noInput || try > len(waits) {
-			return notStarted(time.Since(began)), nil
+		// Only a wrapper that said its input never arrived gets here: it ran nothing, and
+		// with no input left to wait for it never will, so nothing is stopped either.
+		if try > len(waits) {
+			return ExecResult{Stopped: true, NeverRan: true, Waited: time.Since(began)}, nil
 		}
 		if !sleep(ctx, waits[try-1]) {
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return notStarted(time.Since(began)), nil
+				return ExecResult{TimedOut: true, Stopped: true, NeverRan: true, Waited: time.Since(began)}, nil
 			}
 			// The try before said its input never arrived, so nothing of the command ran, and
 			// the next try is never made: there is nothing to stop.
-			return ExecResult{Cancelled: true, Stopped: true}, nil
+			return ExecResult{Cancelled: true, Stopped: true, NeverRan: true}, nil
 		}
 	}
 }
@@ -215,8 +246,9 @@ func (d *Deployer) runBare(ctx context.Context, copyID, task string, command []s
 // wrapper may still be running, every Timing.PollGap, and returns the marks of the try
 // numbered try (the file may hold those of earlier tries) as soon as they say it ended
 // (Exit) or never got its input (NoInput), or the wrapper marked no start within the sum
-// of Timing.UnansweredWaits (the zero marks: it never ran). A command that marked its
-// start is watched until the context ends, whose error is returned with the marks.
+// of Timing.UnansweredWaits (the marks last read: a session, if it marked one, and no
+// start). A command that marked its start is watched until the context ends, whose error
+// is returned with the marks.
 func (d *Deployer) followCommand(ctx context.Context, copyID, file string, try int) (nomadjob.CommandMarks, error) {
 	timing := d.Timing.withDefaults()
 	var window time.Duration
@@ -240,7 +272,7 @@ func (d *Deployer) followCommand(ctx context.Context, copyID, file string, try i
 			}
 		}
 		if !marks.Started && !time.Now().Before(giveUp) {
-			return nomadjob.CommandMarks{}, nil
+			return marks, nil
 		}
 		if !sleep(ctx, timing.PollGap) {
 			return marks, ctx.Err()
@@ -258,9 +290,10 @@ func cancelled(ctx context.Context) bool {
 // it was known to have ended: it is stopped as one that ran past its deadline, so
 // Cancelled, and Stopped when a check found no process of its run left. The try may
 // never have started the wrapper, so unlike at a deadline the stop can find it marked
-// no input, which stopCommand takes for stopped: it ran nothing.
+// no input, which stopCommand takes for stopped: it ran nothing (NeverRan).
 func (d *Deployer) stopCancelled(ctx context.Context, copyID, task, path string, try int) ExecResult {
-	return ExecResult{Cancelled: true, Stopped: d.stopCommand(ctx, copyID, task, path, try)}
+	out := d.stopCommand(ctx, copyID, task, path, try)
+	return ExecResult{Cancelled: true, Stopped: out.stopped, NeverRan: out.neverRan}
 }
 
 // copyEnded says whether the copy is gone (Nomad has no allocation of that ID) or its
@@ -282,39 +315,116 @@ func (d *Deployer) copyEnded(ctx context.Context, copyID string) bool {
 	return false
 }
 
+// stopOutcome is what a stop found out about a try of the wrapper.
+type stopOutcome struct {
+	// stopped says a check found no process of the run left.
+	stopped bool
+	// started says the result file showed the try's start mark, when the stop looked for it
+	// or in the read that follows a stop of the wrapper itself (stopSession).
+	started bool
+	// neverRan says the stop proved the owner's command never ran: the file says the
+	// wrapper got no input, or a stop that counted the wrapper found none of it left and a
+	// read of the file after the stop still shows no start (stopSession).
+	neverRan bool
+}
+
+// stopContext is the context of a stop: the caller's context is done by now, or about to
+// be, and Nomad never stops the command by itself, so the stop has its own, bounded by
+// Timing.StopWait.
+func (d *Deployer) stopContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), d.Timing.withDefaults().StopWait)
+}
+
 // stopCommand stops a command whose caller's context has ended, by deadline or by
-// cancel, and says whether a check found no process of its run left. That context is
-// done by now, so the stop has its own, bounded by Timing.StopWait. The wrapper's
-// session mark in the result file names the run (nomadjob's stopScript says why that
-// is exact). An exec can start late, after its deadline (lab, 2026-12-07: a hardened
-// copy's wrapper started after its 4 s limit had passed), so the start mark is waited
-// for (sessionOf); a try with no session mark is not stopped, unless its copy ended
-// (copyEnded). A try the file says got no input ran nothing, so it is stopped with no
-// stop exec. The stop is TERM, a wait of Timing.StopGrace, KILL, a wait of one
-// Timing.PollGap, and a last round that only counts; each round says how many
-// processes it found before it signalled, and the stop is done at the first that found
-// none. A round that can't be proven (stopRound) ends it, unsure.
-//
-// A try that marked a session but no start has the wrapper stuck at its read, or about
-// to start the command (leader mode): its rounds signal and count the wrapper too. The
-// wrapper is the only process that could start the command, so a count of none means
-// the command never ran and never will; and a wrapper that marks its start after
-// sessionOf gave up is still covered, because every round signals and counts the whole
-// session, the wrapper and whatever it started included.
-func (d *Deployer) stopCommand(ctx context.Context, copyID, task, path string, try int) bool {
-	timing := d.Timing.withDefaults()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timing.StopWait)
+// cancel, and says what the stop found (stopOutcome). The wrapper's session mark in the
+// result file names the run (nomadjob's stopScript says why that is exact). An exec can
+// start late, after its deadline (lab, 2026-12-07: a hardened copy's wrapper started
+// after its 4 s limit had passed), so the start mark is waited for (sessionOf); a try
+// with no session mark is not stopped, unless its copy ended (copyEnded). A try the file
+// says got no input ran nothing, so it is stopped, and never ran, with no stop exec. The
+// rest is stopSession's.
+func (d *Deployer) stopCommand(ctx context.Context, copyID, task, path string, try int) stopOutcome {
+	ctx, cancel := d.stopContext(ctx)
 	defer cancel()
 	session, started, noInput := d.sessionOf(ctx, copyID, nomadjob.CommandResultFile(path), try)
 	if noInput {
-		return true
+		return stopOutcome{stopped: true, neverRan: true}
 	}
 	if session == 0 {
 		// No session to signal: unless the copy itself ended (its file can't be read then, so
 		// the mark is never found), nothing is known to stop.
-		return d.copyEnded(ctx, copyID)
+		return stopOutcome{stopped: d.copyEnded(ctx, copyID), started: started}
 	}
-	leader := !started
+	return d.stopSession(ctx, copyID, task, path, try, session, !started)
+}
+
+// stopUnstarted is the result of a followed early answer whose wrapper marked no start
+// in the wait for one (followCommand), the caller's context still alive: waited is how
+// long that was. The wrapper may be held at its read, or about to start, so it is stopped
+// now, in leader mode, with the session followCommand read: it does not wait for a start
+// mark as stopCommand does, because a command that started in that wait is running
+// within its limit and must not be stopped. A wrapper that marked no session is not
+// stopped: there is nothing known to signal. When the stop proves the command never ran
+// (stopSession), so does the result. A wrapper that marks its start in the instant
+// between the last read and the stop's first round is the one case this stop ends a
+// command that started: the read after the stop shows its start, the stop could not
+// prove the command never ran, and the result is still the one of a wrapper that may
+// still start (not_started, "check whether it ran"), as before 4n6f. Its own words are a
+// decision left to the maintainer (4n6f's review).
+func (d *Deployer) stopUnstarted(ctx context.Context, copyID, task, path string, try, session int, waited time.Duration) ExecResult {
+	if session == 0 {
+		return notStarted(waited)
+	}
+	sctx, cancel := d.stopContext(ctx)
+	defer cancel()
+	out := d.stopSession(sctx, copyID, task, path, try, session, true)
+	switch {
+	case cancelled(ctx):
+		return ExecResult{Cancelled: true, Stopped: out.stopped, NeverRan: out.neverRan}
+	case out.neverRan:
+		return ExecResult{TimedOut: errors.Is(ctx.Err(), context.DeadlineExceeded), Stopped: true, NeverRan: true, Waited: waited}
+	}
+	return notStarted(waited)
+}
+
+// stopSession stops the processes of the session of the try numbered try, with
+// stopRounds, and says what it found (stopOutcome). A try that marked a session but no
+// start has the wrapper stuck at its read, or about to start the command: leader says
+// its rounds signal and count the wrapper too. The wrapper is the only process that
+// could start the command, so a count of none means the command never ran and never
+// will, and a wrapper that marks its start after the caller stopped looking is still
+// covered, because every round signals and counts the whole session, the wrapper and
+// whatever it started included. The wrapper marks its start before it runs the command,
+// so one that was killed after marking it may have run it: after a proven stop in leader
+// mode the file is read once more, and only a try that still has no start mark never ran
+// (a read that fails proves nothing). ctx is the stop's own (stopContext).
+func (d *Deployer) stopSession(ctx context.Context, copyID, task, path string, try, session int, leader bool) stopOutcome {
+	out := stopOutcome{started: !leader}
+	if !d.stopRounds(ctx, copyID, task, path, try, session, leader) {
+		return out
+	}
+	out.stopped = true
+	if !leader {
+		return out
+	}
+	text, found, err := d.readCopyFile(ctx, copyID, nomadjob.CommandResultFile(path))
+	if err != nil || !found {
+		return out
+	}
+	if nomadjob.ParseCommandResult(text, try).Started {
+		out.started = true
+		return out
+	}
+	out.neverRan = true
+	return out
+}
+
+// stopRounds is TERM, a wait of Timing.StopGrace, KILL, a wait of one Timing.PollGap, and
+// a last round that only counts; each round says how many processes it found before it
+// signalled, and the stop is done at the first that found none. It says whether a check
+// found none of the run left: a round that can't be proven (stopRound) ends it, unsure.
+func (d *Deployer) stopRounds(ctx context.Context, copyID, task, path string, try, session int, leader bool) bool {
+	timing := d.Timing.withDefaults()
 	round := 0
 	left, ok := d.stopRound(ctx, copyID, task, path, try, session, leader, &round, "TERM")
 	if !ok || left == 0 {
@@ -341,7 +451,7 @@ func (d *Deployer) stopCommand(ctx context.Context, copyID, task, path string, t
 // file marked for the try, with started false, or 0 when it marked none or the file
 // can't be read. A session with no start is the wrapper's, held before the command: a
 // stop round that left the wrapper out would find nothing and call a command stopped
-// that starts next, so such a session is stopped with the wrapper counted (stopCommand's
+// that starts next, so such a session is stopped with the wrapper counted (stopSession's
 // leader mode). noInput is true instead when the file says the wrapper never got its
 // input: it ran nothing, so there is nothing to stop.
 func (d *Deployer) sessionOf(ctx context.Context, copyID, file string, try int) (session int, started, noInput bool) {
@@ -384,7 +494,7 @@ func (d *Deployer) sessionOf(ctx context.Context, copyID, file string, try int) 
 // earlier exec is never read as this one's), as many times as RunCommand runs the
 // wrapper. Running it again is safe: it only signals the processes of the one session.
 // leader says the wrapper itself is counted and signalled with them, for a try that
-// marked no start (stopCommand).
+// marked no start (stopSession).
 func (d *Deployer) stopRound(ctx context.Context, copyID, task, path string, try, session int, leader bool, round *int, signal string) (int, bool) {
 	waits := d.Timing.withDefaults().UnansweredWaits
 	for attempt := 0; ; attempt++ {

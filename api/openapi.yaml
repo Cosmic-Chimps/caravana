@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.90.0
+  version: 0.91.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -2245,7 +2245,9 @@ paths:
         and `unconfirmed` `no_shell`: nothing could confirm it. When the wrapper marked no start
         within about 15 seconds, or before the command's time ran out, the answer has no `exitCode`
         and `unconfirmed` is `not_started`: the command may not have run yet or may still start,
-        and it is not run again. That action is recorded `failed` with the reason, so
+        and it is not run again. When Caravana stops what is waiting for such a command and finds
+        nothing of it left, the answer has `neverRan` instead: the command never ran and won't
+        start later. That action is recorded `failed` with the reason, so
         `listAppActions` never shows it as a success; the `no_shell` one is `succeeded` with the
         note in `note`.
 
@@ -13496,7 +13498,8 @@ components:
             `starting` until Nomad accepts the run's job, then `running`. It ends `ok` (exit
             0), `failed` (another exit code, out of memory, stopped outside Caravana, lost),
             `stopped_at_limit`, `stopped` (by the owner, by stopping the app, or by removing the
-            schedule) or `could_not_start`. `skipped` is a slot that didn't run because a run
+            schedule) or `could_not_start` (Nomad refused the run, or, for a `copy` run, never
+            delivered the command to its copy). `skipped` is a slot that didn't run because a run
             was going, or, for a `copy` schedule, because the app was stopped (`error` says
             which).
         exitCode: {type: [integer, "null"]}
@@ -14121,7 +14124,8 @@ components:
             `open for 60 minutes`, `connection lost`, `closed`, or a fixed sentence. A command ended
             early (its run stopped, its schedule removed, the request closed, Caravana stopping) is
             `failed` with the cause; the cause ends "and the command may still be running" when
-            Caravana couldn't confirm that it stopped.
+            Caravana couldn't confirm that it stopped. A command Nomad never delivered is `failed`
+            with `never ran: …`.
         startedAt: {type: string, format: date-time}
         finishedAt: {type: string, format: date-time}
 
@@ -14165,7 +14169,7 @@ components:
       properties:
         exitCode:
           type: integer
-          description: The program's exit status. Absent when it timed out, didn't start or never marked its start (`unconfirmed` `not_started`).
+          description: The program's exit status. Absent when it timed out, didn't start, never marked its start (`unconfirmed` `not_started`) or never ran (`neverRan`).
         stdout:
           type: string
           description: The first 64 KiB of the program's standard output.
@@ -14183,7 +14187,7 @@ components:
           description: |
             With `timedOut`: true when Caravana stopped the command at the limit and found no process
             of it left in the copy; false when that couldn't be proven, so the command may still be
-            running. Always false without `timedOut`.
+            running. Always false without `timedOut` or `neverRan`.
         failedToStart:
           type: boolean
           description: The program couldn't be started (it isn't in the image, say).
@@ -14194,6 +14198,14 @@ components:
             `exitCode` is its real one, read afterwards, but `stdout` and `stderr` are empty
             because what it printed is gone. With `timedOut`, the command was still running at the
             limit and there is no `exitCode`; `stopped` says whether Caravana stopped it.
+        neverRan:
+          type: boolean
+          description: |
+            True when Nomad never delivered the command to its copy: Caravana stopped what was
+            waiting for it and found nothing of it left, so the command never ran and won't start
+            later, and it can be run again. With it `exitCode` and `unconfirmed` are absent and
+            `stopped` is true; `timedOut` is true when the 60-second limit passed first. Its action
+            is `failed` with an `error` that begins `never ran:`.
         unconfirmed:
           type: string
           enum: [no_shell, not_started]
@@ -14204,7 +14216,8 @@ components:
             note in `note`). `not_started`: the command marked
             no start within about 15 seconds, or before its time ran out, so it may not have run
             yet or may still start; `exitCode` is absent, and the command is never run again.
-            Check whether it ran before you run it again.
+            Check whether it ran before you run it again. When Caravana stops it and finds nothing
+            of it left, the answer has `neverRan` instead.
 
     Copy:
       type: object

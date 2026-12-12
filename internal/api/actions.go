@@ -86,12 +86,14 @@ type commandResultJSON struct {
 	StdoutTruncated bool   `json:"stdoutTruncated"`
 	StderrTruncated bool   `json:"stderrTruncated"`
 	TimedOut        bool   `json:"timedOut"`
-	// Stopped is with TimedOut: Caravana stopped the command at its limit and found no process of it left.
+	// Stopped is with TimedOut or NeverRan: Caravana stopped the command at its limit, or what waited for it, and found no process of it left.
 	Stopped       bool `json:"stopped"`
 	FailedToStart bool `json:"failedToStart"`
 	// OutputLost and Unconfirmed say Nomad answered before the command started (service.CommandResult).
 	OutputLost  bool   `json:"outputLost,omitempty"`
 	Unconfirmed string `json:"unconfirmed,omitempty"`
+	// NeverRan says Nomad never delivered the command and Caravana proved it never ran, with Stopped.
+	NeverRan bool `json:"neverRan,omitempty"`
 }
 
 // runCommand answers POST /v1/apps/{id}/copies/{copyId}/run: one command, run
@@ -117,7 +119,7 @@ func (s *server) runCommand(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, http.StatusOK, commandResultJSON{ExitCode: res.ExitCode, Stdout: res.Stdout, Stderr: res.Stderr,
 		StdoutTruncated: res.StdoutTruncated, StderrTruncated: res.StderrTruncated,
 		TimedOut: res.TimedOut, Stopped: res.Stopped, FailedToStart: res.FailedToStart,
-		OutputLost: res.OutputLost, Unconfirmed: string(res.Unconfirmed)})
+		OutputLost: res.OutputLost, Unconfirmed: string(res.Unconfirmed), NeverRan: res.NeverRan})
 	return nil
 }
 

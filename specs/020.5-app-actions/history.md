@@ -177,7 +177,10 @@ needed the step's second echo or hit a dropped exec. The dropped exec's shapes a
 
 Kept by the maintainer, 2026-12-08: an exec Nomad refuses outright waits about 15 s and is said as unconfirmed (`not_started`),
 never "couldn't start" at once; and the words stay "Nomad answered before the command started" (console and `api/openapi.yaml`)
-for a dropped exec too, as the guide says the sentence covers both.
+for a dropped exec too, as the guide says the sentence covers both. Changed by the maintainer on 2026-12-12 (task 4n6f,
+below): a followed wrapper that marked a session and no start is stopped with the wrapper counted, and when the stop
+proves none of it left the run says the command never ran; `not_started` ("may still start") stays for a stop that
+can't prove it and for a try with no session mark.
 
 ## A cancelled command is stopped too (task b44w, 2026-12-11)
 
@@ -252,7 +255,8 @@ ggb9, the rest of b44w's review (the lead's picks):
 - Kept: a wrapper held at its input whose exec Nomad answered early or dropped, and that marks no start before the
   limit, still ends `not_started` ("may still start") with no stop, as the maintainer kept for that path on
   2026-12-08; only the paths that stop already (the limit inside the exec, a cancel) take the new leader stop. Making
-  the followed path stop it too would change that ruling's words, so it is a follow-up for the maintainer.
+  the followed path stop it too would change that ruling's words, so it is a follow-up for the maintainer (done in
+  4n6f, below).
 - The copy ID of a failed run's detail ("its command in copy 1a2b3c4d …") is a mono part in the needs-you list.
 
 Lab, 2026-12-12, one run at a time: `TestStopAtLimitLab` passed 3 of 3 runs (72 of 72 runs stopped at their limit, 72 of
@@ -260,3 +264,41 @@ Lab, 2026-12-12, one run at a time: `TestStopAtLimitLab` passed 3 of 3 runs (72 
 which happened once in 48 before), and the TestLab steps `schedule-in-copy` (200 s) and `app-actions` (69 s) passed. `deploy/dev/install-test.sh` passed on
 ubuntu-24.04 (27 min), with its new check that an upgrade rewrites a unit without `TimeoutStopSec` (1min 30s before, 2min
 30s after).
+
+## A held wrapper is stopped on the followed paths too (task 4n6f, 2026-12-12)
+
+Cause. pgrh stopped a wrapper held at its input only where a stop already ran (the limit inside the wrapper's exec, a
+cancel). Two followed paths of `RunCommand` still ended `not_started` ("may still start") with no stop, and the held
+wrapper stayed in the copy: an early answer or a dropped exec whose file showed no start by the end of the wait for one
+(`followCommand`'s window), and the same when the caller's deadline came first.
+
+The maintainer's decision (2026-12-12, changing the gzcc ruling of 2026-12-08): such a wrapper is stopped with the
+wrapper counted (leader mode), and when the stop proves none of it left the run and the action say the command never
+ran. When the stop can't prove it, the `not_started` words stay; a try with no session mark is not stopped.
+
+Fix. `stopCommand` returns what the stop found (`stopOutcome`: stopped, started, never ran), and its rounds are
+`stopSession`'s. After a proven stop in leader mode the result file is read once more: the wrapper marks its start
+before it runs the command, so only a try that still has no start mark never ran (a failed read proves nothing). At
+the window's end, with the caller's context alive, the wrapper is stopped at once with the session `followCommand` read
+(`stopUnstarted`), never after another wait for a start mark, which would stop a command running within its limit; a
+wrapper that marks its start in the instant before that stop is not proven, and keeps `not_started`. At the deadline the
+stop waits for a late start as at the limit: a start found then is the command stopped at its limit (`TimedOut`,
+`OutputLost`). `ExecResult.NeverRan` (with `Stopped`, no exit code, `Waited`; `TimedOut` when the limit passed first)
+says it, on these paths, on a wrapper held at its read through its own exec's limit (pgrh's open point), and on the
+endings where every try said its input never arrived. The owner's command is still never run twice.
+
+The words (designer rulings R74–R89, 4n6f's task file): the console's result is the failed pill "not started", "It never
+ran: Nomad didn't deliver it to its copy within 15 s, and Caravana made sure it won't start later. You can run it
+again.", no output blocks; also at the limit, never "didn't finish in time" or "stopped at the limit". The action is
+`failed` with `never ran: Nomad didn't deliver the command to its copy within 15 s` (`service.ActionNeverRan`), its row
+failed "not started" with the cause in sans; Live activity "`php` never ran in whoami from the console.". A schedule run
+in a copy in that state is `could_not_start` ("Couldn't start: Nomad didn't deliver the command to its copy within
+15 s."), a failure that raises its needs-you item. A cancel keeps the stop words (R52–R68). API 0.91.0:
+`CommandResult.neverRan`.
+
+Lab, 2026-12-12, from this branch, one run at a time: `TestStopAtLimitLab` passed 3 of 3 runs (72 of 72 runs stopped at
+their limit, 72 of 72 cancelled runs stopped; 2 followed after an early answer). The test now logs each run held at its
+input (it says `NeverRan`, or its file has stop marks and no start for its last try) with its whole result file; none
+was held in these runs, so the new paths are covered by the unit tests only (`TestRunCommandStopsAWrapperHeldAtItsInput`,
+`TestRunCommandNeverRanWhenTheInputNeverArrives`). The TestLab steps `schedule-in-copy` (175 s) and `app-actions` (62 s)
+passed.

@@ -126,6 +126,47 @@ func TestRunCommand(t *testing.T) {
 		}
 	})
 
+	// Task 4n6f: a wrapper Nomad started with its input never delivered, whose exec was answered early, is stopped; when the
+	// stop finds nothing of it left the command never ran, and the answer says so, with no exit code and no unconfirmed.
+	t.Run("a command Nomad never delivered, stopped, says neverRan", func(t *testing.T) {
+		e.Nomad.OnExec(func(req deploytest.ExecRequest) deploytest.ExecReply {
+			if nomadjob.IsStopArgs(req.Command) {
+				return deploytest.ExecReply{Stdout: fmt.Sprintf("caravana-stop %s %s 0\n", req.Command[5], req.Command[7])}
+			}
+			if _, try, ok := deploytest.UnwrapCommand(req); ok {
+				e.Nomad.WriteAllocFile(req.Copy, req.Command[4], fmt.Sprintf("caravana-session %d 4321\n", try))
+			}
+			return deploytest.ExecReply{}
+		})
+		status, _, raw := run("c1", `{"command": ["sleep", "9"]}`)
+		checkSchema(t, doc, raw, "CommandResult")
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
+		}
+		got := decodeAs[struct {
+			NeverRan    bool   `json:"neverRan"`
+			Stopped     bool   `json:"stopped"`
+			TimedOut    bool   `json:"timedOut"`
+			Unconfirmed string `json:"unconfirmed"`
+		}](t, raw)
+		if _, has := fields["exitCode"]; status != http.StatusOK || !got.NeverRan || !got.Stopped || got.TimedOut || got.Unconfirmed != "" || has ||
+			!strings.Contains(string(raw), `"neverRan":true`) {
+			t.Errorf("answer = %d %s", status, raw)
+		}
+	})
+
+	t.Run("neverRan is false in an answer that isn't one", func(t *testing.T) {
+		e.Nomad.OnExec(nil)
+		e.Nomad.OnCommand(func(deploytest.ExecRequest) deploytest.ExecReply { return deploytest.ExecReply{Stdout: "x\n"} })
+		_, _, raw := run("c1", `{"command": ["true"]}`)
+		if got := decodeAs[struct {
+			NeverRan bool `json:"neverRan"`
+		}](t, raw); got.NeverRan || !strings.Contains(string(raw), `"neverRan":false`) {
+			t.Errorf("answer = %s", raw)
+		}
+	})
+
 	// Nomad's early answer (exit 0, no output, before the command started) is never the command's end: the answer says
 	// what Caravana knows (task jjg7).
 	t.Run("an early answer followed to its exit code says the output is lost", func(t *testing.T) {

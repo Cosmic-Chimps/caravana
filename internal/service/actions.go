@@ -75,11 +75,18 @@ type CommandResult struct {
 	Stdout, Stderr                   string
 	StdoutTruncated, StderrTruncated bool
 	TimedOut                         bool
-	// Stopped, with TimedOut, says Caravana stopped the command at its limit and found no
-	// process of it left in the copy. A timed out command that isn't Stopped may still be
-	// running (deploy.ExecResult.Stopped).
+	// Stopped, with TimedOut or NeverRan, says Caravana stopped the command at its limit, or
+	// what waited for it, and found no process of it left in the copy. A timed out command
+	// that isn't Stopped may still be running (deploy.ExecResult.Stopped).
 	Stopped       bool
 	FailedToStart bool
+	// NeverRan says Nomad never delivered the command to its copy: Caravana stopped what
+	// was waiting for it, found nothing of it left, and so the command never ran and won't
+	// start later (deploy.ExecResult.NeverRan). It has no exit code and no Unconfirmed,
+	// Stopped is true, TimedOut says the limit passed first, and Waited says how long
+	// Caravana waited (NeverRanWords). Its action is failed, with a reason that begins
+	// NeverRanWords (ActionNeverRan).
+	NeverRan bool
 	// OutputLost says Nomad answered before the command started: the command ran and
 	// ExitCode is its real one, read afterwards, but what it printed is gone.
 	OutputLost bool
@@ -89,7 +96,7 @@ type CommandResult struct {
 	// has no exit code: the command may not have run yet, or may still start.
 	Unconfirmed deploy.Unconfirmed
 	// Waited is how long Caravana waited for a start that never came, with
-	// UnconfirmedNotStarted: NotStartedWords says it.
+	// UnconfirmedNotStarted or NeverRan: NotStartedWords and NeverRanDelivery say it.
 	Waited time.Duration
 }
 
@@ -106,6 +113,38 @@ const (
 	// no shell: a success, stored in the action's Note (ActionUnconfirmedNoShell).
 	NoShellNote = resultUnconfirmed + noShellWords
 )
+
+// NeverRanWords starts the stored reason of a command Nomad never delivered to its copy,
+// which Caravana stopped what was waiting for and proved never ran (deploy.ExecResult.NeverRan).
+// ActionNeverRan tells such an action by it; pages never match the reason's text.
+const NeverRanWords = "never ran: "
+
+// neverRanReason is the reason an action is stored with when its command never ran: waited is
+// how long Caravana waited for it, "never ran: Nomad didn't deliver the command to its copy
+// within 15 s".
+func neverRanReason(waited time.Duration) string {
+	return NeverRanWords + "Nomad didn't deliver the command to its copy within " + waitedWords(waited)
+}
+
+// NeverRanDelivery is what Nomad didn't do for a command that never ran, for the pages that say it
+// in their own sentence (the Run a command result): "Nomad didn't deliver it to its copy within
+// 15 s". waited is how long Caravana waited.
+func NeverRanDelivery(waited time.Duration) string {
+	return "Nomad didn't deliver it to its copy within " + waitedWords(waited)
+}
+
+// ActionNeverRan says whether the action is a command that never ran: Nomad never delivered it,
+// and Caravana stopped what was waiting for it and found nothing of it left. It is stored failed
+// (the API's status); the console says "not started", with the cause, and the command can be run
+// again.
+func ActionNeverRan(a store.ActionRecord) bool {
+	return neverRan(a.Action, a.Status, a.Error)
+}
+
+// neverRan is ActionNeverRan for the parts a row of the activity feed has.
+func neverRan(action, status, reason string) bool {
+	return action == store.ActionRun && status == store.ActionFailed && strings.HasPrefix(reason, NeverRanWords)
+}
 
 // The stored reason of a command that was still running at its limit, in words of ours:
 // "timed out after 1 minute" when Caravana stopped it and found no process of it left, and
@@ -309,7 +348,10 @@ func truncateBytes(s string, n int) string {
 // to its real exit code (OutputLost: it ran, what it printed is gone), or says its result
 // couldn't be confirmed: a command that never marked its start is recorded failed with
 // its reason (ActionResultUnknown) and is never run again; a command that exited 0 without
-// printing in an image with no shell is a success with a note (ActionUnconfirmedNoShell).
+// printing in an image with no shell is a success with a note (ActionUnconfirmedNoShell). When
+// Caravana stops what waits for a command Nomad never delivered and finds nothing of it left, the
+// command never ran: it is recorded failed with NeverRanWords (ActionNeverRan), and the answer
+// has NeverRan, whether or not the limit passed first.
 //
 // What is recorded is that a command ran, in which copy and service, how it
 // was asked for (trigger), its first word and its exit code, or "timed out" or
@@ -386,6 +428,10 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 			return CommandResult{}, fmt.Errorf("run a command in copy %q: %w: %w", copyID, ErrStopping, context.Canceled)
 		}
 		return CommandResult{}, fmt.Errorf("run a command in copy %q: %w", copyID, context.Canceled)
+	case err == nil && res.NeverRan:
+		// Caravana proved the command never ran, at the limit or before it: that, and not the
+		// limit, is what the record says.
+		s.finishAction(rec.ID, appID, store.ActionFailed, nil, neverRanReason(res.Waited))
 	case err == nil && res.TimedOut:
 		s.finishAction(rec.ID, appID, store.ActionFailed, nil, timedOutReason(s.commandTimeout, res.Stopped))
 	case err == nil && res.Unconfirmed == deploy.UnconfirmedNotStarted:
@@ -410,6 +456,7 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 		StderrTruncated: res.StderrTruncated,
 		TimedOut:        res.TimedOut,
 		Stopped:         res.Stopped,
+		NeverRan:        res.NeverRan,
 		OutputLost:      res.OutputLost,
 		Unconfirmed:     res.Unconfirmed,
 		Waited:          res.Waited,

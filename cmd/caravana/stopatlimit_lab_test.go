@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,9 @@ import (
 // the copy. A run that Nomad answered early is followed and stopped the same way (OutputLost); how many there were
 // is logged, as an early answer can't be made on purpose. Task b44w adds the same commands cancelled with their
 // context after 3 s instead of reaching a deadline: each must come back Cancelled and Stopped, with nothing left.
+// A wrapper held at its input (a session mark, no start; task pgrh) is stopped with the wrapper counted and comes back
+// NeverRan, still TimedOut or Cancelled and Stopped. It can't be made on purpose either: each run whose result file has
+// stop marks and no start for its last try, or that says NeverRan, is logged with its whole file, and counted.
 //
 //	CARAVANA_LAB=1 go test ./cmd/caravana -run TestStopAtLimitLab -v -count=1 -timeout 20m
 func TestStopAtLimitLab(t *testing.T) {
@@ -88,10 +92,47 @@ func TestStopAtLimitLab(t *testing.T) {
 		return out
 	}
 
+	// resultFile is the wrapper's result file of the run named id. The file always holds the session mark, so an answer
+	// with no output is Nomad's early one, and cat runs again.
+	resultFile := func(alloc, id string) string {
+		var res deploy.ExecResult
+		var err error
+		for range 5 {
+			res, err = d.Exec(ctx, alloc, service, []string{"sh", "-c", "cat /alloc/data/caravana-run-*-" + id + ".result"}, nil, 4096)
+			if err != nil || len(res.Stdout) > 0 {
+				break
+			}
+		}
+		if err != nil {
+			return fmt.Sprintf("(unreadable: %v)", err)
+		}
+		return string(res.Stdout)
+	}
+	// held says whether the run was held at its input: Caravana says it never ran, or the file shows stop marks for its
+	// last try and no start. It returns the whole file for the log.
+	held := func(alloc, id string, res deploy.ExecResult) (string, bool) {
+		text := resultFile(alloc, id)
+		last := 0
+		for line := range strings.Lines(text) {
+			if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "caravana-session" {
+				if try, err := strconv.Atoi(fields[1]); err == nil {
+					last = max(last, try)
+				}
+			}
+		}
+		stopped := false
+		for line := range strings.Lines(text) {
+			if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "caravana-stop" && fields[1] == strconv.Itoa(last) {
+				stopped = true
+			}
+		}
+		return text, res.NeverRan || (last > 0 && stopped && !nomadjob.ParseCommandResult(text, last).Started)
+	}
+
 	const runs = 12
 	for _, hardened := range []bool{false, true} {
 		alloc := start(fmt.Sprintf("stop%v", hardened), hardened)
-		followed := 0
+		followed, heldCases := 0, 0
 		for i := range runs {
 			// A unique sleep names the run's processes in ps; every other run ignores TERM.
 			secs := fmt.Sprint(400 + i)
@@ -116,17 +157,22 @@ func TestStopAtLimitLab(t *testing.T) {
 			if res.OutputLost {
 				followed++
 			}
+			if text, ok := held(alloc, fmt.Sprintf("pp6d-%v-%d", hardened, i), res); ok {
+				heldCases++
+				t.Logf("hardened=%v run %d: held at its input: NeverRan=%v, its result file:\n%s", hardened, i, res.NeverRan, text)
+			}
 			if procs := left(alloc, "sleep "+secs); len(procs) > 0 {
 				t.Errorf("hardened=%v run %d (%q): still running after the stop: %q", hardened, i, script, procs)
 			}
-			t.Logf("hardened=%v run %d (%q): TimedOut=%v Stopped=%v OutputLost=%v in %s", hardened, i, script,
-				res.TimedOut, res.Stopped, res.OutputLost, took.Round(100*time.Millisecond))
+			t.Logf("hardened=%v run %d (%q): TimedOut=%v Stopped=%v OutputLost=%v NeverRan=%v in %s", hardened, i, script,
+				res.TimedOut, res.Stopped, res.OutputLost, res.NeverRan, took.Round(100*time.Millisecond))
 		}
-		t.Logf("hardened=%v: %d runs stopped at their limit, %d of them followed after an early answer", hardened, runs, followed)
+		t.Logf("hardened=%v: %d runs stopped at their limit, %d of them followed after an early answer, %d held at their input", hardened, runs, followed, heldCases)
 
 		// Task b44w: a command whose caller's context is cancelled (the browser closed, a Stop, Caravana ending) is stopped
 		// the same way. Same copy, same kinds of command; every run must come back Cancelled and Stopped with no error and
 		// no exit code, and nothing of it may be left.
+		cancelHeld := 0
 		for i := range runs {
 			secs := fmt.Sprint(500 + i)
 			script := "sleep " + secs + "; echo after"
@@ -150,9 +196,13 @@ func TestStopAtLimitLab(t *testing.T) {
 			if procs := left(alloc, "sleep "+secs); len(procs) > 0 {
 				t.Errorf("hardened=%v cancelled run %d (%q): still running after the stop: %q", hardened, i, script, procs)
 			}
-			t.Logf("hardened=%v cancelled run %d (%q): Cancelled=%v Stopped=%v in %s", hardened, i, script,
-				res.Cancelled, res.Stopped, took.Round(100*time.Millisecond))
+			if text, ok := held(alloc, fmt.Sprintf("b44w-%v-%d", hardened, i), res); ok {
+				cancelHeld++
+				t.Logf("hardened=%v cancelled run %d: held at its input: NeverRan=%v, its result file:\n%s", hardened, i, res.NeverRan, text)
+			}
+			t.Logf("hardened=%v cancelled run %d (%q): Cancelled=%v Stopped=%v NeverRan=%v in %s", hardened, i, script,
+				res.Cancelled, res.Stopped, res.NeverRan, took.Round(100*time.Millisecond))
 		}
-		t.Logf("hardened=%v: %d runs stopped after a cancel", hardened, runs)
+		t.Logf("hardened=%v: %d runs stopped after a cancel, %d held at their input", hardened, runs, cancelHeld)
 	}
 }
