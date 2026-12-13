@@ -73,4 +73,23 @@ migration, no new module, no new runtime dependency, constitution unchanged.
   (DHCP client) and 5353/udp (mDNS) `other` blocked, and on Debian 5355/tcp and udp (LLMNR) `other` blocked; sshd known, password login off, root
   login `keys_only`, 6 tries, key login on, port 22; ufw active; Fail2ban `not_installed`; the check's two failed logins counted (2), three accepted.
   Not run on `ubuntu-26.04` and `debian-13`: their parsers are covered by the fixtures captured on fresh VMs of both (and the lab, 26.04).
-- The full `install-test.sh` doesn't run `check_security` yet; add it after `check_host_io` once `ONLY=security` has passed on the four images.
+- The full `install-test.sh` runs `check_security` after `check_host_io` since the follow-up below.
+
+## Follow-up: the review's and the docs run's gaps (task smkj, 2026-12-12)
+
+- **A cut ports list says so.** The view and the API carry the agent's `sockets.truncated` as `portsTruncated` (API 0.93.0), and the page
+  draws "The server has more open ports than the agent reads, so some aren't listed." with the idle mark above the table, after the
+  firewall's line (designer R4, R5). No number: the agent's limit counts sockets, a row is a port and protocol.
+- **A jail the agent couldn't read.** The agent keeps the first error of its jails and sends the ones it read. The state line then drops
+  its count ("Fail2ban is running."), a line says "The agent couldn't read every jail on its last reading, so some aren't listed." and
+  the agent's text follows as "The agent's error: `…`" (R6-R8). No jail read at all stays R10's one line.
+- **The needs-you items' time is the reading's** `readAt`, not the time the list is drawn.
+- **Two sentences.** The fix says to create `/etc/ssh/sshd_config.d/00-caravana.conf` with the line(s) (R1, R2): the installer writes no
+  file there, and the `00-` name is what makes sshd read it before `50-cloud-init.conf`. The waiting state says "It comes with the
+  agent's next report." (R3): after a console restart the reading comes within about 30 s.
+- **install-test, 2026-12-12**: the full run on `debian-13` (with `check_security` after `check_host_io`) **passed**: 22/tcp `ssh`,
+  80 and 443/tcp `traefik`, 51820/udp `wireguard` allowed; 68/udp, 5353/udp and 5355/tcp+udp `other` blocked; sshd known, password login
+  off, root `keys_only`; ufw active; Fail2ban `not_installed`; 2 failed logins. `ONLY=security` on `ubuntu-26.04` **passed** (the same,
+  without 5355). The four images have now each passed the check.
+- Left to the maintainer (designer): whether the fully unreadable Fail2ban line and the ports couldn't-read line should show the agent's
+  error too; that the change half writes exactly `00-caravana.conf`.

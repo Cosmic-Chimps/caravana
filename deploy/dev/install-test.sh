@@ -41,11 +41,12 @@
 # its data purged and whoami's job and variables deleted, and the installer's --restore brings it back from the
 # bucket with the recovery key.
 #
-# Feature 069's server security is its own run: ONLY=security, on a fresh VM (install, admin, the check: about
-# ten minutes). The agent's reading is made fresh (two failed SSH logins to the VM's own address, the last
-# reading removed, the agent started at once), and GET /v1/servers/<first>/security must say what the VM really
-# has: sshd's settings, the sockets on a public address with whose they are, ufw, Fail2ban not installed and
-# the failed logins counted. It prints the ports and sshd's lines for the log and no address of a login.
+# Feature 069's server security is checked after the agent's counters (055); ONLY=security runs just that check
+# on a fresh VM (install, admin, the check: about ten minutes). The agent's reading is made fresh (two failed SSH
+# logins to the VM's own address, the last reading removed, the agent started at once), and
+# GET /v1/servers/<first>/security must say what the VM really has: sshd's settings, the sockets on a public
+# address with whose they are, ufw, Fail2ban not installed and the failed logins counted. It prints the ports and
+# sshd's lines for the log and no address of a login.
 #
 # Let's Encrypt and the public ports need a real VM: deploy/vm/host.sh prove covers those.
 set -euo pipefail
@@ -1821,6 +1822,8 @@ PY
 
   say "network and disk rates from the agent's counters (feature 055)"
   check_host_io
+  say "the server's security as its agent reads it (feature 069)"
+  check_security
   say "vm.max_map_count is a floor of 262144 and the agent reports it (feature 060)"
   check_map_count
   say "Traefik's policy, an uploaded certificate served on 443, and a covered ACME certificate dropped by a rerun (feature 034)"
