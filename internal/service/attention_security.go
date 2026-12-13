@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/metrics"
 )
@@ -14,9 +13,10 @@ import (
 //   - server_port_open: a socket on a public address that is neither Caravana's own nor an app's published
 //     port (Other or Docker, as classifySocket says) and that the firewall lets in, or Docker goes around.
 //
-// Both are warnings and carry the server, never an address. A block that is stale is still judged: the items
-// stay until a fresh reading clears them. A server without a block in memory (the console just started, an
-// older agent, a node Caravana doesn't manage) isn't judged: its items are neither opened nor resolved.
+// Both are warnings and carry the server, never an address. Their time is the reading's (readAt), not the
+// moment the list is drawn. A block that is stale is still judged: the items stay until a fresh reading clears
+// them. A server without a block in memory (the console just started, an older agent, a node Caravana doesn't
+// manage) isn't judged: its items are neither opened nor resolved.
 //
 // The key of both is kind|||<name>: the server's name is the subject (problemSubject).
 
@@ -25,7 +25,7 @@ const maxNamedPorts = 3
 
 // securityItems reads the stored servers and the blocks held in memory. unjudged names the servers that have
 // no block (see Attention.SecurityUnjudged).
-func (s *Service) securityItems(ctx context.Context, now time.Time) (items []AttentionItem, unjudged []string, err error) {
+func (s *Service) securityItems(ctx context.Context) (items []AttentionItem, unjudged []string, err error) {
 	rows, err := s.store.ListServers(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -36,16 +36,18 @@ func (s *Service) securityItems(ctx context.Context, now time.Time) (items []Att
 			unjudged = append(unjudged, r.Name)
 			continue
 		}
-		items = append(items, securityItemsOf(r.Name, block, now)...)
+		items = append(items, securityItemsOf(r.Name, block)...)
 	}
 	return items, unjudged, nil
 }
 
-// securityItemsOf is the pure part: the items of one server's block.
-func securityItemsOf(server string, sec *NodeSecurity, now time.Time) []AttentionItem {
+// securityItemsOf is the pure part: the items of one server's block, at the time of its reading. A block in
+// memory passed checkSecurity, so its readAt is a time.
+func securityItemsOf(server string, sec *NodeSecurity) []AttentionItem {
+	at, _ := parseSecurityTime(sec.ReadAt)
 	var items []AttentionItem
 	if passwordLogin(sec.SSH) {
-		it := AttentionItem{Kind: AttentionSSHPasswordLogin, Server: server, Level: metrics.DiskWarning, When: now}
+		it := AttentionItem{Kind: AttentionSSHPasswordLogin, Server: server, Level: metrics.DiskWarning, When: at}
 		it.Detail = plainText(ProblemParts(it, nil))
 		items = append(items, it)
 	}
@@ -57,7 +59,7 @@ func securityItemsOf(server string, sec *NodeSecurity, now time.Time) []Attentio
 	}
 	if len(open) > 0 {
 		sortSecurityPorts(open)
-		it := AttentionItem{Kind: AttentionServerPortOpen, Server: server, Level: metrics.DiskWarning, When: now}
+		it := AttentionItem{Kind: AttentionServerPortOpen, Server: server, Level: metrics.DiskWarning, When: at}
 		for i, p := range open {
 			if i == maxNamedPorts {
 				it.PortsMore = len(open) - maxNamedPorts

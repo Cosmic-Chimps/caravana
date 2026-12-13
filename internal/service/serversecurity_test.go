@@ -382,16 +382,18 @@ func TestSecuritySocketsMergeAndSort(t *testing.T) {
 
 func TestSecurityItemsOf(t *testing.T) {
 	// A server that is as it should be raises nothing.
-	if items := securityItemsOf("hel-1", goodSecurity(secNow), secNow); len(items) != 0 {
+	if items := securityItemsOf("hel-1", goodSecurity(secNow)); len(items) != 0 {
 		t.Errorf("a good block raised %+v", items)
 	}
-	sec := goodSecurity(secNow)
+	// The reading is three minutes older than the list: the items carry the reading's time.
+	readAt := secNow.Add(-3 * time.Minute)
+	sec := goodSecurity(readAt)
 	sec.SSH.PasswordAuthentication = "yes"
 	sec.Firewall = NodeFirewall{Installed: true}
 	for _, port := range []int{5432, 6379, 8080, 9000, 9001} {
 		sec.Sockets.List = append(sec.Sockets.List, NodeSocket{Protocol: "tcp", Address: "0.0.0.0", Port: port, Process: "p" + string(rune('a'+port%7))})
 	}
-	items := securityItemsOf("hel-1", sec, secNow)
+	items := securityItemsOf("hel-1", sec)
 	if len(items) != 2 || items[0].Kind != AttentionSSHPasswordLogin || items[1].Kind != AttentionServerPortOpen {
 		t.Fatalf("items = %+v", items)
 	}
@@ -406,6 +408,9 @@ func TestSecurityItemsOf(t *testing.T) {
 		t.Errorf("port item = %q\nwant        %q", ports.Detail, want)
 	}
 	for _, it := range items {
+		if !it.When.Equal(readAt) {
+			t.Errorf("%s: when %v, want the reading's %v", it.Kind, it.When, readAt)
+		}
 		if it.Level != "warning" || problemKey(it) != string(it.Kind)+"|||hel-1" {
 			t.Errorf("%s: level %q key %q", it.Kind, it.Level, problemKey(it))
 		}

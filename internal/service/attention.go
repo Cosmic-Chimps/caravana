@@ -361,7 +361,7 @@ func (s *Service) Attention(ctx context.Context) (Attention, error) {
 	}
 	out.ServersUnknown = !serversKnown
 	out.Items = append(out.Items, serverItems...)
-	securityItems, securityUnjudged, err := s.securityItems(ctx, s.clock.Now().UTC())
+	securityItems, securityUnjudged, err := s.securityItems(ctx)
 	if err != nil {
 		return Attention{}, fmt.Errorf("attention: %w", err)
 	}
