@@ -1,4 +1,4 @@
-# Contract: the API (0.92.0)
+# Contract: the API (0.93.0)
 
 ## `GET /v1/servers/{name}/security` (operationId `getServerSecurity`, tag `servers`)
 
@@ -26,6 +26,7 @@ neither a server row nor a Nomad node. `Cache-Control: no-store`.
     {"protocol": "tcp", "port": 5432, "addresses": ["0.0.0.0"], "process": "postgres", "kind": "other", "firewall": "blocked", "open": false, "needsYou": false}
   ],
   "portsError": "",
+  "portsTruncated": false,
   "publishedUnavailable": false,
   "logins": {"error": "", "accepted": [{"at": "2026-12-12T15:02:11Z", "user": "root", "method": "publickey", "from": "198.51.100.4"}],
              "failed": 318, "failedTop": [{"from": "203.0.113.7", "count": 120}], "truncated": false}

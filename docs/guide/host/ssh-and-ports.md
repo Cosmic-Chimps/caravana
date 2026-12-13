@@ -36,7 +36,7 @@ the title says when the facts were read: "Last read 2 min ago."
 Caravana keeps each server's last reading in memory only. The addresses and user names in it are shown on this page and
 in the API's answer for owners and admins. They are not written to Caravana's database, its log, the audit log, a
 notification or Caravana's own backup. After Caravana restarts, the page says "The agent on `hel-1` hasn't sent its first
-reading yet. It reads every 5 minutes." until the agent's next report.
+reading yet. It comes with the agent's next report." until that report, about 30 seconds later.
 
 The agent reads:
 
@@ -56,7 +56,8 @@ Docker and Nomad are not public, so what listens only there isn't listed.
 
 A port and protocol is one row: **Port** (`22/tcp`), **Listens on** (the addresses), **Program** (the program that
 holds it, or a dash when no program does or the agent couldn't tell), **What it is** and **Firewall**. The agent reads
-at most 64 sockets.
+at most 64 sockets. When a server has more, a line above the table says "The server has more open ports than the agent
+reads, so some aren't listed."
 
 **What it is** says whose the port is:
 
@@ -110,11 +111,13 @@ The section shows how sshd is set, with sshd's own setting beside each value:
 | **Tries per connection** | The number of `MaxAuthTries`. |
 | **Port** or **Ports** | The ports sshd listens on. |
 
-When password login is on, the row has a ◆ and the section ends with what to do: "To turn it off, set
-`PasswordAuthentication no` in `/etc/ssh/sshd_config.d/00-caravana.conf`, check from a second terminal that your key
-still logs in, then run:" and the command `sudo systemctl reload ssh`, with a **Copy** button. The sentence names the
-settings that are on, so it may also name `KbdInteractiveAuthentication no`. Caravana doesn't write that file: create
-it on the server. Keep your first terminal open until the second one has logged in with your key.
+When password login is on, the row has a ◆ and the section ends with what to do: "To turn it off, create
+`/etc/ssh/sshd_config.d/00-caravana.conf` with the line `PasswordAuthentication no`, check from a second terminal that
+your key still logs in, then run:" and the command `sudo systemctl reload ssh`, with a **Copy** button. The sentence
+names the settings that are on, so it may also name `KbdInteractiveAuthentication no`. The name starts with `00-` so
+that sshd reads it before the other files there, such as `50-cloud-init.conf`, which on some images turns passwords
+on: sshd keeps the first value it reads for a setting. Keep your first terminal open until the second one has logged
+in with your key.
 
 The settings are read without a connection, so "Settings inside a `Match` block of sshd's configuration aren't seen
 here." A `Match` block that turns passwords on for some users or addresses doesn't show, and raises no needs-you item.
@@ -129,6 +132,8 @@ Fail2ban bans addresses that keep failing to log in. Caravana doesn't install it
   `sudo systemctl enable --now fail2ban`.
 - "Fail2ban is running with no jails, so it bans no one."
 - "Fail2ban is running with 1 jail." and a table of its jails, `sshd` first.
+- "Fail2ban is running." with "The agent couldn't read every jail on its last reading, so some aren't listed." and the
+  agent's error under it, when some jails couldn't be read. The table then lists the ones it could.
 
 Each jail has **Banned now**, **Banned in all**, **Failing now** and **Failed in all**, counted since Fail2ban last
 started. Under a jail that bans someone, **Banned addresses · 2** opens the addresses it bans now, at most 50 of them
@@ -157,7 +162,7 @@ A server with no reading at all says why, in place of **SSH**, **Fail2ban** and 
 | --- | --- | --- |
 | "SSH and open ports are read by Caravana's agent on the server. `hel-1` isn't a server Caravana manages." | Nomad knows the server, and no agent of Caravana reports for it. The server's own page says "SSH and open ports aren't read on this server: Caravana doesn't manage it." | If it is the server Caravana runs on, run the installer on it again. A machine that Caravana's installer didn't set up stays unread. |
 | "The agent on `hel-2` is older and doesn't read SSH and open ports. Run the installer on it again to update it." | The server's agent is from a release that didn't read these. | On the first server, update Caravana (see [Keeping Caravana up to date](upgrade.md)). On a server you added, run its join command again (see [Updating joined servers](servers.md#updating-joined-servers)). |
-| "The agent on `hel-1` hasn't sent its first reading yet. It reads every 5 minutes." | Caravana has no reading from this server since it started. | Wait for the agent's next report. |
+| "The agent on `hel-1` hasn't sent its first reading yet. It comes with the agent's next report." | Caravana has no reading from this server since it started. | Wait for the agent's next report. |
 
 When a server hasn't reported for more than 15 minutes, the page keeps its last reading under a notice: "No report
 from the agent on `hel-1` for 42 minutes. What follows is its last reading."

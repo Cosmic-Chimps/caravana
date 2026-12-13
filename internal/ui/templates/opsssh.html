@@ -28,6 +28,7 @@
   <div class="cv-panel cv-ssh">
     {{with .Error}}{{template "ssh-unread" .}}{{end}}
     {{with .Line}}{{template "ssh-line" .}}{{end}}
+    {{with .Cut}}{{template "ssh-line" .}}{{end}}
     {{with .Empty}}<p class="cv-spacewhy cv-sshline">{{template "sentence" .}}</p>{{end}}
     {{if .Rows}}
     <div class="cv-sshtable cv-sshports{{if .Marked}} cv-sshmarked{{end}}" role="table" aria-label="Ports open on this server">
@@ -92,6 +93,8 @@
   <div class="cv-panel cv-ssh">
     {{with .Error}}{{template "ssh-unread" .}}{{end}}
     {{with .State}}{{template "ssh-line" .}}{{end}}
+    {{with .Partial}}{{template "ssh-line" .}}{{end}}
+    {{with .AgentError}}<p class="cv-deploy-note cv-sshnote">The agent's error: <span class="cv-inline-mono text-fg-1 cv-sshnoteerr">{{.}}</span></p>{{end}}
     {{with .Cmd}}<div class="cv-sshcmd">{{template "ssh-cmd" .}}</div>{{end}}
     {{if .Jails}}
     <div class="cv-sshtable cv-sshjails" role="table" aria-label="Fail2ban's jails">

@@ -60,6 +60,8 @@ type sshPorts struct {
 	Error sentence
 	// Line is the line above the table (R11): the firewall is off or missing.
 	Line *sshLine
+	// Cut is the line under Line (follow-up R4, R5): the agent cut the list of sockets, so some aren't listed.
+	Cut *sshLine
 	// Empty says the agent found no socket on a public address (no row to draw).
 	Empty sentence
 	Rows  []sshPortRow
@@ -106,6 +108,10 @@ type sshRow struct {
 type sshFail2ban struct {
 	Error sentence
 	State *sshLine
+	// Partial is the line under State when the agent read some jails and not every one (follow-up R7), and
+	// AgentError the agent's text that says why, drawn under it (R8).
+	Partial    *sshLine
+	AgentError string
 	// Cmd is the command that fixes the state, when there is one.
 	Cmd   *sshCmd
 	Jails []sshJail
@@ -231,7 +237,8 @@ func securityWhy(v service.ServerSecurityView) sentence {
 	case service.SecurityAgentTooOld:
 		return sentence{plain("The agent on "), mono(v.Server), plain(" is older and doesn't read SSH and open ports. Run the installer on it again to update it.")}
 	}
-	return sentence{plain("The agent on "), mono(v.Server), plain(" hasn't sent its first reading yet. It reads every 5 minutes.")}
+	// After a restart the console holds no reading; it comes with the agent's next report, about 30 s on (R3).
+	return sentence{plain("The agent on "), mono(v.Server), plain(" hasn't sent its first reading yet. It comes with the agent's next report.")}
 }
 
 // sinceWords says how long it has been since t, in the words of R9: "42 minutes", "3 hours", "2 days".
@@ -333,6 +340,9 @@ func portsOf(v service.ServerSecurityView, rows []sshPortRow) *sshPorts {
 			}
 		}
 	}
+	if v.PortsTruncated {
+		out.Cut = &sshLine{Mark: "idle", Text: plainS("The server has more open ports than the agent reads, so some aren't listed.")}
+	}
 	if len(rows) == 0 && out.Error == nil {
 		out.Empty = plainS("The agent found nothing listening on a public address.")
 	}
@@ -426,19 +436,24 @@ func rootLoginWords(rootLogin string) (word, setting string) {
 	return "", ""
 }
 
-// sshFixWords is R20's text: what to set, naming the settings that are on, then the command that follows.
+// sshFixFile is the file the fix creates. The installer writes none there; its 00- name makes sshd read it before
+// the others (50-cloud-init.conf can turn passwords on), and sshd keeps the first value it reads (follow-up R1).
+const sshFixFile = "/etc/ssh/sshd_config.d/00-caravana.conf"
+
+// sshFixWords is R20's text as the follow-up's R1 and R2 word it: the file to create with the settings that are
+// on, then the command that follows.
 func sshFixWords(s *service.SecuritySSH) sentence {
 	var settings sentence
 	switch {
 	case s.PasswordAuthentication && s.KeyboardInteractive && s.UsePAM:
-		settings = sentence{mono("PasswordAuthentication no"), plain(" and "), mono("KbdInteractiveAuthentication no")}
+		settings = sentence{plain(" with the lines "), mono("PasswordAuthentication no"), plain(" and "), mono("KbdInteractiveAuthentication no")}
 	case s.PasswordAuthentication:
-		settings = sentence{mono("PasswordAuthentication no")}
+		settings = sentence{plain(" with the line "), mono("PasswordAuthentication no")}
 	default:
-		settings = sentence{mono("KbdInteractiveAuthentication no")}
+		settings = sentence{plain(" with the line "), mono("KbdInteractiveAuthentication no")}
 	}
-	return join(plainS("To turn it off, set "), settings, sentence{plain(" in "), mono("/etc/ssh/sshd_config.d/00-caravana.conf"),
-		plain(", check from a second terminal that your key still logs in, then run:")})
+	return join(sentence{plain("To turn it off, create "), mono(sshFixFile)}, settings,
+		plainS(", check from a second terminal that your key still logs in, then run:"))
 }
 
 // ---- Fail2ban ----------------------------------------------------------------------------------
@@ -467,6 +482,13 @@ func fail2banOf(f *service.SecurityFail2ban) *sshFail2ban {
 		return out
 	}
 	out.State = &sshLine{Mark: "healthy", Text: plainS("Fail2ban is running with " + plural(len(f.Jails), "jail") + ".")}
+	if f.Error != "" {
+		// Some jails were read and one wasn't: the count would leave that one out, and the agent keeps only its
+		// first error, so how many are missing isn't known (follow-up R6-R8).
+		out.State.Text = plainS("Fail2ban is running.")
+		out.Partial = &sshLine{Mark: "idle", Text: plainS("The agent couldn't read every jail on its last reading, so some aren't listed.")}
+		out.AgentError = f.Error
+	}
 	for _, j := range f.Jails {
 		count := max(j.CurrentlyBanned, int64(len(j.Banned)))
 		out.Jails = append(out.Jails, sshJail{Name: j.Name, BannedNow: strconv.FormatInt(j.CurrentlyBanned, 10), BannedAll: strconv.FormatInt(j.TotalBanned, 10),

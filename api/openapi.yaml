@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.92.0
+  version: 0.93.0
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -16289,7 +16289,7 @@ components:
         How a server is set up against the internet (feature 069), from its agent's last reading. Without
         facts (`reason` isn't empty) `ssh`, `fail2ban`, `firewall` and `logins` are `null`.
       required: [server, managed, reason, lastReport, stale, readAt, ssh, fail2ban, firewall, ports, portsError,
-        publishedUnavailable, logins]
+        portsTruncated, publishedUnavailable, logins]
       properties:
         server: {type: string}
         managed: {type: boolean, description: "False for a Nomad node Caravana doesn't manage: it has no agent."}
@@ -16335,6 +16335,9 @@ components:
         portsError:
           type: string
           description: The agent's error reading the sockets; empty when it read them (the ones it could read are listed).
+        portsTruncated:
+          type: boolean
+          description: True when the server has more sockets on a public address than the 64 the agent reads, so some aren't listed.
         publishedUnavailable:
           type: boolean
           description: True when Nomad couldn't be read, so the ports apps publish aren't listed.
