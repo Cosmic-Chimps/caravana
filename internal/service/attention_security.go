@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/metrics"
 )
@@ -14,7 +15,7 @@ import (
 //     port (Other or Docker, as classifySocket says) and that the firewall lets in, or Docker goes around.
 //
 // Both are warnings and carry the server, never an address. Their time is the reading's (readAt), not the
-// moment the list is drawn. A block that is stale is still judged: the items stay until a fresh reading clears
+// moment the list is drawn, and never later than now (a server's clock may run up to 10 minutes fast). A block that is stale is still judged: the items stay until a fresh reading clears
 // them. A server without a block in memory (the console just started, an older agent, a node Caravana doesn't
 // manage) isn't judged: its items are neither opened nor resolved.
 //
@@ -25,7 +26,7 @@ const maxNamedPorts = 3
 
 // securityItems reads the stored servers and the blocks held in memory. unjudged names the servers that have
 // no block (see Attention.SecurityUnjudged).
-func (s *Service) securityItems(ctx context.Context) (items []AttentionItem, unjudged []string, err error) {
+func (s *Service) securityItems(ctx context.Context, now time.Time) (items []AttentionItem, unjudged []string, err error) {
 	rows, err := s.store.ListServers(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -36,15 +37,18 @@ func (s *Service) securityItems(ctx context.Context) (items []AttentionItem, unj
 			unjudged = append(unjudged, r.Name)
 			continue
 		}
-		items = append(items, securityItemsOf(r.Name, block)...)
+		items = append(items, securityItemsOf(r.Name, block, now)...)
 	}
 	return items, unjudged, nil
 }
 
 // securityItemsOf is the pure part: the items of one server's block, at the time of its reading. A block in
-// memory passed checkSecurity, so its readAt is a time.
-func securityItemsOf(server string, sec *NodeSecurity) []AttentionItem {
+// memory passed checkSecurity, so its readAt is a time; one ahead of the console's clock counts as now.
+func securityItemsOf(server string, sec *NodeSecurity, now time.Time) []AttentionItem {
 	at, _ := parseSecurityTime(sec.ReadAt)
+	if at.After(now) {
+		at = now
+	}
 	var items []AttentionItem
 	if passwordLogin(sec.SSH) {
 		it := AttentionItem{Kind: AttentionSSHPasswordLogin, Server: server, Level: metrics.DiskWarning, When: at}

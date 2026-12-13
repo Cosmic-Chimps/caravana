@@ -382,7 +382,7 @@ func TestSecuritySocketsMergeAndSort(t *testing.T) {
 
 func TestSecurityItemsOf(t *testing.T) {
 	// A server that is as it should be raises nothing.
-	if items := securityItemsOf("hel-1", goodSecurity(secNow)); len(items) != 0 {
+	if items := securityItemsOf("hel-1", goodSecurity(secNow), secNow); len(items) != 0 {
 		t.Errorf("a good block raised %+v", items)
 	}
 	// The reading is three minutes older than the list: the items carry the reading's time.
@@ -393,7 +393,7 @@ func TestSecurityItemsOf(t *testing.T) {
 	for _, port := range []int{5432, 6379, 8080, 9000, 9001} {
 		sec.Sockets.List = append(sec.Sockets.List, NodeSocket{Protocol: "tcp", Address: "0.0.0.0", Port: port, Process: "p" + string(rune('a'+port%7))})
 	}
-	items := securityItemsOf("hel-1", sec)
+	items := securityItemsOf("hel-1", sec, secNow)
 	if len(items) != 2 || items[0].Kind != AttentionSSHPasswordLogin || items[1].Kind != AttentionServerPortOpen {
 		t.Fatalf("items = %+v", items)
 	}
@@ -417,6 +417,12 @@ func TestSecurityItemsOf(t *testing.T) {
 		if strings.Contains(it.Detail, sentinelAddr) {
 			t.Errorf("an address in the item: %q", it.Detail)
 		}
+	}
+	// A reading from a server whose clock runs fast is never in the future: its items take now.
+	ahead := goodSecurity(secNow.Add(5 * time.Minute))
+	ahead.SSH.PasswordAuthentication = "yes"
+	if got := securityItemsOf("hel-1", ahead, secNow); len(got) != 1 || !got[0].When.Equal(secNow) {
+		t.Errorf("a reading 5 minutes ahead: %+v, want one item at now", got)
 	}
 	if got := problemPath(AttentionSSHPasswordLogin, "", "hel-1"); got != "/ops/servers/hel-1/ssh-and-ports#ssh" {
 		t.Errorf("path = %q", got)

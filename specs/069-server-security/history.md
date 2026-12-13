@@ -83,7 +83,7 @@ migration, no new module, no new runtime dependency, constitution unchanged.
 - **A jail the agent couldn't read.** The agent keeps the first error of its jails and sends the ones it read. The state line then drops
   its count ("Fail2ban is running."), a line says "The agent couldn't read every jail on its last reading, so some aren't listed." and
   the agent's text follows as "The agent's error: `…`" (R6-R8). No jail read at all stays R10's one line.
-- **The needs-you items' time is the reading's** `readAt`, not the time the list is drawn.
+- **The needs-you items' time is the reading's** `readAt`, not the time the list is drawn, and never later than now (an agent's `readAt` may be up to 10 minutes ahead; review).
 - **Two sentences.** The fix says to create `/etc/ssh/sshd_config.d/00-caravana.conf` with the line(s) (R1, R2): the installer writes no
   file there, and the `00-` name is what makes sshd read it before `50-cloud-init.conf`. The waiting state says "It comes with the
   agent's next report." (R3): after a console restart the reading comes within about 30 s.
