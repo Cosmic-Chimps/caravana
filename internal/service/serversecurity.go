@@ -671,6 +671,8 @@ type ServerSecurityView struct {
 	Ports    []SecurityPort
 	// PortsError is the agent's error reading the sockets (the ones it could read are listed).
 	PortsError string
+	// PortsTruncated says the agent cut the list of sockets at the 64 it reads: some aren't listed.
+	PortsTruncated bool
 	// PublishedUnavailable says Nomad couldn't be read, so the ports apps publish on the server aren't listed.
 	PublishedUnavailable bool
 	Logins               *SecurityLogins
@@ -844,6 +846,7 @@ func fillSecurity(out *ServerSecurityView, sec *NodeSecurity) {
 
 	out.Ports = securitySockets(sec)
 	out.PortsError = sec.Sockets.Error
+	out.PortsTruncated = sec.Sockets.Truncated
 
 	l := sec.Logins
 	out.Logins = &SecurityLogins{Error: l.Error, Failed: l.Failed, Truncated: l.Truncated}

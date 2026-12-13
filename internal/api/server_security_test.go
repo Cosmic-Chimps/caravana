@@ -58,8 +58,9 @@ type securityAnswer struct {
 		Open      bool     `json:"open"`
 		NeedsYou  bool     `json:"needsYou"`
 	} `json:"ports"`
-	PortsError string `json:"portsError"`
-	Logins     *struct {
+	PortsError     string `json:"portsError"`
+	PortsTruncated bool   `json:"portsTruncated"`
+	Logins         *struct {
 		Accepted []struct {
 			User string `json:"user"`
 			From string `json:"from"`
@@ -233,6 +234,17 @@ func TestGetServerSecurity(t *testing.T) {
 					t.Errorf("22 = %+v, want allowed by its kept rule", p)
 				}
 			}
+		}
+	})
+
+	t.Run("a sockets list the agent cut says so", func(t *testing.T) {
+		block := securityBlock(time.Now())
+		block["sockets"].(map[string]any)["truncated"] = true
+		if status := sync(block); status != http.StatusOK {
+			t.Fatalf("sync = %d", status)
+		}
+		if v, raw := getSecurity(t, e, "fsn-sec"); !v.PortsTruncated {
+			t.Fatalf("portsTruncated isn't true: %s", raw)
 		}
 	})
 

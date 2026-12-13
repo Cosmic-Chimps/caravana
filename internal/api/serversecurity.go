@@ -26,6 +26,7 @@ type serverSecurityJSON struct {
 	Firewall             *firewallJSON       `json:"firewall"`
 	Ports                []securityPortJSON  `json:"ports"`
 	PortsError           string              `json:"portsError"`
+	PortsTruncated       bool                `json:"portsTruncated"`
 	PublishedUnavailable bool                `json:"publishedUnavailable"`
 	Logins               *securityLoginsJSON `json:"logins"`
 }
@@ -106,7 +107,7 @@ func toServerSecurityJSON(v service.ServerSecurityView) serverSecurityJSON {
 	out := serverSecurityJSON{
 		Server: v.Server, Managed: v.Managed, Reason: v.Reason, LastReport: timePtr(v.LastReport), Stale: v.Stale,
 		ReadAt: timePtr(v.ReadAt), Ports: make([]securityPortJSON, 0, len(v.Ports)), PortsError: v.PortsError,
-		PublishedUnavailable: v.PublishedUnavailable,
+		PortsTruncated: v.PortsTruncated, PublishedUnavailable: v.PublishedUnavailable,
 	}
 	if s := v.SSH; s != nil {
 		out.SSH = &securitySSHJSON{Known: s.Known, Error: s.Error, PasswordLogin: s.PasswordLogin,

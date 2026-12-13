@@ -11,7 +11,7 @@
   open to the internet, and it isn't Caravana's or an app's". Each links to the page, and neither names an address. A
   port an app publishes is its owner's own choice: it is listed on the page and raised nowhere.
 - **`GET /v1/servers/{name}/security`** answers the same for the API (owners and admins; deploy tokens are refused),
-  and the two items are new kinds of `GET /v1/attention`. API 0.92.0.
+  and the two items are new kinds of `GET /v1/attention`. API 0.93.0.
 
 ### Upgrade
 - **Rerun the installer on each server to get an agent that reads SSH and open ports.** On the first server, Update in

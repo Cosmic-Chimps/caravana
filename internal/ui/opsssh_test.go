@@ -199,14 +199,14 @@ func TestSSHPageOffersTheFixForPasswordLogin(t *testing.T) {
 		fix    string
 	}{
 		"password": {func(s *service.NodeSecurity) { s.SSH.PasswordAuthentication = "yes" }, "PasswordAuthentication yes",
-			"To turn it off, set PasswordAuthentication no in /etc/ssh/sshd_config.d/00-caravana.conf, check from a second terminal that your key still logs in, then run:"},
+			"To turn it off, create /etc/ssh/sshd_config.d/00-caravana.conf with the line PasswordAuthentication no, check from a second terminal that your key still logs in, then run:"},
 		"keyboard": {func(s *service.NodeSecurity) { s.SSH.KbdInteractiveAuthentication = "yes" }, "KbdInteractiveAuthentication yes · UsePAM yes",
-			"To turn it off, set KbdInteractiveAuthentication no in /etc/ssh/sshd_config.d/00-caravana.conf, check from a second terminal that your key still logs in, then run:"},
+			"To turn it off, create /etc/ssh/sshd_config.d/00-caravana.conf with the line KbdInteractiveAuthentication no, check from a second terminal that your key still logs in, then run:"},
 		"both": {func(s *service.NodeSecurity) {
 			s.SSH.PasswordAuthentication, s.SSH.KbdInteractiveAuthentication = "yes", "yes"
 		},
 			"PasswordAuthentication yes · KbdInteractiveAuthentication yes · UsePAM yes",
-			"To turn it off, set PasswordAuthentication no and KbdInteractiveAuthentication no in /etc/ssh/sshd_config.d/00-caravana.conf, check from a second terminal that your key still logs in, then run:"},
+			"To turn it off, create /etc/ssh/sshd_config.d/00-caravana.conf with the lines PasswordAuthentication no and KbdInteractiveAuthentication no, check from a second terminal that your key still logs in, then run:"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, full := sshPageOf(t, tc.mutate)
@@ -290,6 +290,52 @@ func TestSSHPageSaysWhenThereIsNoFirewall(t *testing.T) {
 	mustContain(t, "a cut rule list", text(body), "The firewall (ufw) has rules the agent doesn't read, so for a port marked unknown, one of them may let it in.")
 }
 
+// A sockets list the agent cut says so above the table, with the idle mark, after the firewall's line when both
+// show (follow-up R4, R5); a whole list says nothing.
+func TestSSHPageSaysWhenThePortsListIsCut(t *testing.T) {
+	const cut = "The server has more open ports than the agent reads, so some aren't listed."
+	_, body := sshPageOf(t, nil)
+	mustNotContain(t, "a whole list", text(body), cut)
+
+	_, full := sshPageOf(t, func(s *service.NodeSecurity) { s.Sockets.Truncated, s.Firewall.Truncated = true, true })
+	body = mainOf(full)
+	words := text(body)
+	mustContain(t, "a cut list", words, cut)
+	fw := strings.Index(words, "The firewall (ufw) has rules the agent doesn't read")
+	if at := strings.Index(words, cut); fw < 0 || at < fw || at > strings.Index(words, "Listens on") {
+		t.Errorf("the cut-list line should come after the firewall's and before the table:\n%s", words)
+	}
+	mustContain(t, "the cut-list line", body, `cv-mark-idle" aria-hidden="true"></span><span>The server has more open ports than the agent reads`)
+	if n := strings.Count(body, "<button"); n != strings.Count(body, "data-copy=") {
+		t.Errorf("%d buttons: one isn't a command's Copy", n)
+	}
+}
+
+// Fail2ban running with a jail the agent couldn't read: the state drops its count, a line says some jails aren't
+// listed, the agent's error is under it, and the jails it read are listed (follow-up R6-R8).
+func TestSSHPageSaysAJailWasntRead(t *testing.T) {
+	const agentErr = `jail recidive: no "Currently failed" line`
+	_, full := sshPageOf(t, func(s *service.NodeSecurity) { s.Fail2ban.Error = agentErr })
+	body := mainOf(full)
+	words := text(body)
+	mustContain(t, "a jail unread", words, "Fail2ban is running. The agent couldn't read every jail on its last reading, so some aren't listed.",
+		`The agent's error: `+agentErr, "Jail Banned now")
+	mustNotContain(t, "a jail unread", words, "Fail2ban is running with")
+	mustContain(t, "the error's markup", body, `<p class="cv-deploy-note cv-sshnote">The agent's error: <span class="cv-inline-mono text-fg-1 cv-sshnoteerr">jail recidive: no &#34;Currently failed&#34; line</span></p>`)
+
+	// Without an error the count stays and neither line shows.
+	_, full = sshPageOf(t, nil)
+	words = text(mainOf(full))
+	mustContain(t, "every jail read", words, "Fail2ban is running with 1 jail.")
+	mustNotContain(t, "every jail read", words, "couldn't read every jail", "The agent's error")
+
+	// No jail read at all: only the section's one line, no table and no note.
+	_, full = sshPageOf(t, func(s *service.NodeSecurity) { s.Fail2ban.Error, s.Fail2ban.Jails = agentErr, nil })
+	words = text(mainOf(full))
+	mustContain(t, "no jail read", words, "The agent couldn't read Fail2ban on its last reading.")
+	mustNotContain(t, "no jail read", words, "Fail2ban is running", "couldn't read every jail", "The agent's error", "Banned now")
+}
+
 // The words of a server with no reading (R6-R8), and the ports apps publish, which the console knows without one.
 func TestSSHPageSaysWhyThereIsNoReading(t *testing.T) {
 	// A server Caravana doesn't manage: the lab's node.
@@ -305,7 +351,7 @@ func TestSSHPageSaysWhyThereIsNoReading(t *testing.T) {
 	// A managed server that hasn't sent a reading yet, and one whose agent is older.
 	e = serversEnv(t)
 	_, body = e.get(t, "/ops/servers/hel-1/ssh-and-ports")
-	mustContain(t, "a server waiting", text(body), "The agent on hel-1 hasn't sent its first reading yet. It reads every 5 minutes.")
+	mustContain(t, "a server waiting", text(body), "The agent on hel-1 hasn't sent its first reading yet. It comes with the agent's next report.")
 	if _, err := e.Svc.NodeSync(t.Context(), e.firstToken(t), healthy(2)); err != nil {
 		t.Fatal(err)
 	}

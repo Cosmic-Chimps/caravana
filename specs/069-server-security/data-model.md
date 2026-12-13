@@ -29,7 +29,7 @@ and the console's view (in memory, and the API's answer).
   (`allowed`, `blocked`, `bypassed`, `no_firewall`, `unknown` when ufw couldn't be read, or when it is `truncated` and no kept rule covers the port), `open` (bool), `needsYou` (an open `other` or `docker` row, not a DHCP client port), `database` (a published port
   whose container port is 5432, 3306, 6379 or 27017, designer R18). Order (designer R16): the needs-you rows, published,
   SSH and Caravana's own, blocked; then by port.
-- `portsError`: the sockets part's error. `publishedUnavailable`: Nomad couldn't be read, so published ports aren't listed.
+- `portsError`: the sockets part's error. `portsTruncated`: the agent cut the sockets at the 64 it reads, so some aren't listed. `publishedUnavailable`: Nomad couldn't be read, so published ports aren't listed.
 - `logins`: `error`, `accepted[]`, `failed`, `failedTop[]`, `truncated`.
 
 ## In memory (`serverSecurityState`)

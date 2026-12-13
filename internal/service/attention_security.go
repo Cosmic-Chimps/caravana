@@ -14,9 +14,10 @@ import (
 //   - server_port_open: a socket on a public address that is neither Caravana's own nor an app's published
 //     port (Other or Docker, as classifySocket says) and that the firewall lets in, or Docker goes around.
 //
-// Both are warnings and carry the server, never an address. A block that is stale is still judged: the items
-// stay until a fresh reading clears them. A server without a block in memory (the console just started, an
-// older agent, a node Caravana doesn't manage) isn't judged: its items are neither opened nor resolved.
+// Both are warnings and carry the server, never an address. Their time is the reading's (readAt), not the
+// moment the list is drawn, and never later than now (a server's clock may run up to 10 minutes fast). A block that is stale is still judged: the items stay until a fresh reading clears
+// them. A server without a block in memory (the console just started, an older agent, a node Caravana doesn't
+// manage) isn't judged: its items are neither opened nor resolved.
 //
 // The key of both is kind|||<name>: the server's name is the subject (problemSubject).
 
@@ -41,11 +42,16 @@ func (s *Service) securityItems(ctx context.Context, now time.Time) (items []Att
 	return items, unjudged, nil
 }
 
-// securityItemsOf is the pure part: the items of one server's block.
+// securityItemsOf is the pure part: the items of one server's block, at the time of its reading. A block in
+// memory passed checkSecurity, so its readAt is a time; one ahead of the console's clock counts as now.
 func securityItemsOf(server string, sec *NodeSecurity, now time.Time) []AttentionItem {
+	at, _ := parseSecurityTime(sec.ReadAt)
+	if at.After(now) {
+		at = now
+	}
 	var items []AttentionItem
 	if passwordLogin(sec.SSH) {
-		it := AttentionItem{Kind: AttentionSSHPasswordLogin, Server: server, Level: metrics.DiskWarning, When: now}
+		it := AttentionItem{Kind: AttentionSSHPasswordLogin, Server: server, Level: metrics.DiskWarning, When: at}
 		it.Detail = plainText(ProblemParts(it, nil))
 		items = append(items, it)
 	}
@@ -57,7 +63,7 @@ func securityItemsOf(server string, sec *NodeSecurity, now time.Time) []Attentio
 	}
 	if len(open) > 0 {
 		sortSecurityPorts(open)
-		it := AttentionItem{Kind: AttentionServerPortOpen, Server: server, Level: metrics.DiskWarning, When: now}
+		it := AttentionItem{Kind: AttentionServerPortOpen, Server: server, Level: metrics.DiskWarning, When: at}
 		for i, p := range open {
 			if i == maxNamedPorts {
 				it.PortsMore = len(open) - maxNamedPorts
