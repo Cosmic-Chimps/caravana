@@ -1,4 +1,4 @@
-# Contract: the API (0.93.0)
+# Contract: the API (0.92.0)
 
 ## `GET /v1/servers/{name}/security` (operationId `getServerSecurity`, tag `servers`)
 

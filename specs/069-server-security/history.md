@@ -77,7 +77,7 @@ migration, no new module, no new runtime dependency, constitution unchanged.
 
 ## Follow-up: the review's and the docs run's gaps (task smkj, 2026-12-12)
 
-- **A cut ports list says so.** The view and the API carry the agent's `sockets.truncated` as `portsTruncated` (API 0.93.0), and the page
+- **A cut ports list says so.** The view and the API carry the agent's `sockets.truncated` as `portsTruncated` (API 0.92.0, folded in before it was pushed), and the page
   draws "The server has more open ports than the agent reads, so some aren't listed." with the idle mark above the table, after the
   firewall's line (designer R4, R5). No number: the agent's limit counts sockets, a row is a port and protocol.
 - **A jail the agent couldn't read.** The agent keeps the first error of its jails and sends the ones it read. The state line then drops
