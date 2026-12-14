@@ -57,9 +57,13 @@ Docker and Nomad are not public, so what listens only there isn't listed.
 A port and protocol is one row: **Port** (`22/tcp`), **Listens on** (the addresses), **Program** (the program that
 holds it, or a dash when no program does or the agent couldn't tell), **What it is** and **Firewall**. The agent reads
 at most 64 sockets. When a server has more, a line above the table says "The server has more open ports than the agent
-reads, so some aren't listed." When the agent couldn't read part of the list, a line says "The agent couldn't read every
-open port on its last reading, so some may not be listed." with the agent's error under it, and the table lists the
-ports it did read.
+reads, so some aren't listed."
+
+When the agent couldn't read part of the open ports, a line above the table says "The agent couldn't read every open
+port on its last reading, so some may not be listed." Under it the page gives the agent's own words, such as "The
+agent's error: `can't read /proc/net/tcp6`". The table still lists the ports the agent did read, and the ports apps
+publish. The line says "may" because the part the agent couldn't read may have held no open port. When the agent read
+no port at all the line is the same, and its error says what failed.
 
 **What it is** says whose the port is:
 
@@ -155,8 +159,19 @@ why password login should be off.
 
 ## When the page has nothing to show
 
-A part the agent couldn't read says so in one line, with the agent's error under it, such as "The agent couldn't read
-Fail2ban on its last reading.", and the other parts still show. A server without sshd says "`sshd` isn't installed on this server."
+A part the agent couldn't read says so in one line, and the other parts still show. Under the line the page gives
+the agent's own words, as "The agent's error:" and the error, at most 200 characters of it. It says what failed on
+the server, such as a command that failed or a file the agent couldn't read. The lines are:
+
+- **Open ports**: "The agent couldn't read every open port on its last reading, so some may not be listed." The ports
+  it did read are still listed (see [Open ports](#open-ports)).
+- **SSH**: "The agent couldn't read sshd's settings on its last reading."
+- **Fail2ban**: "The agent couldn't read Fail2ban on its last reading.", or the line about the jails when the agent
+  read only some of them (see [Fail2ban](#fail2ban)).
+- **Logins over SSH**: "The agent couldn't read the SSH logins on its last reading." The failed attempts aren't shown
+  then either.
+
+A server without sshd says "`sshd` isn't installed on this server.", with no error under it.
 
 A server with no reading at all says why, in place of **SSH**, **Fail2ban** and **Logins over SSH**:
 
