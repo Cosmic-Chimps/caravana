@@ -30,6 +30,7 @@ The reasons Caravana words for a deploy that never started:
 | the registry refused the stored credentials | See "Image not found" below. |
 | the registry couldn't be reached | The registry didn't answer. Try again; check the host's outbound network and DNS. |
 | Nomad couldn't be reached | The host's Nomad isn't answering. Check `sudo systemctl status nomad` and `sudo caravana-nomad status`. |
+| Nomad didn't answer in time | Caravana reached Nomad, but Nomad didn't answer within the time a deploy has. Deploy again. If it happens again, check `sudo systemctl status nomad` and the server's memory and CPU on **Monitoring › This host**. |
 | Nomad rejected the job | Nomad refused what Caravana registered. The message names the reason; if it names a limit (a memory or health-check value), change it on **Configure › Services**. |
 | a job with this name already exists in Nomad and caravana didn't create it | Another job in Nomad has this app's ID. Give your app another name, or remove the other job yourself (`sudo caravana-nomad job status <name>` shows it). |
 | the Nomad job changed while deploying | Two changes raced. Deploy again. |
