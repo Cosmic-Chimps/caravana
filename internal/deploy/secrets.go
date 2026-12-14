@@ -222,7 +222,8 @@ func (v *Variables) delete(ctx context.Context, path string) error {
 // with what Nomad said. Nomad's answers name paths and never echo items, so
 // no value can end up in the message. When Nomad can't be reached at all,
 // the error is ErrNomadUnavailable too: that is the cause to report, even
-// for an app without secrets (the API checks it first).
+// for an app without secrets (the API checks it first). A call its context
+// ended is both as well, and the context's error (cutShort).
 func (v *Variables) error(action string, err error) error {
 	var ure api.UnexpectedResponseError
 	if errors.As(err, &ure) {
@@ -231,6 +232,9 @@ func (v *Variables) error(action string, err error) error {
 				secrets.ErrUnavailable, action)
 		}
 		return fmt.Errorf("%w: %s: Nomad answered %d: %s", secrets.ErrUnavailable, action, ure.StatusCode(), strings.TrimSpace(ure.Body()))
+	}
+	if short := cutShort(action, "Nomad at "+v.nomad.Address(), err); short != nil {
+		return fmt.Errorf("%w: %w: %w", secrets.ErrUnavailable, ErrNomadUnavailable, short)
 	}
 	return fmt.Errorf("%w: %w: Nomad is unreachable at %s (%s): %v", secrets.ErrUnavailable, ErrNomadUnavailable, v.nomad.Address(), action, err)
 }

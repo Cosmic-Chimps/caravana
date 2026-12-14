@@ -21,7 +21,8 @@ type placementFake struct {
 	meta       map[string]*nodeMeta // dynamic metadata, by node ID
 	metaDelay  time.Duration
 	metaWrites int
-	writeFail  int // non-zero: metadata and eligibility writes answer it
+	writeFail  int    // non-zero: metadata and eligibility writes answer it
+	holdWrites func() // non-nil: metadata writes call it, then answer nothing until their request ends
 
 	eligibility []EligibilityRequest
 
@@ -119,6 +120,15 @@ func (n *Nomad) FailNodeWrites(status int) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.place.writeFail = status
+}
+
+// HoldNodeMetaWrites makes every node metadata write call held once it arrived, then answer nothing
+// until its request ends (the caller's context ending), as a Nomad that stalls during the write does;
+// nil undoes it.
+func (n *Nomad) HoldNodeMetaWrites(held func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.place.holdWrites = held
 }
 
 // FailAllocStops makes every allocation stop answer status (0 undoes it): 403 is a token with no
@@ -273,6 +283,14 @@ func (n *Nomad) serveNodeMeta(w http.ResponseWriter, r *http.Request) {
 	var req api.NodeMetaApplyRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	n.mu.Lock()
+	held := n.place.holdWrites
+	n.mu.Unlock()
+	if held != nil {
+		held()
+		<-r.Context().Done()
 		return
 	}
 	n.mu.Lock()

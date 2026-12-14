@@ -226,7 +226,7 @@ func (d *Deployer) waitReady(ctx context.Context, id, name string) error {
 			return fmt.Errorf("%w: volume %s is %s", ErrNomadRejected, name, v.State)
 		}
 		if !sleep(ctx, gap) {
-			return fmt.Errorf("%w: volume %s still isn't ready: %v", ErrNomadUnavailable, name, ctx.Err())
+			return fmt.Errorf("%w: volume %s still isn't ready: %w", ErrNomadUnavailable, name, ctx.Err())
 		}
 	}
 }

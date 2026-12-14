@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/cosmic-chimps/caravana/internal/registry"
 )
 
 func TestNomadDiscovery(t *testing.T) {
@@ -43,6 +46,23 @@ func TestNomadDiscovery(t *testing.T) {
 			if !errors.Is(err, ErrNomadUnavailable) || strings.Contains(err.Error(), sentinel) {
 				t.Errorf("status %d: %v", status, err)
 			}
+		}
+	})
+	t.Run("a read its caller cancelled keeps the context's error", func(t *testing.T) {
+		cctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cancel() // the request has arrived: the caller goes away
+			<-r.Context().Done()
+		}))
+		defer srv.Close()
+		client, err := NewNomadClient(srv.URL, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = New(client, &registry.Client{}, labSettings).NomadDiscovery(cctx, DiscoveryConfigPath)
+		if !errors.Is(err, ErrNomadUnavailable) || !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "unreachable") {
+			t.Errorf("err = %v, want ErrNomadUnavailable and the cancellation, not Nomad being unreachable", err)
 		}
 	})
 	t.Run("nothing set is a 404 from Nomad", func(t *testing.T) {

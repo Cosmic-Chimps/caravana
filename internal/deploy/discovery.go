@@ -45,6 +45,9 @@ func (d *Deployer) NomadDiscovery(ctx context.Context, path string) ([]byte, err
 		if status := statusOf(err); status != 0 {
 			return nil, fmt.Errorf("%w: read %s: Nomad answered %d", ErrNomadUnavailable, path, status)
 		}
+		if short := cutShort("read "+path, "Nomad", err); short != nil {
+			return nil, fmt.Errorf("%w: %w", ErrNomadUnavailable, short)
+		}
 		return nil, fmt.Errorf("%w: read %s: Nomad is unreachable", ErrNomadUnavailable, path)
 	}
 	defer body.Close()
