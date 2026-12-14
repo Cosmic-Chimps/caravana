@@ -599,6 +599,8 @@ func TestDeploymentSentence(t *testing.T) {
 			"This deploy didn't start: the image wasn't found."},
 		{"failed before registration: Nomad down", rec(store.StatusFailed, nil, "nomad unavailable: Nomad is unreachable at http://x (register job whoami)"), deployFacts{Current: true},
 			"This deploy didn't start: Nomad couldn't be reached."},
+		{"failed before registration: Nomad didn't answer in time", rec(store.StatusFailed, nil, "nomad unavailable: register job whoami: Nomad at http://x didn't answer in time"), deployFacts{Current: true},
+			"This deploy didn't start: Nomad didn't answer in time."},
 		{"failed before registration: Nomad refused the job", rec(store.StatusFailed, nil, "nomad rejected the job: Nomad answered 400: bad"), deployFacts{Current: true},
 			"This deploy didn't start: Nomad rejected the job."},
 		{"failed before registration: another change", rec(store.StatusFailed, nil, "job conflict: the Nomad job \"whoami\" changed while deploying; try again"), deployFacts{Current: true},

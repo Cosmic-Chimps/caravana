@@ -17,6 +17,12 @@ func FailureCause(errText string) string {
 		return "the image wasn't found"
 	case strings.Contains(msg, "registry unavailable"):
 		return "the registry couldn't be reached"
+	case NomadTimedOut(errText):
+		return NomadTimedOutWords
+	case strings.Contains(msg, "cancelled before nomad"):
+		// A call its own context cancelled (deploy's cutShort). A deploy can't meet it, so it has no
+		// sentence; it must never read "couldn't be reached" either.
+		return ""
 	case strings.Contains(msg, "nomad unavailable"):
 		return "Nomad couldn't be reached"
 	case strings.Contains(msg, "nomad rejected the job"):
@@ -27,6 +33,23 @@ func FailureCause(errText string) string {
 		return "the Nomad job changed while deploying"
 	}
 	return ""
+}
+
+// NomadTimedOutWords is the fragment that says Nomad was reached but didn't answer within Caravana's own
+// time limit. FailureCause and the console's refusals build their sentences from it, and so does every
+// other place that words a stalled Nomad.
+const NomadTimedOutWords = "Nomad didn't answer in time"
+
+// NomadTimedOut says whether a stored or returned error is a Nomad call that Caravana's own time limit cut
+// short: the words of deploy's cutShort ("<action>: Nomad at <addr> didn't answer in time"), which still wrap
+// deploy.ErrNomadUnavailable, also inside the secret store's "secret store unavailable: nomad unavailable: ...".
+// It matches the text, never errors.Is(err, context.DeadlineExceeded): a dial that timed out matches that too,
+// but it is Nomad unreachable ("Nomad is unreachable at <addr> (<action>): ..."), a different cause with
+// different words, and an error read back from storage has no chain to test. Call it on err.Error(). It is the
+// one test for every place that words a stalled Nomad: use it, don't write a second.
+func NomadTimedOut(errText string) bool {
+	msg := strings.ToLower(errText)
+	return strings.Contains(msg, "nomad unavailable") && strings.Contains(msg, "didn't answer in time")
 }
 
 // RegistryRefused says whether a stored deploy error is the registry turning down the credentials

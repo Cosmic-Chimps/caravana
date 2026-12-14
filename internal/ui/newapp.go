@@ -480,7 +480,11 @@ func refuseNewApp(f *newAppForm, id string, err error) (status int, ok bool) {
 		f.Notice = sentence{plain("Nomad rejected the job: " + strings.TrimPrefix(err.Error(), "nomad rejected the job: "))}
 		return http.StatusBadGateway, true
 	case errors.Is(err, deploy.ErrNomadUnavailable):
-		f.Notice = sentence{plain("Nomad couldn't be reached right now, so nothing was deployed.")}
+		if service.NomadTimedOut(err.Error()) {
+			f.Notice = sentence{plain(service.NomadTimedOutWords + ", so the deploy didn't start.")}
+		} else {
+			f.Notice = sentence{plain("Nomad couldn't be reached right now, so nothing was deployed.")}
+		}
 		return http.StatusBadGateway, true
 	}
 	return 0, false

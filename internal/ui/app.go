@@ -1315,6 +1315,9 @@ func refuseDeploy(form *deployForm, err error) (status int, notice sentence, ok 
 	case errors.Is(err, deploy.ErrNomadRejected):
 		return http.StatusBadGateway, sentence{plain("Nomad rejected the job: " + strings.TrimPrefix(err.Error(), "nomad rejected the job: "))}, true
 	case errors.Is(err, deploy.ErrNomadUnavailable):
+		if service.NomadTimedOut(err.Error()) {
+			return http.StatusBadGateway, sentence{plain(service.NomadTimedOutWords + ", so the deploy didn't start. The attempt is in the history below.")}, true
+		}
 		return http.StatusBadGateway, sentence{plain("Nomad couldn't be reached right now, so nothing was deployed. The attempt is in the history below.")}, true
 	}
 	return 0, nil, false
