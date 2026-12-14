@@ -57,7 +57,9 @@ Docker and Nomad are not public, so what listens only there isn't listed.
 A port and protocol is one row: **Port** (`22/tcp`), **Listens on** (the addresses), **Program** (the program that
 holds it, or a dash when no program does or the agent couldn't tell), **What it is** and **Firewall**. The agent reads
 at most 64 sockets. When a server has more, a line above the table says "The server has more open ports than the agent
-reads, so some aren't listed."
+reads, so some aren't listed." When the agent couldn't read part of the list, a line says "The agent couldn't read every
+open port on its last reading, so some may not be listed." with the agent's error under it, and the table lists the
+ports it did read.
 
 **What it is** says whose the port is:
 
@@ -153,8 +155,8 @@ why password login should be off.
 
 ## When the page has nothing to show
 
-A part the agent couldn't read says so in one line, such as "The agent couldn't read Fail2ban on its last reading.",
-and the other parts still show. A server without sshd says "`sshd` isn't installed on this server."
+A part the agent couldn't read says so in one line, with the agent's error under it, such as "The agent couldn't read
+Fail2ban on its last reading.", and the other parts still show. A server without sshd says "`sshd` isn't installed on this server."
 
 A server with no reading at all says why, in place of **SSH**, **Fail2ban** and **Logins over SSH**:
 

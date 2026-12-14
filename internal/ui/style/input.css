@@ -2966,6 +2966,8 @@
   .cv-sshline + .cv-sshtable, .cv-sshcmd + .cv-sshtable, .cv-sshnote + .cv-sshtable { border-top: 1px solid var(--color-line-1); }
   /* The agent's own error under a line: it starts under the line's text, past the 9px mark and its 10px gap. */
   .cv-sshnote { margin: -8px 0 0; padding: 0 18px 14px calc(18px + 9px + 10px); }
+  /* In a space panel, which pads its content and spaces it by 10px, the note keeps only the mark's indent. */
+  .cv-spacepanel > .cv-sshnote { margin: -4px 0 0; padding: 0 0 0 calc(9px + 10px); }
   .cv-sshnoteerr { overflow-wrap: anywhere; }
   .cv-sshcmd { padding: 0 18px 14px; }
   .cv-sshempty { margin: 0; padding: 14px 18px; font-size: 14px; line-height: 1.5; color: var(--color-fg-2); }

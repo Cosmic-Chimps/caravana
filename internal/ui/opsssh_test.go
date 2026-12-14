@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"html"
 	"net/http"
 	"regexp"
 	"strings"
@@ -329,11 +330,66 @@ func TestSSHPageSaysAJailWasntRead(t *testing.T) {
 	mustContain(t, "every jail read", words, "Fail2ban is running with 1 jail.")
 	mustNotContain(t, "every jail read", words, "couldn't read every jail", "The agent's error")
 
-	// No jail read at all: only the section's one line, no table and no note.
+	// No jail read at all: only the section's one line and the agent's error under it, no table (wtkz W7).
 	_, full = sshPageOf(t, func(s *service.NodeSecurity) { s.Fail2ban.Error, s.Fail2ban.Jails = agentErr, nil })
 	words = text(mainOf(full))
-	mustContain(t, "no jail read", words, "The agent couldn't read Fail2ban on its last reading.")
-	mustNotContain(t, "no jail read", words, "Fail2ban is running", "couldn't read every jail", "The agent's error", "Banned now")
+	mustContain(t, "no jail read", words, "The agent couldn't read Fail2ban on its last reading. The agent's error: "+agentErr)
+	mustNotContain(t, "no jail read", words, "Fail2ban is running", "couldn't read every jail", "Banned now")
+}
+
+// An unread SSH or Logins section has the agent's error under its line; sshd not installed has none (wtkz W8).
+func TestSSHPageShowsTheAgentsErrorOnUnreadSections(t *testing.T) {
+	_, full := sshPageOf(t, func(s *service.NodeSecurity) {
+		s.SSH = service.NodeSSH{Error: "sshd -T: exit status 255"}
+		s.Logins = service.NodeLogins{Error: "journalctl: exit status 1"}
+	})
+	body := mainOf(full)
+	words := text(body)
+	mustContain(t, "unread sections", words,
+		"The agent couldn't read sshd's settings on its last reading. The agent's error: sshd -T: exit status 255",
+		"The agent couldn't read the SSH logins on its last reading. The agent's error: journalctl: exit status 1")
+	ssh := body[strings.Index(body, `id="ssh"`):strings.Index(body, `id="fail2ban"`)]
+	mustContain(t, "the SSH note in its space panel", ssh, `<p class="cv-deploy-note cv-sshnote">The agent's error: `)
+
+	_, full = sshPageOf(t, func(s *service.NodeSecurity) { s.SSH = service.NodeSSH{} })
+	words = text(mainOf(full))
+	mustContain(t, "no sshd", words, "sshd isn't installed on this server.")
+	if strings.Contains(words[strings.Index(words, "sshd isn't installed"):strings.Index(words, "Fail2ban")], "The agent's error") {
+		t.Errorf("sshd not installed has an agent's error:\n%s", words)
+	}
+}
+
+// The agent read some sockets and not all: they are listed, after the firewall's and the cut-list lines a line says
+// some may not be, with the agent's error under it, and the agent's own rows stay in the table (wtkz W1-W6, W10).
+func TestSSHPageListsAPartlyReadPortsList(t *testing.T) {
+	const agentErr = "can't read /proc/net/udp6"
+	const partly = "The agent couldn't read every open port on its last reading, so some may not be listed."
+	_, full := sshPageOf(t, func(s *service.NodeSecurity) {
+		s.Sockets.Error, s.Sockets.Truncated, s.Firewall.Truncated = agentErr, true, true
+	})
+	body := mainOf(full)
+	words := text(body)
+	mustContain(t, "a partly read list", words, partly+" The agent's error: "+agentErr, "22/tcp", "80/tcp", "443/tcp", "51820/udp")
+	mustNotContain(t, "a partly read list", words, "The agent couldn't read the open ports", "The agent found nothing listening")
+	fw, cut, at, table := strings.Index(words, "The firewall (ufw) has rules"), strings.Index(words, "The server has more open ports"),
+		strings.Index(words, partly), strings.Index(words, "Listens on")
+	if fw < 0 || cut < fw || at < cut || table < at {
+		t.Errorf("the lines should go firewall, cut list, partly read, then the table:\n%s", words)
+	}
+	mustContain(t, "the partly read line and its note", body,
+		`cv-mark-idle" aria-hidden="true"></span><span>`+html.EscapeString(partly)+"</span></p>\n"+
+			`<p class="cv-deploy-note cv-sshnote">The agent's error: <span class="cv-inline-mono text-fg-1 cv-sshnoteerr">`+html.EscapeString(agentErr)+`</span></p>`)
+	// The line is idle: the error adds no warning mark of its own to the panel.
+	ports := body[strings.Index(body, `id="ports"`):strings.Index(body, `id="ssh"`)]
+	if marks, rows := strings.Count(ports, "cv-mark-warning"), strings.Count(ports, "needs you: "); marks != rows {
+		t.Errorf("%d warning marks in Open ports, %d rows that need you", marks, rows)
+	}
+
+	// No socket read: the same line and note, no "found nothing" and no table.
+	_, full = sshPageOf(t, func(s *service.NodeSecurity) { s.Sockets.Error, s.Sockets.List = agentErr, nil })
+	words = text(mainOf(full))
+	mustContain(t, "no socket read", words, partly+" The agent's error: "+agentErr)
+	mustNotContain(t, "no socket read", words, "The agent found nothing listening", "Listens on")
 }
 
 // The words of a server with no reading (R6-R8), and the ports apps publish, which the console knows without one.
@@ -407,34 +463,45 @@ func TestSSHViewStale(t *testing.T) {
 	}
 }
 
-// A part the agent couldn't read draws only its one line; the others draw normally (R10).
+// A part the agent couldn't read draws only its one line, with the agent's error; the others draw normally (R10,
+// wtkz W7, W8). The open ports list what the agent did read under their own line (W1-W5).
 func TestSSHViewSaysWhichPartIsUnread(t *testing.T) {
 	v := knownView()
-	v.PortsError = "ss failed"
+	v.PortsError = "can't read /proc/net/udp6"
 	v.Ports = []service.SecurityPort{{Protocol: "tcp", Port: 22, Kind: service.SocketSSH, Firewall: service.SecurityFWAllowed, Open: true}}
 	v.SSH = &service.SecuritySSH{Error: "sshd -T failed"}
 	v.Fail2ban = &service.SecurityFail2ban{State: service.Fail2banUnreadable, Error: "no answer"}
 	v.Logins = &service.SecurityLogins{Error: "journalctl failed"}
 	got := sshViewOf(sshNow, v, places{})
-	for what, line := range map[string]sentence{
-		"the open ports":  got.Ports.Error,
-		"sshd's settings": got.SSH.Error,
-		"Fail2ban":        got.F2B.Error,
-		"the SSH logins":  got.Logins.Error,
+	for what, tc := range map[string]struct {
+		line *sshUnread
+		err  string
+	}{
+		"sshd's settings": {got.SSH.Error, "sshd -T failed"},
+		"Fail2ban":        {got.F2B.Error, "no answer"},
+		"the SSH logins":  {got.Logins.Error, "journalctl failed"},
 	} {
-		if want := "The agent couldn't read " + what + " on its last reading."; line.String() != want {
-			t.Errorf("%s: %q, want %q", what, line, want)
+		if want := "The agent couldn't read " + what + " on its last reading."; tc.line == nil || tc.line.Text.String() != want || tc.line.AgentError != tc.err {
+			t.Errorf("%s: %+v, want %q with the error %q", what, tc.line, want, tc.err)
 		}
 	}
-	// Only the line: the sockets of a part that couldn't be read aren't listed, and nothing else of the section is.
-	if len(got.Ports.Rows) != 0 || len(got.SSH.Rows) != 0 || got.F2B.State != nil || len(got.Logins.Accepted) != 0 || got.Logins.Failed != "" {
+	// Only the line: nothing else of an unread section is drawn.
+	if len(got.SSH.Rows) != 0 || got.F2B.State != nil || len(got.Logins.Accepted) != 0 || got.Logins.Failed != "" {
 		t.Errorf("an unread section draws more than its line: %+v", got)
+	}
+	// The ports the agent read are listed, under a line that says some may not be.
+	if want := "The agent couldn't read every open port on its last reading, so some may not be listed."; got.Ports.Error == nil ||
+		got.Ports.Error.Text.String() != want || got.Ports.Error.AgentError != v.PortsError {
+		t.Errorf("ports: %+v, want %q with the agent's error", got.Ports.Error, want)
+	}
+	if len(got.Ports.Rows) != 1 || got.Ports.Rows[0].Port != "22/tcp" || got.Ports.Empty != nil {
+		t.Errorf("the ports the agent read aren't listed: %+v", got.Ports)
 	}
 
 	v = knownView()
 	v.SSH.Known, v.SSH.Error = false, ""
-	if s := sshViewOf(sshNow, v, places{}).SSH.Error.String(); s != "sshd isn't installed on this server." {
-		t.Errorf("no sshd = %q", s)
+	if s := sshViewOf(sshNow, v, places{}).SSH.Error; s == nil || s.Text.String() != "sshd isn't installed on this server." || s.AgentError != "" {
+		t.Errorf("no sshd = %+v", s)
 	}
 }
 
