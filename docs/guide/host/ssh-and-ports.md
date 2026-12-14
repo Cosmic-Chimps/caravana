@@ -165,8 +165,8 @@ the server, such as a command that failed or a file the agent couldn't read. The
 
 - **Open ports**: "The agent couldn't read every open port on its last reading, so some may not be listed." The ports
   it did read are still listed (see [Open ports](#open-ports)).
-- **The firewall**, the first line of **Open ports**: "The agent couldn't read the firewall (`ufw`), so what it lets in isn't
-  known." The ports then say **unknown** under **Firewall**, except those that go around it.
+- **The firewall**, the first line of **Open ports**: "The agent couldn't read the firewall (`ufw`), so what it lets
+  in isn't known." The ports then say **unknown** under **Firewall**, except those that go around it.
 - **SSH**: "The agent couldn't read sshd's settings on its last reading."
 - **Fail2ban**: "The agent couldn't read Fail2ban on its last reading.", or the line about the jails when the agent
   read only some of them (see [Fail2ban](#fail2ban)).
