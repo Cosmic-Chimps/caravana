@@ -59,7 +59,7 @@ func TestNomadCallErrors(t *testing.T) {
 		},
 		{
 			name: "deadline while Nomad hasn't answered", serve: hang, timeout: 20 * time.Millisecond,
-			ctxErr: context.DeadlineExceeded, nomadDown: true, wantWords: "read node n1: Nomad at",
+			ctxErr: context.DeadlineExceeded, nomadDown: true, wantWords: "didn't answer in time",
 		},
 	}
 	for _, tt := range tests {
@@ -148,6 +148,8 @@ func TestNomadCallErrorsDialTimeout(t *testing.T) {
 			t.Errorf("dial timeout: %v, want Nomad unreachable and not the context's deadline", got)
 		}
 	}
+	// Go's transport returns the request context's bare error when the caller goes away (the
+	// httptest cases above); this case guards cutShort's dial check, not a path the transport takes.
 	for _, got := range []error{d.callError("read node n1", dial(context.Canceled)), v.error("read node n1", dial(context.Canceled))} {
 		if !errors.Is(got, ErrNomadUnavailable) || !errors.Is(got, context.Canceled) || strings.Contains(got.Error(), "unreachable") {
 			t.Errorf("cancelled dial: %v, want the cancellation", got)
