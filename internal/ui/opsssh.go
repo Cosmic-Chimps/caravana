@@ -51,7 +51,7 @@ type sshLine struct {
 }
 
 // sshUnread is the line of a part the agent couldn't read, or read only in part, with the idle mark, and the
-// agent's own error under it when it sent one (follow-up R8, wtkz W3, W7, W8).
+// agent's own error under it when it sent one (follow-up R8, wtkz W3, W7, W8, z82j F1).
 type sshUnread struct {
 	Text       sentence
 	AgentError string
@@ -64,11 +64,14 @@ type sshCmd struct {
 
 // sshPorts is the Open ports section.
 type sshPorts struct {
-	// Line is the line above the table (R11): the firewall is off or missing.
+	// Line is the line above the table (R11): the firewall is off or missing, or has rules the agent doesn't read.
 	Line *sshLine
-	// Cut is the line under Line (follow-up R4, R5): the agent cut the list of sockets, so some aren't listed.
+	// Unread is the firewall's line instead of Line when the agent couldn't read it, with the agent's error (z82j F1).
+	Unread *sshUnread
+	// Cut is the line under the firewall's (follow-up R4, R5, z82j F3): the agent cut the list of sockets, so some
+	// aren't listed.
 	Cut *sshLine
-	// Error is the line under Cut when the agent couldn't read every socket (wtkz W2-W5): what it read is listed.
+	// Error is the line under Cut when the agent couldn't read every socket (wtkz W2, W3, W5): what it read is listed.
 	Error *sshUnread
 	// Empty says the agent found no socket on a public address (no row to draw).
 	Empty sentence
@@ -336,7 +339,7 @@ func portsOf(v service.ServerSecurityView, rows []sshPortRow) *sshPorts {
 		case service.FirewallNotInstalled:
 			out.Line = &sshLine{Mark: "warning", Text: sentence{plain("There is no firewall ("), mono("ufw"), plain(" isn't installed), so every port here is open to the internet.")}}
 		case service.FirewallUnreadable:
-			out.Line = &sshLine{Mark: "idle", Text: sentence{plain("The agent couldn't read the firewall ("), mono("ufw"), plain("), so what it lets in isn't known.")}}
+			out.Unread = &sshUnread{Text: sentence{plain("The agent couldn't read the firewall ("), mono("ufw"), plain("), so what it lets in isn't known.")}, AgentError: fw.Error}
 		case service.FirewallActive:
 			if fw.Truncated {
 				out.Line = &sshLine{Mark: "idle", Text: sentence{plain("The firewall ("), mono("ufw"), plain(") has rules the agent doesn't read, so for a port marked unknown, one of them may let it in.")}}

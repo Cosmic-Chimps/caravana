@@ -392,6 +392,114 @@ func TestSSHPageListsAPartlyReadPortsList(t *testing.T) {
 	mustNotContain(t, "no socket read", words, "The agent found nothing listening", "Listens on")
 }
 
+// The firewall's unread line has the agent's error under it, first in Open ports; with a cut and partly read list
+// too, each line keeps its own note in order (z82j F1-F3, F5, F9 a, c).
+func TestSSHPageShowsTheFirewallsError(t *testing.T) {
+	const fwErr = "ufw: permission denied"
+	const fwLine = "The agent couldn't read the firewall (ufw), so what it lets in isn't known."
+	portsOf := func(body string) string {
+		return body[strings.Index(body, `id="ports"`):strings.Index(body, `id="ssh"`)]
+	}
+
+	_, full := sshPageOf(t, func(s *service.NodeSecurity) { s.Firewall = service.NodeFirewall{Installed: true, Error: fwErr} })
+	ports := portsOf(mainOf(full))
+	words := text(ports)
+	mustContain(t, "an unread firewall", words, fwLine+" The agent's error: "+fwErr)
+	line := `<p class="cv-spacewhy cv-sshline"><span class="cv-mark cv-mark-lg cv-mark-idle" aria-hidden="true"></span><span>` +
+		html.EscapeString("The agent couldn't read the firewall (")
+	mustContain(t, "the firewall's line, idle, and its note", ports, line,
+		html.EscapeString(", so what it lets in isn't known.")+"</span></p>\n"+
+			`<p class="cv-deploy-note cv-sshnote">The agent's error: <span class="cv-inline-mono text-fg-1 cv-sshnoteerr">`+html.EscapeString(fwErr)+`</span></p>`)
+	if first := strings.Index(ports, `<p class="cv-spacewhy cv-sshline"`); first < 0 || first != strings.Index(ports, line) {
+		t.Errorf("the firewall's line isn't the first line of Open ports:\n%s", words)
+	}
+	if strings.Contains(ports, "cv-mark-warning") && strings.Count(ports, "cv-mark-warning") != strings.Count(ports, "needs you: ") {
+		t.Errorf("the firewall's error adds a warning mark to Open ports:\n%s", words)
+	}
+	if note, table := strings.Index(words, "The agent's error: "+fwErr), strings.Index(words, "Listens on"); table < note {
+		t.Errorf("the note should come before the table (F5):\n%s", words)
+	}
+
+	// The firewall, the sockets list cut and the sockets partly read: five lines in order, two notes, each its own.
+	const portsErr = "can't read /proc/net/udp6"
+	_, full = sshPageOf(t, func(s *service.NodeSecurity) {
+		s.Firewall = service.NodeFirewall{Installed: true, Error: fwErr}
+		s.Sockets.Error, s.Sockets.Truncated = portsErr, true
+	})
+	ports = portsOf(mainOf(full))
+	words = text(ports)
+	at := []int{
+		strings.Index(words, fwLine),
+		strings.Index(words, "The agent's error: "+fwErr),
+		strings.Index(words, "The server has more open ports than the agent reads"),
+		strings.Index(words, "The agent couldn't read every open port on its last reading, so some may not be listed. The agent's error: "+portsErr),
+		strings.Index(words, "Listens on"),
+	}
+	for i := 1; i < len(at); i++ {
+		if at[0] < 0 || at[i] <= at[i-1] {
+			t.Fatalf("the lines should go firewall and its note, cut list, partly read and its note, then the table:\n%s", words)
+		}
+	}
+	if n := strings.Count(ports, `class="cv-deploy-note cv-sshnote"`); n != 2 {
+		t.Errorf("%d notes in Open ports, want 2:\n%s", n, words)
+	}
+	// The same text twice stays two notes.
+	_, full = sshPageOf(t, func(s *service.NodeSecurity) {
+		s.Firewall = service.NodeFirewall{Installed: true, Error: portsErr}
+		s.Sockets.Error = portsErr
+	})
+	if n := strings.Count(portsOf(mainOf(full)), `class="cv-deploy-note cv-sshnote">The agent's error: <span class="cv-inline-mono text-fg-1 cv-sshnoteerr">`+html.EscapeString(portsErr)+"<"); n != 2 {
+		t.Errorf("%d notes with the same error, want 2", n)
+	}
+}
+
+// The firewall's lines, drawn as the page draws them: an unread firewall with an empty error has the line alone; off,
+// missing and active with rules the agent doesn't read keep their marks and have no note (z82j F1, F6, F9 b, d).
+func TestSSHViewFirewallLines(t *testing.T) {
+	srv := newTestServer(t, newUIEnv(t, true, ""))
+	draw := func(t *testing.T, p *sshPorts) string {
+		t.Helper()
+		var b strings.Builder
+		if err := srv.pages["opsssh"].ExecuteTemplate(&b, "ssh-ports", p); err != nil {
+			t.Fatalf("draw Open ports: %v", err)
+		}
+		return b.String()
+	}
+	const unread = "The agent couldn't read the firewall (ufw), so what it lets in isn't known."
+
+	v := knownView()
+	v.Firewall = &service.SecurityFirewall{State: service.FirewallUnreadable}
+	p := sshViewOf(sshNow, v, places{}).Ports
+	if p.Line != nil || p.Unread == nil || p.Unread.Text.String() != unread || p.Unread.AgentError != "" {
+		t.Fatalf("an unread firewall with no error = line %+v, unread %+v", p.Line, p.Unread)
+	}
+	body := draw(t, p)
+	mustContain(t, "an unread firewall with no error", text(body), unread)
+	mustContain(t, "an unread firewall with no error", body, `cv-mark-idle" aria-hidden="true"></span><span>`+html.EscapeString("The agent couldn't read the firewall ("))
+	mustNotContain(t, "an unread firewall with no error", body, "The agent's error:", "cv-sshnote")
+
+	for _, tc := range []struct {
+		name, mark, words string
+		fw                service.SecurityFirewall
+	}{
+		{"off", "warning", "The firewall (ufw) is off, so every port here is open to the internet.", service.SecurityFirewall{State: service.FirewallInactive}},
+		{"missing", "warning", "There is no firewall (ufw isn't installed), so every port here is open to the internet.", service.SecurityFirewall{State: service.FirewallNotInstalled}},
+		{"rules not read", "idle", "The firewall (ufw) has rules the agent doesn't read, so for a port marked unknown, one of them may let it in.", service.SecurityFirewall{State: service.FirewallActive, Truncated: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := knownView()
+			v.Firewall = &tc.fw
+			p := sshViewOf(sshNow, v, places{}).Ports
+			if p.Unread != nil || p.Line == nil || p.Line.Mark != tc.mark || p.Line.Text.String() != tc.words {
+				t.Fatalf("line %+v, unread %+v; want the %s mark and %q", p.Line, p.Unread, tc.mark, tc.words)
+			}
+			body := draw(t, p)
+			mustContain(t, tc.name, text(body), tc.words)
+			mustNotContain(t, tc.name, body, "The agent's error:", "cv-sshnote")
+		})
+	}
+}
+
 // The words of a server with no reading (R6-R8), and the ports apps publish, which the console knows without one.
 func TestSSHPageSaysWhyThereIsNoReading(t *testing.T) {
 	// A server Caravana doesn't manage: the lab's node.

@@ -103,6 +103,11 @@ migration, no new module, no new runtime dependency, constitution unchanged.
   With an error and no socket read the line is the same (W5): the console can't tell that from nothing read at all, and the
   agent's error tells them apart. "The agent found nothing listening" never shows with an error (W6).
 - **Order** (W4): the firewall's line, the cut-list line, then the unread line and its note, then the table.
+- **The firewall's unread line too** (task z82j, designer F1-F9, the maintainer said yes on 2026-12-14): "The agent couldn't read
+  the firewall (`ufw`), so what it lets in isn't known." is drawn through `ssh-unread` (`sshPorts.Unread`) with the agent's error
+  under it; the order is now firewall line, its note, cut line, partly read line, its note, table (F3, replacing W4), two notes
+  when both fail. `.cv-sshnote + .cv-sshline` takes no top padding, so a line under a note sits as one under a line (F4). Tests:
+  `TestSSHPageShowsTheFirewallsError`, `TestSSHViewFirewallLines`.
 - **The agent's error under every unread line** (W3, W7, W8; the maintainer said yes on 2026-12-14): Open ports, Fail2ban (fully
   or partly read), SSH and Logins draw "The agent's error: `…`" under their line, one way: the `ssh-unread` partial takes an
   `sshUnread` (the line and the error), and Fail2ban's partly read line moved into it. "`sshd` isn't installed" has no error.
