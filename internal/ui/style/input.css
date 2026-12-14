@@ -2963,6 +2963,8 @@
   .cv-spacepanel > .cv-sshline { padding: 0; }
   /* Lines one under the other (a section's couldn't-read, state and cut-list lines) share one padding between them. */
   .cv-sshline + .cv-sshline { padding-top: 0; }
+  /* A line under the agent's error (the firewall's note, then the cut-list line) sits as far below it as one line below another. */
+  .cv-sshnote + .cv-sshline { padding-top: 0; }
   .cv-sshline + .cv-sshtable, .cv-sshcmd + .cv-sshtable, .cv-sshnote + .cv-sshtable { border-top: 1px solid var(--color-line-1); }
   /* The agent's own error under a line: it starts under the line's text, past the 9px mark and its 10px gap. */
   .cv-sshnote { margin: -8px 0 0; padding: 0 18px 14px calc(18px + 9px + 10px); }
