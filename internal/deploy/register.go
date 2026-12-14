@@ -450,7 +450,29 @@ func (d *Deployer) callError(action string, err error) error {
 		}
 		return fmt.Errorf("%w: %s: Nomad answered %d: %s", ErrNomadUnavailable, action, ure.StatusCode(), strings.TrimSpace(ure.Body()))
 	}
+	if short := cutShort(action, "Nomad at "+d.nomad.Address(), err); short != nil {
+		return fmt.Errorf("%w: %w", ErrNomadUnavailable, short)
+	}
 	return fmt.Errorf("%w: Nomad is unreachable at %s (%s): %v", ErrNomadUnavailable, d.nomad.Address(), action, err)
+}
+
+// cutShort is the error of a Nomad call that its context ended before Nomad
+// answered, or nil when err is another failure. It wraps the context's error,
+// so errors.Is tells a cancelled or timed-out call from a Nomad that can't be
+// reached, and it doesn't say that Nomad is unreachable. A deadline that ran
+// out says that Nomad didn't answer in time, which is what a Nomad that stalls
+// past one of Caravana's own limits did; a cancellation says so, as the caller
+// went away (a closed request, Caravana stopping). nomad names the Nomad
+// asked ("Nomad at <address>"). The callers keep matching ErrNomadUnavailable
+// as well, so the status and records they give it stay.
+func cutShort(action, nomad string, err error) error {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return fmt.Errorf("%s: cancelled before %s answered: %w", action, nomad, context.Canceled)
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%s: %s didn't answer in time: %w", action, nomad, context.DeadlineExceeded)
+	}
+	return nil
 }
 
 // statusOf is the HTTP status of a Nomad error, or 0.

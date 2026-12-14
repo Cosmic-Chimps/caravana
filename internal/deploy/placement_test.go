@@ -114,6 +114,33 @@ func TestSetNodeLabels(t *testing.T) {
 		}
 	})
 
+	t.Run("a context cancelled during the write keeps its error", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		nomad.AddNode("n2", "two", "ready", "10.99.0.2")
+		cctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		nomad.HoldNodeMetaWrites(cancel) // the write has arrived: the caller goes away
+		err := d.SetNodeLabels(cctx, "n2", "two", map[string]string{"a": "1"})
+		if !errors.Is(err, context.Canceled) || !errors.Is(err, ErrNomadUnavailable) {
+			t.Fatalf("err = %v, want the context's, and ErrNomadUnavailable", err)
+		}
+		if msg := err.Error(); !strings.Contains(msg, "write the node's metadata") || strings.Contains(msg, "unreachable") {
+			t.Errorf("err = %q, want it to name the write and not say Nomad is unreachable", msg)
+		}
+	})
+
+	t.Run("a deadline during the write keeps its error", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		nomad.AddNode("n2", "two", "ready", "10.99.0.2")
+		nomad.HoldNodeMetaWrites(func() {})
+		cctx, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
+		defer cancel()
+		err := d.SetNodeLabels(cctx, "n2", "two", map[string]string{"a": "1"})
+		if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "unreachable") {
+			t.Errorf("err = %v, want the context's, not Nomad being unreachable", err)
+		}
+	})
+
 	t.Run("a refused token says to run the installer", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		nomad.AddNode("n2", "two", "ready", "10.99.0.2")
