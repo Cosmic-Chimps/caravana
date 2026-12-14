@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -457,23 +458,42 @@ func (d *Deployer) callError(action string, err error) error {
 }
 
 // cutShort is the error of a Nomad call that its context ended before Nomad
-// answered, or nil when err is another failure. It wraps the context's error,
-// so errors.Is tells a cancelled or timed-out call from a Nomad that can't be
-// reached, and it doesn't say that Nomad is unreachable. A deadline that ran
-// out says that Nomad didn't answer in time, which is what a Nomad that stalls
-// past one of Caravana's own limits did; a cancellation says so, as the caller
-// went away (a closed request, Caravana stopping). nomad names the Nomad
-// asked ("Nomad at <address>"). The callers keep matching ErrNomadUnavailable
-// as well, so the status and records they give it stay.
+// answered, or nil when err is another failure. It unwraps to the context's
+// error, so errors.Is tells a cancelled or timed-out call from a Nomad that
+// can't be reached, and it doesn't say that Nomad is unreachable. A deadline
+// that ran out says that Nomad didn't answer in time, which is what a Nomad
+// that stalls past one of Caravana's own limits did; a cancellation says so,
+// as the caller went away (a closed request, Caravana stopping). nomad names
+// the Nomad asked ("Nomad at <address>"). The callers keep matching
+// ErrNomadUnavailable as well, so the status and records they give it stay.
+//
+// A dial that ran out of its own time (the transport's connect timeout) also
+// matches context.DeadlineExceeded, with the caller's context still live: Go's
+// net package says so of every timeout. That is a Nomad that can't be
+// reached, so it is left to the caller's unreachable words.
 func cutShort(action, nomad string, err error) error {
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "dial" && !errors.Is(err, context.Canceled) {
+		return nil
+	}
 	switch {
 	case errors.Is(err, context.Canceled):
-		return fmt.Errorf("%s: cancelled before %s answered: %w", action, nomad, context.Canceled)
+		return &cutShortError{action + ": cancelled before " + nomad + " answered", context.Canceled}
 	case errors.Is(err, context.DeadlineExceeded):
-		return fmt.Errorf("%s: %s didn't answer in time: %w", action, nomad, context.DeadlineExceeded)
+		return &cutShortError{action + ": " + nomad + " didn't answer in time", context.DeadlineExceeded}
 	}
 	return nil
 }
+
+// cutShortError is cutShort's error: its words, and the context's error for
+// errors.Is, whose own text ("context canceled") would only repeat them.
+type cutShortError struct {
+	words  string
+	ctxErr error
+}
+
+func (e *cutShortError) Error() string { return e.words }
+func (e *cutShortError) Unwrap() error { return e.ctxErr }
 
 // statusOf is the HTTP status of a Nomad error, or 0.
 func statusOf(err error) int {

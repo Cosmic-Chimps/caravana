@@ -3,8 +3,10 @@ package deploy
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -116,10 +118,49 @@ func TestNomadCallErrors(t *testing.T) {
 				if strings.Contains(msg, token) {
 					t.Errorf("%s = %q holds the token", got.helper, msg)
 				}
+				if strings.Contains(msg, "context canceled") || strings.Contains(msg, "context deadline exceeded") {
+					t.Errorf("%s = %q repeats Go's words for the context", got.helper, msg)
+				}
 			}
 		})
 	}
 }
+
+// TestNomadCallErrorsDialTimeout: a connect that ran out of the transport's own time matches
+// context.DeadlineExceeded in Go's net package while the caller's context is live; it is a Nomad that
+// can't be reached, and must read as one. A dial its caller cancelled is a cancellation.
+func TestNomadCallErrorsDialTimeout(t *testing.T) {
+	client, err := NewNomadClient("http://10.255.255.1:4646", "")
+	if err != nil {
+		t.Fatalf("NewNomadClient: %v", err)
+	}
+	d, v := New(client, &registry.Client{}, labSettings), NewVariables(client)
+	dial := func(cause error) error {
+		return &url.Error{Op: "Get", URL: "http://10.255.255.1:4646/v1/node/n1",
+			Err: &net.OpError{Op: "dial", Net: "tcp", Err: cause}}
+	}
+	timedOut := dial(timeoutError{})
+	if !errors.Is(timedOut, context.DeadlineExceeded) {
+		t.Fatal("the test's dial timeout doesn't match context.DeadlineExceeded, as Go's does")
+	}
+	for _, got := range []error{d.callError("read node n1", timedOut), v.error("read node n1", timedOut)} {
+		if !errors.Is(got, ErrNomadUnavailable) || errors.Is(got, context.DeadlineExceeded) || !strings.Contains(got.Error(), "Nomad is unreachable at") {
+			t.Errorf("dial timeout: %v, want Nomad unreachable and not the context's deadline", got)
+		}
+	}
+	for _, got := range []error{d.callError("read node n1", dial(context.Canceled)), v.error("read node n1", dial(context.Canceled))} {
+		if !errors.Is(got, ErrNomadUnavailable) || !errors.Is(got, context.Canceled) || strings.Contains(got.Error(), "unreachable") {
+			t.Errorf("cancelled dial: %v, want the cancellation", got)
+		}
+	}
+}
+
+// timeoutError is a timeout as Go's net package makes one for a dial past its own limit.
+type timeoutError struct{}
+
+func (timeoutError) Error() string        { return "i/o timeout" }
+func (timeoutError) Timeout() bool        { return true }
+func (timeoutError) Is(target error) bool { return target == context.DeadlineExceeded }
 
 // answer is a handler that answers every request status and body.
 func answer(status int, body string) http.Handler {
