@@ -864,7 +864,11 @@ func (v *composeView) refuseFailure(d *composeDraft, prev app.App, id string, er
 		v.Refusals = append(v.Refusals, composeNote{Path: path, Message: imageErr.Error()})
 		return status, true
 	case errors.Is(err, deploy.ErrNomadUnavailable):
-		notice(plain("Nomad can't be reached, so nothing was deployed."))
+		if service.NomadTimedOut(err.Error()) {
+			notice(plain(service.NomadTimedOutWords + ", so the deploy didn't start."))
+		} else {
+			notice(plain("Nomad can't be reached, so nothing was deployed."))
+		}
 		return http.StatusBadGateway, true
 	case errors.Is(err, secrets.ErrUnavailable):
 		notice(plain("The secret store refused the change, so nothing was deployed. The running copies keep their secrets."))
