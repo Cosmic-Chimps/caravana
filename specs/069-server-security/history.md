@@ -35,7 +35,7 @@ migration, no new module, no new runtime dependency, constitution unchanged.
 ## Decisions and deviations from the designer's rulings
 
 - With a reason (R6-R8) the page still lists the ports apps publish on the server, under the reason line: the console knows them from Nomad without an
-  agent, and the lab's unmanaged node can show one. R10's failed sockets part likewise lists only the published ports after its line.
+  agent, and the lab's unmanaged node can show one. A sockets part with an error lists every row read since the follow-up wtkz below.
 - Not in the rulings, added as one line each: the firewall couldn't be read (idle line above the table, Firewall column "unknown"); sshd isn't
   installed (idle line); the agent found no socket on a public address; Nomad couldn't be read so published ports aren't listed (a `cv-note`); a stale
   notice past two hours says hours or days instead of "142 minutes"; the SSH row's mark has "needs you: " for screen readers; a `cv-note` under the SSH
@@ -92,4 +92,22 @@ migration, no new module, no new runtime dependency, constitution unchanged.
   off, root `keys_only`; ufw active; Fail2ban `not_installed`; 2 failed logins. `ONLY=security` on `ubuntu-26.04` **passed** (the same,
   without 5355). The four images have now each passed the check.
 - Left to the maintainer (designer): whether the fully unreadable Fail2ban line and the ports couldn't-read line should show the agent's
-  error too; that the change half writes exactly `00-caravana.conf`.
+  error too (decided in wtkz below: yes); that the change half writes exactly `00-caravana.conf`.
+
+## Follow-up: a partly read ports list, and the agent's error on every unread part (task wtkz, 2026-12-14)
+
+- **The ports the agent read are listed.** The agent sends the sockets it could read with its error (one `/proc/net` file or
+  `ip addr` failing). The page used to draw "The agent couldn't read the open ports on its last reading." and drop them, listing
+  only the ports apps publish. It now lists every row, under the idle line "The agent couldn't read every open port on its last
+  reading, so some may not be listed." (designer W1, W2). "may": a file the agent couldn't read may have held no public socket.
+  With an error and no socket read the line is the same (W5): the console can't tell that from nothing read at all, and the
+  agent's error tells them apart. "The agent found nothing listening" never shows with an error (W6).
+- **Order** (W4): the firewall's line, the cut-list line, then the unread line and its note, then the table.
+- **The agent's error under every unread line** (W3, W7, W8; the maintainer said yes on 2026-12-14): Open ports, Fail2ban (fully
+  or partly read), SSH and Logins draw "The agent's error: `…`" under their line, one way: the `ssh-unread` partial takes an
+  `sshUnread` (the line and the error), and Fail2ban's partly read line moved into it. "`sshd` isn't installed" has no error.
+  In SSH's space panel the note keeps only the mark's indent (`.cv-spacepanel > .cv-sshnote`).
+- **Tests**: `TestSSHPageListsAPartlyReadPortsList`, `TestSSHPageShowsTheAgentsErrorOnUnreadSections`, and
+  `TestSSHViewSaysWhichPartIsUnread` / `TestSSHPageSaysAJailWasntRead` changed for the new lines and notes.
+- Left to the reviewer (designer): whether a partly read ports list should soften a needs-you item built from the agent's sockets
+  (service logic, unchanged here).

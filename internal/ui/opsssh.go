@@ -35,8 +35,9 @@ type sshView struct {
 	// Stale is the notice of a server that hasn't reported for a while (R9): the sections are its last reading.
 	Stale sentence
 	// Why is the one line that says why there is no reading (R6-R8), drawn in place of SSH, Fail2ban and
-	// Logins. Open ports still lists the ports apps publish on the server.
-	Why    sentence
+	// Logins, as a line of the ssh-unread partial without an agent's error. Open ports still lists the ports apps
+	// publish on the server.
+	Why    *sshUnread
 	Ports  *sshPorts
 	SSH    *sshSSH
 	F2B    *sshFail2ban
@@ -49,6 +50,13 @@ type sshLine struct {
 	Text sentence
 }
 
+// sshUnread is the line of a part the agent couldn't read, or read only in part, with the idle mark, and the
+// agent's own error under it when it sent one (follow-up R8, wtkz W3, W7, W8).
+type sshUnread struct {
+	Text       sentence
+	AgentError string
+}
+
 // sshCmd is a command to copy: its id for the Copy button and its text.
 type sshCmd struct {
 	ID, Text string
@@ -56,12 +64,12 @@ type sshCmd struct {
 
 // sshPorts is the Open ports section.
 type sshPorts struct {
-	// Error is R10's line (the agent couldn't read the sockets); only the ports apps publish are listed then.
-	Error sentence
 	// Line is the line above the table (R11): the firewall is off or missing.
 	Line *sshLine
 	// Cut is the line under Line (follow-up R4, R5): the agent cut the list of sockets, so some aren't listed.
 	Cut *sshLine
+	// Error is the line under Cut when the agent couldn't read every socket (wtkz W2-W5): what it read is listed.
+	Error *sshUnread
 	// Empty says the agent found no socket on a public address (no row to draw).
 	Empty sentence
 	Rows  []sshPortRow
@@ -87,7 +95,7 @@ type sshPortRow struct {
 
 // sshSSH is the SSH section.
 type sshSSH struct {
-	Error sentence
+	Error *sshUnread
 	Rows  []sshRow
 	// Fix is R20's text and command, when password login is on.
 	Fix    sentence
@@ -106,12 +114,10 @@ type sshRow struct {
 
 // sshFail2ban is the Fail2ban section.
 type sshFail2ban struct {
-	Error sentence
 	State *sshLine
-	// Partial is the line under State when the agent read some jails and not every one (follow-up R7), and
-	// AgentError the agent's text that says why, drawn under it (R8).
-	Partial    *sshLine
-	AgentError string
+	// Error is the line under State when the agent couldn't read Fail2ban (State is nil then), or read some jails
+	// and not every one (follow-up R7).
+	Error *sshUnread
 	// Cmd is the command that fixes the state, when there is one.
 	Cmd   *sshCmd
 	Jails []sshJail
@@ -130,7 +136,7 @@ type sshJail struct {
 
 // sshLogins is the Logins over SSH section.
 type sshLogins struct {
-	Error    sentence
+	Error    *sshUnread
 	Accepted []sshLogin
 	// Failed is the sentence of the failed panel (R25): "143 failed attempts." and, with attempts, the lead-in
 	// of the list.
@@ -210,7 +216,7 @@ func sshViewOf(now time.Time, v service.ServerSecurityView, pl places) sshView {
 	}
 
 	if v.Reason != "" {
-		out.Why = securityWhy(v)
+		out.Why = &sshUnread{Text: securityWhy(v)}
 		// The ports apps publish are the console's own knowledge, so they are listed without a reading.
 		if rows := portRowsOf(v, pl, true); len(rows) > 0 {
 			out.Ports = portsOf(v, rows)
@@ -222,7 +228,7 @@ func sshViewOf(now time.Time, v service.ServerSecurityView, pl places) sshView {
 	if v.Stale {
 		out.Stale = sentence{plain("No report from the agent on "), mono(v.Server), plain(" for " + sinceWords(now, v.LastReport) + ". What follows is its last reading.")}
 	}
-	out.Ports = portsOf(v, portRowsOf(v, pl, v.PortsError != ""))
+	out.Ports = portsOf(v, portRowsOf(v, pl, false))
 	out.SSH = sshOf(v.SSH)
 	out.F2B = fail2banOf(v.Fail2ban)
 	out.Logins = loginsOf(now, v.Logins)
@@ -323,9 +329,6 @@ func firewallWords(verdict string) string {
 func portsOf(v service.ServerSecurityView, rows []sshPortRow) *sshPorts {
 	out := &sshPorts{Rows: rows}
 	out.Marked = slices.ContainsFunc(rows, func(r sshPortRow) bool { return r.NeedsYou })
-	if v.PortsError != "" {
-		out.Error = plainS("The agent couldn't read the open ports on its last reading.")
-	}
 	if fw := v.Firewall; fw != nil {
 		switch fw.State {
 		case service.FirewallInactive:
@@ -342,6 +345,11 @@ func portsOf(v service.ServerSecurityView, rows []sshPortRow) *sshPorts {
 	}
 	if v.PortsTruncated {
 		out.Cut = &sshLine{Mark: "idle", Text: plainS("The server has more open ports than the agent reads, so some aren't listed.")}
+	}
+	if v.PortsError != "" {
+		// The agent sends the sockets it could read with its error. "may": a file it couldn't read may have held no
+		// public socket, and with none read the console can't tell that from nothing read at all (wtkz W2, W5).
+		out.Error = &sshUnread{Text: plainS("The agent couldn't read every open port on its last reading, so some may not be listed."), AgentError: v.PortsError}
 	}
 	if len(rows) == 0 && out.Error == nil {
 		out.Empty = plainS("The agent found nothing listening on a public address.")
@@ -373,10 +381,10 @@ func sshOf(s *service.SecuritySSH) *sshSSH {
 	case s == nil:
 		return out
 	case s.Error != "":
-		out.Error = plainS("The agent couldn't read sshd's settings on its last reading.")
+		out.Error = &sshUnread{Text: plainS("The agent couldn't read sshd's settings on its last reading."), AgentError: s.Error}
 		return out
 	case !s.Known:
-		out.Error = sentence{mono("sshd"), plain(" isn't installed on this server.")}
+		out.Error = &sshUnread{Text: sentence{mono("sshd"), plain(" isn't installed on this server.")}}
 		return out
 	}
 
@@ -466,7 +474,7 @@ func fail2banOf(f *service.SecurityFail2ban) *sshFail2ban {
 	}
 	switch f.State {
 	case service.Fail2banUnreadable:
-		out.Error = plainS("The agent couldn't read Fail2ban on its last reading.")
+		out.Error = &sshUnread{Text: plainS("The agent couldn't read Fail2ban on its last reading."), AgentError: f.Error}
 		return out
 	case service.Fail2banNotInstalled:
 		out.State = &sshLine{Mark: "idle", Text: plainS("Fail2ban isn't installed. It bans addresses that keep failing to log in. To install it:")}
@@ -486,8 +494,7 @@ func fail2banOf(f *service.SecurityFail2ban) *sshFail2ban {
 		// Some jails were read and one wasn't: the count would leave that one out, and the agent keeps only its
 		// first error, so how many are missing isn't known (follow-up R6-R8).
 		out.State.Text = plainS("Fail2ban is running.")
-		out.Partial = &sshLine{Mark: "idle", Text: plainS("The agent couldn't read every jail on its last reading, so some aren't listed.")}
-		out.AgentError = f.Error
+		out.Error = &sshUnread{Text: plainS("The agent couldn't read every jail on its last reading, so some aren't listed."), AgentError: f.Error}
 	}
 	for _, j := range f.Jails {
 		count := max(j.CurrentlyBanned, int64(len(j.Banned)))
@@ -507,7 +514,7 @@ func loginsOf(now time.Time, l *service.SecurityLogins) *sshLogins {
 		return out
 	}
 	if l.Error != "" {
-		out.Error = plainS("The agent couldn't read the SSH logins on its last reading.")
+		out.Error = &sshUnread{Text: plainS("The agent couldn't read the SSH logins on its last reading."), AgentError: l.Error}
 		return out
 	}
 	for _, a := range l.Accepted {

@@ -19,16 +19,19 @@
 {{/* ssh-line: a line of a panel: the mark, then the sentence. Takes an sshLine. */}}
 {{define "ssh-line"}}<p class="cv-spacewhy cv-sshline">{{if .Mark}}<span class="cv-mark cv-mark-lg cv-mark-{{.Mark}}" aria-hidden="true"></span>{{end}}<span>{{template "sentence" .Text}}</span></p>{{end}}
 
-{{/* ssh-unread: a section the agent couldn't read (R10): its one line, with the idle mark. Takes a sentence. */}}
-{{define "ssh-unread"}}<p class="cv-spacewhy cv-sshline"><span class="cv-mark cv-mark-lg cv-mark-idle" aria-hidden="true"></span><span>{{template "sentence" .}}</span></p>{{end}}
+{{/* ssh-unread: a part the agent couldn't read, or read only in part (R10, wtkz W2-W8): its line, with the idle mark,
+     and the agent's own error under it when it sent one (follow-up R8). Takes an sshUnread. */}}
+{{define "ssh-unread"}}<p class="cv-spacewhy cv-sshline"><span class="cv-mark cv-mark-lg cv-mark-idle" aria-hidden="true"></span><span>{{template "sentence" .Text}}</span></p>
+{{- with .AgentError}}
+<p class="cv-deploy-note cv-sshnote">The agent's error: <span class="cv-inline-mono text-fg-1 cv-sshnoteerr">{{.}}</span></p>{{end}}{{end}}
 
 {{define "ssh-ports"}}
 <section id="ports" class="cv-sshsec" aria-labelledby="ssh-ports-title">
   <div class="cv-mnsec"><h2 class="cv-label" id="ssh-ports-title">Open ports</h2></div>
   <div class="cv-panel cv-ssh">
-    {{with .Error}}{{template "ssh-unread" .}}{{end}}
     {{with .Line}}{{template "ssh-line" .}}{{end}}
     {{with .Cut}}{{template "ssh-line" .}}{{end}}
+    {{with .Error}}{{template "ssh-unread" .}}{{end}}
     {{with .Empty}}<p class="cv-spacewhy cv-sshline">{{template "sentence" .}}</p>{{end}}
     {{if .Rows}}
     <div class="cv-sshtable cv-sshports{{if .Marked}} cv-sshmarked{{end}}" role="table" aria-label="Ports open on this server">
@@ -91,10 +94,8 @@
     {{if .Jails}}<span class="cv-mnsec-meta">counts since Fail2ban last started</span>{{end}}
   </div>
   <div class="cv-panel cv-ssh">
-    {{with .Error}}{{template "ssh-unread" .}}{{end}}
     {{with .State}}{{template "ssh-line" .}}{{end}}
-    {{with .Partial}}{{template "ssh-line" .}}{{end}}
-    {{with .AgentError}}<p class="cv-deploy-note cv-sshnote">The agent's error: <span class="cv-inline-mono text-fg-1 cv-sshnoteerr">{{.}}</span></p>{{end}}
+    {{with .Error}}{{template "ssh-unread" .}}{{end}}
     {{with .Cmd}}<div class="cv-sshcmd">{{template "ssh-cmd" .}}</div>{{end}}
     {{if .Jails}}
     <div class="cv-sshtable cv-sshjails" role="table" aria-label="Fail2ban's jails">
