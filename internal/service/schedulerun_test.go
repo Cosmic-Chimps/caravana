@@ -143,9 +143,12 @@ func TestRunScheduleNowRefusals(t *testing.T) {
 		if row := l.stored(r.ID); row.Status != store.RunCouldNotStart || row.Error != "Nomad couldn't be reached" {
 			t.Errorf("row = %s %q", row.Status, row.Error)
 		}
-		// Only a deadline queues the job for a second purge: nothing was registered here.
+		// Only a deadline is watched for a late register: nothing was registered here.
 		if n := l.unpurged(); n != 0 {
 			t.Errorf("%d jobs wait for a purge, want none", n)
+		}
+		if n := l.stalledJobs(); n != 0 {
+			t.Errorf("%d stalled jobs are watched, want none", n)
 		}
 	})
 }
@@ -155,6 +158,13 @@ func (l *schedLab) unpurged() int {
 	l.svc.runMu.Lock()
 	defer l.svc.runMu.Unlock()
 	return len(l.svc.unpurged)
+}
+
+// stalledJobs is how many run jobs the watcher purges on every pass, as their register stalled.
+func (l *schedLab) stalledJobs() int {
+	l.svc.runMu.Lock()
+	defer l.svc.runMu.Unlock()
+	return len(l.svc.stalled)
 }
 
 // stallRegister makes Nomad stall every job register, with the run's budget set to a second so the
@@ -284,47 +294,56 @@ func TestStalledOr(t *testing.T) {
 	}
 }
 
-// After a stall at the register (73nw, decided 2026-12-16), the run's job and variable are purged, so a
-// register Nomad takes late can't run the command with the run's secrets while the page says it didn't
-// run. A purge Nomad couldn't take is retried on the watcher's next pass, and the job is purged once more
-// even when the first purge worked, as Nomad may apply the late register after it.
+// After a stall at the register (73nw, decided 2026-12-16), the run's job and variable are purged by the
+// watcher, not on the request: the caller's answer must arrive before the server's write timeout. The
+// watcher purges the job on every pass for stalledPurgeWindow, as Nomad may apply the late register after
+// a pass, and retries a purge Nomad couldn't take.
 func TestStalledRegisterIsPurged(t *testing.T) {
 	ctx := context.Background()
-	t.Run("the job and its variable are gone", func(t *testing.T) {
+	path := func(runID string) string { return nomadjob.ScheduleRunVariablePath(job(runID)) }
+	t.Run("the purge is off the request: the watcher's pass purges it", func(t *testing.T) {
 		l := newSchedLab(t)
 		sc := l.create("x", "0 3 * * *")
 		l.stallRegister(nil)
 		r, _ := l.svc.RunScheduleNow(ctx, sc.ID)
-		if l.nomad.Job(job(r.ID)) != nil || l.nomad.Variable(nomadjob.ScheduleRunVariablePath(job(r.ID))) != nil {
-			t.Error("the run's job or its variable is in Nomad")
+		// The register never reached Nomad's store, so the purge finds no job (a 404 Nomad's fake
+		// doesn't mark Purged): what counts is that the watcher asked, and the request didn't.
+		if n := l.nomad.PurgeRequests(job(r.ID)); n != 0 {
+			t.Errorf("Nomad was asked %d times to purge the job on the request", n)
 		}
-	})
-	t.Run("Nomad is down at the purge: the next pass purges it", func(t *testing.T) {
-		l := newSchedLab(t)
-		sc := l.create("x", "0 3 * * *")
-		path := func(runID string) string { return nomadjob.ScheduleRunVariablePath(job(runID)) }
-		l.stallRegister(l.nomad.Down) // Nomad goes down as it stalls: the purge can't reach it
-		r, _ := l.svc.RunScheduleNow(ctx, sc.ID)
-		l.nomad.Up()
-		if l.nomad.Variable(path(r.ID)) == nil {
-			t.Fatal("the variable is already gone: the purge didn't meet a Nomad that was down")
-		}
-		if l.unpurged() != 1 {
-			t.Fatalf("%d jobs wait for a purge, want 1", l.unpurged())
+		if n := l.stalledJobs(); n != 1 {
+			t.Fatalf("%d stalled jobs are watched, want 1", n)
 		}
 		l.follow()
-		if l.nomad.Variable(path(r.ID)) != nil || l.unpurged() != 0 {
-			t.Errorf("after the watcher's pass: variable %v, %d jobs waiting", l.nomad.Variable(path(r.ID)), l.unpurged())
+		if l.nomad.PurgeRequests(job(r.ID)) == 0 || l.nomad.Job(job(r.ID)) != nil || l.nomad.Variable(path(r.ID)) != nil {
+			t.Errorf("after the pass: %d purge requests, job %v, variable %v", l.nomad.PurgeRequests(job(r.ID)), l.nomad.Job(job(r.ID)), l.nomad.Variable(path(r.ID)))
 		}
 	})
-	t.Run("Nomad registers the job late: the next pass purges it", func(t *testing.T) {
+	t.Run("Nomad is down at the pass: the entry stays and a later pass purges it", func(t *testing.T) {
 		l := newSchedLab(t)
 		sc := l.create("x", "0 3 * * *")
 		l.stallRegister(nil)
 		r, _ := l.svc.RunScheduleNow(ctx, sc.ID)
-		if l.unpurged() != 1 {
-			t.Fatalf("%d jobs wait for a second purge, want 1", l.unpurged())
+		l.nomad.Down()
+		l.follow()
+		l.nomad.Up()
+		if n := l.nomad.PurgeRequests(job(r.ID)); n != 0 {
+			t.Errorf("%d purge requests reached a Nomad that was down", n)
 		}
+		if n := l.stalledJobs(); n != 1 {
+			t.Errorf("%d stalled jobs are watched after a pass that couldn't reach Nomad, want 1", n)
+		}
+		l.follow()
+		if l.nomad.PurgeRequests(job(r.ID)) == 0 || l.nomad.Job(job(r.ID)) != nil || l.nomad.Variable(path(r.ID)) != nil {
+			t.Errorf("after the next pass: %d purge requests, job %v, variable %v", l.nomad.PurgeRequests(job(r.ID)), l.nomad.Job(job(r.ID)), l.nomad.Variable(path(r.ID)))
+		}
+	})
+	t.Run("Nomad registers the job late, after a pass: the next pass purges it", func(t *testing.T) {
+		l := newSchedLab(t)
+		sc := l.create("x", "0 3 * * *")
+		l.stallRegister(nil)
+		r, _ := l.svc.RunScheduleNow(ctx, sc.ID)
+		l.follow()
 		if n := l.nomad.ApplyHeldRegisters(); n != 1 {
 			t.Fatalf("Nomad held %d registers, want 1", n)
 		}
@@ -332,11 +351,51 @@ func TestStalledRegisterIsPurged(t *testing.T) {
 			t.Fatal("the late register didn't register the job")
 		}
 		l.follow()
-		if l.nomad.Job(job(r.ID)) != nil || !l.nomad.Purged(job(r.ID)) || l.unpurged() != 0 {
-			t.Errorf("after the watcher's pass: job %v, purged %t, %d jobs waiting", l.nomad.Job(job(r.ID)), l.nomad.Purged(job(r.ID)), l.unpurged())
+		if l.nomad.Job(job(r.ID)) != nil || !l.nomad.Purged(job(r.ID)) {
+			t.Errorf("after the next pass: job %v, purged %t", l.nomad.Job(job(r.ID)), l.nomad.Purged(job(r.ID)))
 		}
 		if row := l.stored(r.ID); row.Status != store.RunCouldNotStart || row.Error != NomadTimedOutWords {
 			t.Errorf("row = %s %q, want it unchanged", row.Status, row.Error)
+		}
+	})
+	t.Run("the answer doesn't wait on a purge: Nomad stalls purges too", func(t *testing.T) {
+		// The review's case (73nw): the run's budget, then the request's answer, which must reach the
+		// caller before the server's write timeout (cmd/caravana/main.go). A purge on the request would
+		// add purgeTimeout on a Nomad that is stalling.
+		l := newSchedLab(t)
+		sc := l.create("x", "0 3 * * *")
+		l.stallRegister(nil)
+		l.nomad.HoldJobPurges(true)
+		start := time.Now()
+		r, err := l.svc.RunScheduleNow(ctx, sc.ID)
+		elapsed := time.Since(start)
+		if err == nil || !NomadTimedOut(err.Error()) {
+			t.Fatalf("RunScheduleNow = %v, want the stall", err)
+		}
+		if limit := l.svc.budget + 2*time.Second; elapsed > limit {
+			t.Errorf("RunScheduleNow answered after %v, want within the budget and a margin (%v)", elapsed, limit)
+		}
+		if n := l.nomad.PurgeRequests(job(r.ID)); n != 0 {
+			t.Errorf("%d purge requests on the request", n)
+		}
+		if row := l.stored(r.ID); row.Status != store.RunCouldNotStart || row.Error != NomadTimedOutWords {
+			t.Errorf("row = %s %q", row.Status, row.Error)
+		}
+		l.nomad.HoldJobPurges(false) // the test's clean-up purges too
+	})
+	t.Run("the window ends: the watcher lets the job go", func(t *testing.T) {
+		l := newSchedLab(t)
+		sc := l.create("x", "0 3 * * *")
+		l.stallRegister(nil)
+		l.svc.RunScheduleNow(ctx, sc.ID)
+		l.follow()
+		if n := l.stalledJobs(); n != 1 {
+			t.Fatalf("%d stalled jobs are watched inside the window, want 1", n)
+		}
+		l.clock.Advance(stalledPurgeWindow + time.Second)
+		l.follow()
+		if n := l.stalledJobs(); n != 0 {
+			t.Errorf("%d stalled jobs are watched after the window, want 0", n)
 		}
 	})
 }

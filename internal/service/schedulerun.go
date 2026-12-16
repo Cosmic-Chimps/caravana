@@ -163,7 +163,7 @@ func (s *Service) startRun(ctx context.Context, sched store.ScheduleRecord, trig
 		reason := stalledOr(err, "Nomad couldn't be reached")
 		out, cause := s.couldNotStart(ctx, run, reason, err)
 		if reason == NomadTimedOutWords {
-			s.purgeAfterStall(ctx, jobID)
+			s.purgeAfterStall(jobID)
 		}
 		return out, cause
 	}
@@ -236,11 +236,14 @@ func stalledOr(err error, other string) string {
 }
 
 // settleTimeout is how long a run's outcome may take to write to Caravana's own database,
-// and purgeTimeout how long the purge of a run's job and variable may wait for Nomad: both
-// run on a context of their own, as the run's budget has run out when they are needed.
+// on a context of its own as the run's budget has run out when it is needed. purgeTimeout bounds
+// each purge call of the watcher, so a stalled Nomad can't hold its pass. stalledPurgeWindow is
+// how long after a stall the watcher goes on purging the run's job: Nomad may take the register
+// that stalled minutes later, and a purge of a job it doesn't have yet changes nothing.
 const (
-	settleTimeout = 10 * time.Second
-	purgeTimeout  = 5 * time.Second
+	settleTimeout      = 10 * time.Second
+	purgeTimeout       = 5 * time.Second
+	stalledPurgeWindow = 10 * time.Minute
 )
 
 // couldNotStart settles a run that never got going as could_not_start with
@@ -260,20 +263,18 @@ func (s *Service) couldNotStart(ctx context.Context, run store.ScheduleRunRecord
 	return runOf(run), cause
 }
 
-// purgeAfterStall erases the job and variable of a run whose register Nomad didn't answer in
-// time. Nomad may still apply that register, late, and would then run the command with the
-// run's secrets while the run's page says it didn't run. The purge goes on a context of its
-// own (the run's budget has run out), and the job is also left in s.unpurged, even when this
-// purge succeeded: a register Nomad applies after it would be a job it didn't find yet, and
-// the watcher's next pass purges the job once more (a purge of a job Nomad doesn't have is
-// done, so the second pass is harmless).
-func (s *Service) purgeAfterStall(ctx context.Context, jobID string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), purgeTimeout)
-	defer cancel()
-	s.purgeRun(ctx, jobID)
+// purgeAfterStall hands the job of a run whose register Nomad didn't answer in time to the
+// watcher, which erases the job and its variable. Nomad may still apply that register, late,
+// and would then run the command with the run's secrets while the run's page says it didn't
+// run. It makes no Nomad call: the caller's answer (the API's error, the console's alert) must
+// reach it before the server's write timeout, and Nomad is stalling, so a purge here would
+// spend the time the answer needs. The watcher purges the job on every pass for
+// stalledPurgeWindow, not once, because Nomad may apply the register after a pass.
+func (s *Service) purgeAfterStall(jobID string) {
 	s.runMu.Lock()
-	s.unpurged[jobID] = true
+	s.stalled[jobID] = s.clock.Now()
 	s.runMu.Unlock()
+	s.wakes.wake(runsKey)
 }
 
 // settleRun records how a run ended, keeps the newest 100 runs of its

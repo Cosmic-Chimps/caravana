@@ -99,8 +99,10 @@ type Nomad struct {
 	warnings      string
 	purged        map[string]bool
 	stops         map[string]int // deregisters without purge, by job ID
+	purgeCalls    map[string]int // purge requests that reached the fake, by job ID, found or not
 
 	holdRegisters func()                   // non-nil: register requests call it, then answer nothing until their request ends
+	holdPurges    bool                     // purge requests answer nothing until their request ends
 	heldRegisters []api.JobRegisterRequest // the registers held, for ApplyHeldRegisters
 
 	// Allocations have their own index, so the deployments endpoint's
@@ -205,11 +207,12 @@ type LogRequest struct {
 // New starts a fake Nomad that closes when the test ends.
 func New(t testing.TB) *Nomad {
 	n := &Nomad{
-		index:   1,
-		jobs:    map[string][]*api.Job{},
-		scripts: map[string]map[uint64][]api.Deployment{},
-		purged:  map[string]bool{},
-		stops:   map[string]int{},
+		index:      1,
+		jobs:       map[string][]*api.Job{},
+		scripts:    map[string]map[uint64][]api.Deployment{},
+		purged:     map[string]bool{},
+		stops:      map[string]int{},
+		purgeCalls: map[string]int{},
 
 		allocs:       map[string][]*api.AllocationListStub{},
 		allocIndex:   1,
@@ -511,6 +514,14 @@ func (n *Nomad) HoldJobRegisters(held func()) {
 	n.holdRegisters = held
 }
 
+// HoldJobPurges makes every purge request (a deregister with purge) answer nothing until its request
+// ends, as a Nomad that stalls does; false undoes it. PurgeRequests still counts them.
+func (n *Nomad) HoldJobPurges(hold bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.holdPurges = hold
+}
+
 // ApplyHeldRegisters registers the jobs of the requests HoldJobRegisters held, as if Nomad had
 // taken them late, and returns how many. They are registered whether or not their requests ended.
 func (n *Nomad) ApplyHeldRegisters() int {
@@ -670,6 +681,14 @@ func (n *Nomad) Purged(jobID string) bool {
 // counts the stops that reached the fake.
 func (n *Nomad) purge(w http.ResponseWriter, r *http.Request, id string) {
 	n.mu.Lock()
+	if r.URL.Query().Get("purge") == "true" {
+		n.purgeCalls[id]++
+		if n.holdPurges {
+			n.mu.Unlock()
+			<-r.Context().Done()
+			return
+		}
+	}
 	defer n.mu.Unlock()
 	if len(n.jobs[id]) == 0 {
 		http.Error(w, "job not found", http.StatusNotFound)
@@ -748,6 +767,15 @@ func (n *Nomad) killedRunStates(jobID string, s *api.AllocationListStub) map[str
 	was.Events = append(slices.Clone(was.Events), terminated(143, false))
 	states[task] = &was
 	return states
+}
+
+// PurgeRequests counts the purge requests (a deregister with purge) that reached the fake for jobID,
+// whether or not it had the job: Purged says only that a job it had was erased, and a run whose
+// register stalled may have no job to erase.
+func (n *Nomad) PurgeRequests(jobID string) int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.purgeCalls[jobID]
 }
 
 // Stops counts the stops (a deregister without purge) the fake answered for

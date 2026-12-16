@@ -103,10 +103,13 @@ type Service struct {
 	scheduleLimit         atomic.Int64  // when positive, every run's stop-after in nanoseconds (the lab's shortcut); atomic since the lab changes it while runs go
 	// runMu is held while a run is checked against the ones going and its
 	// row is written, so two starts can't both take the last place. It also
-	// guards starting and unpurged.
+	// guards starting, unpurged and stalled.
 	runMu    sync.Mutex
 	starting map[string]bool // runs startRun is registering; the watcher leaves them alone
 	unpurged map[string]bool // run jobs whose purge failed; the watcher tries again
+	// stalled holds the run jobs whose register Nomad didn't answer in time, by the time it
+	// stalled; the watcher purges them on every pass for stalledPurgeWindow (schedulerun.go).
+	stalled map[string]time.Time
 	// copyRuns holds the cancel function of each schedule run going in a running
 	// copy (feature 040, schedulecopy.go), guarded by runMu: stopping the run,
 	// the app or the schedule cancels its exec.
@@ -320,6 +323,7 @@ func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Lo
 		scheduleStartDeadline: defaultScheduleStartDeadline,
 		starting:              map[string]bool{},
 		unpurged:              map[string]bool{},
+		stalled:               map[string]time.Time{},
 		copyRuns:              map[string]context.CancelFunc{},
 
 		maxTerminals:  defaultMaxTerminals,
