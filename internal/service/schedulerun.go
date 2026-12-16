@@ -83,7 +83,9 @@ func overlapReason(sched store.ScheduleRecord, open int) string {
 // written starting, then the job is registered and the row is running. If
 // Nomad refuses the job the run is settled could_not_start with the reason
 // and returned without an error; if Nomad (or the secret store) couldn't be
-// reached it is settled could_not_start too, and the error is returned.
+// reached it is settled could_not_start too, and the error is returned: "Nomad
+// didn't answer in time" when Caravana's own time limit (s.budget) cut the call
+// short, "Nomad couldn't be reached" for any other failure of the call.
 // Without a live version it is ErrNoLiveDeployment and nothing is written:
 // callers check runBlocker first. A schedule that runs in the running copy
 // goes to startCopyRun, which has no job to register.
@@ -133,14 +135,16 @@ func (s *Service) startRun(ctx context.Context, sched store.ScheduleRecord, trig
 	s.schedulesChanged(sched.AppID)
 
 	// The row says starting: from here the run ends recorded, whatever the
-	// caller does.
+	// caller does. The caller's cancellation is cut off (WithoutCancel) and the
+	// budget is the run's own time limit; couldNotStart settles on a context of
+	// its own because this one has run out when the budget is what ended the start.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.budget)
 	defer cancel()
 	jobID := deploy.ScheduleRunJobID(sched.AppID, id)
 
 	sets, err := s.secrets.Read(ctx, sched.AppID)
 	if err != nil {
-		return s.couldNotStart(ctx, run, "the secret store couldn't be read", err)
+		return s.couldNotStart(ctx, run, stalledOr(err, "the secret store couldn't be read"), err)
 	}
 	private, err := s.privateRegistries(ctx)
 	if err != nil {
@@ -156,7 +160,12 @@ func (s *Service) startRun(ctx context.Context, sched store.ScheduleRecord, trig
 			out, _ := s.couldNotStart(ctx, run, refused.Reason, nil)
 			return out, nil
 		}
-		return s.couldNotStart(ctx, run, "Nomad couldn't be reached", err)
+		reason := stalledOr(err, "Nomad couldn't be reached")
+		out, cause := s.couldNotStart(ctx, run, reason, err)
+		if reason == NomadTimedOutWords {
+			s.purgeAfterStall(ctx, jobID)
+		}
+		return out, cause
 	}
 	if err := s.store.SetRunRunning(ctx, id); errors.Is(err, store.ErrNotFound) {
 		// The schedule was deleted while the job was being registered: no row
@@ -215,16 +224,56 @@ func (s *Service) skipSlot(ctx context.Context, sched store.ScheduleRecord, run 
 	return nil
 }
 
+// stalledOr is the reason of a run whose call to Nomad (or to the secret store, which is
+// Nomad's variables) failed with err: NomadTimedOutWords when Caravana's own time limit cut
+// the call short, otherwise other. It is NomadTimedOut's one use for runs; a dial that timed
+// out is Nomad unreachable, so it gets other.
+func stalledOr(err error, other string) string {
+	if NomadTimedOut(err.Error()) {
+		return NomadTimedOutWords
+	}
+	return other
+}
+
+// settleTimeout is how long a run's outcome may take to write to Caravana's own database,
+// and purgeTimeout how long the purge of a run's job and variable may wait for Nomad: both
+// run on a context of their own, as the run's budget has run out when they are needed.
+const (
+	settleTimeout = 10 * time.Second
+	purgeTimeout  = 5 * time.Second
+)
+
 // couldNotStart settles a run that never got going as could_not_start with
-// reason, logs cause (when there is one) and returns the run and cause.
+// reason, logs cause (when there is one) and returns the run and cause. It
+// writes on a context of its own (ctx's values, no cancellation, settleTimeout):
+// the caller's ctx has run out when its budget is what ended the start, and a
+// run that failed to settle would stay "starting" until the watcher called it lost.
 func (s *Service) couldNotStart(ctx context.Context, run store.ScheduleRunRecord, reason string, cause error) (ScheduleRun, error) {
 	if cause != nil {
 		s.log.Warn("a schedule's run couldn't start", "schedule", run.ScheduleID, "run", run.ID, "reason", reason, "error", cause)
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+	defer cancel()
 	st := store.RunSettlement{Status: store.RunCouldNotStart, Error: reason, FinishedAt: s.clock.Now().UTC()}
 	s.settleRun(ctx, run, st)
 	run.Status, run.Error, run.FinishedAt = st.Status, st.Error, new(st.FinishedAt)
 	return runOf(run), cause
+}
+
+// purgeAfterStall erases the job and variable of a run whose register Nomad didn't answer in
+// time. Nomad may still apply that register, late, and would then run the command with the
+// run's secrets while the run's page says it didn't run. The purge goes on a context of its
+// own (the run's budget has run out), and the job is also left in s.unpurged, even when this
+// purge succeeded: a register Nomad applies after it would be a job it didn't find yet, and
+// the watcher's next pass purges the job once more (a purge of a job Nomad doesn't have is
+// done, so the second pass is harmless).
+func (s *Service) purgeAfterStall(ctx context.Context, jobID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), purgeTimeout)
+	defer cancel()
+	s.purgeRun(ctx, jobID)
+	s.runMu.Lock()
+	s.unpurged[jobID] = true
+	s.runMu.Unlock()
 }
 
 // settleRun records how a run ended, keeps the newest 100 runs of its

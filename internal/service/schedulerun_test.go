@@ -3,11 +3,15 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
+	"github.com/cosmic-chimps/caravana/internal/secrets"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
@@ -138,6 +142,201 @@ func TestRunScheduleNowRefusals(t *testing.T) {
 		}
 		if row := l.stored(r.ID); row.Status != store.RunCouldNotStart || row.Error != "Nomad couldn't be reached" {
 			t.Errorf("row = %s %q", row.Status, row.Error)
+		}
+		// Only a deadline queues the job for a second purge: nothing was registered here.
+		if n := l.unpurged(); n != 0 {
+			t.Errorf("%d jobs wait for a purge, want none", n)
+		}
+	})
+}
+
+// unpurged is how many run jobs wait for the watcher's next purge.
+func (l *schedLab) unpurged() int {
+	l.svc.runMu.Lock()
+	defer l.svc.runMu.Unlock()
+	return len(l.svc.unpurged)
+}
+
+// stallRegister makes Nomad stall every job register, with the run's budget set to a second so the
+// stall ends the start. onHeld runs when the register request has arrived (nil: nothing).
+func (l *schedLab) stallRegister(onHeld func()) {
+	l.svc.budget = time.Second
+	l.nomad.HoldJobRegisters(func() {
+		if onHeld != nil {
+			onHeld()
+		}
+	})
+}
+
+// A run where Nomad stalled (73nw, R1, R2, R12): the row is settled could_not_start with Nomad's
+// stall in words, before it can stay "starting" for the watcher to call it lost. The caller going
+// away during the stall changes nothing: startRun's context is WithoutCancel (R8's premise).
+func TestRunNowNomadStalled(t *testing.T) {
+	tests := []struct {
+		name string
+		// cancelCaller cancels the caller's context once Nomad holds the register.
+		cancelCaller bool
+	}{
+		{name: "the caller waits"},
+		{name: "the caller's context is cancelled during the stall: startRun's context is WithoutCancel", cancelCaller: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newSchedLab(t)
+			sc := l.create("x", "0 3 * * *")
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			onHeld := func() {}
+			if tt.cancelCaller {
+				onHeld = cancel
+			}
+			l.stallRegister(onHeld)
+
+			r, err := l.svc.RunScheduleNow(ctx, sc.ID)
+			if err == nil || !NomadTimedOut(err.Error()) {
+				t.Fatalf("RunScheduleNow error = %v, want the stall", err)
+			}
+			if r.Status != store.RunCouldNotStart || r.Error != NomadTimedOutWords {
+				t.Errorf("answer = %s %q, want could_not_start %q", r.Status, r.Error, NomadTimedOutWords)
+			}
+			row := l.stored(r.ID)
+			if row.Status != store.RunCouldNotStart || row.Error != "Nomad didn't answer in time" || row.FinishedAt == nil {
+				t.Fatalf("row = %s %q finished %v, want could_not_start \"Nomad didn't answer in time\"", row.Status, row.Error, row.FinishedAt)
+			}
+
+			// The watcher's next pass leaves it alone: it isn't "lost while Caravana was restarting".
+			l.follow()
+			if after := l.stored(r.ID); after.Status != row.Status || after.Error != row.Error || !after.FinishedAt.Equal(*row.FinishedAt) {
+				t.Errorf("after a watcher pass = %s %q, want it unchanged (%s %q)", after.Status, after.Error, row.Status, row.Error)
+			}
+
+			// Needs-you says "Couldn't start." (R5), as for any run that couldn't.
+			items := attentionKinds(t, l.svc, AttentionScheduleFailed)
+			if len(items) != 1 || items[0].Detail != "Couldn't start." {
+				t.Errorf("needs-you = %+v, want one item with \"Couldn't start.\"", items)
+			}
+		})
+	}
+}
+
+// stalledSecretStore is a secret store whose read fails with err.
+type stalledSecretStore struct {
+	secrets.Provider
+	err error
+}
+
+func (p stalledSecretStore) Read(context.Context, string) (secrets.Sets, error) { return nil, p.err }
+
+// The secrets step of a run (R3): a read that Nomad stalled on says so, any other failure keeps "the
+// secret store couldn't be read".
+func TestRunNowSecretReadFails(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"a deadline text, as the Nomad variables store words it",
+			fmt.Errorf("%w: %w: read nomad/jobs/whoami: Nomad at http://x didn't answer in time", secrets.ErrUnavailable, deploy.ErrNomadUnavailable),
+			"Nomad didn't answer in time"},
+		{"the store unreachable",
+			fmt.Errorf("%w: %w: Nomad is unreachable at http://x (read nomad/jobs/whoami): dial tcp: i/o timeout", secrets.ErrUnavailable, deploy.ErrNomadUnavailable),
+			"the secret store couldn't be read"},
+		{"the store refusing", fmt.Errorf("%w: Nomad refused the token", secrets.ErrUnavailable), "the secret store couldn't be read"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newSchedLab(t)
+			sc := l.create("x", "0 3 * * *")
+			l.svc.secrets = stalledSecretStore{Provider: l.svc.secrets, err: tt.err}
+			r, err := l.svc.RunScheduleNow(context.Background(), sc.ID)
+			if err == nil {
+				t.Fatal("RunScheduleNow succeeded with the secret store failing")
+			}
+			if row := l.stored(r.ID); row.Status != store.RunCouldNotStart || row.Error != tt.want {
+				t.Errorf("row = %s %q, want could_not_start %q", row.Status, row.Error, tt.want)
+			}
+		})
+	}
+}
+
+// stalledOr words a stall for a run, and everything else (a dial that timed out included) as the
+// caller's own words (R2, R3, R12).
+func TestStalledOr(t *testing.T) {
+	const other = "Nomad couldn't be reached"
+	tests := []struct {
+		name string
+		err  string
+		want string
+	}{
+		{"a register Nomad didn't answer", "nomad unavailable: register job whoami_run-1: Nomad at http://x didn't answer in time", NomadTimedOutWords},
+		{"a variable write Nomad didn't answer", "nomad unavailable: write variable nomad/jobs/x: Nomad at http://x didn't answer in time", NomadTimedOutWords},
+		{"a secret read, wrapped", "secret store unavailable: nomad unavailable: read variable: Nomad at http://x didn't answer in time", NomadTimedOutWords},
+		{"a dial that timed out", "nomad unavailable: Nomad is unreachable at http://x (register job j): Put \"http://x/v1/jobs\": dial tcp 10.0.0.1:4646: i/o timeout", other},
+		{"a refused connection", "nomad unavailable: Nomad is unreachable at http://x (register job j): dial tcp: connection refused", other},
+		{"a call its caller cancelled", "nomad unavailable: register job j: cancelled before Nomad at http://x answered", other},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := stalledOr(errors.New(tt.err), other); got != tt.want {
+				t.Errorf("stalledOr(%q) = %q, want %q", tt.err, got, tt.want)
+			}
+		})
+	}
+}
+
+// After a stall at the register (73nw, decided 2026-12-16), the run's job and variable are purged, so a
+// register Nomad takes late can't run the command with the run's secrets while the page says it didn't
+// run. A purge Nomad couldn't take is retried on the watcher's next pass, and the job is purged once more
+// even when the first purge worked, as Nomad may apply the late register after it.
+func TestStalledRegisterIsPurged(t *testing.T) {
+	ctx := context.Background()
+	t.Run("the job and its variable are gone", func(t *testing.T) {
+		l := newSchedLab(t)
+		sc := l.create("x", "0 3 * * *")
+		l.stallRegister(nil)
+		r, _ := l.svc.RunScheduleNow(ctx, sc.ID)
+		if l.nomad.Job(job(r.ID)) != nil || l.nomad.Variable(nomadjob.ScheduleRunVariablePath(job(r.ID))) != nil {
+			t.Error("the run's job or its variable is in Nomad")
+		}
+	})
+	t.Run("Nomad is down at the purge: the next pass purges it", func(t *testing.T) {
+		l := newSchedLab(t)
+		sc := l.create("x", "0 3 * * *")
+		path := func(runID string) string { return nomadjob.ScheduleRunVariablePath(job(runID)) }
+		l.stallRegister(l.nomad.Down) // Nomad goes down as it stalls: the purge can't reach it
+		r, _ := l.svc.RunScheduleNow(ctx, sc.ID)
+		l.nomad.Up()
+		if l.nomad.Variable(path(r.ID)) == nil {
+			t.Fatal("the variable is already gone: the purge didn't meet a Nomad that was down")
+		}
+		if l.unpurged() != 1 {
+			t.Fatalf("%d jobs wait for a purge, want 1", l.unpurged())
+		}
+		l.follow()
+		if l.nomad.Variable(path(r.ID)) != nil || l.unpurged() != 0 {
+			t.Errorf("after the watcher's pass: variable %v, %d jobs waiting", l.nomad.Variable(path(r.ID)), l.unpurged())
+		}
+	})
+	t.Run("Nomad registers the job late: the next pass purges it", func(t *testing.T) {
+		l := newSchedLab(t)
+		sc := l.create("x", "0 3 * * *")
+		l.stallRegister(nil)
+		r, _ := l.svc.RunScheduleNow(ctx, sc.ID)
+		if l.unpurged() != 1 {
+			t.Fatalf("%d jobs wait for a second purge, want 1", l.unpurged())
+		}
+		if n := l.nomad.ApplyHeldRegisters(); n != 1 {
+			t.Fatalf("Nomad held %d registers, want 1", n)
+		}
+		if l.nomad.Job(job(r.ID)) == nil {
+			t.Fatal("the late register didn't register the job")
+		}
+		l.follow()
+		if l.nomad.Job(job(r.ID)) != nil || !l.nomad.Purged(job(r.ID)) || l.unpurged() != 0 {
+			t.Errorf("after the watcher's pass: job %v, purged %t, %d jobs waiting", l.nomad.Job(job(r.ID)), l.nomad.Purged(job(r.ID)), l.unpurged())
+		}
+		if row := l.stored(r.ID); row.Status != store.RunCouldNotStart || row.Error != NomadTimedOutWords {
+			t.Errorf("row = %s %q, want it unchanged", row.Status, row.Error)
 		}
 	})
 }

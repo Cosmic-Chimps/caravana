@@ -1222,6 +1222,12 @@ func (s *server) afterSchedulePost(w http.ResponseWriter, r *http.Request, id st
 		alert = sentence{mono(name), plain(" is made by Backups: change it in the app's Backups tab.")}
 	case errors.Is(err, service.ErrRunNotRunning), errors.Is(err, service.ErrRunNotFound):
 		alert = sentence{plain("That run of "), mono(name), plain(" has already ended.")}
+	case service.NomadTimedOut(err.Error()):
+		// Nomad was reached and didn't answer within Caravana's time limit: not "couldn't be reached",
+		// and the change may still land, so it isn't "Nothing was changed" either.
+		s.log.Error("change a schedule", "schedule", id, "error", err)
+		status = http.StatusBadGateway
+		alert = sentence{plain("Caravana couldn't do that to "), mono(name), plain(": " + service.NomadTimedOutWords + ". Try again in a moment.")}
 	default:
 		s.log.Error("change a schedule", "schedule", id, "error", err)
 		status = http.StatusBadGateway

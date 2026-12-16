@@ -100,6 +100,9 @@ type Nomad struct {
 	purged        map[string]bool
 	stops         map[string]int // deregisters without purge, by job ID
 
+	holdRegisters func()                   // non-nil: register requests call it, then answer nothing until their request ends
+	heldRegisters []api.JobRegisterRequest // the registers held, for ApplyHeldRegisters
+
 	// Allocations have their own index, so the deployments endpoint's
 	// bookkeeping can't wake a blocking query that waits for allocations.
 	allocs        map[string][]*api.AllocationListStub // by job ID
@@ -484,7 +487,45 @@ func (n *Nomad) register(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad register request", http.StatusBadRequest)
 		return
 	}
+	n.mu.Lock()
+	held := n.holdRegisters
+	if held != nil {
+		n.heldRegisters = append(n.heldRegisters, req)
+	}
+	n.mu.Unlock()
+	if held != nil {
+		held()
+		<-r.Context().Done()
+		return
+	}
+	n.applyRegister(w, req)
+}
 
+// HoldJobRegisters makes every job register request call held once it arrived, then answer nothing
+// until its request ends (the caller's context ending), as a Nomad that stalls during the register
+// does; nil undoes it. The job of a held request isn't registered, but ApplyHeldRegisters registers
+// the held ones, as a Nomad does that takes the register late, after the caller gave up.
+func (n *Nomad) HoldJobRegisters(held func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.holdRegisters = held
+}
+
+// ApplyHeldRegisters registers the jobs of the requests HoldJobRegisters held, as if Nomad had
+// taken them late, and returns how many. They are registered whether or not their requests ended.
+func (n *Nomad) ApplyHeldRegisters() int {
+	n.mu.Lock()
+	held := n.heldRegisters
+	n.heldRegisters = nil
+	n.mu.Unlock()
+	for _, req := range held {
+		n.applyRegister(httptest.NewRecorder(), req)
+	}
+	return len(held)
+}
+
+// applyRegister is a register request that Nomad takes: its answer goes to w.
+func (n *Nomad) applyRegister(w http.ResponseWriter, req api.JobRegisterRequest) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.rejectStatus != 0 {
