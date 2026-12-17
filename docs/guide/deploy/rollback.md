@@ -55,7 +55,10 @@ Each entry in the history is one deployment.
 
 - **The version** (`v7`) and a status: **rolling out**, **healthy**, **failed**, **reverted** or **superseded**. *Failed*
   means it never started (for example the image was not found) or failed during its rollout. *Reverted* means it failed its
-  health checks and the previous version was put back. *Superseded* means a newer deploy replaced it.
+  health checks and the previous version was put back. *Superseded* means a newer deploy replaced it. An entry
+  **rolling out** may read "Nomad hasn't answered yet. Caravana keeps checking whether it took this deploy." while
+  Caravana learns whether Nomad took a version it answered late (see
+  [When Nomad answers late](../host/troubleshooting.md#when-nomad-answers-late)).
 - **What it replaced**, under the sentence, once Nomad has accepted the deploy: *Replaced the copies of weblate; the copies
   of postgres and valkey kept running* for an app of several services where only some changed, or *No copy was replaced:
   the copies already running match this version* for a deploy that replaced none (its **Roll out** stage reads *none
