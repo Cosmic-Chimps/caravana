@@ -33,6 +33,11 @@ func (s *Service) SetDeployTimingForTests(budget, look time.Duration) {
 //     any refused register, with the register's error.
 //   - The look got no answer either: the record keeps the register's error while pending, the caller
 //     gets a started deploy, and the background looks until Nomad answers.
+//
+// The look finds only a version that carries this deployment's marker. A deploy that changes nothing,
+// or only removes a service, sends no group with its marker, so a late answer to it still reads as
+// "didn't start": the job Nomad runs is then the one before it, or that one less a service, and the next
+// deploy takes it over.
 func (s *Service) registerUnanswered(ctx context.Context, state *appState, r registering, sent deploy.Registered, regErr error) (DeployResult, error) {
 	appID, depID := r.a.ID, r.rec.Deployment.ID
 	look, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.registerLook)
@@ -82,8 +87,9 @@ func (s *Service) forgetShownPasswords(ctx context.Context, r registering) {
 //  1. finds the version when it isn't known (findVersion retries until Nomad answers, as a resumed
 //     deploy does, with no time limit): Nomad answering that it has none ends the deploy failed with
 //     the register's error, the passwords it made forgotten, and the secrets put back;
-//  2. under the app's lock, runs the steps that need Nomad or DNS unless a newer deploy took over
-//     (that one does its own);
+//  2. under the app's lock, runs the steps that need Nomad or DNS unless a newer deploy was asked for
+//     since (that one does its own; if it fails before Nomad has its job, the backup jobs and counts
+//     wait for the app's next deploy that reaches Nomad);
 //  3. follows the rollout, which writes the record running with every warning.
 //
 // If the context ends first (shutdown, the app deleted) the record stays as it is, and the next

@@ -41,3 +41,8 @@ answered yet. Caravana keeps checking whether it took this deploy."
 **Still open.** One answer from Nomad is taken as the truth: if Nomad answers "no such version" and only applies the
 stalled register later, the record stays failed while the job runs. The app's next deploy owns that job (its marker is
 a recorded deployment of the app) and replaces it.
+
+Two narrower gaps (review nice findings, kept as they are): a deploy that changes nothing, or only removes a
+service, sends no group with its own marker, so the look can't find it and a late answer still reads "didn't
+start". And the background skips the steps after register when a newer deploy was asked for since; if that one
+fails before Nomad has its job, the backup jobs and counts wait for the next deploy that reaches Nomad.
