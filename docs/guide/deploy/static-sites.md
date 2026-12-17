@@ -125,7 +125,8 @@ exists stays where it is, unless `--destination` (or the API's `destination`) na
 The newest versions keep their files: the live one, any deploy still running, and the newest healthy deployments, as many as the
 image clean-up keeps (**Keep the images of the last N deployments of each app** on a server's page, 3 by default; see
 [Reclaim space](../../reclaim-space.md)). Older archives are deleted when a deployment ends, once they are more than 10 minutes old. **Delete app…** deletes all of the
-app's archives.
+app's archives, in the background once the app is deleted. An archive that can't be deleted then stays in the bucket,
+and Caravana's log says so.
 
 ## The image that serves it
 

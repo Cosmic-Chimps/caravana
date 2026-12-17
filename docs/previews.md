@@ -141,10 +141,25 @@ closes if nothing is deployed to it. Its "setup per project" tab holds the limit
 project's settings page lists each preview environment with "preview · expires <time>" too. **Close…** (on either) asks
 first, then deletes every app in the preview (copies, jobs, volumes, secrets) and the environment.
 
+The apps are deleted one at a time, each the way [Delete app](guide/operate/projects.md#delete-an-app) deletes one, so
+a close can take a while. When an app can't be deleted, the close stops there: the apps before it stay deleted, the
+environment stays, and closing it again finishes the job. The page says why, in place of the button:
+
+- "An app in pr-31 is running a volume backup, a restore or another action, so it and the apps after it weren't
+  deleted and the environment stays. Wait for it to finish, then close it again." The app was still held after 35
+  seconds.
+- "Caravana is stopping, so not every app in pr-31 was deleted and the environment stays. Close it again once Caravana
+  is back." When Caravana stops during the delete of the preview's last app, the close finishes instead.
+- "An app was added to pr-31 while it was closing, so the environment stays. Close it again."
+- "Couldn't close pr-31: an app couldn't be deleted. What is left stays; closing it again finishes the job." Any other
+  failure, such as Nomad or the secret store failing during a delete.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/previews-dark.png">
   <img alt="The Previews page with one open preview, number 31 of the Shop project: who pushed it, the commit and a link to its CI run, its app web, its address pr-31.shop.example.com, 256 MB reserved, the Open, Logs and Close buttons, and the line saying when it closes if nothing is deployed to it." src="images/previews-light.png" width="760">
 </picture>
 
 Through the API, `GET /v1/projects/{project}/previews` lists them with their apps, status, addresses, reserved memory
-and newest deploy, and `DELETE /v1/projects/{project}/previews/{environment}` closes one (full tokens only).
+and newest deploy, and `DELETE /v1/projects/{project}/previews/{environment}` closes one (full tokens only). Its
+answers when a close stops partway are in
+[Delete an app or close a preview](guide/reference/api.md#delete-an-app-or-close-a-preview).

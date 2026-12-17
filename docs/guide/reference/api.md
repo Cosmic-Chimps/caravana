@@ -129,7 +129,7 @@ absent when no single field is.
 | 413, 415 | `body_too_large`, `unsupported_media_type` | The body is too big, or not JSON. |
 | 422 | `image_not_found`, `registry_auth_failed`, `invalid_field` | The deploy could not start: the image does not exist or the registry refused the credentials. Settings and query parameters, and the `Caravana-Origin-*` headers, get `invalid_field` with 422 instead of 400. |
 | 502 | `registry_unavailable`, `nomad_unavailable`, `nomad_rejected` | A registry or Nomad could not be used. |
-| 503 | `stopping` | Caravana is stopping for a restart or an update. `runCommand` answers it, with a `Retry-After` header only when the command was not run: see [When Caravana stops during a command](../operate/commands.md#when-caravana-stops-during-a-command). |
+| 503 | `stopping` | Caravana is stopping for a restart or an update. `runCommand` answers it, with a `Retry-After` header only when the command was not run: see [When Caravana stops during a command](../operate/commands.md#when-caravana-stops-during-a-command). Deleting an app and closing a preview answer it too: see [Delete an app or close a preview](#delete-an-app-or-close-a-preview). |
 
 Most codes are listed in the description of the `Error` schema in the OpenAPI file; each operation's
 description names the ones it adds.
@@ -250,6 +250,27 @@ An app can have a webhook token, made on **Configure › Integrations**. `POST /
 it answers `200` with `changed: false` and deploys nothing. A webhook
 token and an API token never stand in for each other. A webhook-only listener can expose just this
 route: see [Settings](settings.md).
+
+## Delete an app or close a preview
+
+`DELETE /v1/apps/{id}` answers `204` once the app is gone. The answer can take a while. The delete first waits up to
+35 seconds for the app to be free, since a deploy, a volume backup, a restore or another action holds it while it
+runs. Then its steps with Nomad and the secret store have 15 seconds, plus up to 35 seconds for the app's copies with
+volumes to stop, and its clean-up 5 seconds more. Give a client about 100 seconds. Once the delete has the app, it no
+longer follows the client: it goes on to the end if the client disconnects.
+
+| Status | Code | What happened |
+| --- | --- | --- |
+| 409 | `app_busy` | A volume backup, a restore or another action of the app still held it after 35 seconds. Nothing was changed. Call again once it ends. |
+| 502 | `nomad_unavailable`, `nomad_rejected`, `secret_store_unavailable` | Nomad couldn't be reached, refused a step or didn't answer in time (the message then says "didn't answer in time"), or the secrets couldn't be deleted. The app is kept, but part of it, such as its copies or its volumes, may already be gone. Call again to finish: what is already gone counts as done. |
+| 503 | `stopping` | Caravana stopped while the delete still waited for the app. Nothing was changed. The answer has `Retry-After: 30`. |
+
+`DELETE /v1/projects/{project}/previews/{environment}` closes a [preview](../../previews.md): it deletes the preview's
+apps one at a time, each as `DELETE /v1/apps/{id}` does, then the environment, so give a client about 100 seconds for
+each app. When an app can't be deleted, the close stops there with that app's answer (`409 app_busy`, or a `502`):
+the apps before it stay deleted, the environment stays, and the same call finishes the close. When Caravana stops
+during a close, the answer is `503 stopping` with `Retry-After: 30`: not every app was deleted and the environment
+stays. A stop during the delete of the last app lets the close finish, and the answer is `204`.
 
 ## The full description
 

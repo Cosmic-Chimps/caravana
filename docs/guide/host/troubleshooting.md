@@ -120,7 +120,7 @@ open files or locked memory, set the service's `ulimits`. See [Limits, sysctls a
 
 ## "Nomad refused" and "run the installer again"
 
-After an upgrade, a feature may need a new permission or host setting that only the installer can apply. Until then the console says so plainly and everything else keeps working. For example: "Nomad refused the command: Caravana's token can't run commands yet. Run the installer again on the host to update its policy." Rerun the installer of the version you run. See [Keeping Caravana up to date](upgrade.md) and the **Upgrade** part of each release in [Release notes](../../../CHANGELOG.md).
+After an upgrade, a feature may need a new permission or host setting that only the installer can apply. Until then the console says so plainly and everything else keeps working. For example: "Nomad refused the command: Caravana's token can't run commands yet. Run the installer again on the host to update its policy." Files in a copy says "Nomad refused to read the copy's files." and "Caravana's policy needs the read-fs capability. Run the installer again to update it." Rerun the installer of the version you run. See [Keeping Caravana up to date](upgrade.md) and the **Upgrade** part of each release in [Release notes](../../../CHANGELOG.md).
 
 ## An update was refused
 

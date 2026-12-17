@@ -50,6 +50,11 @@ running, they are refused ("A deploy, a volume backup or another action of this 
 to finish, then try again.") and do not wait. They also need something to act on: an app that was never
 deployed has nothing to stop or restart.
 
+When Nomad fails a **Stop** or a **Start**, the attempt is in **Recent actions** and the page says what Nomad did:
+"Nomad didn't answer in time, so the app may not have changed. The attempt is in Recent actions." when Nomad didn't
+answer within Caravana's time limit, and "Nomad couldn't be reached or refused it, so the app may not have changed.
+The attempt is in Recent actions." when Caravana couldn't connect to Nomad or Nomad answered with an error.
+
 ## Run a command
 
 On the **Running** tab, below the copies, **Run a command** has a form for each running copy, labelled "Copy
@@ -254,7 +259,10 @@ without opening a terminal. It reads only: you cannot edit or upload a file here
   stopped: start it first."), a copy that ended or is disconnected (409, "That copy isn't running."), nothing at the
   path (404, "There is nothing at that path."), and a bad path, a secrets folder, a link or a pipe (422, "That path
   can't be shown."). Over the API these are `app_stopped`, `copy_not_running`, `file_not_found` and
-  `invalid_field` on `path`.
+  `invalid_field` on `path`. When Nomad can't give the files (502), the page says "Nomad can't be reached." and "The
+  files come from Nomad, and it didn't answer. Try again in a moment.", or, when Caravana's Nomad policy lacks the
+  permission to read them, "Nomad refused to read the copy's files." and "Caravana's policy needs the read-fs
+  capability. Run the installer again to update it."
 - **It needs no script.** Every folder and file is a plain link. Over the API the same two reads are
   `listCopyFiles` and `downloadCopyFile`.
 
