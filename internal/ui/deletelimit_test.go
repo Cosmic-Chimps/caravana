@@ -380,16 +380,7 @@ func TestConsoleClosePreviewStoppedMidDelete(t *testing.T) {
 	first.Services[0].Domains[0].Host = "api.pr-3.shop.example.com"
 	e.deploy(t, first)
 	e.Nomad.DelayJobPurges(500 * time.Millisecond)
-	base, stopping := context.WithCancelCause(context.Background())
-	srv := httptest.NewUnstartedServer(e.Server.routes())
-	srv.Config.BaseContext = func(net.Listener) context.Context { return base }
-	srv.Start()
-	t.Cleanup(srv.Close)
-	e.URL = srv.URL
-	go func() {
-		time.Sleep(200 * time.Millisecond) // the first app's purge is under way
-		stopping(service.ErrStopping)
-	}()
+	stopDuringPurge(t, e, "shop--pr-3--api")
 
 	resp, body := e.postForm(t, "/projects/shop/previews/pr-3/close", nil)
 	if resp.StatusCode != http.StatusServiceUnavailable {
@@ -411,5 +402,47 @@ func TestConsoleClosePreviewStoppedMidDelete(t *testing.T) {
 	}
 	if ok, err := e.Store.EnvironmentExists(ctx, "shop", "pr-3"); err != nil || !ok {
 		t.Errorf("the environment = %v, %v, want it kept", ok, err)
+	}
+}
+
+// stopDuringPurge serves the console on a server whose base context Caravana's stop cancels, the moment Nomad
+// gets the purge of job id (that app's delete is under way), and points e at it.
+func stopDuringPurge(t *testing.T, e *consoleEnv, id string) {
+	t.Helper()
+	base, stopping := context.WithCancelCause(context.Background())
+	srv := httptest.NewUnstartedServer(e.Server.routes())
+	srv.Config.BaseContext = func(net.Listener) context.Context { return base }
+	srv.Start()
+	t.Cleanup(srv.Close)
+	e.URL = srv.URL
+	arrivals := e.Nomad.PurgeArrivals()
+	go func() {
+		for got := range arrivals {
+			if got == id {
+				stopping(service.ErrStopping)
+				return
+			}
+		}
+	}()
+}
+
+// Caravana stopping while a close is inside the delete of its last app: that delete and the environment's finish
+// on their own contexts, so the close ends as usual (303) and the preview is closed, never K17's "not every app
+// was deleted".
+func TestConsoleClosePreviewStoppedDuringItsLastApp(t *testing.T) {
+	e := previewWithAnApp(t)
+	e.Nomad.DelayJobPurges(300 * time.Millisecond)
+	stopDuringPurge(t, e, "shop--pr-3--web")
+
+	resp, body := e.postForm(t, "/projects/shop/previews/pr-3/close", nil)
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("close = %d, want 303:\n%s", resp.StatusCode, text(body))
+	}
+	ctx := context.Background()
+	if _, err := e.Svc.GetApp(ctx, "shop--pr-3--web"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the app = %v, want it deleted", err)
+	}
+	if ok, err := e.Store.EnvironmentExists(ctx, "shop", "pr-3"); err != nil || ok {
+		t.Errorf("the environment = %v, %v, want it deleted", ok, err)
 	}
 }

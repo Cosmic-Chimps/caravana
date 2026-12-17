@@ -154,7 +154,8 @@ func (s *server) putPreviewSettings(w http.ResponseWriter, r *http.Request) erro
 // closePreview answers DELETE /v1/projects/{project}/previews/{environment}
 // with 204: every app of the preview is deleted, then the environment. Each app can take as long as a delete
 // (it may wait out a deploy), so the write deadline is extended past the server's 30 s write timeout. Caravana
-// stopping during a wait is 503 stopping, the environment kept.
+// stopping while the close was deleting its apps is 503 stopping: not every app was deleted and the environment
+// stays.
 func (s *server) closePreview(w http.ResponseWriter, r *http.Request) error {
 	project, environment := r.PathValue("project"), r.PathValue("environment")
 	deadline := time.Now().Add(s.svc.ClosePreviewAnswerWithin(r.Context(), project, environment))

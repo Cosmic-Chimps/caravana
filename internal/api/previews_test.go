@@ -347,15 +347,7 @@ func TestClosePreviewStoppedMidDelete(t *testing.T) {
 	deployOK(t, e, "shop--pr-12--api", previewBody("api.pr-12.shop.example.test")) // sorts before web
 	deployOK(t, e, "shop--pr-12--web", previewBody("web.pr-12.shop.example.test"))
 	e.Nomad.DelayJobPurges(500 * time.Millisecond)
-	base, stopping := context.WithCancelCause(context.Background())
-	srv := httptest.NewUnstartedServer(e.Handler)
-	srv.Config.BaseContext = func(net.Listener) context.Context { return base }
-	srv.Start()
-	t.Cleanup(srv.Close)
-	go func() {
-		time.Sleep(200 * time.Millisecond) // the first app's purge is under way
-		stopping(service.ErrStopping)
-	}()
+	srv := stopDuringPurge(t, e, "shop--pr-12--api")
 
 	req, err := http.NewRequest(http.MethodDelete, srv.URL+"/v1/projects/shop/previews/pr-12", nil)
 	if err != nil {
@@ -385,5 +377,62 @@ func TestClosePreviewStoppedMidDelete(t *testing.T) {
 	}
 	if ok, err := e.Store.EnvironmentExists(ctx, "shop", "pr-12"); err != nil || !ok {
 		t.Errorf("the environment = %v, %v, want it kept", ok, err)
+	}
+}
+
+// stopDuringPurge serves e's handler on a server whose base context Caravana's stop cancels, the moment Nomad gets
+// the purge of job id: that app's delete is under way.
+func stopDuringPurge(t *testing.T, e *testEnv, id string) *httptest.Server {
+	t.Helper()
+	base, stopping := context.WithCancelCause(context.Background())
+	srv := httptest.NewUnstartedServer(e.Handler)
+	srv.Config.BaseContext = func(net.Listener) context.Context { return base }
+	srv.Start()
+	t.Cleanup(srv.Close)
+	arrivals := e.Nomad.PurgeArrivals()
+	go func() {
+		for got := range arrivals {
+			if got == id {
+				stopping(service.ErrStopping)
+				return
+			}
+		}
+	}()
+	return srv
+}
+
+// Caravana stopping while a close is inside the delete of its last app: that delete finishes on its own context
+// and so does the environment's, so the close ends as usual (204) and the preview is closed, never a 503 that
+// says apps were left.
+func TestClosePreviewStoppedDuringItsLastApp(t *testing.T) {
+	e := newTestEnv(t, "")
+	shopProject(t, e)
+	if status, _, raw := call(t, http.MethodPost, e.URL+"/v1/projects/shop/environments", "application/json", `{"name": "pr-12"}`); status != http.StatusCreated {
+		t.Fatalf("create pr-12 = %d %s", status, raw)
+	}
+	deployOK(t, e, "shop--pr-12--web", previewBody("web.pr-12.shop.example.test"))
+	e.Nomad.DelayJobPurges(300 * time.Millisecond)
+	srv := stopDuringPurge(t, e, "shop--pr-12--web")
+
+	req, err := http.NewRequest(http.MethodDelete, srv.URL+"/v1/projects/shop/previews/pr-12", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+e.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("DELETE = %d %s, want 204", resp.StatusCode, raw)
+	}
+	ctx := context.Background()
+	if _, err := e.Store.GetApp(ctx, "shop--pr-12--web"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the app = %v, want it deleted", err)
+	}
+	if ok, err := e.Store.EnvironmentExists(ctx, "shop", "pr-12"); err != nil || ok {
+		t.Errorf("the environment = %v, %v, want it deleted", ok, err)
 	}
 }

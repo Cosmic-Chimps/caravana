@@ -17,9 +17,10 @@
   may be gone) and 503 `stopping` (Caravana stopped while the delete waited for the app, nothing touched).
 - **Close preview keeps its answer past the 30 second write timeout.** A preview whose apps wait out a deploy
   or take long to stop now gets its answer out, instead of a dropped connection.
-- **Close preview says when Caravana is stopping.** Caravana stopping while a close is deleting its apps is answered
+- **Close preview says when Caravana is stopping.** Caravana stopping before a close has deleted every app is answered
   503 `stopping` (with `Retry-After`) in the API and on the console's page: not every app was deleted and the
-  environment stays. Close it again once Caravana is back.
+  environment stays. Close it again once Caravana is back. A stop during the delete of the last app lets the
+  close finish: the preview is closed.
 - **Files says when Nomad refused to read a copy's files.** A Nomad policy without the `read-fs` capability now
   shows its own message, apart from "Nomad can't be reached."
 - **Stop and Start say when Nomad didn't answer in time.** A Nomad that stalled past Caravana's limit is no longer

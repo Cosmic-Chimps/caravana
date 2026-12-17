@@ -104,6 +104,7 @@ type Nomad struct {
 	holdRegisters func()                   // non-nil: register requests call it, then answer nothing until their request ends
 	holdPurges    bool                     // purge requests answer nothing until their request ends
 	purgeDelay    time.Duration            // purge requests answer this long after they arrived, if their request lasts
+	purgeArrivals chan string              // non-nil: the job ID of every purge request, as it arrives
 	holdVersions  chan struct{}            // non-nil: versions requests wait for their request to end or for it to be closed
 	heldRegisters []api.JobRegisterRequest // the registers held, for ApplyHeldRegisters
 
@@ -584,6 +585,18 @@ func (n *Nomad) DelayJobPurges(d time.Duration) {
 	n.purgeDelay = d
 }
 
+// PurgeArrivals returns a channel that gets the job ID of every purge request as it reaches the fake, before
+// DelayJobPurges or HoldJobPurges keeps it, so a test can act while a purge is under way. It holds 64 IDs; one
+// that finds it full is dropped.
+func (n *Nomad) PurgeArrivals() <-chan string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.purgeArrivals == nil {
+		n.purgeArrivals = make(chan string, 64)
+	}
+	return n.purgeArrivals
+}
+
 // ApplyHeldRegisters registers the jobs of the requests HoldJobRegisters held, as if Nomad had
 // taken them late, and returns how many. They are registered whether or not their requests ended.
 func (n *Nomad) ApplyHeldRegisters() int {
@@ -745,6 +758,12 @@ func (n *Nomad) purge(w http.ResponseWriter, r *http.Request, id string) {
 	n.mu.Lock()
 	if r.URL.Query().Get("purge") == "true" {
 		n.purgeCalls[id]++
+		if n.purgeArrivals != nil {
+			select {
+			case n.purgeArrivals <- id:
+			default:
+			}
+		}
 		if n.holdPurges {
 			n.mu.Unlock()
 			<-r.Context().Done()

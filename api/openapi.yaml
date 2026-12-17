@@ -2013,7 +2013,7 @@ paths:
           description: |
             `stopping`: Caravana stopped while the close was deleting its apps, so not every app
             was deleted and the environment stays. Close it again once Caravana is back, after
-            `Retry-After`.
+            `Retry-After`. A stop during the delete of the last app lets the close finish (204).
           headers:
             Retry-After:
               description: Seconds to wait before trying again.

@@ -635,3 +635,27 @@ func TestPreviewRedeployAfterPasswordIsProtected(t *testing.T) {
 		t.Errorf("row = %+v, %v; want the project's hash", row, err)
 	}
 }
+
+// A close that reads the store after Caravana began stopping (its request's context ended) answers ErrStopping,
+// not the bare "context canceled" of the read (task km2t): the handlers turn it into 503 stopping.
+func TestClosePreviewBegunWhileCaravanaStops(t *testing.T) {
+	e := newPreviewEnv(t)
+	ctx := context.Background()
+	if _, err := e.svc.CreateEnvironment(ctx, "blog", "pr-7"); err != nil {
+		t.Fatal(err)
+	}
+	stopped, stop := context.WithCancelCause(ctx)
+	stop(ErrStopping)
+	if err := e.svc.ClosePreview(stopped, "blog", "pr-7", CloseByOwner); !errors.Is(err, ErrStopping) {
+		t.Fatalf("ClosePreview = %v, want ErrStopping", err)
+	}
+	if ok, err := e.svc.store.EnvironmentExists(ctx, "blog", "pr-7"); err != nil || !ok {
+		t.Errorf("the environment = %v, %v, want it kept", ok, err)
+	}
+	// A request that ended for its own reason while Caravana runs keeps its own error.
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := e.svc.ClosePreview(gone, "blog", "pr-7", CloseByOwner); errors.Is(err, ErrStopping) || !errors.Is(err, context.Canceled) {
+		t.Errorf("ClosePreview with the caller gone = %v, want context.Canceled", err)
+	}
+}
