@@ -533,7 +533,7 @@ func (s *Service) finishAction(id, appID, status string, exit *int, msg string) 
 
 // finishActionNoted is finishAction with a note in the record's Note (empty: none).
 func (s *Service) finishActionNoted(id, appID, status string, exit *int, msg, note string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), settleTimeout)
 	defer cancel()
 	if err := s.store.FinishAction(ctx, id, status, exit, msg, note, time.Now().UTC()); err != nil {
 		s.log.Error("record the end of an app action", "action", id, "app", appID, "error", err)

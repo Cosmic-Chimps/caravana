@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"regexp"
@@ -790,5 +792,85 @@ func TestScheduleReviewWords(t *testing.T) {
 	}
 	if got := text(run("c3")); !strings.Contains(got, "Couldn't start: the image couldn't be pulled.") {
 		t.Errorf("a pull failure:\n%s", got)
+	}
+}
+
+// 73nw, R4 and R12: a run Nomad stalled on says so, in the run's sentence and its detail; an older row
+// keeps its words, and the two are not "the same way".
+func TestRunSentenceNomadStalled(t *testing.T) {
+	now := time.Now()
+	sc := service.Schedule{Name: "nightly"}
+	for _, tc := range []struct{ stored, want string }{
+		{"Nomad didn't answer in time", "Couldn't start: Nomad didn't answer in time."},
+		{"Nomad couldn't be reached", "Couldn't start: Nomad couldn't be reached."},
+	} {
+		got := runSentence(now, sc, service.ScheduleRun{Status: store.RunCouldNotStart, Error: tc.stored}).String()
+		if got != tc.want {
+			t.Errorf("runSentence(%q) = %q, want %q", tc.stored, got, tc.want)
+		}
+	}
+
+	// The detail counts the runs that failed the same way: an older "couldn't be reached" run is another way.
+	run := func(id, reason string) service.ScheduleRun {
+		return service.ScheduleRun{ID: id, Status: store.RunCouldNotStart, Error: reason}
+	}
+	stalled, unreachable := "Nomad didn't answer in time", "Nomad couldn't be reached"
+	tests := []struct {
+		name string
+		runs []service.ScheduleRun // newest first
+		want string
+	}{
+		{"one stall", []service.ScheduleRun{run("r1", stalled)}, "Couldn't start: Nomad didn't answer in time."},
+		{"two stalls", []service.ScheduleRun{run("r2", stalled), run("r1", stalled)},
+			"Couldn't start: Nomad didn't answer in time. 2 of the last 2 runs failed the same way."},
+		{"a stall after an unreachable Nomad", []service.ScheduleRun{run("r3", stalled), run("r2", unreachable), run("r1", stalled)},
+			"Couldn't start: Nomad didn't answer in time. 2 of the last 3 runs failed the same way."},
+		{"an older unreachable run doesn't count", []service.ScheduleRun{run("r3", stalled), run("r2", unreachable), run("r1", unreachable)},
+			"Couldn't start: Nomad didn't answer in time."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sc := service.Schedule{Name: "nightly", LastRun: &tt.runs[0]}
+			got, _ := detailState(now, sc, tt.runs)
+			if got.String() != tt.want {
+				t.Errorf("detail = %q, want %q", got.String(), tt.want)
+			}
+		})
+	}
+}
+
+// 73nw, R7: the alert after a change to a schedule that Nomad stalled on says so, with status 502; any
+// other Nomad failure keeps the default alert.
+func TestAfterSchedulePostNomadStalled(t *testing.T) {
+	e := schedEnv(t)
+	sc := e.schedule(t, "whoami", "nightly", "0 3 * * *", "true")
+	tests := []struct {
+		name string
+		err  string
+		want string
+	}{
+		{"Nomad didn't answer in time", "nomad unavailable: register job whoami_run-1: Nomad at http://x didn't answer in time",
+			"Caravana couldn't do that to nightly: Nomad didn't answer in time. Try again in a moment."},
+		{"unreachable", "nomad unavailable: Nomad is unreachable at http://x (register job j): dial tcp: connection refused",
+			"Caravana couldn't do that to nightly: Nomad couldn't be reached, or refused. Nothing was changed; try again."},
+		{"a dial that timed out", "nomad unavailable: Nomad is unreachable at http://x (register job j): dial tcp 10.0.0.1:4646: i/o timeout",
+			"Caravana couldn't do that to nightly: Nomad couldn't be reached, or refused. Nothing was changed; try again."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/schedules/"+sc.ID+"/run", nil)
+			req = req.WithContext(service.WithPrincipal(req.Context(), service.Principal{PersonID: e.OwnerID, Email: testEmail, OrgRole: service.OrgOwner}))
+			rec := httptest.NewRecorder()
+			e.Server.afterSchedulePost(rec, req, sc.ID, errors.New(tt.err))
+			if rec.Code != http.StatusBadGateway {
+				t.Errorf("status = %d, want 502", rec.Code)
+			}
+			if body := text(rec.Body.String()); !strings.Contains(body, tt.want) {
+				t.Errorf("page = %s\nwant the alert %q", body, tt.want)
+			}
+			if !strings.Contains(rec.Body.String(), `<span class="cv-inline-mono text-fg-1">nightly</span>`) {
+				t.Errorf("the schedule's name isn't in mono in the alert")
+			}
+		})
 	}
 }

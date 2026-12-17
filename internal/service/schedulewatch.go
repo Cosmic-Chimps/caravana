@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/deploy"
@@ -16,8 +17,11 @@ import (
 // the outcome table (runOutcome), with its output read and masked, and then
 // its job is purged with its variable (the secrets). A run going is stopped
 // when it passes its limit, and given up when its task hasn't started within
-// the start deadline. A run Nomad no longer has is lost. Because nothing is
-// kept in memory, the first pass after a restart is the recovery.
+// the start deadline. A run Nomad no longer has is lost. The runs are read
+// from the store on every pass, so the first pass after a restart is their
+// recovery. Only the jobs it still owes a purge are kept in memory (s.unpurged,
+// a purge that failed, and s.stalled, a register that stalled): a restart
+// forgets them.
 
 // runStopGrace is how long a run that was asked to stop may stay without a
 // copy before it is settled by its stop reason: Nomad never placed it, and
@@ -28,8 +32,9 @@ const runStopGrace = 30 * time.Second
 // and then closes settled (when not nil), so the clock can wait for the runs a
 // previous process left to be settled before it counts the ones going.
 //
-// A pass is made when Nomad's events say a run's job or copy changed (runsKey),
-// when the earliest moment a run needs a look with no event (a limit, a start
+// A pass is made when Nomad's events say a run's job or copy changed, or a run's
+// register stalled and its job waits for a purge (runsKey), when the earliest
+// moment a run needs a look with no event (a limit, a start
 // deadline, the grace of a stop) arrives, and at least every gap, as the safety
 // net. The wake is taken before the pass, so a change during it isn't lost.
 func (s *Service) watchScheduleRuns(ctx context.Context, gap time.Duration, settled chan<- struct{}) {
@@ -343,20 +348,42 @@ func (s *Service) purgeRun(ctx context.Context, jobID string) {
 	}
 }
 
-// retryPurges tries the purges that failed again.
+// retryPurges purges the jobs the watcher owes a purge: the ones whose purge failed (s.unpurged),
+// kept until one works, and the ones whose register stalled (s.stalled), purged on every pass
+// until stalledPurgeWindow after the stall, as Nomad may apply that register late. A purge of a
+// job Nomad doesn't have is a success. Each call has its own timeout, so a stalled Nomad can't
+// hold the pass.
 func (s *Service) retryPurges(ctx context.Context) {
 	s.runMu.Lock()
 	var jobs []string
 	for id := range s.unpurged {
 		jobs = append(jobs, id)
 	}
+	stalled := maps.Clone(s.stalled)
 	s.runMu.Unlock()
 	for _, id := range jobs {
-		if err := s.deployer.PurgeScheduleRun(ctx, id); err != nil {
+		if s.purgeWithin(ctx, id) != nil {
 			continue
 		}
 		s.runMu.Lock()
 		delete(s.unpurged, id)
 		s.runMu.Unlock()
 	}
+	for id, at := range stalled {
+		if s.purgeWithin(ctx, id) != nil {
+			continue // tried again on the next pass
+		}
+		if s.clock.Now().Sub(at) >= stalledPurgeWindow {
+			s.runMu.Lock()
+			delete(s.stalled, id)
+			s.runMu.Unlock()
+		}
+	}
+}
+
+// purgeWithin is one purge call bounded by purgeTimeout.
+func (s *Service) purgeWithin(ctx context.Context, jobID string) error {
+	ctx, cancel := context.WithTimeout(ctx, purgeTimeout)
+	defer cancel()
+	return s.deployer.PurgeScheduleRun(ctx, jobID)
 }
