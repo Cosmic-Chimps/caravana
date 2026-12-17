@@ -17,8 +17,11 @@ import (
 // the outcome table (runOutcome), with its output read and masked, and then
 // its job is purged with its variable (the secrets). A run going is stopped
 // when it passes its limit, and given up when its task hasn't started within
-// the start deadline. A run Nomad no longer has is lost. Because nothing is
-// kept in memory, the first pass after a restart is the recovery.
+// the start deadline. A run Nomad no longer has is lost. The runs are read
+// from the store on every pass, so the first pass after a restart is their
+// recovery. Only the jobs it still owes a purge are kept in memory (s.unpurged,
+// a purge that failed, and s.stalled, a register that stalled): a restart
+// forgets them.
 
 // runStopGrace is how long a run that was asked to stop may stay without a
 // copy before it is settled by its stop reason: Nomad never placed it, and
@@ -30,7 +33,8 @@ const runStopGrace = 30 * time.Second
 // previous process left to be settled before it counts the ones going.
 //
 // A pass is made when Nomad's events say a run's job or copy changed, or a run's
-// register stalled and its job waits for a purge (runsKey), when the earliest moment a run needs a look with no event (a limit, a start
+// register stalled and its job waits for a purge (runsKey), when the earliest
+// moment a run needs a look with no event (a limit, a start
 // deadline, the grace of a stop) arrives, and at least every gap, as the safety
 // net. The wake is taken before the pass, so a change during it isn't lost.
 func (s *Service) watchScheduleRuns(ctx context.Context, gap time.Duration, settled chan<- struct{}) {
