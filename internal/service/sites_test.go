@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
@@ -39,6 +40,11 @@ func newSiteLab(t *testing.T) *siteLab {
 	if _, err := l.svc.CreateEnvironment(ctx, "shop", "staging"); err != nil {
 		t.Fatal(err)
 	}
+	// The service's clock is a fake one, set in the past. The fake bucket stamps its objects with the real time and
+	// the deletes of a site's archives compare the two, so the clock is brought to the real time here (it stays
+	// there until a test advances it).
+	clock := l.svc.clock.(*fakeClock)
+	clock.Advance(time.Since(clock.Now()))
 	// The clean-up after each deployment keeps the default grace period: with none, one that read what to keep
 	// just before the next upload was saved would delete that upload. Tests of the clean-up run it themselves.
 	return l
@@ -93,6 +99,14 @@ func (l *siteLab) archiveKeys(prefix, appID string) []string {
 		}
 	}
 	return out
+}
+
+// ageArchives makes the archives of an app's folder an hour old, as the bucket reports them: a delete of the app
+// leaves what changed in the second of the delete, so the archives of a test that deletes at once must be older.
+func (l *siteLab) ageArchives(prefix, appID string) {
+	for _, k := range l.archiveKeys(prefix, appID) {
+		l.s3.SetModified(k, time.Now().Add(-time.Hour))
+	}
 }
 
 func (l *siteLab) storedSite(t *testing.T, appID string) *app.Site {
@@ -289,7 +303,7 @@ func TestSiteRollbackToAPrunedArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := l.svc.deleteSiteArchives(ctx, siteID, kept, func(destination, sha string) bool { return kept.archives[destination+"/"+sha] }, 0); err != nil {
+	if err := l.svc.deleteSiteArchives(ctx, siteID, kept, func(destination, sha string) bool { return kept.archives[destination+"/"+sha] }, 0, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	// The clean-up keeps the newest three healthy versions.
@@ -442,9 +456,12 @@ func TestDeleteAppRemovesItsArchivesOnly(t *testing.T) {
 	if keys := l.archiveKeys("caravana", siteID); len(keys) != 2 {
 		t.Fatalf("archives before the delete = %v", keys)
 	}
+	l.ageArchives("caravana", siteID)
 	if err := l.svc.DeleteApp(ctx, siteID); err != nil {
 		t.Fatal(err)
 	}
+	// The archives go in the background, after the answer.
+	waitFor(t, "the archives of the deleted app to be gone", func() bool { return len(l.archiveKeys("caravana", siteID)) == 0 })
 	if keys := l.archiveKeys("caravana", siteID); len(keys) != 0 {
 		t.Errorf("the app's archives survived its delete: %v", keys)
 	}
@@ -456,6 +473,79 @@ func TestDeleteAppRemovesItsArchivesOnly(t *testing.T) {
 	}
 	// The site variable goes with the app's other variables (secrets.Provider.Delete; the deploy package's
 	// TestDeleteRemovesTheSiteVariable covers the Nomad one: this service runs on an in-memory store).
+}
+
+// The archives of a deleted site are deleted in the background: a bucket that answers slower than the delete's
+// clean-up budget doesn't hold the answer, the archives are gone once it has answered, and Wait waits for that.
+func TestDeleteAppDoesNotWaitForSlowArchives(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	l.upload(t, ctx, siteID, page("one"), SiteOptions{})
+	l.upload(t, ctx, siteID, page("two"), SiteOptions{})
+	if keys := l.archiveKeys("caravana", siteID); len(keys) != 2 {
+		t.Fatalf("archives before the delete = %v", keys)
+	}
+	const cleanup, slow = 100 * time.Millisecond, 400 * time.Millisecond
+	l.ageArchives("caravana", siteID)
+	l.svc.SetDeleteTimingForTests(time.Second, time.Second, cleanup)
+	l.s3.Delay("LIST", slow)
+	l.s3.Delay("DELETE", slow)
+
+	start := time.Now()
+	if err := l.svc.DeleteApp(ctx, siteID); err != nil {
+		t.Fatalf("DeleteApp = %v", err)
+	}
+	if took := time.Since(start); took > cleanup+slow/2 {
+		t.Errorf("the delete took %v, want within its clean-up budget (%v): the buckets are called in the background", took, cleanup)
+	}
+	if keys := l.archiveKeys("caravana", siteID); len(keys) != 2 {
+		t.Errorf("the archives were deleted before the slow bucket answered: %v", keys)
+	}
+
+	waitFor(t, "the archives of the deleted app to be gone", func() bool { return len(l.archiveKeys("caravana", siteID)) == 0 })
+	// Caravana stops: the goroutine is done, so Wait returns.
+	endProcess(l.svc)
+	done := make(chan struct{})
+	go func() {
+		l.svc.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Wait didn't return after the archives were deleted")
+	}
+}
+
+// The background delete of a deleted site's archives leaves an archive that appeared after the delete: an app
+// created again under the same ID uploads its site while the slow bucket is still answering the listing, and the
+// goroutine must not take that upload with the old ones. The lab's clock is at the real time (newSiteLab), like the
+// fake bucket's stamps, so the moment taken at the delete is comparable with the times the bucket reports.
+func TestDeleteAppKeepsAnArchiveUploadedAfterIt(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	l.upload(t, ctx, siteID, page("one"), SiteOptions{})
+	l.upload(t, ctx, siteID, page("two"), SiteOptions{})
+	old := l.archiveKeys("caravana", siteID)
+	if len(old) != 2 {
+		t.Fatalf("archives before the delete = %v", old)
+	}
+	l.ageArchives("caravana", siteID)
+	l.s3.Delay("LIST", 500*time.Millisecond)
+
+	if err := l.svc.DeleteApp(ctx, siteID); err != nil {
+		t.Fatalf("DeleteApp = %v", err)
+	}
+	// The listing is still on its way: the new app's archive is put in the folder meanwhile.
+	fresh := "caravana/_sites/" + siteID + "/" + strings.Repeat("ab", 32) + ".tar.gz"
+	l.s3.Put(fresh, []byte("new app's site"))
+
+	waitFor(t, "the archives of the deleted app to be gone", func() bool { return len(l.archiveKeys("caravana", siteID)) == 1 })
+	endProcess(l.svc)
+	l.svc.Wait() // the goroutine has finished: nothing more is deleted after this
+	if keys := l.archiveKeys("caravana", siteID); !slices.Equal(keys, []string{fresh}) {
+		t.Errorf("archives after the background delete = %v, want only the one uploaded after the delete", keys)
+	}
 }
 
 func TestADestinationASiteUsesCannotBeRemoved(t *testing.T) {

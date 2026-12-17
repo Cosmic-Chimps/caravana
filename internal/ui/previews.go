@@ -1,12 +1,14 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/service"
@@ -272,6 +274,10 @@ func (s *server) closePreview(w http.ResponseWriter, r *http.Request, session st
 	if !ok {
 		return
 	}
+	deadline := time.Now().Add(s.svc.ClosePreviewAnswerWithin(r.Context(), v.Project, v.Environment))
+	if err := http.NewResponseController(w).SetWriteDeadline(deadline); err != nil {
+		s.log.Warn("can't extend the write deadline of a preview close", "project", v.Project, "environment", v.Environment, "error", err)
+	}
 	err := s.svc.ClosePreview(r.Context(), v.Project, v.Environment, service.CloseByOwner)
 	switch {
 	case err == nil, errors.Is(err, service.ErrEnvironmentNotFound):
@@ -286,6 +292,17 @@ func (s *server) closePreview(w http.ResponseWriter, r *http.Request, session st
 	case errors.Is(err, service.ErrNotEmpty):
 		v.Refusal = sentence{plain("An app was added to " + v.Environment + " while it was closing, so the environment stays. Close it again.")}
 		s.renderPreviewClose(w, r, http.StatusConflict, v)
+	case errors.Is(err, service.ErrAppBusy):
+		v.Refusal = sentence{plain("An app in " + v.Environment + " is running a volume backup, a restore or another action, so it and the apps after it weren't deleted and the environment stays. Wait for it to finish, then close it again.")}
+		s.renderPreviewClose(w, r, http.StatusConflict, v)
+	case errors.Is(err, service.ErrStopping):
+		// Caravana stopped while the close was deleting its apps. Stopping cancels every request's context before its
+		// handler answers, so the page is drawn on a context of its own, or its reads would fail (as for Delete).
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+		defer cancel()
+		w.Header().Set("Retry-After", strconv.Itoa(int(service.StoppingRetryAfter(err).Seconds())))
+		v.Refusal = sentence{plain(service.ClosePreviewStoppingWords(v.Environment))}
+		s.renderPreviewClose(w, r.WithContext(ctx), http.StatusServiceUnavailable, v)
 	default:
 		s.log.Warn("close a preview", "project", v.Project, "environment", v.Environment, "error", err)
 		v.Refusal = sentence{plain("Couldn't close " + v.Environment + ": an app couldn't be deleted. What is left stays; closing it again finishes the job.")}

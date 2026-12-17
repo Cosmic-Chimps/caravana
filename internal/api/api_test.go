@@ -93,9 +93,10 @@ type testEnv struct {
 	Service  *service.Service
 	Auth     *service.Auth
 	Clock    *fakeClock
-	OwnerID  string // the ID of the owner testAdminEmail
-	Token    string // an active API token of the owner
-	Dir      string // the store's data directory
+	Handler  http.Handler // the API behind the request log, for a test that serves it with its own server settings
+	OwnerID  string       // the ID of the owner testAdminEmail
+	Token    string       // an active API token of the owner
+	Dir      string       // the store's data directory
 	log      *slog.Logger
 }
 
@@ -170,6 +171,7 @@ func newTestEnvWith(t *testing.T, nomadToken string, setup func(*service.Service
 
 	// As in production, the request log wraps the API from outside.
 	api := httpx.LogRequests(log, New(Deps{Service: svc, Auth: e.Auth, Store: st, Log: log, Version: "1.2.3-test"}))
+	e.Handler = api
 	raw := httptest.NewServer(api)
 	withToken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Webhook calls carry their own token, in the query or the header.

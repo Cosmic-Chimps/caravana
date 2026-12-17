@@ -65,16 +65,20 @@ remote commands, for CI and scripts: they call the API with a token (docs/cli.md
   status    what needs you
 `
 
-// shutdownTimeout is how long in-flight requests get to finish on SIGINT or
-// SIGTERM. A Run a command request in flight is stopped before its handler returns:
-// the stop of the command in its copy has its own budget (deploy.DefaultStopWait),
-// which Shutdown must wait for. Streams are ended first, so only real requests wait.
-const shutdownTimeout = deploy.DefaultStopWait + 10*time.Second
+// shutdownTimeout is how long in-flight requests get to finish on SIGINT or SIGTERM. Streams are ended first, so
+// only real requests wait: a Run a command request is stopped before its handler returns, and its command's stop
+// has its own budget (deploy.DefaultStopWait); a Delete past the app's lock runs on its own context, whatever
+// its client does, within service.DeleteBudget plus its copies' stop time (at most deploy.MaxVolumeStopWait) and
+// service.DeleteCleanupBudget. Shutdown must wait for the longer of the two (45 s and 55 s) and 10 s more. The
+// delete's lock wait is left out on purpose: stopping cancels every request's context (the servers' base context,
+// streamContext), which ends a delete still waiting for the lock with service.ErrStopping.
+const shutdownTimeout = max(deploy.DefaultStopWait, service.DeleteBudget+deploy.MaxVolumeStopWait+service.DeleteCleanupBudget) + 10*time.Second
 
 // longestCleanStop is the longest a clean stop (SIGTERM) can take, and what systemd's
 // TimeoutStopSec in deploy/install/caravana.service must allow for, or systemd kills Caravana
 // before the runs it stopped are settled (a test ties the two). It is the parts, one after the other:
-//   - shutdownTimeout: the HTTP servers drain, and a Run a command in flight stops its command;
+//   - shutdownTimeout (65 s): the HTTP servers drain, and a Run a command in flight stops its command or a
+//     Delete past its lock finishes;
 //   - deploy.DefaultStopWait: then the background context ends, and each schedule run in a copy stops its
 //     command (the runs go in parallel, one goroutine each, and a run stops the command of one copy);
 //   - service.DefaultBudget: and each of them then settles its run in the store;

@@ -103,6 +103,8 @@ type Nomad struct {
 
 	holdRegisters func()                   // non-nil: register requests call it, then answer nothing until their request ends
 	holdPurges    bool                     // purge requests answer nothing until their request ends
+	purgeDelay    time.Duration            // purge requests answer this long after they arrived, if their request lasts
+	purgeArrivals chan string              // non-nil: the job ID of every purge request, as it arrives
 	holdVersions  chan struct{}            // non-nil: versions requests wait for their request to end or for it to be closed
 	heldRegisters []api.JobRegisterRequest // the registers held, for ApplyHeldRegisters
 
@@ -127,10 +129,11 @@ type Nomad struct {
 	logFS        map[logKey]map[int]*logFile
 	fileRequests []FileRequest
 
-	evals      []string                     // job ID of each eval forcePeriodic made, by index
-	vars       map[string]map[string]string // variable items, by path
-	varIndex   map[string]uint64            // the ModifyIndex of each variable, for check-and-set writes
-	varsStatus int                          // non-zero: every variables request answers it
+	evals        []string                     // job ID of each eval forcePeriodic made, by index
+	vars         map[string]map[string]string // variable items, by path
+	varIndex     map[string]uint64            // the ModifyIndex of each variable, for check-and-set writes
+	varsStatus   int                          // non-zero: every variables request answers it
+	varListFault listFault                    // the variables list under one prefix that fails (FailVariableList)
 
 	discovery      map[string]discoveryAnswer // Nomad's /.well-known answers, by path (discovery.go)
 	discoveryAsked map[string]int
@@ -329,6 +332,33 @@ func (n *Nomad) RequireToken(token string) {
 	n.token = token
 }
 
+// Close stops the server, so a connection to Nomad's address fails to dial, as when nothing listens there.
+// Requests in progress, the event stream included, end first. It can't be undone; the test's cleanup closes it
+// again, which is harmless.
+func (n *Nomad) Close() {
+	n.setDown(true)
+	n.srv.CloseClientConnections()
+	n.srv.Close()
+}
+
+// listFault is a variables list that fails: status 0 drops the connection.
+type listFault struct {
+	prefix string
+	status int
+}
+
+// DropVariableList makes the list of the variables under prefix drop the connection, as a Nomad that
+// goes away in the middle of a call does; every other request is answered. "" undoes it.
+func (n *Nomad) DropVariableList(prefix string) { n.FailVariableList(prefix, 0) }
+
+// FailVariableList makes the list of the variables under prefix answer status (0: drop the connection),
+// while every other request, other variables' lists included, is answered. "" undoes it.
+func (n *Nomad) FailVariableList(prefix string, status int) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.varListFault = listFault{prefix, status}
+}
+
 // Down makes the server drop every connection, as if Nomad were unreachable.
 func (n *Nomad) Down() { n.setDown(true) }
 
@@ -399,8 +429,16 @@ func (n *Nomad) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	n.mu.Lock()
-	varsStatus := n.varsStatus
+	varsStatus, fault := n.varsStatus, n.varListFault
 	n.mu.Unlock()
+	if fault.prefix != "" && r.URL.Path == "/v1/vars" && r.URL.Query().Get("prefix") == fault.prefix {
+		if fault.status == 0 {
+			drop(w)
+		} else {
+			http.Error(w, "Permission denied", fault.status)
+		}
+		return
+	}
 	isVars := strings.HasPrefix(r.URL.Path, "/v1/var/") || r.URL.Path == "/v1/vars"
 	switch {
 	case isVars && varsStatus != 0:
@@ -537,6 +575,26 @@ func (n *Nomad) HoldJobPurges(hold bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.holdPurges = hold
+}
+
+// DelayJobPurges makes every purge request wait d before it is answered as usual, as a Nomad that is slow
+// but does answer; a request that ends first gets no answer. 0 undoes it.
+func (n *Nomad) DelayJobPurges(d time.Duration) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.purgeDelay = d
+}
+
+// PurgeArrivals returns a channel that gets the job ID of every purge request as it reaches the fake, before
+// DelayJobPurges or HoldJobPurges keeps it, so a test can act while a purge is under way. It holds 64 IDs; one
+// that finds it full is dropped.
+func (n *Nomad) PurgeArrivals() <-chan string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.purgeArrivals == nil {
+		n.purgeArrivals = make(chan string, 64)
+	}
+	return n.purgeArrivals
 }
 
 // ApplyHeldRegisters registers the jobs of the requests HoldJobRegisters held, as if Nomad had
@@ -700,10 +758,25 @@ func (n *Nomad) purge(w http.ResponseWriter, r *http.Request, id string) {
 	n.mu.Lock()
 	if r.URL.Query().Get("purge") == "true" {
 		n.purgeCalls[id]++
+		if n.purgeArrivals != nil {
+			select {
+			case n.purgeArrivals <- id:
+			default:
+			}
+		}
 		if n.holdPurges {
 			n.mu.Unlock()
 			<-r.Context().Done()
 			return
+		}
+		if delay := n.purgeDelay; delay > 0 {
+			n.mu.Unlock()
+			select {
+			case <-time.After(delay):
+			case <-r.Context().Done():
+				return
+			}
+			n.mu.Lock()
 		}
 	}
 	defer n.mu.Unlock()

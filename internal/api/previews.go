@@ -152,9 +152,22 @@ func (s *server) putPreviewSettings(w http.ResponseWriter, r *http.Request) erro
 }
 
 // closePreview answers DELETE /v1/projects/{project}/previews/{environment}
-// with 204: every app of the preview is deleted, then the environment.
+// with 204: every app of the preview is deleted, then the environment. Each app can take as long as a delete
+// (it may wait out a deploy), so the write deadline is extended past the server's 30 s write timeout. Caravana
+// stopping while the close was deleting its apps is 503 stopping: not every app was deleted and the environment
+// stays.
 func (s *server) closePreview(w http.ResponseWriter, r *http.Request) error {
-	if err := s.svc.ClosePreview(r.Context(), r.PathValue("project"), r.PathValue("environment"), service.CloseByOwner); err != nil {
+	project, environment := r.PathValue("project"), r.PathValue("environment")
+	deadline := time.Now().Add(s.svc.ClosePreviewAnswerWithin(r.Context(), project, environment))
+	if err := http.NewResponseController(w).SetWriteDeadline(deadline); err != nil {
+		s.log.Warn("can't extend the write deadline of a preview close", "project", project, "environment", environment, "error", err)
+	}
+	if err := s.svc.ClosePreview(r.Context(), project, environment, service.CloseByOwner); err != nil {
+		if errors.Is(err, service.ErrStopping) {
+			// mapError's words for ErrStopping are Run a command's ("nothing was run").
+			return &Error{Status: http.StatusServiceUnavailable, Code: codeStopping,
+				Message: service.ClosePreviewStoppingWords(environment), RetryAfter: service.StoppingRetryAfter(err)}
+		}
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

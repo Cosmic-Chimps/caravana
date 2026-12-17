@@ -8,7 +8,10 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/deploy/deploytest"
 	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
@@ -286,5 +289,53 @@ func TestClosePreviewRefusesWhatIsNotAPreview(t *testing.T) {
 	}
 	if resp, _ := e.get(t, "/projects/nope/previews/pr-3/close"); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("GET close in an unknown project = %d, want 404", resp.StatusCode)
+	}
+}
+
+// Close preview with an app another action still holds: the apps before it are deleted, it and the ones after it
+// are not, the environment stays, and the page says so (409, K13) rather than calling it a Nomad problem.
+func TestClosePreviewSaysWhenAnAppIsBusy(t *testing.T) {
+	e := newConsoleEnvWith(t, func(svc *service.Service, _ *deploytest.Nomad) {
+		svc.SetDeleteTimingForTests(100*time.Millisecond, time.Second, time.Second)
+	})
+	ctx := context.Background()
+	if _, err := e.Svc.CreateProject(ctx, "shop", "Shop Floor"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Svc.CreateEnvironment(ctx, "shop", "pr-3"); err != nil {
+		t.Fatal(err)
+	}
+	first := shopWeb("pr-3", "latest") // shop--pr-3--api sorts before shop--pr-3--web
+	first.ID = app.Place{Project: "shop", Environment: "pr-3", Name: "api"}.ID()
+	first.Services[0].Domains[0].Host = "api.pr-3.shop.example.com"
+	e.deploy(t, first)
+	e.deploy(t, shopWeb("pr-3", "latest"))
+
+	unlock := e.Svc.HoldAppLockForTests("shop--pr-3--web")
+	resp, body := e.postForm(t, "/projects/shop/previews/pr-3/close", nil)
+	unlock()
+	const refusal = "An app in pr-3 is running a volume backup, a restore or another action, so it and the apps after it weren't deleted and the environment stays. Wait for it to finish, then close it again."
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(text(body), refusal) {
+		t.Fatalf("close = %d, want 409 with the refusal:\n%s", resp.StatusCode, text(body))
+	}
+	if strings.Contains(text(body), "shop--pr-3") {
+		t.Errorf("the refusal names an app ID:\n%s", text(body))
+	}
+	if _, err := e.Svc.GetApp(ctx, "shop--pr-3--api"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the app before the busy one = %v, want it deleted", err)
+	}
+	if _, err := e.Svc.GetApp(ctx, "shop--pr-3--web"); err != nil {
+		t.Errorf("the busy app is gone: %v", err)
+	}
+	if list, _ := e.Svc.Previews(ctx, "shop"); len(list.Previews) != 1 {
+		t.Errorf("previews = %+v, want pr-3 still open", list.Previews)
+	}
+
+	// Once it is free, closing again finishes the job.
+	if resp, _ := e.postForm(t, "/projects/shop/previews/pr-3/close", nil); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("close again = %d, want 303", resp.StatusCode)
+	}
+	if list, _ := e.Svc.Previews(ctx, "shop"); len(list.Previews) != 0 {
+		t.Errorf("previews = %+v, want none", list.Previews)
 	}
 }

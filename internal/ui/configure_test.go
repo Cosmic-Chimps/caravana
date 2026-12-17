@@ -15,6 +15,7 @@ import (
 	"github.com/hashicorp/nomad/api"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/deploy/deploytest"
 	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
@@ -46,7 +47,13 @@ func shopApp() app.App {
 // configureEnv has shop with two deployments, healthy copies, and its job in Nomad.
 func configureEnv(t *testing.T) *consoleEnv {
 	t.Helper()
-	e := newConsoleEnv(t)
+	return configureEnvWith(t, nil)
+}
+
+// configureEnvWith is configureEnv with a step that sets the service up before it starts.
+func configureEnvWith(t *testing.T, setup func(*service.Service, *deploytest.Nomad)) *consoleEnv {
+	t.Helper()
+	e := newConsoleEnvWith(t, setup)
 	e.seed(t, shopApp(),
 		seedDeploy{ID: "s1", Trigger: app.TriggerManual, Status: store.StatusHealthy, Version: 1},
 		seedDeploy{ID: "s2", Trigger: app.TriggerConsole, Status: store.StatusHealthy, Version: 2})
@@ -781,7 +788,7 @@ func TestConfigureDelete(t *testing.T) {
 		if resp.StatusCode != http.StatusBadGateway {
 			t.Fatalf("delete with Nomad down = %d, want 502:\n%s", resp.StatusCode, text(body))
 		}
-		if got := text(body); !strings.Contains(got, "Nomad couldn't be reached right now, so nothing was deleted. The app is still here.") {
+		if got := text(body); !strings.Contains(got, deleteUnreachable) {
 			t.Errorf("the sentence is missing:\n%s", got)
 		}
 		if _, err := e.Store.GetApp(ctx, "shop"); err != nil {

@@ -373,6 +373,8 @@ func actionRefusal(err error, verb string) (status int, text sentence, ok bool) 
 		return http.StatusConflict, sentence{plain("Nothing is deployed yet, so there is nothing to " + verb + ". Deploy the app first.")}, true
 	case errors.Is(err, service.ErrNoRunningCopy):
 		return http.StatusConflict, sentence{plain("No copy of the app is running, so there is nothing to restart. Deploy it, or start it if it is stopped.")}, true
+	case service.NomadTimedOut(err.Error()):
+		return http.StatusBadGateway, sentence{plain(service.NomadTimedOutWords + ", so the app may not have changed. The attempt is in Recent actions.")}, true
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		return http.StatusBadGateway, sentence{plain("Nomad couldn't be reached or refused it, so the app may not have changed. The attempt is in Recent actions.")}, true
 	}

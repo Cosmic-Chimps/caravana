@@ -182,8 +182,9 @@ func startPeriod(svc app.Service) time.Duration {
 	return svc.Health.StartPeriod
 }
 
-// shutdownDelay gives Traefik time to drop a route before its container stops.
-const shutdownDelay = 5 * time.Second
+// ShutdownDelay gives Traefik time to drop a route before a copy's container stops. A copy takes it
+// and its stop timeout to stop (deploy.VolumeStopWait adds them for the copies with volumes).
+const ShutdownDelay = 5 * time.Second
 
 // Health check defaults, used when a service doesn't set its own.
 const (
@@ -439,7 +440,7 @@ func taskGroup(a app.App, svc app.Service, image, deploymentID string, s Setting
 		// one before any old allocation stops. Nomad merges this with the
 		// job's update block.
 		Update:        &api.UpdateStrategy{Canary: new(count)},
-		ShutdownDelay: new(shutdownDelay),
+		ShutdownDelay: new(ShutdownDelay),
 		Networks:      []*api.NetworkResource{{Mode: "bridge", DynamicPorts: ports, ReservedPorts: reserved, DNS: dnsConfig(svc)}},
 		// The service's own task is always the first.
 		Tasks: []*api.Task{task(a.ID, svc, image, s, private, hardened)},

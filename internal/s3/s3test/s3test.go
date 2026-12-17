@@ -33,13 +33,14 @@ type Server struct {
 	times    map[string]time.Time
 	pageSize int
 	failures map[string]int // "PUT", "GET", "LIST", "DELETE" -> status to answer, 0 for none
+	delays   map[string]time.Duration
 	requests int
 }
 
 // New starts a server for the bucket "backups" with a made-up key pair.
 func New() *Server {
 	s := &Server{Bucket: "backups", AccessKeyID: "AKIATESTKEY", SecretAccessKey: "test-secret-key-sentinel", Region: "us-east-1",
-		objects: map[string][]byte{}, times: map[string]time.Time{}, pageSize: 1000, failures: map[string]int{}}
+		objects: map[string][]byte{}, times: map[string]time.Time{}, pageSize: 1000, failures: map[string]int{}, delays: map[string]time.Duration{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	s.URL = s.srv.URL
 	return s
@@ -60,6 +61,14 @@ func (s *Server) Put(key string, data []byte) {
 	defer s.mu.Unlock()
 	s.objects[key] = append([]byte(nil), data...)
 	s.times[key] = time.Now().UTC()
+}
+
+// SetModified sets the time an object reports as its last change, so a test can make an object old. The listing
+// gives it in whole seconds, as the S3 API's callers may meet it.
+func (s *Server) SetModified(key string, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.times[key] = at.UTC()
 }
 
 // Object returns an object's bytes and whether it exists.
@@ -105,6 +114,14 @@ func (s *Server) Fail(op string, status int) {
 	s.failures[op] = status
 }
 
+// Delay makes every request of kind op ("PUT", "GET", "LIST" or "DELETE") wait d before it is answered, so a
+// test can see a slow bucket; 0 undoes it. A request whose client gave up meanwhile is dropped.
+func (s *Server) Delay(op string, d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.delays[op] = d
+}
+
 // Requests is how many requests the server has answered.
 func (s *Server) Requests() int {
 	s.mu.Lock()
@@ -127,6 +144,20 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	bucketPath := "/" + s.Bucket
 	path := r.URL.Path
+	op := r.Method
+	if path == bucketPath && op == http.MethodGet {
+		op = "LIST"
+	}
+	s.mu.Lock()
+	delay := s.delays[op]
+	s.mu.Unlock()
+	if delay > 0 {
+		select {
+		case <-time.After(delay):
+		case <-r.Context().Done():
+			return
+		}
+	}
 	switch {
 	case path == bucketPath && r.Method == http.MethodGet:
 		s.list(w, r)

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -247,10 +248,25 @@ func (s *server) createApp(w http.ResponseWriter, r *http.Request) error {
 }
 
 // deleteApp answers DELETE /v1/apps/{id}: it stops and purges the app's Nomad
-// job, then erases the app. If Nomad can't do its part, nothing is erased and
-// the answer is 502, so the call can be repeated.
+// job, then erases the app. A volume run or another action that holds the app past
+// the service's lock wait (long enough for a deploy) is 409 app_busy, with nothing
+// touched; Caravana stopping during that wait is 503 stopping. If
+// Nomad or the secret store can't do their part in the service's time limit the
+// answer is 502 and the app is kept, possibly with part of it already gone, so
+// the call can be repeated to finish. The delete goes on if the client leaves.
 func (s *server) deleteApp(w http.ResponseWriter, r *http.Request) error {
-	if err := s.svc.DeleteApp(r.Context(), r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	// A delete that waited out a deploy, or of an app whose copies with volumes take long to stop, outlasts the
+	// server's 30 s write timeout.
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.svc.DeleteAnswerWithin())); err != nil {
+		s.log.Warn("can't extend the write deadline of a delete", "app", id, "error", err)
+	}
+	if err := s.svc.DeleteApp(r.Context(), id); err != nil {
+		if errors.Is(err, service.ErrStopping) {
+			// mapError's words for ErrStopping are Run a command's ("nothing was run").
+			return &Error{Status: http.StatusServiceUnavailable, Code: codeStopping, Message: service.DeleteStoppingWords,
+				RetryAfter: service.StoppingRetryAfter(err)}
+		}
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

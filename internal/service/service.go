@@ -66,6 +66,12 @@ type Service struct {
 	retryGap   time.Duration // between retries of a store write
 	backupPoll time.Duration // the longest between two passes of the backup watcher (an event makes one sooner)
 
+	// A delete waits up to deleteLockWait for the app's lock, runs its Nomad and secret store steps within
+	// deleteBudget (plus its copies' stop time) and the steps that only log within deleteCleanup.
+	deleteLockWait time.Duration
+	deleteBudget   time.Duration
+	deleteCleanup  time.Duration
+
 	// registerLook is the one look a deploy takes at Nomad's job versions when its register ran out of time (deployunanswered.go).
 	registerLook time.Duration
 
@@ -283,6 +289,25 @@ const (
 	// DefaultBudget is the time one deploy's registry and Nomad work gets, and the time the
 	// write that settles a run or an action gets once its command has been stopped.
 	DefaultBudget = 25 * time.Second
+	// DeleteLockWait is how long a delete waits for the app's lock: a deploy holds it for at most DefaultBudget
+	// and, when Nomad answered its register late, registerLookTimeout and registerNoteTimeout more, so a delete
+	// behind a deploy waits it out, with 2 s to spare (35 s). Only a volume backup or restore, which holds the lock
+	// for minutes, or a deploy queued behind another, still holds it after that: ErrAppBusy. That covers a
+	// deploy's usual longest hold (its budget, the look and the note when Nomad answered its register late). A
+	// deploy whose resolve or gate failed at its budget still keeps its new secrets (keepNewSecrets, 10 s) and
+	// writes its failure under the lock: a rare overrun, which then ends in ErrAppBusy.
+	DeleteLockWait = DefaultBudget + registerLookTimeout + registerNoteTimeout + 2*time.Second
+	// DeleteBudget is the time a delete's Nomad and secret store steps get once it holds the lock, for an app
+	// without volumes; an app's copies with volumes add the time they take to stop (deploy.VolumeStopWait),
+	// which Nomad makes the delete of their volumes wait for. DeleteCleanupBudget is the time the steps that
+	// only log get. An app without volumes answers within 35 + 15 + 5 = 55 s, plus 5 s for the store and the
+	// page (60 s): past the server's 30 s WriteTimeout (cmd/caravana/main.go) when it was behind a deploy.
+	// One with volumes adds its stop wait, at most deploy.MaxVolumeStopWait (35 s). The handlers always extend
+	// their write deadline (DeleteAnswerWithin).
+	DeleteBudget = 15 * time.Second
+	// DeleteCleanupBudget is the one time a delete's steps that only log (DNS records,
+	// Team-only passwords, scans) get, after the steps above, used up or not.
+	DeleteCleanupBudget = 5 * time.Second
 	// WaitPingTimeout is the longest Wait waits for the store's answer at its end.
 	WaitPingTimeout = 5 * time.Second
 )
@@ -303,6 +328,10 @@ func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Lo
 		registerLook:  registerLookTimeout,
 		retryGap:      time.Second,
 		backupPoll:    2 * time.Minute,
+
+		deleteLockWait: DeleteLockWait,
+		deleteBudget:   DeleteBudget,
+		deleteCleanup:  DeleteCleanupBudget,
 
 		clock:       realClock{},
 		scheduleGap: 30 * time.Second,
@@ -508,6 +537,14 @@ func (s *Service) WaitAppIdleForTests(ctx context.Context, appID string) error {
 		case <-time.After(time.Millisecond):
 		}
 	}
+}
+
+// HoldAppLockForTests takes the app's lock, as a deploy or a volume run in progress does, and returns the
+// function that lets it go. It waits for the lock like any other caller.
+func (s *Service) HoldAppLockForTests(appID string) (unlock func()) {
+	state := s.stateOf(appID)
+	state.mu.Lock()
+	return state.mu.Unlock
 }
 
 // SetScheduleLimitForTests makes d every run's stop-after, in place of each

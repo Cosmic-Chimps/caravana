@@ -285,11 +285,11 @@ func (s *server) filesRefusal(w http.ResponseWriter, r *http.Request, v filesVie
 		return
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't read the files of a copy", "app", v.AppID, "error", err)
-		text := "The files come from Nomad, and it didn't answer. Try again in a moment."
+		refused = filesRefused{"Nomad can't be reached.", "The files come from Nomad, and it didn't answer. Try again in a moment."}
 		if strings.Contains(err.Error(), "read-fs") {
-			text = "Nomad refused to read the copy's files: Caravana's policy needs the read-fs capability. Run the installer again to update it."
+			refused = filesRefused{"Nomad refused to read the copy's files.", "Caravana's policy needs the read-fs capability. Run the installer again to update it."}
 		}
-		status, refused = http.StatusBadGateway, filesRefused{"Nomad can't be reached.", text}
+		status = http.StatusBadGateway
 	default:
 		s.serverError(w, r, "read the files of a copy", err)
 		return

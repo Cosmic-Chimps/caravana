@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -14,6 +17,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/app/apptest"
+	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
@@ -319,6 +323,50 @@ func TestCreateApp(t *testing.T) {
 	})
 }
 
+// A delete waits for the app's lock only so long, and a Nomad that stalls ends it at its limit (task km2t).
+func TestDeleteAppLimits(t *testing.T) {
+	const lockWait, budget = 150 * time.Millisecond, 300 * time.Millisecond
+	e := newTestEnvWith(t, "", func(svc *service.Service) { svc.SetDeleteTimingForTests(lockWait, budget, time.Second) })
+	ctx := context.Background()
+	deployOK(t, e, "blog", whoamiBody)
+
+	t.Run("an app that stays busy past the wait is 409 app_busy, and Nomad isn't asked", func(t *testing.T) {
+		unlock := e.Service.HoldAppLockForTests("blog")
+		status, _, raw := call(t, http.MethodDelete, e.URL+"/v1/apps/blog", "", "")
+		unlock()
+		if status != http.StatusConflict || decodeAs[errorBody](t, raw).Error.Code != codeAppBusy {
+			t.Fatalf("DELETE = %d %s, want 409 app_busy", status, raw)
+		}
+		checkSchema(t, loadContract(t), raw, "Error")
+		if n := e.Nomad.PurgeRequests("blog"); n != 0 {
+			t.Errorf("Nomad was asked to purge %d times", n)
+		}
+		if _, err := e.Store.GetApp(ctx, "blog"); err != nil {
+			t.Errorf("the app is gone: %v", err)
+		}
+	})
+
+	t.Run("a stalled Nomad is 502 nomad_unavailable within the limit, and a second call finishes", func(t *testing.T) {
+		e.Nomad.HoldJobPurges(true)
+		start := time.Now()
+		status, _, raw := call(t, http.MethodDelete, e.URL+"/v1/apps/blog", "", "")
+		elapsed := time.Since(start)
+		e.Nomad.HoldJobPurges(false)
+		if status != http.StatusBadGateway || decodeAs[errorBody](t, raw).Error.Code != codeNomadUnavailable {
+			t.Fatalf("DELETE = %d %s, want 502 nomad_unavailable", status, raw)
+		}
+		if !strings.Contains(string(raw), "didn't answer in time") {
+			t.Errorf("the message doesn't say Nomad didn't answer in time: %s", raw)
+		}
+		if elapsed > lockWait+budget+time.Second {
+			t.Errorf("the answer took %v, want within the lock wait and the budget", elapsed)
+		}
+		if status, _, raw := call(t, http.MethodDelete, e.URL+"/v1/apps/blog", "", ""); status != http.StatusNoContent {
+			t.Errorf("second DELETE = %d %s, want 204", status, raw)
+		}
+	})
+}
+
 // US6: Configure > Delete app's twin.
 func TestDeleteApp(t *testing.T) {
 	e := newTestEnv(t, "")
@@ -405,4 +453,70 @@ func TestDeleteApp(t *testing.T) {
 			t.Errorf("status = %d %s, want 204", status, raw)
 		}
 	})
+}
+
+// A delete that takes longer than the server's write timeout still gets its answer out: the handler moves the
+// response's write deadline, through the writers the middleware wraps it in (task km2t).
+func TestDeleteAppOutlastsTheServersWriteTimeout(t *testing.T) {
+	e := newTestEnv(t, "")
+	deployOK(t, e, "blog", whoamiBody)
+	e.Nomad.DelayJobPurges(700 * time.Millisecond)
+	srv := httptest.NewUnstartedServer(e.Handler)
+	srv.Config.WriteTimeout = 300 * time.Millisecond
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	req, err := http.NewRequest(http.MethodDelete, srv.URL+"/v1/apps/blog", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+e.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("DELETE: %v, want the answer to get out past the server's write timeout", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Errorf("DELETE = %d, want 204", resp.StatusCode)
+	}
+}
+
+// Caravana stopping while a delete waits for the app's lock: 503 stopping with the delete's own words and a
+// Retry-After, and nothing purged.
+func TestDeleteAppWhileCaravanaStops(t *testing.T) {
+	e := newTestEnv(t, "")
+	deployOK(t, e, "blog", whoamiBody)
+	base, stopping := context.WithCancelCause(context.Background())
+	srv := httptest.NewUnstartedServer(e.Handler)
+	srv.Config.BaseContext = func(net.Listener) context.Context { return base }
+	srv.Start()
+	t.Cleanup(srv.Close)
+	unlock := e.Service.HoldAppLockForTests("blog")
+	defer unlock()
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		stopping(service.ErrStopping)
+	}()
+
+	req, err := http.NewRequest(http.MethodDelete, srv.URL+"/v1/apps/blog", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+e.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	got := decodeAs[errorBody](t, raw).Error
+	if resp.StatusCode != http.StatusServiceUnavailable || got.Code != codeStopping || got.Message != service.DeleteStoppingWords {
+		t.Fatalf("DELETE = %d %s, want 503 stopping with %q", resp.StatusCode, raw, service.DeleteStoppingWords)
+	}
+	if ra := resp.Header.Get("Retry-After"); ra != "30" {
+		t.Errorf("Retry-After = %q, want 30", ra)
+	}
+	if n := e.Nomad.PurgeRequests("blog"); n != 0 {
+		t.Errorf("Nomad was asked to purge %d times", n)
+	}
 }
