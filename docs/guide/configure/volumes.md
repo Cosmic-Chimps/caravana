@@ -133,7 +133,9 @@ If a deploy that dropped a volume was reverted, the live version still mounts it
 until nothing uses it.
 
 **Deleting an app deletes its volumes and the data in them.** The confirmation says so ("Its volume `pgdata` and
-the data in it are erased. … This can't be undone."). Backups already in the backup destination stay there.
+the data in it are erased. … This can't be undone."). Backups already in the backup destination stay there. A
+volume backup or a restore that is running holds the app: the delete waits up to 35 seconds for it to end, and deletes
+nothing when it is still running then; see [Delete an app](../operate/projects.md#delete-an-app).
 
 Removing unused volumes, the daily clean-up of unused images, and what **Back up first** does are described in
 [Reclaim space](../../reclaim-space.md).

@@ -168,7 +168,37 @@ On **Project settings**:
 - **Delete project…** asks you to type the project's name, and works only when the project has no apps ("no
   app is deleted for you"). Default cannot be deleted.
 
-Deleting an app is on its **Configure** tab: **Overview** has **Delete app…** at the bottom. It removes its copies, its history and its volumes, and for a static site its files in the backup destination.
+### Delete an app
+
+Deleting an app is on its **Configure** tab: **Overview** has **Delete app…** at the bottom. Type the app's ID, such
+as `shop--production--web`, to confirm and press **Delete shop--production--web**. It removes its copies, its history
+and its volumes, and for a static site its files in the backup destination. When it is done, the Apps page says
+"shop--production--web was deleted." A delete cannot be undone; the ID can be used for a new app afterwards.
+
+A deploy, a volume backup, a restore or another action of the app holds the app while it runs. **Delete** waits up to
+35 seconds for the app to be free, which is long enough for a deploy to end. Once it has the app, the delete runs to
+the end on its own, also when you leave the page. Its steps with Nomad have 15 seconds, plus the time the app's copies
+with volumes take to stop (5 seconds and the service's stop timeout, which is 30 seconds unless the service sets a
+shorter one). So the page answers within about a minute, or about a minute and a half for an app with volumes. A build
+of the app that is running is stopped once the delete has the app. A static site's files in the backup destination
+are deleted in the background, after the page answers.
+
+When the delete can't finish, the app stays listed and the confirmation says why:
+
+- "A volume backup, a restore or another action of this app is running, so nothing was deleted. Wait for it to
+  finish, then delete the app again." The app was still held after 35 seconds. Nothing was changed.
+- "Nomad didn't answer in time, so the delete didn't finish. Its copies may already be gone. Delete it again to
+  finish."
+- "Nomad couldn't be reached or refused it, so the delete didn't finish. Its copies may already be gone. Delete it
+  again to finish."
+- "The app's job is stopped, but its secrets couldn't be deleted, so the app is still here. Try again."
+- "Caravana is stopping, so nothing was deleted. Try again once it's back." Caravana stopped while the delete was
+  still waiting for the app.
+
+After a Nomad or secrets message, part of the app may already be gone, such as its copies or its volumes. Delete it again:
+what is already gone counts as done, and the second delete finishes the rest. Over the API, `DELETE /v1/apps/{id}`
+answers the same cases with `409 app_busy`, `502` and `503 stopping`; see
+[Delete an app or close a preview](../reference/api.md#delete-an-app-or-close-a-preview).
 
 ## Settings of a project
 
