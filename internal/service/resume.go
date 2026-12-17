@@ -55,8 +55,13 @@ func (s *Service) settle(ctx context.Context, rec store.DeploymentRecord) {
 	}
 	if !found {
 		msg := "Caravana stopped before registering this deployment"
-		if rec.Status == store.StatusRunning {
+		switch {
+		case rec.Status == store.StatusRunning:
 			msg = noVersionMessage
+		case NomadTimedOut(rec.Error):
+			// Its register ran out of time and the deploy kept looking (registerUnanswered): Nomad
+			// answers that it never took the job, and the record says what the register said.
+			msg = rec.Error
 		}
 		s.finish(rec.AppID, id, store.StatusFailed, msg)
 		return
