@@ -15,6 +15,7 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/audit"
 	"github.com/cosmic-chimps/caravana/internal/compose"
 	"github.com/cosmic-chimps/caravana/internal/deploy"
+	"github.com/cosmic-chimps/caravana/internal/secrets"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
@@ -716,55 +717,92 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 	}
 
 	dep.Digests = digests
+	run := registering{rec: rec, a: a, digests: digests, sets: sets, shown: shown,
+		warnings: append(slices.Clone(m.warnings), warnings...)}
 	reg, err := s.deployer.Register(ctx, a, dep, s.owns(a.ID), private, changedSecrets)
 	if err != nil {
+		// Nomad may have taken the job and answered after the deadline: look before
+		// putting anything back (task tsc2).
+		if sent, ok := deploy.RegisterUnanswered(err); ok {
+			return s.registerUnanswered(ctx, state, run, sent, err)
+		}
 		s.restoreSecrets(a.ID, dep.ID)
 		s.forgetTeamPasswords(ctx, shown)
 		return asResult(s.fail(rec, err))
 	}
-	// The counts the scaled services were registered with are what the app's
-	// status counts from now on (feature 043). A failed write is logged: the
-	// autoscaler reads the counts from Nomad on its next pass.
-	s.storeCounts(a.ID, reg.Counts)
-	// The hosts that are no longer Team only (or no longer this app's) lose
-	// their password now that Nomad has the job without their middleware.
-	if err := s.pruneTeamPasswords(ctx, &a); err != nil {
-		s.log.Warn("delete the passwords of domains no longer Team only; the next deploy tries again", "app", a.ID, "error", err)
-	}
-	// The same for the DNS records of hosts the app no longer has; a failure
-	// is logged and the row kept for the pass.
-	s.pruneDNSRecords(ctx, a)
-
 	// Nomad has accepted the job: from now on nothing is returned as an
 	// error. A failed write is logged, and the watcher brings the record up
 	// to date (research R6).
-	warnings = append(append(slices.Clone(m.warnings), warnings...), reg.Warnings...)
-	// The backup jobs follow the app's definition, with the image and the
-	// secrets of this deploy. The app runs either way; a failure is a warning.
-	warnings = append(warnings, s.syncBackups(ctx, a, digests, sets)...)
-	warnings = append(warnings, s.restoreLabelWarnings(ctx, a)...)
-	warnings = append(warnings, SecurityWarnings(a, dep.Hardened)...)
-	if warnings == nil {
-		warnings = []app.Warning{}
-	}
-	running := store.DeploymentUpdate{Status: store.StatusRunning, JobVersion: reg.JobVersion, Digests: digests, Warnings: warnings, Markers: reg.Markers}
-	// One try only: the watcher retries this write, and the client
-	// shouldn't wait on a struggling store.
-	writeCtx, cancelWrite := context.WithTimeout(context.Background(), 5*time.Second)
-	upd, err := s.store.UpdateDeployment(writeCtx, dep.ID, running)
-	cancelWrite()
-	if err == nil {
-		rec = upd
-		s.deploymentChanged(a.ID)
-	} else {
-		s.log.Error("record running deployment; the watcher will retry", "deployment", dep.ID, "error", err)
-		rec.Status, rec.JobVersion, rec.Deployment.Digests, rec.Warnings, rec.Markers = store.StatusRunning, reg.JobVersion, digests, warnings, reg.Markers
-	}
+	late := s.afterRegister(ctx, run, reg.Counts)
+	running := store.DeploymentUpdate{Status: store.StatusRunning, JobVersion: reg.JobVersion, Digests: digests,
+		Warnings: run.recordWarnings(reg.Warnings, late), Markers: reg.Markers}
+	rec = s.markRunning(rec, running)
 	s.startWatcher(a.ID, dep.ID, reg.JobVersion, running)
-	if len(shown) > 0 {
-		s.domainsChanged(a.ID)
+	return s.started(rec, shown), nil
+}
+
+// registering is what a deploy holds from the register call on, whether Nomad answered it or not:
+// the steps after the register, and the record it writes, are made from it.
+type registering struct {
+	rec     store.DeploymentRecord
+	a       app.App
+	digests map[string]string
+	sets    secrets.Sets
+	// warnings are the ones known without Nomad: what the app was made from, the image
+	// resolution and the scanner's gate.
+	warnings []app.Warning
+	// shown holds the Team-only passwords this deploy made, shown once.
+	shown map[string]string
+}
+
+// recordWarnings is the warnings a deployment records: warnings, then Nomad's register warnings (sent),
+// the backup jobs' and labels' (late), and the security ones. Never nil, so the record stores a list.
+func (r registering) recordWarnings(sent, late []app.Warning) []app.Warning {
+	w := slices.Concat(r.warnings, sent, late, SecurityWarnings(r.a, r.rec.Deployment.Hardened))
+	if w == nil {
+		w = []app.Warning{}
 	}
-	return DeployResult{DeploymentRecord: rec, TeamPasswords: shown}, nil
+	return w
+}
+
+// afterRegister does what follows Nomad having the job and talks to Nomad or DNS: the counts the scaled
+// services were registered with (feature 043; a failed write is logged, the autoscaler reads the counts
+// from Nomad on its next pass), the hosts that are no longer Team only or no longer this app's, which
+// lose their password now that Nomad has the job without their middleware, the DNS records of hosts the
+// app no longer has (a failure is logged and the row kept for the pass), and the backup jobs, which
+// follow the app's definition with the image and secrets of this deploy. The app runs either way: it
+// returns the warnings the last two give (backup jobs, restore labels).
+func (s *Service) afterRegister(ctx context.Context, r registering, counts map[string]int) []app.Warning {
+	s.storeCounts(r.a.ID, counts)
+	if err := s.pruneTeamPasswords(ctx, &r.a); err != nil {
+		s.log.Warn("delete the passwords of domains no longer Team only; the next deploy tries again", "app", r.a.ID, "error", err)
+	}
+	s.pruneDNSRecords(ctx, r.a)
+	late := s.syncBackups(ctx, r.a, r.digests, r.sets)
+	return append(late, s.restoreLabelWarnings(ctx, r.a)...)
+}
+
+// markRunning writes the update that marks rec running, and returns the record as it is then. One try
+// only: the watcher retries this write, and the client shouldn't wait on a struggling store.
+func (s *Service) markRunning(rec store.DeploymentRecord, running store.DeploymentUpdate) store.DeploymentRecord {
+	writeCtx, cancelWrite := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelWrite()
+	upd, err := s.store.UpdateDeployment(writeCtx, rec.Deployment.ID, running)
+	if err != nil {
+		s.log.Error("record running deployment; the watcher will retry", "deployment", rec.Deployment.ID, "error", err)
+		rec.Status, rec.JobVersion, rec.Deployment.Digests, rec.Warnings, rec.Markers = store.StatusRunning, running.JobVersion, running.Digests, running.Warnings, running.Markers
+		return rec
+	}
+	s.deploymentChanged(rec.AppID)
+	return upd
+}
+
+// started is the answer of a deploy whose job Nomad has, or may have (rec running or pending).
+func (s *Service) started(rec store.DeploymentRecord, shown map[string]string) DeployResult {
+	if len(shown) > 0 {
+		s.domainsChanged(rec.AppID)
+	}
+	return DeployResult{DeploymentRecord: rec, TeamPasswords: shown}
 }
 
 // mergePrepinned is the images given to ResolveWith: what an update of images pinned and what a

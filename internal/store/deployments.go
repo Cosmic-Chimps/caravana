@@ -107,7 +107,7 @@ type DeploymentUpdate struct {
 	JobVersion *uint64           // nil keeps the stored value
 	Digests    map[string]string // nil keeps the stored value
 	Warnings   []app.Warning     // nil keeps the stored value
-	Error      string            // "" keeps the stored value
+	Error      string            // "" keeps the stored value, except that a pending deployment that starts running loses its error (NoteDeploymentError)
 	Markers    map[string]string // nil keeps the stored value
 }
 
@@ -235,8 +235,13 @@ func (s *Store) UpdateDeployment(ctx context.Context, id string, u DeploymentUpd
 		warnings = u.Warnings
 	}
 	errText := cur.Error
-	if u.Error != "" {
+	switch {
+	case u.Error != "":
 		errText = u.Error
+	case cur.Status == StatusPending && u.Status == StatusRunning:
+		// A pending record holds an error only from NoteDeploymentError: Nomad's answer to
+		// the register was lost, and the deployment has now been found there.
+		errText = ""
 	}
 	markers := cur.Markers
 	if u.Markers != nil {
@@ -276,6 +281,27 @@ func (s *Store) UpdateDeployment(ctx context.Context, id string, u DeploymentUpd
 	}
 	if err := tx.Commit(); err != nil {
 		return DeploymentRecord{}, fmt.Errorf("update deployment %q: %w", id, err)
+	}
+	return s.GetDeployment(ctx, id)
+}
+
+// NoteDeploymentError stores text as the error of a pending deployment and changes nothing
+// else: its register ran out of time, and the record says so while Caravana looks for the job
+// in Nomad. The next write that gives it a status takes the error with it (a running one
+// clears it). A deployment that isn't pending is ErrInvalidTransition; an unknown one is
+// ErrNotFound.
+func (s *Store) NoteDeploymentError(ctx context.Context, id, text string) (DeploymentRecord, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE deployments SET error = ?, updated_at = ? WHERE id = ? AND status = ?`,
+		text, formatTime(s.now()), id, string(StatusPending))
+	if err != nil {
+		return DeploymentRecord{}, fmt.Errorf("note error of deployment %q: %w", id, err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		cur, err := s.GetDeployment(ctx, id)
+		if err != nil {
+			return DeploymentRecord{}, err
+		}
+		return DeploymentRecord{}, fmt.Errorf("deployment %q is %s, not pending: %w", id, cur.Status, ErrInvalidTransition)
 	}
 	return s.GetDeployment(ctx, id)
 }

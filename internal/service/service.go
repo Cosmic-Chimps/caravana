@@ -66,6 +66,9 @@ type Service struct {
 	retryGap   time.Duration // between retries of a store write
 	backupPoll time.Duration // the longest between two passes of the backup watcher (an event makes one sooner)
 
+	// registerLook is the one look a deploy takes at Nomad's job versions when its register ran out of time (deployunanswered.go).
+	registerLook time.Duration
+
 	// Volume runs and their scheduler (feature 016), see volumebackup.go and
 	// schedule.go.
 	clock       clock         // the time, for the scheduler and run IDs
@@ -297,6 +300,7 @@ func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Lo
 		rolloutResync: defaultRolloutResync,
 		rolloutMinGap: time.Second,
 		budget:        DefaultBudget,
+		registerLook:  registerLookTimeout,
 		retryGap:      time.Second,
 		backupPoll:    2 * time.Minute,
 

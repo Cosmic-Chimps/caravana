@@ -1004,6 +1004,12 @@ func (s *server) historyEntry(ctx context.Context, now time.Time, rec store.Depl
 	}
 	e.ErrorLead = deployErrorLead(rec)
 	e.Error, e.Hints = deployErrorHints(rec)
+	if rec.Status == store.StatusPending && service.NomadTimedOut(rec.Error) {
+		// Its register ran out of time and Caravana is checking whether Nomad took the job (task tsc2):
+		// one line says so, and the raw error is drawn only if the deploy ends failed with it.
+		e.Progress = "Nomad hasn't answered yet. Caravana keeps checking whether it took this deploy."
+		e.Error, e.Hints = "", nil
+	}
 	multi := len(rec.Deployment.Digests) > 1
 	for service, ref := range rec.Deployment.Digests {
 		d := digestView{Short: shortDigest(ref), Full: ref}

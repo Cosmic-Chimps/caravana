@@ -279,6 +279,72 @@ func TestTransitions(t *testing.T) {
 	}
 }
 
+// A pending deployment whose register ran out of time keeps the error while Caravana looks for the
+// job (task tsc2); finding it clears the error, and any other status keeps it as a write does.
+func TestNoteDeploymentError(t *testing.T) {
+	ctx := context.Background()
+	const text = "nomad unavailable: register job whoami: Nomad at http://x didn't answer in time"
+	newPending := func(t *testing.T) *Store {
+		s := storeWithApp(t)
+		if _, err := s.CreateDeployment(ctx, "whoami", newDeployment("d1"), nil, nil, ""); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		return s
+	}
+
+	t.Run("a pending record keeps the error and stays pending", func(t *testing.T) {
+		s := newPending(t)
+		rec, err := s.NoteDeploymentError(ctx, "d1", text)
+		if err != nil {
+			t.Fatalf("NoteDeploymentError = %v", err)
+		}
+		if rec.Status != StatusPending || rec.Error != text || rec.JobVersion != nil {
+			t.Errorf("record = %s %q v%v, want pending with the error and no version", rec.Status, rec.Error, rec.JobVersion)
+		}
+		got, _ := s.GetDeployment(ctx, "d1")
+		if got.Error != text {
+			t.Errorf("stored error = %q, want %q", got.Error, text)
+		}
+	})
+
+	t.Run("running clears it and failed replaces it", func(t *testing.T) {
+		s := newPending(t)
+		if _, err := s.NoteDeploymentError(ctx, "d1", text); err != nil {
+			t.Fatal(err)
+		}
+		v := uint64(3)
+		rec, err := s.UpdateDeployment(ctx, "d1", DeploymentUpdate{Status: StatusRunning, JobVersion: &v})
+		if err != nil || rec.Error != "" || rec.JobVersion == nil || rec.RegisteredAt == nil {
+			t.Fatalf("running = %+v, %v; want no error, the version and RegisteredAt", rec, err)
+		}
+
+		s = newPending(t)
+		if _, err := s.NoteDeploymentError(ctx, "d1", text); err != nil {
+			t.Fatal(err)
+		}
+		rec, err = s.UpdateDeployment(ctx, "d1", DeploymentUpdate{Status: StatusFailed, Error: "other"})
+		if err != nil || rec.Error != "other" {
+			t.Errorf("failed = %q, %v; want its own error", rec.Error, err)
+		}
+	})
+
+	t.Run("a running record can't take it, and an unknown one is not found", func(t *testing.T) {
+		s := newPending(t)
+		if _, err := s.UpdateDeployment(ctx, "d1", DeploymentUpdate{Status: StatusRunning}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.NoteDeploymentError(ctx, "d1", text); !errors.Is(err, ErrInvalidTransition) {
+			t.Errorf("on a running record = %v, want ErrInvalidTransition", err)
+		}
+		if got, _ := s.GetDeployment(ctx, "d1"); got.Error != "" {
+			t.Errorf("error = %q, want it untouched", got.Error)
+		}
+		if _, err := s.NoteDeploymentError(ctx, "nope", text); !errors.Is(err, ErrNotFound) {
+			t.Errorf("on an unknown record = %v, want ErrNotFound", err)
+		}
+	})
+}
+
 func TestLatestHealthyDeployment(t *testing.T) {
 	ctx := context.Background()
 	s := storeWithApp(t)

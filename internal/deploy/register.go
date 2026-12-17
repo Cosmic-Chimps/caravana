@@ -151,7 +151,14 @@ func (d *Deployer) Register(ctx context.Context, a app.App, dep app.Deployment,
 		&api.RegisterOptions{EnforceIndex: true, ModifyIndex: modifyIndex},
 		(&api.WriteOptions{}).WithContext(ctx))
 	if err != nil {
-		return Registered{}, d.registerError(a.ID, err)
+		rerr := d.registerError(a.ID, err)
+		var cut *cutShortError
+		if errors.As(rerr, &cut) && errors.Is(cut.ctxErr, context.DeadlineExceeded) {
+			// Nomad may have taken the job and answered after the deadline: the caller
+			// looks for it (RegisterUnanswered), and needs what this register sent.
+			return Registered{}, &unansweredRegister{err: rerr, sent: Registered{Warnings: res.Warnings, Counts: counts, Markers: markers}}
+		}
+		return Registered{}, rerr
 	}
 
 	out := Registered{Warnings: res.Warnings, Counts: counts, Markers: markers}
@@ -160,6 +167,30 @@ func (d *Deployer) Register(ctx context.Context, a app.App, dep app.Deployment,
 	}
 	out.JobVersion, out.Unchanged = d.versionAfterRegister(ctx, a.ID, resp.JobModifyIndex, current)
 	return out, nil
+}
+
+// unansweredRegister is the error of a register call whose deadline ran out before Nomad
+// answered. It says what cutShort says, and keeps what the call sent: Nomad may have taken
+// the job all the same, and then the deploy is a started one that needs those markers.
+type unansweredRegister struct {
+	err  error
+	sent Registered
+}
+
+func (e *unansweredRegister) Error() string { return e.err.Error() }
+func (e *unansweredRegister) Unwrap() error { return e.err }
+
+// RegisterUnanswered says whether err is a register that Caravana's deadline cut short, and
+// returns what the call sent (its counts, markers and the translator's warnings; JobVersion
+// is nil). Only the register call itself counts: a deadline during an earlier call (reading
+// the job, the volumes) reached Nomad with nothing registered, and a refusal Nomad answered
+// is an answer.
+func RegisterUnanswered(err error) (Registered, bool) {
+	var u *unansweredRegister
+	if errors.As(err, &u) {
+		return u.sent, true
+	}
+	return Registered{}, false
 }
 
 // ensureNamesVariable writes the app's own names (nomadjob.NamesVariablePath),

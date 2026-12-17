@@ -1,6 +1,7 @@
 package deploytest
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -16,6 +17,48 @@ func newClient(t *testing.T, n *Nomad) *api.Client {
 		t.Fatal(err)
 	}
 	return c
+}
+
+// HoldVersionReads makes a versions request wait: until its caller gives up, or until the hold is
+// undone, which answers the requests still waiting.
+func TestHoldVersionReads(t *testing.T) {
+	n := New(t)
+	c := newClient(t, n)
+	n.mu.Lock()
+	n.store(&api.Job{ID: new("whoami")})
+	n.mu.Unlock()
+
+	n.HoldVersionReads(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if _, _, _, err := c.Jobs().Versions("whoami", false, (&api.QueryOptions{}).WithContext(ctx)); err == nil {
+		t.Fatal("a held versions read answered")
+	}
+
+	// A request still waiting when the hold ends is answered.
+	type answer struct {
+		n   int
+		err error
+	}
+	waiting := make(chan answer, 1)
+	go func() {
+		v, _, _, err := c.Jobs().Versions("whoami", false, nil)
+		waiting <- answer{len(v), err}
+	}()
+	time.Sleep(50 * time.Millisecond)
+	n.HoldVersionReads(false)
+	select {
+	case a := <-waiting:
+		if a.err != nil || a.n != 1 {
+			t.Errorf("the waiting request got %d versions, %v; want 1", a.n, a.err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the waiting request wasn't answered when the hold ended")
+	}
+	versions, _, _, err := c.Jobs().Versions("whoami", false, nil)
+	if err != nil || len(versions) != 1 {
+		t.Fatalf("Versions after the hold = %d, %v; want 1", len(versions), err)
+	}
 }
 
 func TestSetCopiesAndReads(t *testing.T) {

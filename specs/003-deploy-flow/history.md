@@ -7,3 +7,42 @@ deployments. `internal/registry` pins tags to digests (Docker Hub and GHCR, anon
 `internal/deploy` registers the job and follows the Nomad rollout, `internal/service` holds the
 flow (per-app ordering, newest deploy wins, resume after restart). Test fakes: `registrytest`
 and `deploytest`. Deploys are blue/green (canaries hidden from Traefik until promoted).
+
+## A register Nomad answered after the budget (tsc2, 2026-12-17)
+
+**Found.** A deploy runs on `WithTimeout(WithoutCancel(ctx), s.budget)` (25 s). When `register job` runs past it, the Nomad
+client drops the connection, but Nomad doesn't cancel the RPC behind it, so it may still store the job. The deploy then
+recorded failed with no version ("Nomad didn't answer in time", p235), put the old secret values back under copies that
+read the new ones, forgot the Team-only passwords it made, and left the rollout unwatched.
+`TestDeployRegisterStalledAfterNomadTookTheJob` shows it with the fake Nomad (`HoldJobRegisters` that applies the
+register at once and answers only when the caller gives up).
+
+**Fix.** `deploy.Register` returns an error that `deploy.RegisterUnanswered` recognises when the register call itself
+ran out of its deadline (a deadline during an earlier call registered nothing, and a refusal is an answer). It keeps the
+cut-short text and carries what the register sent (markers, counts, the translator's warnings). The service then makes
+one look at the job's versions (`FindVersion`) on a context of its own, `registerLookTimeout` (3 s): the budget and
+the look end before the server's 30 s write timeout.
+
+- Found: the deploy is a started one. The record is running at that version with the sent markers. `RegisteredAt` is
+  when the look found it, so Queued shows the wait. The steps after register that talk to Nomad or DNS (counts, Team-only
+  and DNS pruning, backup jobs, restore labels) run in the background under the app's lock, unless a newer deploy took
+  over, then the rollout is followed (`watchRegistered`, `deployunanswered.go`).
+- Nomad answers that no version has it: failed with the register's words, secrets put back, as before.
+- The look gets no answer: the pending record keeps the register's error (`store.NoteDeploymentError`), the request
+  answers as a started deploy (API 202 + `Location`), and the background looks until Nomad answers, with no time limit,
+  as resume does. Found: as above, and the running write clears the error. Not found: failed with the kept error
+  (`finish`, so the owner is told and the secrets settle). After a restart, resume fails such a pending record with
+  its kept error rather than "Caravana stopped before registering this deployment".
+
+The console follows the designer's rulings T1 to T11, which are in the task file: a started deploy says nothing new. A
+pending entry whose error is a cut-short register shows one progress line instead of the raw error: "Nomad hasn't
+answered yet. Caravana keeps checking whether it took this deploy."
+
+**Still open.** One answer from Nomad is taken as the truth: if Nomad answers "no such version" and only applies the
+stalled register later, the record stays failed while the job runs. The app's next deploy owns that job (its marker is
+a recorded deployment of the app) and replaces it.
+
+Two narrower gaps (review nice findings, kept as they are): a deploy that changes nothing, or only removes a
+service, sends no group with its own marker, so the look can't find it and a late answer still reads "didn't
+start". And the background skips the steps after register when a newer deploy was asked for since; if that one
+fails before Nomad has its job, the backup jobs and counts wait for the next deploy that reaches Nomad.

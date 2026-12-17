@@ -103,6 +103,7 @@ type Nomad struct {
 
 	holdRegisters func()                   // non-nil: register requests call it, then answer nothing until their request ends
 	holdPurges    bool                     // purge requests answer nothing until their request ends
+	holdVersions  chan struct{}            // non-nil: versions requests wait for their request to end or for it to be closed
 	heldRegisters []api.JobRegisterRequest // the registers held, for ApplyHeldRegisters
 
 	// Allocations have their own index, so the deployments endpoint's
@@ -469,7 +470,7 @@ func (n *Nomad) serve(w http.ResponseWriter, r *http.Request) {
 		case "":
 			n.info(w, id)
 		case "versions":
-			n.versions(w, id)
+			n.versions(w, r, id)
 		case "deployments":
 			n.deployments(w, id)
 		case "deployment":
@@ -512,6 +513,22 @@ func (n *Nomad) HoldJobRegisters(held func()) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.holdRegisters = held
+}
+
+// HoldVersionReads makes every request for a job's versions wait, as a Nomad that stalls does,
+// until its request ends (the caller gave up) or the hold is undone with false, when the waiting
+// requests are answered as usual. A deploy looks for the version it made there when Nomad didn't
+// answer its register in time.
+func (n *Nomad) HoldVersionReads(hold bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	switch {
+	case hold && n.holdVersions == nil:
+		n.holdVersions = make(chan struct{})
+	case !hold && n.holdVersions != nil:
+		close(n.holdVersions)
+		n.holdVersions = nil
+	}
 }
 
 // HoldJobPurges makes every purge request (a deregister with purge) answer nothing until its request
@@ -798,8 +815,17 @@ func (n *Nomad) info(w http.ResponseWriter, id string) {
 	n.writeJSON(w, versions[len(versions)-1])
 }
 
-func (n *Nomad) versions(w http.ResponseWriter, id string) {
+func (n *Nomad) versions(w http.ResponseWriter, r *http.Request, id string) {
 	n.mu.Lock()
+	if held := n.holdVersions; held != nil {
+		n.mu.Unlock()
+		select {
+		case <-held: // Nomad answers at last
+		case <-r.Context().Done():
+			return
+		}
+		n.mu.Lock()
+	}
 	defer n.mu.Unlock()
 	if n.failVersions > 0 {
 		n.failVersions--
