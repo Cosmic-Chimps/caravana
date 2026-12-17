@@ -514,7 +514,7 @@ func (s *Service) DeleteAnswerWithin() time.Duration {
 const DeleteStoppingWords = "Caravana is stopping, so nothing was deleted. Try again once it's back."
 
 // ClosePreviewStoppingWords is what the console and the API say to a Close preview that Caravana stopping ended
-// while it waited for an app's lock (ErrStopping): the apps before it were deleted, the environment stays.
+// while it was deleting its apps (ErrStopping): the apps before then were deleted, the environment stays.
 func ClosePreviewStoppingWords(environment string) string {
 	return "Caravana is stopping, so not every app in " + environment + " was deleted and the environment stays. Close it again once Caravana is back."
 }

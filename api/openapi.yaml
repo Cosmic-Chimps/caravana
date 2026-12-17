@@ -1990,7 +1990,7 @@ paths:
         the preview stays with what is left, so the same call can be made again; an app still
         held by a volume backup, a restore or another action after 35 seconds (long enough for a
         deploy) is `409 app_busy`, and the apps before it stay deleted; Caravana stopping while
-        it still waits for an app is `503 stopping`, the same. Caravana
+        the close is deleting its apps is `503 stopping`, the same. Caravana
         makes this call itself for a preview that expired. Deploy tokens can't call this; they
         delete their own app and the environment with `deleteApp` and `deleteEnvironment`.
       tags: [projects]
@@ -2011,9 +2011,9 @@ paths:
           $ref: "#/components/responses/NomadUnavailable"
         "503":
           description: |
-            `stopping`: Caravana is stopping while the close still waited for an app, so the apps
-            after it weren't deleted and the environment stays. Close it again once Caravana is
-            back, after `Retry-After`.
+            `stopping`: Caravana stopped while the close was deleting its apps, so not every app
+            was deleted and the environment stays. Close it again once Caravana is back, after
+            `Retry-After`.
           headers:
             Retry-After:
               description: Seconds to wait before trying again.

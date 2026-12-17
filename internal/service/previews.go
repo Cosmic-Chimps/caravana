@@ -499,7 +499,8 @@ const (
 // ErrEnvironmentNotFound, an environment that isn't named pr-<n> is
 // ErrNotAPreview (nothing is deleted), and an app that can't be deleted is
 // DeleteApp's error (ErrAppBusy when a volume backup, a restore or another action still holds an app
-// past the lock wait) with the preview left as it is: the apps already deleted
+// past the lock wait; ErrStopping when Caravana stops while the close is deleting its apps) with the
+// preview left as it is: the apps already deleted
 // stay deleted, and the same call finishes the job. An app created while this
 // runs makes the final delete answer ErrNotEmpty; the next call (or the
 // reaper's next pass) closes it.
@@ -521,12 +522,28 @@ func (s *Service) ClosePreview(ctx context.Context, project, environment string,
 	slices.Sort(ids)
 	// One entry for the close, which lists the apps it deleted (the reaper's has Caravana as its actor).
 	entry := audit.Entry{Action: audit.ActionDeleted, Resource: environmentResource(project, environment)}
+	// stopped ends the close when Caravana is stopping: an app's delete that was under way when it began finishes
+	// on a context of its own, but the next step would read the store on the cancelled request context and fail
+	// with its text, not with ErrStopping. The apps deleted so far are noted.
+	stopped := func() error {
+		if !s.caravanaStopping(ctx) {
+			return nil
+		}
+		s.noteClosedPreview(ctx, entry)
+		return fmt.Errorf("close preview %s/%s: %w", project, environment, ErrStopping)
+	}
 	for _, id := range ids {
+		if err := stopped(); err != nil {
+			return err
+		}
 		if err := s.deleteApp(ctx, id); err != nil && !errors.Is(err, store.ErrNotFound) {
 			s.noteClosedPreview(ctx, entry) // what was deleted before the failure stays deleted
 			return fmt.Errorf("close preview %s/%s: %w", project, environment, err)
 		}
 		entry.Related = append(entry.Related, audit.Related{Kind: audit.KindApp, ID: id, Action: audit.ActionDeleted})
+	}
+	if err := stopped(); err != nil {
+		return err
 	}
 	if err := s.deleteEnvironment(ctx, project, environment); err != nil {
 		s.noteClosedPreview(ctx, entry)
@@ -550,8 +567,10 @@ func (s *Service) ClosePreviewAnswerWithin(ctx context.Context, project, environ
 }
 
 // noteClosedPreview notes a close of a preview, whole or half: nothing when no app was deleted and the
-// environment is still there.
+// environment is still there. It writes on a context that doesn't end with the request's, so a close that Caravana
+// stopping ended still notes the apps it deleted.
 func (s *Service) noteClosedPreview(ctx context.Context, e audit.Entry) {
+	ctx = context.WithoutCancel(ctx)
 	if len(e.Related) == 0 {
 		if ok, err := s.store.EnvironmentExists(ctx, e.Resource.Project, e.Resource.Environment); err != nil || ok {
 			return

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/service"
+	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
 // previewPassword is the preview password the tests search for in every answer
@@ -330,5 +332,58 @@ func TestClosePreviewWhileCaravanaStops(t *testing.T) {
 	}
 	if status, _, _ := call(t, http.MethodGet, e.URL+"/v1/apps/shop--pr-12--web", "", ""); status != http.StatusOK {
 		t.Errorf("the app = %d, want 200", status)
+	}
+}
+
+// Caravana stopping while a close is inside an app's delete: that delete finishes on its own context, and the
+// close then answers 503 stopping with K17's words, never a 500. The first app is gone; the second and the
+// environment stay.
+func TestClosePreviewStoppedMidDelete(t *testing.T) {
+	e := newTestEnv(t, "")
+	shopProject(t, e)
+	if status, _, raw := call(t, http.MethodPost, e.URL+"/v1/projects/shop/environments", "application/json", `{"name": "pr-12"}`); status != http.StatusCreated {
+		t.Fatalf("create pr-12 = %d %s", status, raw)
+	}
+	deployOK(t, e, "shop--pr-12--api", previewBody("api.pr-12.shop.example.test")) // sorts before web
+	deployOK(t, e, "shop--pr-12--web", previewBody("web.pr-12.shop.example.test"))
+	e.Nomad.DelayJobPurges(500 * time.Millisecond)
+	base, stopping := context.WithCancelCause(context.Background())
+	srv := httptest.NewUnstartedServer(e.Handler)
+	srv.Config.BaseContext = func(net.Listener) context.Context { return base }
+	srv.Start()
+	t.Cleanup(srv.Close)
+	go func() {
+		time.Sleep(200 * time.Millisecond) // the first app's purge is under way
+		stopping(service.ErrStopping)
+	}()
+
+	req, err := http.NewRequest(http.MethodDelete, srv.URL+"/v1/projects/shop/previews/pr-12", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+e.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	got := decodeAs[errorBody](t, raw).Error
+	const want = "Caravana is stopping, so not every app in pr-12 was deleted and the environment stays. Close it again once Caravana is back."
+	if resp.StatusCode != http.StatusServiceUnavailable || got.Code != codeStopping || got.Message != want {
+		t.Fatalf("DELETE = %d %s, want 503 stopping with %q", resp.StatusCode, raw, want)
+	}
+	if ra := resp.Header.Get("Retry-After"); ra != "30" {
+		t.Errorf("Retry-After = %q, want 30", ra)
+	}
+	ctx := context.Background()
+	if _, err := e.Store.GetApp(ctx, "shop--pr-12--api"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the first app = %v, want it deleted", err)
+	}
+	if _, err := e.Store.GetApp(ctx, "shop--pr-12--web"); err != nil {
+		t.Errorf("the second app is gone: %v", err)
+	}
+	if ok, err := e.Store.EnvironmentExists(ctx, "shop", "pr-12"); err != nil || !ok {
+		t.Errorf("the environment = %v, %v, want it kept", ok, err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/deploy/deploytest"
 	"github.com/cosmic-chimps/caravana/internal/service"
@@ -366,5 +367,49 @@ func TestConsoleClosePreviewWhileCaravanaStops(t *testing.T) {
 	}
 	if _, err := e.Svc.GetApp(context.Background(), "shop--pr-3--web"); err != nil {
 		t.Errorf("the app is gone: %v", err)
+	}
+}
+
+// Caravana stopping while a close is inside an app's delete (the usual case, not a lock wait): that delete finishes
+// on its own context, and the close then stops with the same 503 and K17's words, never a 500 or 502. The first
+// app is gone; the second and the environment stay.
+func TestConsoleClosePreviewStoppedMidDelete(t *testing.T) {
+	e := previewWithAnApp(t)
+	first := shopWeb("pr-3", "latest") // shop--pr-3--api sorts before shop--pr-3--web
+	first.ID = app.Place{Project: "shop", Environment: "pr-3", Name: "api"}.ID()
+	first.Services[0].Domains[0].Host = "api.pr-3.shop.example.com"
+	e.deploy(t, first)
+	e.Nomad.DelayJobPurges(500 * time.Millisecond)
+	base, stopping := context.WithCancelCause(context.Background())
+	srv := httptest.NewUnstartedServer(e.Server.routes())
+	srv.Config.BaseContext = func(net.Listener) context.Context { return base }
+	srv.Start()
+	t.Cleanup(srv.Close)
+	e.URL = srv.URL
+	go func() {
+		time.Sleep(200 * time.Millisecond) // the first app's purge is under way
+		stopping(service.ErrStopping)
+	}()
+
+	resp, body := e.postForm(t, "/projects/shop/previews/pr-3/close", nil)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("close = %d, want 503:\n%s", resp.StatusCode, text(body))
+	}
+	const want = "Caravana is stopping, so not every app in pr-3 was deleted and the environment stays. Close it again once Caravana is back."
+	if !strings.Contains(text(body), want) {
+		t.Errorf("the page doesn't say %q:\n%s", want, text(body))
+	}
+	if ra := resp.Header.Get("Retry-After"); ra != "30" {
+		t.Errorf("Retry-After = %q, want 30", ra)
+	}
+	ctx := context.Background()
+	if _, err := e.Svc.GetApp(ctx, "shop--pr-3--api"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the first app = %v, want it deleted", err)
+	}
+	if _, err := e.Svc.GetApp(ctx, "shop--pr-3--web"); err != nil {
+		t.Errorf("the second app is gone: %v", err)
+	}
+	if ok, err := e.Store.EnvironmentExists(ctx, "shop", "pr-3"); err != nil || !ok {
+		t.Errorf("the environment = %v, %v, want it kept", ok, err)
 	}
 }

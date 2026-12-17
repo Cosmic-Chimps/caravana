@@ -296,7 +296,7 @@ func (s *server) closePreview(w http.ResponseWriter, r *http.Request, session st
 		v.Refusal = sentence{plain("An app in " + v.Environment + " is running a volume backup, a restore or another action, so it and the apps after it weren't deleted and the environment stays. Wait for it to finish, then close it again.")}
 		s.renderPreviewClose(w, r, http.StatusConflict, v)
 	case errors.Is(err, service.ErrStopping):
-		// Caravana stopped while an app waited for its lock. Stopping cancels every request's context before its
+		// Caravana stopped while the close was deleting its apps. Stopping cancels every request's context before its
 		// handler answers, so the page is drawn on a context of its own, or its reads would fail (as for Delete).
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
 		defer cancel()
