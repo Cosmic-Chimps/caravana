@@ -286,6 +286,9 @@ func (s *server) closePreview(w http.ResponseWriter, r *http.Request, session st
 	case errors.Is(err, service.ErrNotEmpty):
 		v.Refusal = sentence{plain("An app was added to " + v.Environment + " while it was closing, so the environment stays. Close it again.")}
 		s.renderPreviewClose(w, r, http.StatusConflict, v)
+	case errors.Is(err, service.ErrAppBusy):
+		v.Refusal = sentence{plain("An app in " + v.Environment + " is running a deploy, a volume backup or another action, so it and the apps after it weren't deleted and the environment stays. Wait for it to finish, then close it again.")}
+		s.renderPreviewClose(w, r, http.StatusConflict, v)
 	default:
 		s.log.Warn("close a preview", "project", v.Project, "environment", v.Environment, "error", err)
 		v.Refusal = sentence{plain("Couldn't close " + v.Environment + ": an app couldn't be deleted. What is left stays; closing it again finishes the job.")}

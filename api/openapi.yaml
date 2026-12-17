@@ -1987,7 +1987,9 @@ paths:
         environment that isn't a preview (`pr-<n>`) is `409 not_a_preview` on `environment`
         and nothing is deleted. An app created meanwhile makes the last step `409 not_empty`;
         an app that can't be deleted answers as `deleteApp` does (502 when Nomad refuses) and
-        the preview stays with what is left, so the same call can be made again. Caravana
+        the preview stays with what is left, so the same call can be made again; an app still
+        held by a deploy, a volume backup or another action after 5 seconds is `409 app_busy`,
+        and the apps before it stay deleted. Caravana
         makes this call itself for a preview that expired. Deploy tokens can't call this; they
         delete their own app and the environment with `deleteApp` and `deleteEnvironment`.
       tags: [projects]
@@ -2177,9 +2179,13 @@ paths:
 
         The call waits at most 5 seconds for a deploy, a volume backup or another action of the
         app to release it: if one still holds it, 409 `app_busy` and nothing was touched. Then its
-        steps with Nomad and the secret store have 20 seconds together, and a Nomad that doesn't
-        answer in that time is 502 `nomad_unavailable` ("didn't answer in time"). The delete
-        doesn't follow the client: it goes on if the client disconnects.
+        steps with Nomad and the secret store have 15 seconds together, plus the time the app's
+        copies with volumes take to stop (Traefik's 5 seconds and the service's stop timeout, 30
+        seconds unless it sets its own; at most 35 seconds more), which Nomad makes the delete of
+        their volumes wait for. A Nomad that doesn't answer in that time is 502
+        `nomad_unavailable` ("didn't answer in time"). The steps that only log (site archives, DNS
+        records, Team-only passwords, scans) have 5 seconds more of their own. The delete doesn't
+        follow the client: it goes on if the client disconnects.
 
         A delete can stop partway, on a refusal or a stall: some of the app (its job, its
         volumes) may already be gone, and the app is kept. Calling it again finishes the delete;
@@ -18272,8 +18278,10 @@ components:
         `previews_open` (`putPreviewSettings`, `field` `removePassword`): the password can't be
         removed while previews are open; the message names them. `not_a_preview`
         (`closePreview`, `field` `environment`): the environment isn't named `pr-<n>`.
-        `not_empty` (`closePreview`): an app was created while it closed. Nothing more was
-        changed than the message says.
+        `not_empty` (`closePreview`): an app was created while it closed. `app_busy`
+        (`closePreview`): an app of the preview was still held by a deploy, a volume backup or
+        another action after 5 seconds; the apps already deleted stay deleted, and calling
+        again finishes the close. Nothing more was changed than the message says.
       content:
         application/json:
           schema:

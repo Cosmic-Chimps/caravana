@@ -1600,6 +1600,15 @@ func (s *server) revokeWebhook(w http.ResponseWriter, r *http.Request, session s
 	}
 }
 
+// extendDeleteDeadline moves the response's write deadline to the longest a delete can take, since an app whose
+// copies with volumes take long to stop is deleted past the server's own 30 s write timeout, which would drop
+// the answer. The wrappers on the route pass this on through their Unwrap.
+func (s *server) extendDeleteDeadline(w http.ResponseWriter, id string) {
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.svc.DeleteAnswerWithin())); err != nil {
+		s.log.Warn("can't extend the write deadline of a delete", "app", id, "error", err)
+	}
+}
+
 // deleteApp answers POST /apps/{id}/delete (research R16). The form must carry
 // the app's own ID as "confirm", exactly: console.js only keeps the button off
 // until it matches, so this is the real guard. A wrong name draws the tab
@@ -1619,6 +1628,7 @@ func (s *server) deleteApp(w http.ResponseWriter, r *http.Request, session strin
 		return
 	}
 
+	s.extendDeleteDeadline(w, id)
 	err := s.svc.DeleteApp(r.Context(), id)
 	switch {
 	case err == nil, errors.Is(err, store.ErrNotFound):

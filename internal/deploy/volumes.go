@@ -231,6 +231,27 @@ func (d *Deployer) waitReady(ctx context.Context, id, name string) error {
 	}
 }
 
+// MaxVolumeStopWait is the longest a purged app's copies that mount a volume can take to stop, for any
+// app: Traefik's shutdown delay and the longest stop timeout a service may ask for.
+const MaxVolumeStopWait = nomadjob.ShutdownDelay + app.MaxStopTimeout*time.Second
+
+// VolumeStopWait is how long a purged app's copies that mount a volume may take to stop: Traefik's shutdown
+// delay and the longest stop timeout of a service that mounts a volume (30 s unless it sets its own). Nomad
+// refuses to delete a volume until they have, so DeleteVolumes retries that refusal for this long. It is 0
+// when no service mounts a volume, which DeleteVolumes then has nothing to wait for.
+func VolumeStopWait(a app.App) time.Duration {
+	longest := 0
+	for _, svc := range a.Services {
+		if len(svc.Volumes) > 0 {
+			longest = max(longest, svc.StopTimeoutOrDefault())
+		}
+	}
+	if longest == 0 {
+		return 0
+	}
+	return nomadjob.ShutdownDelay + time.Duration(longest)*time.Second
+}
+
 // DeleteVolumes deletes every volume of appID, and the data in them. Call it
 // after Purge: Nomad refuses to delete a volume while a copy uses it, and
 // the purged job's copies take a moment to stop, so that refusal is retried

@@ -66,9 +66,11 @@ type Service struct {
 	retryGap   time.Duration // between retries of a store write
 	backupPoll time.Duration // the longest between two passes of the backup watcher (an event makes one sooner)
 
-	// A delete waits up to deleteLockWait for the app's lock, then runs its outside steps within deleteBudget.
+	// A delete waits up to deleteLockWait for the app's lock, runs its Nomad and secret store steps within
+	// deleteBudget (plus its copies' stop time) and the steps that only log within deleteCleanup.
 	deleteLockWait time.Duration
 	deleteBudget   time.Duration
+	deleteCleanup  time.Duration
 
 	// registerLook is the one look a deploy takes at Nomad's job versions when its register ran out of time (deployunanswered.go).
 	registerLook time.Duration
@@ -290,11 +292,17 @@ const (
 	// DeleteLockWait is how long a delete waits for the app's lock: a deploy holds it up to DefaultBudget, a
 	// volume run for minutes, and a delete behind one says the app is busy.
 	DeleteLockWait = 5 * time.Second
-	// DeleteBudget is the time a delete's Nomad and other outside steps get once it holds the lock. With the
-	// lock wait it leaves 5 s of the server's 30 s write timeout (cmd/caravana/main.go) for the store, the
-	// answer and the page. It is the larger part because a purged copy takes Traefik's 5 s and its stop timeout
-	// (5 s unless the app sets one) to stop, and Nomad refuses to delete its volumes until it has.
-	DeleteBudget = 20 * time.Second
+	// DeleteBudget is the time a delete's Nomad and secret store steps get once it holds the lock, for an app
+	// without volumes; an app's copies with volumes add the time they take to stop (deploy.VolumeStopWait),
+	// which Nomad makes the delete of their volumes wait for. DeleteCleanupBudget is the time the steps that
+	// only log get. An app without volumes answers within 5 + 15 + 5 = 25 s, under the server's 30 s
+	// WriteTimeout (cmd/caravana/main.go) with 5 s for the store and the page; one with volumes adds its stop
+	// wait, at most deploy.MaxVolumeStopWait (35 s), and the handlers extend their write deadline
+	// (DeleteAnswerWithin).
+	DeleteBudget = 15 * time.Second
+	// DeleteCleanupBudget is the one time a delete's steps that only log (site archives, DNS records,
+	// Team-only passwords, scans) get, after the steps above, used up or not.
+	DeleteCleanupBudget = 5 * time.Second
 	// WaitPingTimeout is the longest Wait waits for the store's answer at its end.
 	WaitPingTimeout = 5 * time.Second
 )
@@ -318,6 +326,7 @@ func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Lo
 
 		deleteLockWait: DeleteLockWait,
 		deleteBudget:   DeleteBudget,
+		deleteCleanup:  DeleteCleanupBudget,
 
 		clock:       realClock{},
 		scheduleGap: 30 * time.Second,

@@ -500,6 +500,17 @@ func (s *Service) appCopies(ctx context.Context, appID string) (app.App, []Copy,
 	return rec.App, copies, nil
 }
 
+// DeleteAnswerWithin is the longest DeleteApp can take to answer: the lock wait, the budget of the
+// Nomad and secret store steps with the longest stop wait of any app (deploy.MaxVolumeStopWait), the budget of
+// the steps that only log, and 5 s for the store. The handlers that delete set their write deadline to it,
+// since the server's own (30 s) would drop an answer from an app whose copies take long to stop.
+func (s *Service) DeleteAnswerWithin() time.Duration {
+	return s.deleteLockWait + s.deleteBudget + deploy.MaxVolumeStopWait + s.deleteCleanup + deleteAnswerMargin
+}
+
+// deleteAnswerMargin is the time DeleteAnswerWithin leaves for the store's delete and the answer.
+const deleteAnswerMargin = 5 * time.Second
+
 // DeleteApp erases an app for good (research R16): its Nomad job is stopped
 // and purged, its volumes and secrets are deleted, then the webhook token, the
 // deployments and the app leave the store. Nomad goes first, so a Nomad,
@@ -510,19 +521,23 @@ func (s *Service) appCopies(ctx context.Context, appID string) (app.App, []Copy,
 //
 // It takes the app's deploy lock, and waits for it at most DeleteLockWait: a deploy
 // in progress or a volume backup or restore (which holds the same lock until it is
-// settled) still holding it then is ErrAppBusy, and nothing was touched. The
-// run's own steps never wait for the delete, so the two can't deadlock, and
-// deleting the app's volumes under a run that is archiving them would be worse
-// than refusing. A deploy that was waiting for the lock finds the app deleted and
+// settled) still holding it then is ErrAppBusy, and nothing was touched, a running
+// build of the app included. The run's own steps never wait for the delete, so the
+// two can't deadlock, and deleting the app's volumes under a run that is archiving
+// them would be worse than refusing. A deploy that was waiting for the lock finds the app deleted and
 // gives up (also store.ErrNotFound). Rollout watchers of the app are stopped
 // before the app goes, or they would ask Nomad about a job that no longer exists
 // for as long as the process runs. Then the open pages hear of it: deleted for
 // the app's own page, apps, activity and attention for the lists.
 //
-// Once it holds the lock the delete no longer follows ctx: its steps run within
-// DeleteBudget on a context of their own, so a caller that goes away doesn't
-// leave the app half deleted. A Nomad that stalls past the budget ends it with the
-// deploy package's "didn't answer in time" error (NomadTimedOut).
+// Once it holds the lock the delete no longer follows ctx: its Nomad and secret
+// store steps run on a context of their own within DeleteBudget, plus the time the
+// app's copies with volumes take to stop (deploy.VolumeStopWait), which Nomad makes
+// the volumes' delete wait for. A Nomad that stalls past that ends it with the
+// deploy package's "didn't answer in time" error (NomadTimedOut). The steps that
+// only log (site archives, DNS records, Team-only passwords, scans) then get
+// DeleteCleanupBudget of their own, so a budget the Nomad steps used up doesn't skip them.
+// The longest a delete takes is DeleteAnswerWithin; the handlers extend their write deadline to it.
 func (s *Service) DeleteApp(ctx context.Context, id string) error {
 	if err := s.deleteApp(ctx, id); err != nil {
 		return err
@@ -535,12 +550,10 @@ func (s *Service) DeleteApp(ctx context.Context, id string) error {
 func (s *Service) deleteApp(ctx context.Context, id string) error {
 	// Checked before the lock, so asking about an ID that doesn't exist
 	// creates no state.
-	if _, err := s.store.GetApp(ctx, id); err != nil {
+	rec, err := s.store.GetApp(ctx, id)
+	if err != nil {
 		return err
 	}
-
-	// A build going for the app ends first: its job holds the cache volume (feature 050).
-	s.cancelBuild(id, errBuildDeleted)
 
 	state, err := s.lockAppWithin(ctx, id, s.deleteLockWait)
 	if err != nil {
@@ -548,13 +561,18 @@ func (s *Service) deleteApp(ctx context.Context, id string) error {
 	}
 	defer state.mu.Unlock()
 
+	// A build going for the app ends first: its job holds the cache volume (feature 050). Only once the delete
+	// holds the lock: a build doesn't hold it, but a delete refused above must leave the build running.
+	s.cancelBuild(id, errBuildDeleted)
+
 	// From the lock on, the delete doesn't follow the caller: leaving the page must not stop it halfway. Its
-	// outside steps share one limit instead, so a stalled Nomad ends it with an answer. Only the store's own
-	// delete below has none: once Nomad's part is done the store must finish.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.deleteBudget)
+	// Nomad and secret store steps share one limit instead, so a stalled Nomad ends it with an answer; the
+	// copies with volumes add their stop time to it. Only the store's own delete below has none: once
+	// Nomad's part is done the store must finish.
+	stepCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.deleteBudget+deploy.VolumeStopWait(rec.App))
 	defer cancel()
 
-	if err := s.deployer.Purge(ctx, id, s.owns(id)); err != nil {
+	if err := s.deployer.Purge(stepCtx, id, s.owns(id)); err != nil {
 		return fmt.Errorf("delete app %q: %w", id, err)
 	}
 	// The volumes go once the job is gone (Nomad refuses while a copy uses
@@ -562,31 +580,36 @@ func (s *Service) deleteApp(ctx context.Context, id string) error {
 	// delete can be tried again.
 	// Its other jobs (backup schedules, their runs, restores) go too. Its
 	// backups stay in the destination: they exist to outlive mistakes.
-	if err := s.deployer.DeleteAppJobs(ctx, id); err != nil {
+	if err := s.deployer.DeleteAppJobs(stepCtx, id); err != nil {
 		return fmt.Errorf("delete the backup jobs of app %q: %w", id, err)
 	}
-	if err := s.deployer.DeleteVolumes(ctx, id); err != nil {
+	if err := s.deployer.DeleteVolumes(stepCtx, id); err != nil {
 		return fmt.Errorf("delete the volumes of app %q: %w", id, err)
 	}
 	// The Git access of its built services goes too (feature 050); its build cache went with the
 	// volumes, and its build jobs with the other jobs.
-	if err := s.deployer.DeleteGitAccessOfApp(ctx, id); err != nil {
+	if err := s.deployer.DeleteGitAccessOfApp(stepCtx, id); err != nil {
 		return fmt.Errorf("delete the Git access of app %q: %w", id, err)
 	}
 	// The secrets go before the app's record, so a failure here keeps the app
 	// and the delete can be tried again (the purge above is safe to repeat).
-	if err := s.secrets.Delete(ctx, id); err != nil {
+	if err := s.secrets.Delete(stepCtx, id); err != nil {
 		return fmt.Errorf("delete the secrets of app %q: %w", id, err)
 	}
 
+	// What is left only logs when it fails, and shares one short time of its own: a budget the steps above used
+	// up must not skip it.
+	cleanCtx, cleanCancel := context.WithTimeout(context.WithoutCancel(ctx), s.deleteCleanup)
+	defer cleanCancel()
+
 	// The archives of a static site (feature 064) go with it, read from the app's definitions before they
 	// do. A failure is logged: an archive left in a bucket is no reason to keep the app.
-	s.deleteAppSiteArchives(ctx, id)
+	s.deleteAppSiteArchives(cleanCtx, id)
 
 	// The DNS records Caravana made for the app's hosts go with it (feature 048).
 	// A failure is logged and the rows kept: the pass removes them later, since
 	// store.DeleteApp leaves them for that.
-	s.removeDNSRecords(ctx, id)
+	s.removeDNSRecords(cleanCtx, id)
 
 	// Nomad let go of the job and of everything of the app's: the app must follow.
 	s.mu.Lock()
@@ -594,7 +617,7 @@ func (s *Service) deleteApp(ctx context.Context, id string) error {
 		state.stopWatchers()
 	}
 	s.mu.Unlock()
-	hadTeamOnly := s.hasTeamPasswords(ctx, id)
+	hadTeamOnly := s.hasTeamPasswords(context.WithoutCancel(ctx), id)
 	if err := s.store.DeleteApp(context.WithoutCancel(ctx), id); err != nil { // no limit: see above
 		return err
 	}
@@ -603,7 +626,7 @@ func (s *Service) deleteApp(ctx context.Context, id string) error {
 	// Traefik's copy follows. A failure is logged; the next deploy of any app
 	// with a Team-only domain writes the variable again.
 	if hadTeamOnly {
-		if err := s.syncTeamPasswords(ctx); err != nil {
+		if err := s.syncTeamPasswords(cleanCtx); err != nil {
 			s.log.Warn("remove a deleted app's Team-only passwords from Traefik", "app", id, "error", err)
 		}
 	}
@@ -619,6 +642,6 @@ func (s *Service) deleteApp(ctx context.Context, id string) error {
 	s.publish(Change{What: ChangeActivity})
 	s.publish(Change{What: ChangeAttention})
 	// The scans of the images only this app ran go with it (feature 044).
-	s.pruneScans(ctx)
+	s.pruneScans(cleanCtx)
 	return nil
 }

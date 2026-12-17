@@ -253,7 +253,12 @@ func (s *server) createApp(w http.ResponseWriter, r *http.Request) error {
 // answer is 502 and the app is kept, possibly with part of it already gone, so
 // the call can be repeated to finish. The delete goes on if the client leaves.
 func (s *server) deleteApp(w http.ResponseWriter, r *http.Request) error {
-	if err := s.svc.DeleteApp(r.Context(), r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	// A delete of an app whose copies with volumes take long to stop outlasts the server's 30 s write timeout.
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.svc.DeleteAnswerWithin())); err != nil {
+		s.log.Warn("can't extend the write deadline of a delete", "app", id, "error", err)
+	}
+	if err := s.svc.DeleteApp(r.Context(), id); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

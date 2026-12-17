@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -323,7 +324,7 @@ func TestCreateApp(t *testing.T) {
 // A delete waits for the app's lock only so long, and a Nomad that stalls ends it at its limit (task km2t).
 func TestDeleteAppLimits(t *testing.T) {
 	const lockWait, budget = 150 * time.Millisecond, 300 * time.Millisecond
-	e := newTestEnvWith(t, "", func(svc *service.Service) { svc.SetDeleteTimingForTests(lockWait, budget) })
+	e := newTestEnvWith(t, "", func(svc *service.Service) { svc.SetDeleteTimingForTests(lockWait, budget, time.Second) })
 	ctx := context.Background()
 	deployOK(t, e, "blog", whoamiBody)
 
@@ -450,4 +451,30 @@ func TestDeleteApp(t *testing.T) {
 			t.Errorf("status = %d %s, want 204", status, raw)
 		}
 	})
+}
+
+// A delete that takes longer than the server's write timeout still gets its answer out: the handler moves the
+// response's write deadline, through the writers the middleware wraps it in (task km2t).
+func TestDeleteAppOutlastsTheServersWriteTimeout(t *testing.T) {
+	e := newTestEnv(t, "")
+	deployOK(t, e, "blog", whoamiBody)
+	e.Nomad.DelayJobPurges(700 * time.Millisecond)
+	srv := httptest.NewUnstartedServer(e.Handler)
+	srv.Config.WriteTimeout = 300 * time.Millisecond
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	req, err := http.NewRequest(http.MethodDelete, srv.URL+"/v1/apps/blog", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+e.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("DELETE: %v, want the answer to get out past the server's write timeout", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Errorf("DELETE = %d, want 204", resp.StatusCode)
+	}
 }

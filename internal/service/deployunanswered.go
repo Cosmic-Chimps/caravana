@@ -21,10 +21,11 @@ func (s *Service) SetDeployTimingForTests(budget, look time.Duration) {
 	s.budget, s.registerLook = budget, look
 }
 
-// SetDeleteTimingForTests sets how long a delete waits for the app's lock and the time its outside steps get,
-// so a test needs no 25 s to see a stall. Call it before the first delete.
-func (s *Service) SetDeleteTimingForTests(lockWait, budget time.Duration) {
-	s.deleteLockWait, s.deleteBudget = lockWait, budget
+// SetDeleteTimingForTests sets how long a delete waits for the app's lock, the time its Nomad and secret store
+// steps get and the time its steps that only log get, so a test needs no 25 s to see a stall. Call it before the
+// first delete.
+func (s *Service) SetDeleteTimingForTests(lockWait, budget, cleanup time.Duration) {
+	s.deleteLockWait, s.deleteBudget, s.deleteCleanup = lockWait, budget, cleanup
 }
 
 // registerUnanswered is a deploy whose register call ran out of time (task tsc2). Nomad may have

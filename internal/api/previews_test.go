@@ -4,6 +4,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/cosmic-chimps/caravana/internal/service"
 )
 
 // previewPassword is the preview password the tests search for in every answer
@@ -213,5 +216,37 @@ func TestPreviewEndpoints(t *testing.T) {
 
 	if strings.Contains(e.Logs.String(), previewPassword) {
 		t.Error("the log holds the preview password")
+	}
+}
+
+// Closing a preview with an app another action still holds is 409 app_busy after the lock wait: the apps before it
+// are deleted, the preview stays, and calling again finishes the close.
+func TestClosePreviewWithABusyApp(t *testing.T) {
+	e := newTestEnvWith(t, "", func(svc *service.Service) {
+		svc.SetDeleteTimingForTests(100*time.Millisecond, time.Second, time.Second)
+	})
+	shopProject(t, e)
+	if status, _, raw := call(t, http.MethodPost, e.URL+"/v1/projects/shop/environments", "application/json", `{"name": "pr-12"}`); status != http.StatusCreated {
+		t.Fatalf("create pr-12 = %d %s", status, raw)
+	}
+	deployOK(t, e, "shop--pr-12--api", previewBody("api.pr-12.shop.example.test")) // sorts before web
+	deployOK(t, e, "shop--pr-12--web", previewBody("web.pr-12.shop.example.test"))
+
+	unlock := e.Service.HoldAppLockForTests("shop--pr-12--web")
+	status, _, raw := call(t, http.MethodDelete, e.URL+"/v1/projects/shop/previews/pr-12", "", "")
+	unlock()
+	if status != http.StatusConflict || decodeAs[errorBody](t, raw).Error.Code != codeAppBusy {
+		t.Fatalf("closePreview = %d %s, want 409 app_busy", status, raw)
+	}
+	checkSchema(t, loadContract(t), raw, "Error")
+	if status, _, _ := call(t, http.MethodGet, e.URL+"/v1/apps/shop--pr-12--api", "", ""); status != http.StatusNotFound {
+		t.Errorf("the app before the busy one = %d, want 404", status)
+	}
+	if status, _, _ := call(t, http.MethodGet, e.URL+"/v1/apps/shop--pr-12--web", "", ""); status != http.StatusOK {
+		t.Errorf("the busy app = %d, want 200", status)
+	}
+
+	if status, _, raw := call(t, http.MethodDelete, e.URL+"/v1/projects/shop/previews/pr-12", "", ""); status != http.StatusNoContent {
+		t.Fatalf("closePreview again = %d %s, want 204", status, raw)
 	}
 }

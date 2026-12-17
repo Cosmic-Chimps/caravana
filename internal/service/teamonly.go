@@ -238,10 +238,11 @@ func (s *Service) forgetTeamPasswords(ctx context.Context, made map[string]strin
 }
 
 // hasTeamPasswords says whether any Team-only password belongs to appID. A
-// table that can't be read counts as yes, so the caller writes the variable.
+// table that can't be read counts as yes, so the caller writes the variable, and is logged.
 func (s *Service) hasTeamPasswords(ctx context.Context, appID string) bool {
 	rows, err := s.store.TeamPasswords(ctx)
 	if err != nil {
+		s.log.Warn("read the Team-only passwords", "app", appID, "error", err)
 		return true
 	}
 	return slices.ContainsFunc(rows, func(r store.TeamPasswordRecord) bool { return r.AppID == appID })

@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	gotoken "go/token"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
@@ -119,7 +120,9 @@ func TestConsoleDeleteSaysWhatHappened(t *testing.T) {
 
 	t.Run("a Nomad that stalls ends the delete at its limit with its own words", func(t *testing.T) {
 		const lockWait, budget = 300 * time.Millisecond, 400 * time.Millisecond
-		e := configureEnvWith(t, func(svc *service.Service, _ *deploytest.Nomad) { svc.SetDeleteTimingForTests(lockWait, budget) })
+		e := configureEnvWith(t, func(svc *service.Service, _ *deploytest.Nomad) {
+			svc.SetDeleteTimingForTests(lockWait, budget, time.Second)
+		})
 		e.Nomad.HoldJobPurges(true)
 		start := time.Now()
 		resp, body := e.postDelete(t)
@@ -140,7 +143,7 @@ func TestConsoleDeleteSaysWhatHappened(t *testing.T) {
 
 	t.Run("an app that stays busy past the wait: 409, nothing asked of Nomad", func(t *testing.T) {
 		e := configureEnvWith(t, func(svc *service.Service, _ *deploytest.Nomad) {
-			svc.SetDeleteTimingForTests(100*time.Millisecond, time.Second)
+			svc.SetDeleteTimingForTests(100*time.Millisecond, time.Second, time.Second)
 		})
 		unlock := e.Svc.HoldAppLockForTests("shop")
 		resp, body := e.postDelete(t)
@@ -240,5 +243,21 @@ func TestLiveReadsDontTellAStallApart(t *testing.T) {
 				t.Errorf("%s not found in %s", name, file)
 			}
 		}
+	}
+}
+
+// A delete that takes longer than the server's write timeout still gets its answer out: the handler moves the
+// response's write deadline, through the writers the route's middleware wraps it in (task km2t).
+func TestConsoleDeleteOutlastsTheServersWriteTimeout(t *testing.T) {
+	e := configureEnvWith(t, func(_ *service.Service, n *deploytest.Nomad) { n.DelayJobPurges(700 * time.Millisecond) })
+	srv := httptest.NewUnstartedServer(e.Server.routes())
+	srv.Config.WriteTimeout = 300 * time.Millisecond
+	srv.Start()
+	t.Cleanup(srv.Close)
+	e.URL = srv.URL
+
+	resp, body := e.postDelete(t)
+	if resp.StatusCode != http.StatusSeeOther || location(t, resp) != "/apps?deleted=shop" {
+		t.Fatalf("delete = %d to %q, want 303 to the Apps page:\n%s", resp.StatusCode, resp.Header.Get("Location"), text(body))
 	}
 }
