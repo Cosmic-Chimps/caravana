@@ -327,7 +327,8 @@ func (s *Service) pruneSiteArchives(ctx context.Context, appID string) error {
 	if err != nil || !found {
 		return err
 	}
-	return s.deleteSiteArchives(ctx, appID, kept, func(destination, sha string) bool { return kept.archives[destination+"/"+sha] }, time.Duration(s.siteGrace.Load()))
+	return s.deleteSiteArchives(ctx, appID, kept, func(destination, sha string) bool { return kept.archives[destination+"/"+sha] },
+		time.Duration(s.siteGrace.Load()), time.Time{})
 }
 
 // deleteAppSiteArchives deletes every archive of the app, in every destination it has used. It reads what the
@@ -336,6 +337,10 @@ func (s *Service) pruneSiteArchives(ctx context.Context, appID string) error {
 // the goroutine; what is left then stays, and is logged): the buckets' calls may be slow, and a delete of the app
 // has no reason to wait for them. The goroutine reads only the destinations, which are not the app's, so the
 // app's record is not needed after this returns. A failure is logged and never stops the delete of the app.
+//
+// The goroutine may list the folder after an app of the same ID was created again and uploaded a site into
+// it, so it deletes only what was there when the app was deleted: an archive the bucket says changed after the
+// moment taken here is left (see deleteSiteArchives).
 func (s *Service) deleteAppSiteArchives(ctx context.Context, appID string) {
 	kept, found, err := s.sitesOf(ctx, appID)
 	if err != nil {
@@ -345,23 +350,28 @@ func (s *Service) deleteAppSiteArchives(ctx context.Context, appID string) {
 	if !found {
 		return
 	}
+	cutoff := s.clock.Now()
 	bg := s.background()
 	s.watchers.Add(1)
 	go func() {
 		defer s.watchers.Done()
 		ctx, cancel := context.WithTimeout(bg, siteMaintenanceTimeout)
 		defer cancel()
-		if err := s.deleteSiteArchives(ctx, appID, kept, func(string, string) bool { return false }, 0); err != nil {
+		if err := s.deleteSiteArchives(ctx, appID, kept, func(string, string) bool { return false }, 0, cutoff); err != nil {
 			s.log.Warn("delete the site archives of a deleted app", "app", appID, "error", err)
 		}
 	}()
 }
 
 // deleteSiteArchives lists the folder of appID in each destination of kept and deletes the archives that keep
-// says no to, and that are older than grace.
-func (s *Service) deleteSiteArchives(ctx context.Context, appID string, kept siteKept, keep func(destination, sha string) bool, grace time.Duration) error {
+// says no to, that are older than grace, and, when before is not zero, that the bucket didn't report as changed
+// at or after before. before is compared with the bucket's own times (Caravana's clock against the bucket's,
+// so a skew of the two shifts it, as it does the grace period), cut to whole seconds because a bucket may
+// report no finer: an archive that changed in the second of before is left, never deleted.
+func (s *Service) deleteSiteArchives(ctx context.Context, appID string, kept siteKept, keep func(destination, sha string) bool, grace time.Duration, before time.Time) error {
 	var errs []error
 	now := s.clock.Now()
+	before = before.Truncate(time.Second)
 	for _, name := range kept.destinations {
 		dest, ok, err := s.destinationNamed(ctx, name)
 		if err != nil {
@@ -383,7 +393,8 @@ func (s *Service) deleteSiteArchives(ctx context.Context, appID string, kept sit
 			if !direct || !archiveNameRE.MatchString(base) {
 				continue
 			}
-			if keep(name, strings.TrimSuffix(base, ".tar.gz")) || (grace > 0 && now.Sub(o.LastModified) < grace) {
+			if keep(name, strings.TrimSuffix(base, ".tar.gz")) || (grace > 0 && now.Sub(o.LastModified) < grace) ||
+				(!before.IsZero() && !o.LastModified.Before(before)) {
 				continue
 			}
 			if err := client.Delete(ctx, o.Key); err != nil {

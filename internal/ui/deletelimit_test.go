@@ -297,3 +297,74 @@ func TestConsoleDeleteWhileCaravanaStops(t *testing.T) {
 		t.Errorf("the app is gone: %v", err)
 	}
 }
+
+// previewWithAnApp is a console whose project shop has an open preview, pr-3, with one deployed app.
+func previewWithAnApp(t *testing.T) *consoleEnv {
+	t.Helper()
+	e := newConsoleEnv(t)
+	ctx := context.Background()
+	if _, err := e.Svc.CreateProject(ctx, "shop", "Shop Floor"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Svc.CreateEnvironment(ctx, "shop", "pr-3"); err != nil {
+		t.Fatal(err)
+	}
+	e.deploy(t, shopWeb("pr-3", "latest"))
+	return e
+}
+
+// A close of a preview whose app takes longer to delete than the server's write timeout still gets its answer
+// out: the handler moves the response's write deadline (task km2t).
+func TestConsoleClosePreviewOutlastsTheServersWriteTimeout(t *testing.T) {
+	e := previewWithAnApp(t)
+	e.Nomad.DelayJobPurges(700 * time.Millisecond)
+	srv := httptest.NewUnstartedServer(e.Server.routes())
+	srv.Config.WriteTimeout = 300 * time.Millisecond
+	srv.Start()
+	t.Cleanup(srv.Close)
+	e.URL = srv.URL
+
+	resp, body := e.postForm(t, "/projects/shop/previews/pr-3/close", nil)
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("close = %d, want 303 back to the settings:\n%s", resp.StatusCode, text(body))
+	}
+}
+
+// Caravana stopping while a close waits for an app's lock (K17, K17b): the page answers 503 with the stopping
+// words, the real environment named, a Retry-After and no Close button; nothing was purged.
+func TestConsoleClosePreviewWhileCaravanaStops(t *testing.T) {
+	e := previewWithAnApp(t)
+	base, stopping := context.WithCancelCause(context.Background())
+	srv := httptest.NewUnstartedServer(e.Server.routes())
+	srv.Config.BaseContext = func(net.Listener) context.Context { return base }
+	srv.Start()
+	t.Cleanup(srv.Close)
+	e.URL = srv.URL
+	unlock := e.Svc.HoldAppLockForTests("shop--pr-3--web")
+	defer unlock()
+	go func() {
+		time.Sleep(200 * time.Millisecond) // the close is waiting for the lock
+		stopping(service.ErrStopping)
+	}()
+
+	resp, body := e.postForm(t, "/projects/shop/previews/pr-3/close", nil)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("close = %d, want 503:\n%s", resp.StatusCode, text(body))
+	}
+	const want = "Caravana is stopping, so not every app in pr-3 was deleted and the environment stays. Close it again once Caravana is back."
+	if !strings.Contains(text(body), want) {
+		t.Errorf("the page doesn't say %q:\n%s", want, text(body))
+	}
+	if strings.Contains(body, `<button type="submit" class="cv-btn cv-btn-danger">`) {
+		t.Errorf("the answer still has the Close button:\n%s", text(body))
+	}
+	if ra := resp.Header.Get("Retry-After"); ra != "30" {
+		t.Errorf("Retry-After = %q, want 30", ra)
+	}
+	if n := e.Nomad.PurgeRequests("shop--pr-3--web"); n != 0 {
+		t.Errorf("Nomad was asked to purge %d times", n)
+	}
+	if _, err := e.Svc.GetApp(context.Background(), "shop--pr-3--web"); err != nil {
+		t.Errorf("the app is gone: %v", err)
+	}
+}

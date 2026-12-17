@@ -292,7 +292,10 @@ const (
 	// DeleteLockWait is how long a delete waits for the app's lock: a deploy holds it for at most DefaultBudget
 	// and, when Nomad answered its register late, registerLookTimeout and registerNoteTimeout more, so a delete
 	// behind a deploy waits it out, with 2 s to spare (35 s). Only a volume backup or restore, which holds the lock
-	// for minutes, or a deploy queued behind another, still holds it after that: ErrAppBusy.
+	// for minutes, or a deploy queued behind another, still holds it after that: ErrAppBusy. That covers a
+	// deploy's usual longest hold (its budget, the look and the note when Nomad answered its register late). A
+	// deploy whose resolve or gate failed at its budget still keeps its new secrets (keepNewSecrets, 10 s) and
+	// writes its failure under the lock: a rare overrun, which then ends in ErrAppBusy.
 	DeleteLockWait = DefaultBudget + registerLookTimeout + registerNoteTimeout + 2*time.Second
 	// DeleteBudget is the time a delete's Nomad and secret store steps get once it holds the lock, for an app
 	// without volumes; an app's copies with volumes add the time they take to stop (deploy.VolumeStopWait),

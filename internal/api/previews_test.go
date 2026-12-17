@@ -1,7 +1,11 @@
 package api
 
 import (
+	"context"
+	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -248,5 +252,83 @@ func TestClosePreviewWithABusyApp(t *testing.T) {
 
 	if status, _, raw := call(t, http.MethodDelete, e.URL+"/v1/projects/shop/previews/pr-12", "", ""); status != http.StatusNoContent {
 		t.Fatalf("closePreview again = %d %s, want 204", status, raw)
+	}
+}
+
+// A preview whose app takes longer to delete than the server's write timeout still gets its answer out: the
+// handler moves the response's write deadline (task km2t).
+func TestClosePreviewOutlastsTheServersWriteTimeout(t *testing.T) {
+	e := newTestEnv(t, "")
+	shopProject(t, e)
+	if status, _, raw := call(t, http.MethodPost, e.URL+"/v1/projects/shop/environments", "application/json", `{"name": "pr-12"}`); status != http.StatusCreated {
+		t.Fatalf("create pr-12 = %d %s", status, raw)
+	}
+	deployOK(t, e, "shop--pr-12--api", previewBody("api.pr-12.shop.example.test"))
+	e.Nomad.DelayJobPurges(700 * time.Millisecond)
+	srv := httptest.NewUnstartedServer(e.Handler)
+	srv.Config.WriteTimeout = 300 * time.Millisecond
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	req, err := http.NewRequest(http.MethodDelete, srv.URL+"/v1/projects/shop/previews/pr-12", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+e.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("DELETE: %v, want the answer to get out past the server's write timeout", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Errorf("DELETE = %d, want 204", resp.StatusCode)
+	}
+}
+
+// Caravana stopping while a close waits for an app's lock: 503 stopping with the close's own words (the real
+// environment named) and a Retry-After, the environment kept.
+func TestClosePreviewWhileCaravanaStops(t *testing.T) {
+	e := newTestEnv(t, "")
+	shopProject(t, e)
+	if status, _, raw := call(t, http.MethodPost, e.URL+"/v1/projects/shop/environments", "application/json", `{"name": "pr-12"}`); status != http.StatusCreated {
+		t.Fatalf("create pr-12 = %d %s", status, raw)
+	}
+	deployOK(t, e, "shop--pr-12--web", previewBody("web.pr-12.shop.example.test"))
+	base, stopping := context.WithCancelCause(context.Background())
+	srv := httptest.NewUnstartedServer(e.Handler)
+	srv.Config.BaseContext = func(net.Listener) context.Context { return base }
+	srv.Start()
+	t.Cleanup(srv.Close)
+	unlock := e.Service.HoldAppLockForTests("shop--pr-12--web")
+	defer unlock()
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		stopping(service.ErrStopping)
+	}()
+
+	req, err := http.NewRequest(http.MethodDelete, srv.URL+"/v1/projects/shop/previews/pr-12", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+e.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	got := decodeAs[errorBody](t, raw).Error
+	const want = "Caravana is stopping, so not every app in pr-12 was deleted and the environment stays. Close it again once Caravana is back."
+	if resp.StatusCode != http.StatusServiceUnavailable || got.Code != codeStopping || got.Message != want {
+		t.Fatalf("DELETE = %d %s, want 503 stopping with %q", resp.StatusCode, raw, want)
+	}
+	if ra := resp.Header.Get("Retry-After"); ra != "30" {
+		t.Errorf("Retry-After = %q, want 30", ra)
+	}
+	if n := e.Nomad.PurgeRequests("shop--pr-12--web"); n != 0 {
+		t.Errorf("Nomad was asked to purge %d times", n)
+	}
+	if status, _, _ := call(t, http.MethodGet, e.URL+"/v1/apps/shop--pr-12--web", "", ""); status != http.StatusOK {
+		t.Errorf("the app = %d, want 200", status)
 	}
 }

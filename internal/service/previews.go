@@ -537,6 +537,18 @@ func (s *Service) ClosePreview(ctx context.Context, project, environment string,
 	return nil
 }
 
+// ClosePreviewAnswerWithin is the longest ClosePreview can take to answer: DeleteAnswerWithin for each app of the
+// environment (at least one, so an environment that can't be read, or that is empty, still gets a delete's time).
+// The handlers that close a preview set their write deadline to it, since the server's own (30 s) would drop the
+// answer of a close whose apps wait out a deploy or take long to stop.
+func (s *Service) ClosePreviewAnswerWithin(ctx context.Context, project, environment string) time.Duration {
+	n := 1
+	if recs, err := s.store.ListAppsIn(ctx, project, environment); err == nil {
+		n = max(1, len(recs))
+	}
+	return time.Duration(n) * s.DeleteAnswerWithin()
+}
+
 // noteClosedPreview notes a close of a preview, whole or half: nothing when no app was deleted and the
 // environment is still there.
 func (s *Service) noteClosedPreview(ctx context.Context, e audit.Entry) {

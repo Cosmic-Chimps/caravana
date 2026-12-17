@@ -63,6 +63,14 @@ func (s *Server) Put(key string, data []byte) {
 	s.times[key] = time.Now().UTC()
 }
 
+// SetModified sets the time an object reports as its last change, so a test can make an object old. The listing
+// gives it in whole seconds, as the S3 API's callers may meet it.
+func (s *Server) SetModified(key string, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.times[key] = at.UTC()
+}
+
 // Object returns an object's bytes and whether it exists.
 func (s *Server) Object(key string) ([]byte, bool) {
 	s.mu.Lock()
