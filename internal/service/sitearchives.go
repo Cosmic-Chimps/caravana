@@ -27,7 +27,7 @@ import (
 const (
 	// siteBucketTimeout bounds one set of bucket calls of a deploy: an upload may be 50 MB.
 	siteBucketTimeout = 5 * time.Minute
-	// siteMaintenanceTimeout bounds the clean-up after a deployment and the delete of an app's archives.
+	// siteMaintenanceTimeout bounds the clean-up after a deployment.
 	siteMaintenanceTimeout = 2 * time.Minute
 	// defaultSiteGrace is how old an archive must be before the clean-up may delete it. An upload is put in the
 	// bucket a moment before the app that names it is saved, so a clean-up running in between could otherwise
@@ -331,10 +331,8 @@ func (s *Service) pruneSiteArchives(ctx context.Context, appID string) error {
 
 // deleteAppSiteArchives deletes every archive of the app, in every destination it has used. It reads what the
 // app used from the store, so it runs before the app's record goes. A failure is logged and never stops the
-// delete of the app.
+// delete of the app. It keeps the delete's own time limit, which is shorter than a clean-up's.
 func (s *Service) deleteAppSiteArchives(ctx context.Context, appID string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), siteMaintenanceTimeout)
-	defer cancel()
 	kept, found, err := s.sitesOf(ctx, appID)
 	if err == nil && found {
 		err = s.deleteSiteArchives(ctx, appID, kept, func(string, string) bool { return false }, 0)

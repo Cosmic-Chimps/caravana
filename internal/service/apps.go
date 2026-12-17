@@ -503,20 +503,26 @@ func (s *Service) appCopies(ctx context.Context, appID string) (app.App, []Copy,
 // DeleteApp erases an app for good (research R16): its Nomad job is stopped
 // and purged, its volumes and secrets are deleted, then the webhook token, the
 // deployments and the app leave the store. Nomad goes first, so a Nomad,
-// volume or secret store failure leaves the app in place, and
-// the same call can simply be made again; a job Nomad no longer has counts as
-// purged. An unknown app is store.ErrNotFound.
+// volume or secret store failure leaves the app in place; a job Nomad no longer
+// has counts as purged, so the same call can simply be made again. A delete cut
+// halfway (some of the app already gone, the app still stored) is finished by the
+// next one. An unknown app is store.ErrNotFound.
 //
-// It takes the app's deploy lock, so it waits for a deploy in progress, and for
-// a volume backup or restore (which holds the same lock until it is settled, at
-// most the run's time limit plus a few minutes): the run's own steps never wait
-// for the delete, so the two can't deadlock, and deleting the app's volumes
-// under a run that is archiving them would be worse than waiting. A deploy that
-// was waiting for the lock finds the app deleted and gives up
-// (also store.ErrNotFound). Rollout watchers of the app are stopped before
-// the app goes, or they would ask Nomad about a job that no longer exists for
-// as long as the process runs. Then the open pages hear of it: deleted for
+// It takes the app's deploy lock, and waits for it at most DeleteLockWait: a deploy
+// in progress or a volume backup or restore (which holds the same lock until it is
+// settled) still holding it then is ErrAppBusy, and nothing was touched. The
+// run's own steps never wait for the delete, so the two can't deadlock, and
+// deleting the app's volumes under a run that is archiving them would be worse
+// than refusing. A deploy that was waiting for the lock finds the app deleted and
+// gives up (also store.ErrNotFound). Rollout watchers of the app are stopped
+// before the app goes, or they would ask Nomad about a job that no longer exists
+// for as long as the process runs. Then the open pages hear of it: deleted for
 // the app's own page, apps, activity and attention for the lists.
+//
+// Once it holds the lock the delete no longer follows ctx: its steps run within
+// DeleteBudget on a context of their own, so a caller that goes away doesn't
+// leave the app half deleted. A Nomad that stalls past the budget ends it with the
+// deploy package's "didn't answer in time" error (NomadTimedOut).
 func (s *Service) DeleteApp(ctx context.Context, id string) error {
 	if err := s.deleteApp(ctx, id); err != nil {
 		return err
@@ -536,9 +542,17 @@ func (s *Service) deleteApp(ctx context.Context, id string) error {
 	// A build going for the app ends first: its job holds the cache volume (feature 050).
 	s.cancelBuild(id, errBuildDeleted)
 
-	state := s.stateOf(id)
-	state.mu.Lock()
+	state, err := s.lockAppWithin(ctx, id, s.deleteLockWait)
+	if err != nil {
+		return err
+	}
 	defer state.mu.Unlock()
+
+	// From the lock on, the delete doesn't follow the caller: leaving the page must not stop it halfway. Its
+	// outside steps share one limit instead, so a stalled Nomad ends it with an answer. Only the store's own
+	// delete below has none: once Nomad's part is done the store must finish.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.deleteBudget)
+	defer cancel()
 
 	if err := s.deployer.Purge(ctx, id, s.owns(id)); err != nil {
 		return fmt.Errorf("delete app %q: %w", id, err)
@@ -574,15 +588,14 @@ func (s *Service) deleteApp(ctx context.Context, id string) error {
 	// store.DeleteApp leaves them for that.
 	s.removeDNSRecords(ctx, id)
 
-	// Nomad let go of the job: from here on the delete finishes even if the
-	// client goes away, because the job is already gone and the app must follow.
+	// Nomad let go of the job and of everything of the app's: the app must follow.
 	s.mu.Lock()
 	if state.stopWatchers != nil {
 		state.stopWatchers()
 	}
 	s.mu.Unlock()
 	hadTeamOnly := s.hasTeamPasswords(ctx, id)
-	if err := s.store.DeleteApp(context.WithoutCancel(ctx), id); err != nil {
+	if err := s.store.DeleteApp(context.WithoutCancel(ctx), id); err != nil { // no limit: see above
 		return err
 	}
 	state.deleted = true
@@ -590,7 +603,7 @@ func (s *Service) deleteApp(ctx context.Context, id string) error {
 	// Traefik's copy follows. A failure is logged; the next deploy of any app
 	// with a Team-only domain writes the variable again.
 	if hadTeamOnly {
-		if err := s.syncTeamPasswords(context.WithoutCancel(ctx)); err != nil {
+		if err := s.syncTeamPasswords(ctx); err != nil {
 			s.log.Warn("remove a deleted app's Team-only passwords from Traefik", "app", id, "error", err)
 		}
 	}
@@ -606,6 +619,6 @@ func (s *Service) deleteApp(ctx context.Context, id string) error {
 	s.publish(Change{What: ChangeActivity})
 	s.publish(Change{What: ChangeAttention})
 	// The scans of the images only this app ran go with it (feature 044).
-	s.pruneScans(context.WithoutCancel(ctx))
+	s.pruneScans(ctx)
 	return nil
 }

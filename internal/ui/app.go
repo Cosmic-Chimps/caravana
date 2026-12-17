@@ -1603,8 +1603,10 @@ func (s *server) revokeWebhook(w http.ResponseWriter, r *http.Request, session s
 // deleteApp answers POST /apps/{id}/delete (research R16). The form must carry
 // the app's own ID as "confirm", exactly: console.js only keeps the button off
 // until it matches, so this is the real guard. A wrong name draws the tab
-// again (422) with the confirmation open; Nomad failing to stop the job
-// (502) leaves everything in place and says so. Success goes to the Apps page,
+// again (422) with the confirmation open. An app another action still holds
+// after the service's wait is 409, nothing touched. A Nomad or secret store
+// that failed or stalled (502) keeps the app, which may be partly gone already,
+// and says so: a second Delete finishes it. Success goes to the Apps page,
 // which says the app was deleted.
 func (s *server) deleteApp(w http.ResponseWriter, r *http.Request, session string) {
 	id := r.PathValue("id")
@@ -1623,10 +1625,18 @@ func (s *server) deleteApp(w http.ResponseWriter, r *http.Request, session strin
 		// Not found after the right name typed: it is already gone (a second
 		// click, another tab), which is what was asked for.
 		http.Redirect(w, r, "/apps?deleted="+url.QueryEscape(id), http.StatusSeeOther)
-	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
-		s.log.Warn("can't delete app: Nomad didn't stop its job", "app", id, "error", err)
+	case errors.Is(err, service.ErrAppBusy):
+		s.log.Warn("can't delete app: it is busy", "app", id, "error", err)
+		s.configurePage(w, r, http.StatusConflict, id, configureExtras{
+			DeleteNotice: sentence{plain("A deploy, a volume backup or another action of this app is running, so nothing was deleted. Wait for it to finish, then delete the app again.")}})
+	case service.NomadTimedOut(err.Error()):
+		s.log.Warn("can't delete app: Nomad didn't answer in time", "app", id, "error", err)
 		s.configurePage(w, r, http.StatusBadGateway, id, configureExtras{
-			DeleteNotice: sentence{plain("Nomad couldn't be reached right now, so nothing was deleted. The app is still here.")}})
+			DeleteNotice: sentence{plain(service.NomadTimedOutWords + ", so the delete didn't finish. Its copies may already be gone. Delete it again to finish.")}})
+	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
+		s.log.Warn("can't delete app: Nomad couldn't be reached or refused a step", "app", id, "error", err)
+		s.configurePage(w, r, http.StatusBadGateway, id, configureExtras{
+			DeleteNotice: sentence{plain("Nomad couldn't be reached or refused it, so the delete didn't finish. Its copies may already be gone. Delete it again to finish.")}})
 	case errors.Is(err, secrets.ErrUnavailable):
 		s.log.Warn("can't delete app: the secret store refused", "app", id, "error", err)
 		s.configurePage(w, r, http.StatusBadGateway, id, configureExtras{

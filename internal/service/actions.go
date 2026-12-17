@@ -34,7 +34,7 @@ var (
 	// ErrAppNotStopped is Start on an app that isn't stopped.
 	ErrAppNotStopped = errors.New("the app is not stopped")
 	// ErrAppBusy is stop, start or restart while a deploy, a volume backup or
-	// another action of the app holds its lock.
+	// another action of the app holds its lock, and a delete that waited for it in vain.
 	ErrAppBusy = errors.New("the app is busy: a deploy, a volume backup or another action is running; wait for it to finish")
 	// ErrStopping is a command asked for while Caravana is stopping: Wait has begun, and a command
 	// started now couldn't be stopped before the process exits. A command that was running when
@@ -586,6 +586,42 @@ func (s *Service) tryLockApp(appID string) (*appState, error) {
 		return nil, fmt.Errorf("app %q was deleted: %w", appID, store.ErrNotFound)
 	}
 	return state, nil
+}
+
+// lockAppWithin takes the app's deploy lock, waiting up to wait for whoever holds it: a deploy or a volume run
+// that still has it then is ErrAppBusy. ctx ending stops the wait with its error. The caller unlocks
+// state.mu. An app deleted in the meantime is store.ErrNotFound.
+//
+// It queues for the lock like any other caller, so a deploy that was already waiting still goes first. A wait
+// that gives up leaves its place in the queue to a goroutine that takes the lock when its turn comes and lets it
+// go at once, which ends when the holder lets go.
+func (s *Service) lockAppWithin(ctx context.Context, appID string, wait time.Duration) (*appState, error) {
+	state := s.stateOf(appID)
+	held := make(chan struct{})
+	go func() {
+		state.mu.Lock()
+		close(held)
+	}()
+	timeout := time.NewTimer(wait)
+	defer timeout.Stop()
+	var err error
+	select {
+	case <-held:
+		if !state.deleted {
+			return state, nil
+		}
+		state.mu.Unlock()
+		return nil, fmt.Errorf("app %q was deleted: %w", appID, store.ErrNotFound)
+	case <-ctx.Done():
+		err = ctx.Err()
+	case <-timeout.C:
+		err = fmt.Errorf("app %q: %w", appID, ErrAppBusy)
+	}
+	go func() {
+		<-held
+		state.mu.Unlock()
+	}()
+	return nil, err
 }
 
 // requireDeployed is the check the actions share: the app has a definition and

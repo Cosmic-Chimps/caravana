@@ -1,0 +1,244 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	gotoken "go/token"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cosmic-chimps/caravana/internal/deploy"
+	"github.com/cosmic-chimps/caravana/internal/deploy/deploytest"
+	"github.com/cosmic-chimps/caravana/internal/service"
+	"github.com/cosmic-chimps/caravana/internal/store"
+)
+
+// The words Delete says, word for word (task km2t).
+const (
+	deleteUnreachable = "Nomad couldn't be reached or refused it, so the delete didn't finish. Its copies may already be gone. Delete it again to finish."
+	deleteDidntAnswer = "Nomad didn't answer in time, so the delete didn't finish. Its copies may already be gone. Delete it again to finish."
+	deleteSecrets     = "The app's job is stopped, but its secrets couldn't be deleted, so the app is still here. Try again."
+	deleteBusy        = "A deploy, a volume backup or another action of this app is running, so nothing was deleted. Wait for it to finish, then delete the app again."
+)
+
+var deleteNoticePattern = regexp.MustCompile(`<div role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>(.*?)</span></div>`)
+
+// deleteNoticeOf is the text of the notice in the page's Delete section, which sits in the error slot with the
+// failed mark. It fails the test when there is none.
+func deleteNoticeOf(t *testing.T, body string) string {
+	t.Helper()
+	i := strings.Index(body, `id="delete-title"`)
+	if i < 0 {
+		t.Fatalf("the page has no Delete section:\n%s", text(body))
+	}
+	m := deleteNoticePattern.FindStringSubmatch(body[i:])
+	if m == nil {
+		t.Fatalf("the Delete section has no notice in the error slot:\n%s", text(body[i:]))
+	}
+	return text(m[1])
+}
+
+// stillListed checks the app is stored and the Apps page still links to it.
+func (e *consoleEnv) stillListed(t *testing.T, id string) {
+	t.Helper()
+	if _, err := e.Store.GetApp(context.Background(), id); err != nil {
+		t.Errorf("the app is gone from the store: %v", err)
+	}
+	if _, apps := e.get(t, "/apps"); !strings.Contains(apps, `href="/apps/`+id+`"`) {
+		t.Errorf("the Apps page doesn't list %s:\n%s", id, text(apps))
+	}
+}
+
+func (e *consoleEnv) postDelete(t *testing.T) (*http.Response, string) {
+	t.Helper()
+	return e.postForm(t, "/apps/shop/delete", url.Values{"confirm": {"shop"}})
+}
+
+// wantDeleteNotice checks a refused delete: the status, the sentence in the error slot, the app kept.
+func (e *consoleEnv) wantDeleteNotice(t *testing.T, resp *http.Response, body string, status int, sentence string) {
+	t.Helper()
+	if resp.StatusCode != status {
+		t.Fatalf("delete = %d, want %d:\n%s", resp.StatusCode, status, text(body))
+	}
+	if got := deleteNoticeOf(t, body); got != sentence {
+		t.Errorf("notice = %q, want %q", got, sentence)
+	}
+	e.stillListed(t, "shop")
+}
+
+func TestConsoleDeleteSaysWhatHappened(t *testing.T) {
+	t.Run("Nomad can't be dialled before the purge", func(t *testing.T) {
+		e := configureEnv(t)
+		e.Nomad.Close()
+		resp, body := e.postDelete(t)
+		e.wantDeleteNotice(t, resp, body, http.StatusBadGateway, deleteUnreachable)
+	})
+
+	t.Run("the job is purged and a later step is refused: the same words, and a second Delete finishes it", func(t *testing.T) {
+		e := configureEnv(t)
+		e.Nomad.FailVolumes(http.StatusConflict)
+		resp, body := e.postDelete(t)
+		e.wantDeleteNotice(t, resp, body, http.StatusBadGateway, deleteUnreachable)
+		if !e.Nomad.Purged("shop") {
+			t.Fatal("the job wasn't purged before the refused step")
+		}
+
+		e.Nomad.FailVolumes(0)
+		resp, body = e.postDelete(t)
+		if resp.StatusCode != http.StatusSeeOther || location(t, resp) != "/apps?deleted=shop" {
+			t.Fatalf("second delete = %d to %q, want 303 to /apps?deleted=shop:\n%s", resp.StatusCode, location(t, resp), text(body))
+		}
+		if _, err := e.Store.GetApp(context.Background(), "shop"); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("GetApp = %v, want the app gone", err)
+		}
+	})
+
+	t.Run("the secret store's error wraps ErrNomadUnavailable: the same words", func(t *testing.T) {
+		e := configureEnv(t)
+		e.Nomad.DropVariableList("nomad/jobs/shop/") // the app's secrets, listed by the secret store alone
+		resp, body := e.postDelete(t)
+		e.wantDeleteNotice(t, resp, body, http.StatusBadGateway, deleteUnreachable)
+		if !e.Nomad.Purged("shop") {
+			t.Error("the job wasn't purged before the secret store failed")
+		}
+	})
+
+	t.Run("the secret store refuses without Nomad being out of reach: the secrets' words", func(t *testing.T) {
+		e := configureEnv(t)
+		e.Nomad.FailVariableList("nomad/jobs/shop/", http.StatusForbidden)
+		resp, body := e.postDelete(t)
+		e.wantDeleteNotice(t, resp, body, http.StatusBadGateway, deleteSecrets)
+	})
+
+	t.Run("a Nomad that stalls ends the delete at its limit with its own words", func(t *testing.T) {
+		const lockWait, budget = 300 * time.Millisecond, 400 * time.Millisecond
+		e := configureEnvWith(t, func(svc *service.Service, _ *deploytest.Nomad) { svc.SetDeleteTimingForTests(lockWait, budget) })
+		e.Nomad.HoldJobPurges(true)
+		start := time.Now()
+		resp, body := e.postDelete(t)
+		elapsed := time.Since(start)
+		e.wantDeleteNotice(t, resp, body, http.StatusBadGateway, deleteDidntAnswer)
+		if elapsed > lockWait+budget+time.Second {
+			t.Errorf("the answer took %v, want within the lock wait and the budget (%v)", elapsed, lockWait+budget)
+		}
+		if n := e.Nomad.PurgeRequests("shop"); n != 1 {
+			t.Errorf("purge requests = %d, want the one that stalled", n)
+		}
+
+		e.Nomad.HoldJobPurges(false)
+		if resp, _ := e.postDelete(t); resp.StatusCode != http.StatusSeeOther {
+			t.Errorf("delete again = %d, want 303", resp.StatusCode)
+		}
+	})
+
+	t.Run("an app that stays busy past the wait: 409, nothing asked of Nomad", func(t *testing.T) {
+		e := configureEnvWith(t, func(svc *service.Service, _ *deploytest.Nomad) {
+			svc.SetDeleteTimingForTests(100*time.Millisecond, time.Second)
+		})
+		unlock := e.Svc.HoldAppLockForTests("shop")
+		resp, body := e.postDelete(t)
+		unlock()
+		e.wantDeleteNotice(t, resp, body, http.StatusConflict, deleteBusy)
+		if n := e.Nomad.PurgeRequests("shop"); n != 0 {
+			t.Errorf("Nomad was asked to purge %d times", n)
+		}
+	})
+}
+
+// Files says apart a Nomad whose policy refuses to read a copy's files and one that can't be reached.
+func TestConsoleFilesSaysWhyNomadFailed(t *testing.T) {
+	t.Run("read-fs refused", func(t *testing.T) {
+		e := filesEnv(t)
+		e.Nomad.FailFS(http.StatusForbidden)
+		resp, body := e.get(t, filesURL(actCopy1, ""))
+		got := text(body)
+		if resp.StatusCode != http.StatusBadGateway ||
+			!strings.Contains(got, "Nomad refused to read the copy's files.") ||
+			!strings.Contains(got, "Caravana's policy needs the read-fs capability. Run the installer again to update it.") ||
+			strings.Contains(got, "Nomad can't be reached.") {
+			t.Errorf("403 = %d: %s", resp.StatusCode, got)
+		}
+	})
+	t.Run("Nomad unreachable", func(t *testing.T) {
+		e := filesEnv(t)
+		e.Nomad.Close()
+		resp, body := e.get(t, filesURL(actCopy1, ""))
+		got := text(body)
+		if resp.StatusCode != http.StatusBadGateway ||
+			!strings.Contains(got, "Nomad can't be reached.") ||
+			!strings.Contains(got, "The files come from Nomad, and it didn't answer. Try again in a moment.") ||
+			strings.Contains(got, "read-fs") {
+			t.Errorf("unreachable = %d: %s", resp.StatusCode, got)
+		}
+	})
+}
+
+// Stop and Start say a Nomad that didn't answer in time apart from one that can't be reached.
+func TestActionRefusalSaysNomadDidntAnswerInTime(t *testing.T) {
+	stalled := fmt.Errorf("%w: %w", deploy.ErrNomadUnavailable,
+		&shortError{"stop job whoami: Nomad at http://127.0.0.1:4646 didn't answer in time", context.DeadlineExceeded})
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"cut short by Caravana's limit", stalled,
+			"Nomad didn't answer in time, so the app may not have changed. The attempt is in Recent actions."},
+		{"a dial that timed out", nomadDialTimedOut(),
+			"Nomad couldn't be reached or refused it, so the app may not have changed. The attempt is in Recent actions."},
+		{"refused", fmt.Errorf("%w: stop job whoami: Nomad answered 500: boom", deploy.ErrNomadUnavailable),
+			"Nomad couldn't be reached or refused it, so the app may not have changed. The attempt is in Recent actions."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, verb := range []string{"stop", "start"} {
+				status, got, ok := actionRefusal(tc.err, verb)
+				if !ok || status != http.StatusBadGateway || got.String() != tc.want {
+					t.Errorf("actionRefusal(%s) = %d, %q, %v; want 502, %q", verb, status, got.String(), ok, tc.want)
+				}
+			}
+		})
+	}
+}
+
+// The live reads keep their words (task km2t, K1): a stall can't reach them until they have a limit of their own,
+// so none of them may tell a stalled Nomad apart yet.
+func TestLiveReadsDontTellAStallApart(t *testing.T) {
+	fset := gotoken.NewFileSet()
+	files := map[string][]string{
+		"app.go":       {"loadCopies"},
+		"home.go":      {"deployingCardOf"},
+		"copyfiles.go": {"filesRefusal"},
+	}
+	for file, funcs := range files {
+		f, err := parser.ParseFile(fset, file, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range funcs {
+			found := false
+			for _, d := range f.Decls {
+				fn, ok := d.(*ast.FuncDecl)
+				if !ok || fn.Name.Name != name {
+					continue
+				}
+				found = true
+				ast.Inspect(fn, func(n ast.Node) bool {
+					if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "NomadTimedOut" {
+						t.Errorf("%s in %s calls NomadTimedOut", name, file)
+					}
+					return true
+				})
+			}
+			if !found {
+				t.Errorf("%s not found in %s", name, file)
+			}
+		}
+	}
+}

@@ -66,6 +66,10 @@ type Service struct {
 	retryGap   time.Duration // between retries of a store write
 	backupPoll time.Duration // the longest between two passes of the backup watcher (an event makes one sooner)
 
+	// A delete waits up to deleteLockWait for the app's lock, then runs its outside steps within deleteBudget.
+	deleteLockWait time.Duration
+	deleteBudget   time.Duration
+
 	// registerLook is the one look a deploy takes at Nomad's job versions when its register ran out of time (deployunanswered.go).
 	registerLook time.Duration
 
@@ -283,6 +287,14 @@ const (
 	// DefaultBudget is the time one deploy's registry and Nomad work gets, and the time the
 	// write that settles a run or an action gets once its command has been stopped.
 	DefaultBudget = 25 * time.Second
+	// DeleteLockWait is how long a delete waits for the app's lock: a deploy holds it up to DefaultBudget, a
+	// volume run for minutes, and a delete behind one says the app is busy.
+	DeleteLockWait = 5 * time.Second
+	// DeleteBudget is the time a delete's Nomad and other outside steps get once it holds the lock. With the
+	// lock wait it leaves 5 s of the server's 30 s write timeout (cmd/caravana/main.go) for the store, the
+	// answer and the page. It is the larger part because a purged copy takes Traefik's 5 s and its stop timeout
+	// (5 s unless the app sets one) to stop, and Nomad refuses to delete its volumes until it has.
+	DeleteBudget = 20 * time.Second
 	// WaitPingTimeout is the longest Wait waits for the store's answer at its end.
 	WaitPingTimeout = 5 * time.Second
 )
@@ -303,6 +315,9 @@ func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Lo
 		registerLook:  registerLookTimeout,
 		retryGap:      time.Second,
 		backupPoll:    2 * time.Minute,
+
+		deleteLockWait: DeleteLockWait,
+		deleteBudget:   DeleteBudget,
 
 		clock:       realClock{},
 		scheduleGap: 30 * time.Second,
@@ -508,6 +523,14 @@ func (s *Service) WaitAppIdleForTests(ctx context.Context, appID string) error {
 		case <-time.After(time.Millisecond):
 		}
 	}
+}
+
+// HoldAppLockForTests takes the app's lock, as a deploy or a volume run in progress does, and returns the
+// function that lets it go. It waits for the lock like any other caller.
+func (s *Service) HoldAppLockForTests(appID string) (unlock func()) {
+	state := s.stateOf(appID)
+	state.mu.Lock()
+	return state.mu.Unlock
 }
 
 // SetScheduleLimitForTests makes d every run's stop-after, in place of each

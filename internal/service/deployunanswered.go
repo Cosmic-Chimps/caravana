@@ -21,6 +21,12 @@ func (s *Service) SetDeployTimingForTests(budget, look time.Duration) {
 	s.budget, s.registerLook = budget, look
 }
 
+// SetDeleteTimingForTests sets how long a delete waits for the app's lock and the time its outside steps get,
+// so a test needs no 25 s to see a stall. Call it before the first delete.
+func (s *Service) SetDeleteTimingForTests(lockWait, budget time.Duration) {
+	s.deleteLockWait, s.deleteBudget = lockWait, budget
+}
+
 // registerUnanswered is a deploy whose register call ran out of time (task tsc2). Nomad may have
 // stored the job and answered after the deadline, and then it runs a job Caravana would call failed,
 // restoring the old secrets under copies that already read the new ones. So it takes one look at
