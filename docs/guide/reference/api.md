@@ -184,7 +184,8 @@ body ignores `If-Match`, since it changes no definition. `deployCompose` takes `
 
 ## Follow a deployment
 
-A deploy answers `202` as soon as Nomad has accepted the job. The rollout continues in the background.
+A deploy answers `202` as soon as Nomad has accepted the job, or, when Nomad answers late, while Caravana checks
+whether it did. The rollout continues in the background.
 The answer is the deployment, usually in status `pending` or `running`, and the `Location` header is its address:
 
 ```text
@@ -206,10 +207,11 @@ done
 ```
 
 The deployment also has `digests` (each service's image as deployed, pinned by digest), `warnings`,
-`error` when it failed, `progress` while it is rolling out, and `replacedServices` once Nomad has accepted it: the
-services whose copies it replaced, `[]` when it changed nothing. When two deploys of one app overlap, the one requested
-last wins and the others end `superseded`, except a deploy that changes nothing compared with the one rolling out: it
-joins that rollout and ends with its result.
+`error` when it failed (and on a `pending` deployment whose register Nomad didn't answer in time, while Caravana checks
+whether Nomad took the job; it is cleared once the deployment runs), `progress` while it is rolling out, and
+`replacedServices` once Nomad has accepted it: the services whose copies it replaced, `[]` when it changed nothing.
+When two deploys of one app overlap, the one requested last wins and the others end `superseded`, except a deploy that
+changes nothing compared with the one rolling out: it joins that rollout and ends with its result.
 
 `GET /v1/apps/{id}/deployments` lists an app's deployments, newest first.
 `POST /v1/apps/{id}/deployments/{deploymentId}/redeploy` deploys a past healthy version again, with its image
