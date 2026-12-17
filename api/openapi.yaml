@@ -1988,8 +1988,8 @@ paths:
         and nothing is deleted. An app created meanwhile makes the last step `409 not_empty`;
         an app that can't be deleted answers as `deleteApp` does (502 when Nomad refuses) and
         the preview stays with what is left, so the same call can be made again; an app still
-        held by a deploy, a volume backup or another action after 5 seconds is `409 app_busy`,
-        and the apps before it stay deleted. Caravana
+        held by a volume backup, a restore or another action after 35 seconds (long enough for a
+        deploy) is `409 app_busy`, and the apps before it stay deleted. Caravana
         makes this call itself for a preview that expired. Deploy tokens can't call this; they
         delete their own app and the environment with `deleteApp` and `deleteEnvironment`.
       tags: [projects]
@@ -2177,15 +2177,17 @@ paths:
         Stops and purges the app's Nomad job, deletes its volumes and secrets, then erases the app,
         its deployments and its webhook token. Not reversible; the ID can be used for a new app afterwards.
 
-        The call waits at most 5 seconds for a deploy, a volume backup or another action of the
-        app to release it: if one still holds it, 409 `app_busy` and nothing was touched. Then its
-        steps with Nomad and the secret store have 15 seconds together, plus the time the app's
-        copies with volumes take to stop (Traefik's 5 seconds and the service's stop timeout, 30
-        seconds unless it sets its own; at most 35 seconds more), which Nomad makes the delete of
-        their volumes wait for. A Nomad that doesn't answer in that time is 502
-        `nomad_unavailable` ("didn't answer in time"). The steps that only log (site archives, DNS
-        records, Team-only passwords, scans) have 5 seconds more of their own. The delete doesn't
-        follow the client: it goes on if the client disconnects.
+        The call waits at most 35 seconds for the app to be free, long enough for a deploy to
+        end: if a volume backup, a restore or another action of the app still holds it, 409
+        `app_busy` and nothing was touched. Then its steps with Nomad and the secret store have
+        15 seconds together, plus the time the app's copies with volumes take to stop (Traefik's
+        5 seconds and the service's stop timeout, 30 seconds unless it sets its own; at most 35
+        seconds more), which Nomad makes the delete of their volumes wait for. A Nomad that
+        doesn't answer in that time is 502 `nomad_unavailable` ("didn't answer in time"). The
+        steps that only log (DNS records, Team-only passwords, scans) have 5 seconds more of
+        their own, and the archives of a static site are deleted in the background after the
+        answer. The delete doesn't follow the client: it goes on if the client disconnects, and
+        Caravana stopping while it still waits for the app is 503 `stopping`, with nothing touched.
 
         A delete can stop partway, on a refusal or a stall: some of the app (its job, its
         volumes) may already be gone, and the app is kept. Calling it again finishes the delete;
@@ -2205,8 +2207,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: |
-            `app_busy`: a deploy, a volume backup or another action of the app still held it after
-            5 seconds. Nothing was changed; call again when it ends.
+            `app_busy`: a volume backup, a restore or another action of the app still held it after
+            35 seconds. Nothing was changed; call again when it ends.
           content:
             application/json:
               schema:
@@ -2218,6 +2220,18 @@ paths:
             `nomad_unavailable` (unreachable, refused the token, or didn't answer in time),
             `nomad_rejected` or `secret_store_unavailable`. The app is kept, but part of it may be
             gone already; call again to finish.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: |
+            `stopping`: Caravana is stopping while the delete still waited for the app, so nothing
+            was touched. Try again once Caravana is back, after `Retry-After`.
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again.
+              schema: {type: integer}
           content:
             application/json:
               schema:
@@ -18279,8 +18293,8 @@ components:
         removed while previews are open; the message names them. `not_a_preview`
         (`closePreview`, `field` `environment`): the environment isn't named `pr-<n>`.
         `not_empty` (`closePreview`): an app was created while it closed. `app_busy`
-        (`closePreview`): an app of the preview was still held by a deploy, a volume backup or
-        another action after 5 seconds; the apps already deleted stay deleted, and calling
+        (`closePreview`): an app of the preview was still held by a volume backup, a restore or
+        another action after 35 seconds; the apps already deleted stay deleted, and calling
         again finishes the close. Nothing more was changed than the message says.
       content:
         application/json:

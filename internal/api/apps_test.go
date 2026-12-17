@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -476,5 +478,45 @@ func TestDeleteAppOutlastsTheServersWriteTimeout(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent {
 		t.Errorf("DELETE = %d, want 204", resp.StatusCode)
+	}
+}
+
+// Caravana stopping while a delete waits for the app's lock: 503 stopping with the delete's own words and a
+// Retry-After, and nothing purged.
+func TestDeleteAppWhileCaravanaStops(t *testing.T) {
+	e := newTestEnv(t, "")
+	deployOK(t, e, "blog", whoamiBody)
+	base, stopping := context.WithCancelCause(context.Background())
+	srv := httptest.NewUnstartedServer(e.Handler)
+	srv.Config.BaseContext = func(net.Listener) context.Context { return base }
+	srv.Start()
+	t.Cleanup(srv.Close)
+	unlock := e.Service.HoldAppLockForTests("blog")
+	defer unlock()
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		stopping(service.ErrStopping)
+	}()
+
+	req, err := http.NewRequest(http.MethodDelete, srv.URL+"/v1/apps/blog", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+e.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	got := decodeAs[errorBody](t, raw).Error
+	if resp.StatusCode != http.StatusServiceUnavailable || got.Code != codeStopping || got.Message != service.DeleteStoppingWords {
+		t.Fatalf("DELETE = %d %s, want 503 stopping with %q", resp.StatusCode, raw, service.DeleteStoppingWords)
+	}
+	if ra := resp.Header.Get("Retry-After"); ra != "30" {
+		t.Errorf("Retry-After = %q, want 30", ra)
+	}
+	if n := e.Nomad.PurgeRequests("blog"); n != 0 {
+		t.Errorf("Nomad was asked to purge %d times", n)
 	}
 }

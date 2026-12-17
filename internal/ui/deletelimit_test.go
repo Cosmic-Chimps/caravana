@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	gotoken "go/token"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -26,7 +27,7 @@ const (
 	deleteUnreachable = "Nomad couldn't be reached or refused it, so the delete didn't finish. Its copies may already be gone. Delete it again to finish."
 	deleteDidntAnswer = "Nomad didn't answer in time, so the delete didn't finish. Its copies may already be gone. Delete it again to finish."
 	deleteSecrets     = "The app's job is stopped, but its secrets couldn't be deleted, so the app is still here. Try again."
-	deleteBusy        = "A deploy, a volume backup or another action of this app is running, so nothing was deleted. Wait for it to finish, then delete the app again."
+	deleteBusy        = "A volume backup, a restore or another action of this app is running, so nothing was deleted. Wait for it to finish, then delete the app again."
 )
 
 var deleteNoticePattern = regexp.MustCompile(`<div role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>(.*?)</span></div>`)
@@ -259,5 +260,40 @@ func TestConsoleDeleteOutlastsTheServersWriteTimeout(t *testing.T) {
 	resp, body := e.postDelete(t)
 	if resp.StatusCode != http.StatusSeeOther || location(t, resp) != "/apps?deleted=shop" {
 		t.Fatalf("delete = %d to %q, want 303 to the Apps page:\n%s", resp.StatusCode, resp.Header.Get("Location"), text(body))
+	}
+}
+
+// Caravana stopping while a delete waits for the app's lock: the server cancels the request's context with
+// service.ErrStopping, and the page still answers 503 with the stopping words and a Retry-After; nothing was purged.
+func TestConsoleDeleteWhileCaravanaStops(t *testing.T) {
+	e := configureEnv(t)
+	base, stopping := context.WithCancelCause(context.Background())
+	srv := httptest.NewUnstartedServer(e.Server.routes())
+	srv.Config.BaseContext = func(net.Listener) context.Context { return base }
+	srv.Start()
+	t.Cleanup(srv.Close)
+	e.URL = srv.URL
+	unlock := e.Svc.HoldAppLockForTests("shop")
+	defer unlock()
+	go func() {
+		time.Sleep(200 * time.Millisecond) // the delete is waiting for the lock
+		stopping(service.ErrStopping)
+	}()
+
+	resp, body := e.postDelete(t)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("delete = %d, want 503:\n%s", resp.StatusCode, text(body))
+	}
+	if got := deleteNoticeOf(t, body); got != service.DeleteStoppingWords {
+		t.Errorf("notice = %q, want %q", got, service.DeleteStoppingWords)
+	}
+	if ra := resp.Header.Get("Retry-After"); ra != "30" {
+		t.Errorf("Retry-After = %q, want 30", ra)
+	}
+	if n := e.Nomad.PurgeRequests("shop"); n != 0 {
+		t.Errorf("Nomad was asked to purge %d times", n)
+	}
+	if _, err := e.Store.GetApp(context.Background(), "shop"); err != nil {
+		t.Errorf("the app is gone: %v", err)
 	}
 }

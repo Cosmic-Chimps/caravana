@@ -314,7 +314,7 @@ func TestClosePreviewSaysWhenAnAppIsBusy(t *testing.T) {
 	unlock := e.Svc.HoldAppLockForTests("shop--pr-3--web")
 	resp, body := e.postForm(t, "/projects/shop/previews/pr-3/close", nil)
 	unlock()
-	const refusal = "An app in pr-3 is running a deploy, a volume backup or another action, so it and the apps after it weren't deleted and the environment stays. Wait for it to finish, then close it again."
+	const refusal = "An app in pr-3 is running a volume backup, a restore or another action, so it and the apps after it weren't deleted and the environment stays. Wait for it to finish, then close it again."
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(text(body), refusal) {
 		t.Fatalf("close = %d, want 409 with the refusal:\n%s", resp.StatusCode, text(body))
 	}

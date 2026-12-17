@@ -15,6 +15,10 @@ import (
 // so the caller still gets its answer.
 const registerLookTimeout = 3 * time.Second
 
+// registerNoteTimeout is how long the write of a deploy's error to its record gets after that look found no
+// answer. A delete waits for the app's lock long enough to outlast it (DeleteLockWait).
+const registerNoteTimeout = 5 * time.Second
+
 // SetDeployTimingForTests sets the deploy's budget and the look at Nomad's versions after a register ran out of
 // time, so a test needs no 25 s to see a stall. Call it before Start.
 func (s *Service) SetDeployTimingForTests(budget, look time.Duration) {
@@ -55,7 +59,7 @@ func (s *Service) registerUnanswered(ctx context.Context, state *appState, r reg
 		s.log.Warn("a deploy's register ran out of time and Nomad can't say whether it took the job; looking in the background",
 			"app", appID, "deployment", depID, "error", lookErr)
 		rec := r.rec
-		noteCtx, cancelNote := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		noteCtx, cancelNote := context.WithTimeout(context.WithoutCancel(ctx), registerNoteTimeout)
 		if noted, err := s.store.NoteDeploymentError(noteCtx, depID, regErr.Error()); err != nil {
 			s.log.Error("keep the error of a deploy whose register ran out of time", "deployment", depID, "error", err)
 		} else {

@@ -589,7 +589,8 @@ func (s *Service) tryLockApp(appID string) (*appState, error) {
 }
 
 // lockAppWithin takes the app's deploy lock, waiting up to wait for whoever holds it: a deploy or a volume run
-// that still has it then is ErrAppBusy. ctx ending stops the wait with its error. The caller unlocks
+// that still has it then is ErrAppBusy. ctx ending stops the wait with its cause: ErrStopping when Caravana is
+// stopping (the servers' base context is cancelled with it), context.Canceled when the client left. The caller unlocks
 // state.mu. An app deleted in the meantime is store.ErrNotFound.
 //
 // It queues for the lock like any other caller, so a deploy that was already waiting still goes first. A wait
@@ -613,7 +614,7 @@ func (s *Service) lockAppWithin(ctx context.Context, appID string, wait time.Dur
 		state.mu.Unlock()
 		return nil, fmt.Errorf("app %q was deleted: %w", appID, store.ErrNotFound)
 	case <-ctx.Done():
-		err = ctx.Err()
+		err = context.Cause(ctx)
 	case <-timeout.C:
 		err = fmt.Errorf("app %q: %w", appID, ErrAppBusy)
 	}

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
@@ -445,6 +446,8 @@ func TestDeleteAppRemovesItsArchivesOnly(t *testing.T) {
 	if err := l.svc.DeleteApp(ctx, siteID); err != nil {
 		t.Fatal(err)
 	}
+	// The archives go in the background, after the answer.
+	waitFor(t, "the archives of the deleted app to be gone", func() bool { return len(l.archiveKeys("caravana", siteID)) == 0 })
 	if keys := l.archiveKeys("caravana", siteID); len(keys) != 0 {
 		t.Errorf("the app's archives survived its delete: %v", keys)
 	}
@@ -456,6 +459,47 @@ func TestDeleteAppRemovesItsArchivesOnly(t *testing.T) {
 	}
 	// The site variable goes with the app's other variables (secrets.Provider.Delete; the deploy package's
 	// TestDeleteRemovesTheSiteVariable covers the Nomad one: this service runs on an in-memory store).
+}
+
+// The archives of a deleted site are deleted in the background: a bucket that answers slower than the delete's
+// clean-up budget doesn't hold the answer, the archives are gone once it has answered, and Wait waits for that.
+func TestDeleteAppDoesNotWaitForSlowArchives(t *testing.T) {
+	ctx := context.Background()
+	l := newSiteLab(t)
+	l.upload(t, ctx, siteID, page("one"), SiteOptions{})
+	l.upload(t, ctx, siteID, page("two"), SiteOptions{})
+	if keys := l.archiveKeys("caravana", siteID); len(keys) != 2 {
+		t.Fatalf("archives before the delete = %v", keys)
+	}
+	const cleanup, slow = 100 * time.Millisecond, 400 * time.Millisecond
+	l.svc.SetDeleteTimingForTests(time.Second, time.Second, cleanup)
+	l.s3.Delay("LIST", slow)
+	l.s3.Delay("DELETE", slow)
+
+	start := time.Now()
+	if err := l.svc.DeleteApp(ctx, siteID); err != nil {
+		t.Fatalf("DeleteApp = %v", err)
+	}
+	if took := time.Since(start); took > cleanup+slow/2 {
+		t.Errorf("the delete took %v, want within its clean-up budget (%v): the buckets are called in the background", took, cleanup)
+	}
+	if keys := l.archiveKeys("caravana", siteID); len(keys) != 2 {
+		t.Errorf("the archives were deleted before the slow bucket answered: %v", keys)
+	}
+
+	waitFor(t, "the archives of the deleted app to be gone", func() bool { return len(l.archiveKeys("caravana", siteID)) == 0 })
+	// Caravana stops: the goroutine is done, so Wait returns.
+	endProcess(l.svc)
+	done := make(chan struct{})
+	go func() {
+		l.svc.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Wait didn't return after the archives were deleted")
+	}
 }
 
 func TestADestinationASiteUsesCannotBeRemoved(t *testing.T) {

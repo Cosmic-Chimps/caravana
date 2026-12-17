@@ -289,18 +289,20 @@ const (
 	// DefaultBudget is the time one deploy's registry and Nomad work gets, and the time the
 	// write that settles a run or an action gets once its command has been stopped.
 	DefaultBudget = 25 * time.Second
-	// DeleteLockWait is how long a delete waits for the app's lock: a deploy holds it up to DefaultBudget, a
-	// volume run for minutes, and a delete behind one says the app is busy.
-	DeleteLockWait = 5 * time.Second
+	// DeleteLockWait is how long a delete waits for the app's lock: a deploy holds it for at most DefaultBudget
+	// and, when Nomad answered its register late, registerLookTimeout and registerNoteTimeout more, so a delete
+	// behind a deploy waits it out, with 2 s to spare (35 s). Only a volume backup or restore, which holds the lock
+	// for minutes, or a deploy queued behind another, still holds it after that: ErrAppBusy.
+	DeleteLockWait = DefaultBudget + registerLookTimeout + registerNoteTimeout + 2*time.Second
 	// DeleteBudget is the time a delete's Nomad and secret store steps get once it holds the lock, for an app
 	// without volumes; an app's copies with volumes add the time they take to stop (deploy.VolumeStopWait),
 	// which Nomad makes the delete of their volumes wait for. DeleteCleanupBudget is the time the steps that
-	// only log get. An app without volumes answers within 5 + 15 + 5 = 25 s, under the server's 30 s
-	// WriteTimeout (cmd/caravana/main.go) with 5 s for the store and the page; one with volumes adds its stop
-	// wait, at most deploy.MaxVolumeStopWait (35 s), and the handlers extend their write deadline
-	// (DeleteAnswerWithin).
+	// only log get. An app without volumes answers within 35 + 15 + 5 = 55 s, plus 5 s for the store and the
+	// page (60 s): past the server's 30 s WriteTimeout (cmd/caravana/main.go) when it was behind a deploy.
+	// One with volumes adds its stop wait, at most deploy.MaxVolumeStopWait (35 s). The handlers always extend
+	// their write deadline (DeleteAnswerWithin).
 	DeleteBudget = 15 * time.Second
-	// DeleteCleanupBudget is the one time a delete's steps that only log (site archives, DNS records,
+	// DeleteCleanupBudget is the one time a delete's steps that only log (DNS records,
 	// Team-only passwords, scans) get, after the steps above, used up or not.
 	DeleteCleanupBudget = 5 * time.Second
 	// WaitPingTimeout is the longest Wait waits for the store's answer at its end.

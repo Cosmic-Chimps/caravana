@@ -53,14 +53,65 @@ func TestDeleteAppBusyPastTheLockWait(t *testing.T) {
 		t.Errorf("a refused delete left %d entries", n)
 	}
 
-	// A lock that is let go within the wait lets the delete through.
+	state.mu.Unlock()
+}
+
+// A delete that starts while a deploy holds the app's lock waits it out: the lock is let go within the wait, as a
+// deploy does when it ends, and the delete goes on and deletes the app.
+func TestDeleteAppWaitsOutADeploy(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	deployHealthy(t, e, whoami())
+	e.svc.SetDeleteTimingForTests(2*time.Second, time.Second, time.Second)
+
+	state := e.svc.stateOf("whoami")
+	state.mu.Lock()
 	go func() {
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(300 * time.Millisecond)
 		state.mu.Unlock()
 	}()
-	e.svc.SetDeleteTimingForTests(5*time.Second, time.Second, time.Second)
+	start := time.Now()
 	if err := e.svc.DeleteApp(ctx, "whoami"); err != nil {
-		t.Fatalf("DeleteApp after the lock was freed = %v", err)
+		t.Fatalf("DeleteApp behind a lock that was let go = %v", err)
+	}
+	if waited := time.Since(start); waited < 300*time.Millisecond {
+		t.Errorf("the delete took %v, it didn't wait for the lock", waited)
+	}
+	if _, err := e.svc.GetApp(ctx, "whoami"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("GetApp after the delete = %v, want store.ErrNotFound", err)
+	}
+	if n := deletedEntries(t, e.store, "whoami"); n != 1 {
+		t.Errorf("entries of the delete = %d, want 1", n)
+	}
+}
+
+// Caravana stopping ends a delete that still waits for the lock, with ErrStopping (the servers' context is
+// cancelled with it as its cause), and nothing was touched.
+func TestDeleteAppStoppingWhileWaitingForTheLock(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	e := newEnv(t)
+	deployHealthy(t, e, whoami())
+	e.svc.SetDeleteTimingForTests(time.Minute, time.Second, time.Second)
+
+	state := e.svc.stateOf("whoami")
+	state.mu.Lock()
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		cancel(ErrStopping)
+	}()
+	err := e.svc.DeleteApp(ctx, "whoami")
+	state.mu.Unlock()
+	if !errors.Is(err, ErrStopping) {
+		t.Fatalf("DeleteApp = %v, want ErrStopping", err)
+	}
+	if n := e.nomad.PurgeRequests("whoami"); n != 0 {
+		t.Errorf("Nomad was asked to purge %d times by a delete that never got the lock", n)
+	}
+	if _, err := e.svc.GetApp(context.Background(), "whoami"); err != nil {
+		t.Errorf("the app is gone: %v", err)
+	}
+	if n := deletedEntries(t, e.store, "whoami"); n != 0 {
+		t.Errorf("a delete that stopped left %d entries", n)
 	}
 }
 
@@ -208,7 +259,10 @@ func TestDeleteAppWithoutVolumesGetsThePlainBudget(t *testing.T) {
 // steps that only log, and the store.
 func TestDeleteAnswerWithin(t *testing.T) {
 	e := newEnv(t)
-	if got, want := e.svc.DeleteAnswerWithin(), 5*time.Second+15*time.Second+35*time.Second+5*time.Second+5*time.Second; got != want {
+	if DeleteLockWait != 35*time.Second {
+		t.Errorf("DeleteLockWait = %v, want 35s: a deploy's budget, its look and its note, and 2s", DeleteLockWait)
+	}
+	if got, want := e.svc.DeleteAnswerWithin(), 35*time.Second+15*time.Second+35*time.Second+5*time.Second+5*time.Second; got != want {
 		t.Errorf("DeleteAnswerWithin = %v, want %v", got, want)
 	}
 }

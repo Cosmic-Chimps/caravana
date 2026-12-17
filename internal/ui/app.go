@@ -1600,9 +1600,9 @@ func (s *server) revokeWebhook(w http.ResponseWriter, r *http.Request, session s
 	}
 }
 
-// extendDeleteDeadline moves the response's write deadline to the longest a delete can take, since an app whose
-// copies with volumes take long to stop is deleted past the server's own 30 s write timeout, which would drop
-// the answer. The wrappers on the route pass this on through their Unwrap.
+// extendDeleteDeadline moves the response's write deadline to the longest a delete can take, since a delete that
+// waited out a deploy, or of an app whose copies with volumes take long to stop, goes past the server's own 30 s
+// write timeout, which would drop the answer. The wrappers on the route pass this on through their Unwrap.
 func (s *server) extendDeleteDeadline(w http.ResponseWriter, id string) {
 	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.svc.DeleteAnswerWithin())); err != nil {
 		s.log.Warn("can't extend the write deadline of a delete", "app", id, "error", err)
@@ -1613,7 +1613,7 @@ func (s *server) extendDeleteDeadline(w http.ResponseWriter, id string) {
 // the app's own ID as "confirm", exactly: console.js only keeps the button off
 // until it matches, so this is the real guard. A wrong name draws the tab
 // again (422) with the confirmation open. An app another action still holds
-// after the service's wait is 409, nothing touched. A Nomad or secret store
+// after the service's wait is 409, nothing touched; Caravana stopping during that wait is 503. A Nomad or secret store
 // that failed or stalled (502) keeps the app, which may be partly gone already,
 // and says so: a second Delete finishes it. Success goes to the Apps page,
 // which says the app was deleted.
@@ -1638,7 +1638,16 @@ func (s *server) deleteApp(w http.ResponseWriter, r *http.Request, session strin
 	case errors.Is(err, service.ErrAppBusy):
 		s.log.Warn("can't delete app: it is busy", "app", id, "error", err)
 		s.configurePage(w, r, http.StatusConflict, id, configureExtras{
-			DeleteNotice: sentence{plain("A deploy, a volume backup or another action of this app is running, so nothing was deleted. Wait for it to finish, then delete the app again.")}})
+			DeleteNotice: sentence{plain("A volume backup, a restore or another action of this app is running, so nothing was deleted. Wait for it to finish, then delete the app again.")}})
+	case errors.Is(err, service.ErrStopping):
+		// Caravana stopped while the delete waited for the app's lock: nothing was touched. Stopping cancels every
+		// request's context before its handler answers, so the page is drawn on a context of its own, or its
+		// reads would fail and the answer be a 500 (as for Run a command).
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+		defer cancel()
+		w.Header().Set("Retry-After", strconv.Itoa(int(service.StoppingRetryAfter(err).Seconds())))
+		s.configurePage(w, r.WithContext(ctx), http.StatusServiceUnavailable, id, configureExtras{
+			DeleteNotice: sentence{plain(service.DeleteStoppingWords)}})
 	case service.NomadTimedOut(err.Error()):
 		s.log.Warn("can't delete app: Nomad didn't answer in time", "app", id, "error", err)
 		s.configurePage(w, r, http.StatusBadGateway, id, configureExtras{

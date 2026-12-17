@@ -27,7 +27,8 @@ import (
 const (
 	// siteBucketTimeout bounds one set of bucket calls of a deploy: an upload may be 50 MB.
 	siteBucketTimeout = 5 * time.Minute
-	// siteMaintenanceTimeout bounds the clean-up after a deployment.
+	// siteMaintenanceTimeout bounds the background work on an app's archives: the clean-up after a deployment,
+	// and the delete of them after the app was deleted.
 	siteMaintenanceTimeout = 2 * time.Minute
 	// defaultSiteGrace is how old an archive must be before the clean-up may delete it. An upload is put in the
 	// bucket a moment before the app that names it is saved, so a clean-up running in between could otherwise
@@ -330,16 +331,30 @@ func (s *Service) pruneSiteArchives(ctx context.Context, appID string) error {
 }
 
 // deleteAppSiteArchives deletes every archive of the app, in every destination it has used. It reads what the
-// app used from the store, so it runs before the app's record goes. A failure is logged and never stops the
-// delete of the app. It keeps the delete's own time limit, which is shorter than a clean-up's.
+// app used from the store on ctx, so it runs before the app's record goes, and then deletes the archives in the
+// background, on a context of its own within siteMaintenanceTimeout that ends when Caravana stops (Wait waits for
+// the goroutine; what is left then stays, and is logged): the buckets' calls may be slow, and a delete of the app
+// has no reason to wait for them. The goroutine reads only the destinations, which are not the app's, so the
+// app's record is not needed after this returns. A failure is logged and never stops the delete of the app.
 func (s *Service) deleteAppSiteArchives(ctx context.Context, appID string) {
 	kept, found, err := s.sitesOf(ctx, appID)
-	if err == nil && found {
-		err = s.deleteSiteArchives(ctx, appID, kept, func(string, string) bool { return false }, 0)
-	}
 	if err != nil {
 		s.log.Warn("delete the site archives of a deleted app", "app", appID, "error", err)
+		return
 	}
+	if !found {
+		return
+	}
+	bg := s.background()
+	s.watchers.Add(1)
+	go func() {
+		defer s.watchers.Done()
+		ctx, cancel := context.WithTimeout(bg, siteMaintenanceTimeout)
+		defer cancel()
+		if err := s.deleteSiteArchives(ctx, appID, kept, func(string, string) bool { return false }, 0); err != nil {
+			s.log.Warn("delete the site archives of a deleted app", "app", appID, "error", err)
+		}
+	}()
 }
 
 // deleteSiteArchives lists the folder of appID in each destination of kept and deletes the archives that keep

@@ -498,7 +498,7 @@ const (
 // environment. An unknown project or environment is ErrProjectNotFound or
 // ErrEnvironmentNotFound, an environment that isn't named pr-<n> is
 // ErrNotAPreview (nothing is deleted), and an app that can't be deleted is
-// DeleteApp's error (ErrAppBusy when a deploy or another action still holds an app
+// DeleteApp's error (ErrAppBusy when a volume backup, a restore or another action still holds an app
 // past the lock wait) with the preview left as it is: the apps already deleted
 // stay deleted, and the same call finishes the job. An app created while this
 // runs makes the final delete answer ErrNotEmpty; the next call (or the

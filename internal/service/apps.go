@@ -502,11 +502,16 @@ func (s *Service) appCopies(ctx context.Context, appID string) (app.App, []Copy,
 
 // DeleteAnswerWithin is the longest DeleteApp can take to answer: the lock wait, the budget of the
 // Nomad and secret store steps with the longest stop wait of any app (deploy.MaxVolumeStopWait), the budget of
-// the steps that only log, and 5 s for the store. The handlers that delete set their write deadline to it,
-// since the server's own (30 s) would drop an answer from an app whose copies take long to stop.
+// the steps that only log, and 5 s for the store: 35 + 15 + 35 + 5 + 5 = 95 s. The handlers that delete always
+// set their write deadline to it, since the server's own (30 s) would drop the answer of a delete that waited
+// out a deploy, or of an app whose copies take long to stop.
 func (s *Service) DeleteAnswerWithin() time.Duration {
 	return s.deleteLockWait + s.deleteBudget + deploy.MaxVolumeStopWait + s.deleteCleanup + deleteAnswerMargin
 }
+
+// DeleteStoppingWords is what the console and the API say to a delete that Caravana stopping ended while it waited
+// for the app's lock (ErrStopping): nothing of the app was touched.
+const DeleteStoppingWords = "Caravana is stopping, so nothing was deleted. Try again once it's back."
 
 // deleteAnswerMargin is the time DeleteAnswerWithin leaves for the store's delete and the answer.
 const deleteAnswerMargin = 5 * time.Second
@@ -519,10 +524,10 @@ const deleteAnswerMargin = 5 * time.Second
 // halfway (some of the app already gone, the app still stored) is finished by the
 // next one. An unknown app is store.ErrNotFound.
 //
-// It takes the app's deploy lock, and waits for it at most DeleteLockWait: a deploy
-// in progress or a volume backup or restore (which holds the same lock until it is
-// settled) still holding it then is ErrAppBusy, and nothing was touched, a running
-// build of the app included. The run's own steps never wait for the delete, so the
+// It takes the app's deploy lock, and waits for it at most DeleteLockWait, long enough
+// to outlast a deploy: a volume backup or restore (which holds the same lock until it is
+// settled), or another action, still holding it then is ErrAppBusy, and nothing was touched,
+// a running build of the app included. Caravana stopping ends the wait with ErrStopping. The run's own steps never wait for the delete, so the
 // two can't deadlock, and deleting the app's volumes under a run that is archiving
 // them would be worse than refusing. A deploy that was waiting for the lock finds the app deleted and
 // gives up (also store.ErrNotFound). Rollout watchers of the app are stopped
@@ -535,9 +540,10 @@ const deleteAnswerMargin = 5 * time.Second
 // app's copies with volumes take to stop (deploy.VolumeStopWait), which Nomad makes
 // the volumes' delete wait for. A Nomad that stalls past that ends it with the
 // deploy package's "didn't answer in time" error (NomadTimedOut). The steps that
-// only log (site archives, DNS records, Team-only passwords, scans) then get
-// DeleteCleanupBudget of their own, so a budget the Nomad steps used up doesn't skip them.
-// The longest a delete takes is DeleteAnswerWithin; the handlers extend their write deadline to it.
+// only log (DNS records, Team-only passwords, scans, reading the site archives to delete) then get
+// DeleteCleanupBudget of their own, so a budget the Nomad steps used up doesn't skip them; the
+// archives of a static site are deleted in the background, within siteMaintenanceTimeout, and Wait
+// waits for that. The longest a delete takes is DeleteAnswerWithin; the handlers extend their write deadline to it.
 func (s *Service) DeleteApp(ctx context.Context, id string) error {
 	if err := s.deleteApp(ctx, id); err != nil {
 		return err
@@ -602,8 +608,9 @@ func (s *Service) deleteApp(ctx context.Context, id string) error {
 	cleanCtx, cleanCancel := context.WithTimeout(context.WithoutCancel(ctx), s.deleteCleanup)
 	defer cleanCancel()
 
-	// The archives of a static site (feature 064) go with it, read from the app's definitions before they
-	// do. A failure is logged: an archive left in a bucket is no reason to keep the app.
+	// The archives of a static site (feature 064) go with it: what to delete is read from the app's
+	// definitions before they go, and the buckets are called in the background, after the answer. A failure
+	// is logged: an archive left in a bucket is no reason to keep the app.
 	s.deleteAppSiteArchives(cleanCtx, id)
 
 	// The DNS records Caravana made for the app's hosts go with it (feature 048).
