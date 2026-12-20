@@ -299,6 +299,36 @@ func TestConsoleDeleteWhileCaravanaStops(t *testing.T) {
 	}
 }
 
+// Caravana stopping under the delete's first read of the app, before it waits for the lock (task 55c9): the page
+// answers 503 with the stopping words and a Retry-After, never a server error page; nothing was purged.
+func TestConsoleDeleteStoppingAtItsFirstRead(t *testing.T) {
+	e := configureEnv(t)
+	base, stopping := context.WithCancelCause(context.Background())
+	srv := httptest.NewUnstartedServer(e.Server.routes())
+	srv.Config.BaseContext = func(net.Listener) context.Context { return base }
+	srv.Start()
+	t.Cleanup(srv.Close)
+	e.URL = srv.URL
+	e.Svc.SetBeforeDeleteReadForTests(func() { stopping(service.ErrStopping) })
+
+	resp, body := e.postDelete(t)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("delete = %d, want 503:\n%s", resp.StatusCode, text(body))
+	}
+	if got := deleteNoticeOf(t, body); got != service.DeleteStoppingWords {
+		t.Errorf("notice = %q, want %q", got, service.DeleteStoppingWords)
+	}
+	if ra := resp.Header.Get("Retry-After"); ra != "30" {
+		t.Errorf("Retry-After = %q, want 30", ra)
+	}
+	if n := e.Nomad.PurgeRequests("shop"); n != 0 {
+		t.Errorf("Nomad was asked to purge %d times", n)
+	}
+	if _, err := e.Store.GetApp(context.Background(), "shop"); err != nil {
+		t.Errorf("the app is gone: %v", err)
+	}
+}
+
 // previewWithAnApp is a console whose project shop has an open preview, pr-3, with one deployed app.
 func previewWithAnApp(t *testing.T) *consoleEnv {
 	t.Helper()
