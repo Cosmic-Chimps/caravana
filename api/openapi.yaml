@@ -2201,7 +2201,8 @@ paths:
         steps that only log (DNS records, Team-only passwords, scans) have 5 seconds more of
         their own, and the archives of a static site are deleted in the background after the
         answer. The delete doesn't follow the client: it goes on if the client disconnects, and
-        Caravana stopping while it still waits for the app is 503 `stopping`, with nothing touched.
+        Caravana stopping before the delete holds the app (at its first read of the app or while
+        it waits for it) is 503 `stopping`, with nothing touched.
 
         A delete can stop partway, on a refusal or a stall: some of the app (its job, its
         volumes) may already be gone, and the app is kept. Calling it again finishes the delete;
@@ -2240,8 +2241,9 @@ paths:
                 $ref: "#/components/schemas/Error"
         "503":
           description: |
-            `stopping`: Caravana is stopping while the delete still waited for the app, so nothing
-            was touched. Try again once Caravana is back, after `Retry-After`.
+            `stopping`: Caravana is stopping before the delete held the app (at its first read of
+            the app or while it waited for it), so nothing was touched. Try again once Caravana is
+            back, after `Retry-After`.
           headers:
             Retry-After:
               description: Seconds to wait before trying again.

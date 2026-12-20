@@ -1613,7 +1613,8 @@ func (s *server) extendDeleteDeadline(w http.ResponseWriter, id string) {
 // the app's own ID as "confirm", exactly: console.js only keeps the button off
 // until it matches, so this is the real guard. A wrong name draws the tab
 // again (422) with the confirmation open. An app another action still holds
-// after the service's wait is 409, nothing touched; Caravana stopping during that wait is 503. A Nomad or secret store
+// after the service's wait is 409, nothing touched; Caravana stopping before the delete holds the lock (at its first
+// read or during that wait) is 503. A Nomad or secret store
 // that failed or stalled (502) keeps the app, which may be partly gone already,
 // and says so: a second Delete finishes it. Success goes to the Apps page,
 // which says the app was deleted.
@@ -1640,7 +1641,8 @@ func (s *server) deleteApp(w http.ResponseWriter, r *http.Request, session strin
 		s.configurePage(w, r, http.StatusConflict, id, configureExtras{
 			DeleteNotice: sentence{plain("A volume backup, a restore or another action of this app is running, so nothing was deleted. Wait for it to finish, then delete the app again.")}})
 	case errors.Is(err, service.ErrStopping):
-		// Caravana stopped while the delete waited for the app's lock: nothing was touched. Stopping cancels every
+		// Caravana stopped before the delete held the app's lock (at its first read or while it waited): nothing was
+		// touched. Stopping cancels every
 		// request's context before its handler answers, so the page is drawn on a context of its own, or its
 		// reads would fail and the answer be a 500 (as for Run a command).
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)

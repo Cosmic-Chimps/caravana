@@ -71,6 +71,8 @@ type Service struct {
 	deleteLockWait time.Duration
 	deleteBudget   time.Duration
 	deleteCleanup  time.Duration
+	// beforeDeleteRead, when set (tests only), runs just before a delete's first read of the app.
+	beforeDeleteRead func()
 
 	// registerLook is the one look a deploy takes at Nomad's job versions when its register ran out of time (deployunanswered.go).
 	registerLook time.Duration
