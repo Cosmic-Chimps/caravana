@@ -115,6 +115,39 @@ func TestDeleteAppStoppingWhileWaitingForTheLock(t *testing.T) {
 	}
 }
 
+// Caravana stopping under a delete's first read of the app (task 55c9) is ErrStopping, not the read's bare
+// "context canceled", and not wrapped with context.Canceled (that would drop its Retry-After); nothing was touched.
+// A caller that went away while Caravana runs keeps its own context.Canceled.
+func TestDeleteAppStoppingAtItsFirstRead(t *testing.T) {
+	e := newEnv(t)
+	deployHealthy(t, e, whoami())
+
+	stopped, stop := context.WithCancelCause(context.Background())
+	e.svc.SetBeforeDeleteReadForTests(func() { stop(ErrStopping) })
+	err := e.svc.DeleteApp(stopped, "whoami")
+	if !errors.Is(err, ErrStopping) || errors.Is(err, context.Canceled) {
+		t.Fatalf("DeleteApp = %v, want ErrStopping without context.Canceled", err)
+	}
+	if n := e.nomad.PurgeRequests("whoami"); n != 0 {
+		t.Errorf("Nomad was asked to purge %d times by a delete that stopped at its first read", n)
+	}
+	if _, err := e.svc.GetApp(context.Background(), "whoami"); err != nil {
+		t.Errorf("the app is gone: %v", err)
+	}
+	if n := deletedEntries(t, e.store, "whoami"); n != 0 {
+		t.Errorf("a delete that stopped left %d entries", n)
+	}
+
+	gone, cancel := context.WithCancel(context.Background())
+	e.svc.SetBeforeDeleteReadForTests(cancel)
+	if err := e.svc.DeleteApp(gone, "whoami"); errors.Is(err, ErrStopping) || !errors.Is(err, context.Canceled) {
+		t.Errorf("DeleteApp with the caller gone = %v, want context.Canceled", err)
+	}
+	if _, err := e.svc.GetApp(context.Background(), "whoami"); err != nil {
+		t.Errorf("the app is gone after the caller left: %v", err)
+	}
+}
+
 // lockAppWithin stops waiting when its context ends, and an app deleted meanwhile is not found.
 func TestLockAppWithin(t *testing.T) {
 	e := newEnv(t)

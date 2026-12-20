@@ -509,12 +509,12 @@ func (s *Service) DeleteAnswerWithin() time.Duration {
 	return s.deleteLockWait + s.deleteBudget + deploy.MaxVolumeStopWait + s.deleteCleanup + deleteAnswerMargin
 }
 
-// DeleteStoppingWords is what the console and the API say to a delete that Caravana stopping ended while it waited
-// for the app's lock (ErrStopping): nothing of the app was touched.
+// DeleteStoppingWords is what the console and the API say to a delete that Caravana stopping ended before it held
+// the app's lock (ErrStopping), at its first read or while it waited: nothing of the app was touched.
 const DeleteStoppingWords = "Caravana is stopping, so nothing was deleted. Try again once it's back."
 
 // ClosePreviewStoppingWords is what the console and the API say to a Close preview that Caravana stopping ended
-// while it was deleting its apps (ErrStopping): the apps before then were deleted, the environment stays.
+// before it had deleted every app (ErrStopping): the apps deleted before then stay deleted, the environment stays.
 func ClosePreviewStoppingWords(environment string) string {
 	return "Caravana is stopping, so not every app in " + environment + " was deleted and the environment stays. Close it again once Caravana is back."
 }
@@ -533,7 +533,8 @@ const deleteAnswerMargin = 5 * time.Second
 // It takes the app's deploy lock, and waits for it at most DeleteLockWait, long enough
 // to outlast a deploy: a volume backup or restore (which holds the same lock until it is
 // settled), or another action, still holding it then is ErrAppBusy, and nothing was touched,
-// a running build of the app included. Caravana stopping ends the wait with ErrStopping. The run's own steps never wait for the delete, so the
+// a running build of the app included. Caravana stopping before the delete holds the lock (at its first read or
+// during the wait) is ErrStopping, with nothing touched either. The run's own steps never wait for the delete, so the
 // two can't deadlock, and deleting the app's volumes under a run that is archiving
 // them would be worse than refusing. A deploy that was waiting for the lock finds the app deleted and
 // gives up (also store.ErrNotFound). Rollout watchers of the app are stopped
@@ -562,8 +563,17 @@ func (s *Service) DeleteApp(ctx context.Context, id string) error {
 func (s *Service) deleteApp(ctx context.Context, id string) error {
 	// Checked before the lock, so asking about an ID that doesn't exist
 	// creates no state.
+	if s.beforeDeleteRead != nil {
+		s.beforeDeleteRead()
+	}
 	rec, err := s.store.GetApp(ctx, id)
 	if err != nil {
+		// Caravana stopping ended the request's context under the read, which then failed with the bare
+		// "context canceled": that is ErrStopping, as the lock wait's is, not an error of ours. Not wrapped with
+		// context.Canceled, which would say a command was cut short (StoppingRetryAfter).
+		if s.caravanaStopping(ctx) && errors.Is(err, context.Canceled) {
+			return fmt.Errorf("delete app %q: %w", id, ErrStopping)
+		}
 		return err
 	}
 

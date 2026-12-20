@@ -250,7 +250,8 @@ func (s *server) createApp(w http.ResponseWriter, r *http.Request) error {
 // deleteApp answers DELETE /v1/apps/{id}: it stops and purges the app's Nomad
 // job, then erases the app. A volume run or another action that holds the app past
 // the service's lock wait (long enough for a deploy) is 409 app_busy, with nothing
-// touched; Caravana stopping during that wait is 503 stopping. If
+// touched; Caravana stopping before the delete holds the lock (at its first read or during that wait) is 503
+// stopping. If
 // Nomad or the secret store can't do their part in the service's time limit the
 // answer is 502 and the app is kept, possibly with part of it already gone, so
 // the call can be repeated to finish. The delete goes on if the client leaves.

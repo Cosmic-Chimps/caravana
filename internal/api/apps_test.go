@@ -520,3 +520,38 @@ func TestDeleteAppWhileCaravanaStops(t *testing.T) {
 		t.Errorf("Nomad was asked to purge %d times", n)
 	}
 }
+
+// Caravana stopping under a delete's first read of the app (task 55c9): 503 stopping with the delete's own words
+// and a Retry-After, never a 500, and nothing purged.
+func TestDeleteAppWhileCaravanaStopsAtItsFirstRead(t *testing.T) {
+	e := newTestEnv(t, "")
+	deployOK(t, e, "blog", whoamiBody)
+	base, stopping := context.WithCancelCause(context.Background())
+	srv := httptest.NewUnstartedServer(e.Handler)
+	srv.Config.BaseContext = func(net.Listener) context.Context { return base }
+	srv.Start()
+	t.Cleanup(srv.Close)
+	e.Service.SetBeforeDeleteReadForTests(func() { stopping(service.ErrStopping) })
+
+	req, err := http.NewRequest(http.MethodDelete, srv.URL+"/v1/apps/blog", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+e.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	got := decodeAs[errorBody](t, raw).Error
+	if resp.StatusCode != http.StatusServiceUnavailable || got.Code != codeStopping || got.Message != service.DeleteStoppingWords {
+		t.Fatalf("DELETE = %d %s, want 503 stopping with %q", resp.StatusCode, raw, service.DeleteStoppingWords)
+	}
+	if ra := resp.Header.Get("Retry-After"); ra != "30" {
+		t.Errorf("Retry-After = %q, want 30", ra)
+	}
+	if n := e.Nomad.PurgeRequests("blog"); n != 0 {
+		t.Errorf("Nomad was asked to purge %d times", n)
+	}
+}

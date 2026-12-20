@@ -32,6 +32,12 @@ func (s *Service) SetDeleteTimingForTests(lockWait, budget, cleanup time.Duratio
 	s.deleteLockWait, s.deleteBudget, s.deleteCleanup = lockWait, budget, cleanup
 }
 
+// SetBeforeDeleteReadForTests makes every delete call f just before its first read of the app, so a test can stop
+// Caravana (or end the caller's request) exactly there. Call it before the first delete.
+func (s *Service) SetBeforeDeleteReadForTests(f func()) {
+	s.beforeDeleteRead = f
+}
+
 // registerUnanswered is a deploy whose register call ran out of time (task tsc2). Nomad may have
 // stored the job and answered after the deadline, and then it runs a job Caravana would call failed,
 // restoring the old secrets under copies that already read the new ones. So it takes one look at
