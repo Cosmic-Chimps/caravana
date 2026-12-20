@@ -192,8 +192,8 @@ When the delete can't finish, the app stays listed and the confirmation says why
 - "Nomad couldn't be reached or refused it, so the delete didn't finish. Its copies may already be gone. Delete it
   again to finish."
 - "The app's job is stopped, but its secrets couldn't be deleted, so the app is still here. Try again."
-- "Caravana is stopping, so nothing was deleted. Try again once it's back." Caravana stopped while the delete was
-  still waiting for the app.
+- "Caravana is stopping, so nothing was deleted. Try again once it's back." Caravana stopped before the delete
+  had the app: at its first read, or while it waited for it.
 
 After a Nomad or secrets message, part of the app may already be gone, such as its copies or its volumes. Delete it again:
 what is already gone counts as done, and the second delete finishes the rest. Over the API, `DELETE /v1/apps/{id}`

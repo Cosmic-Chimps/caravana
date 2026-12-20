@@ -263,7 +263,7 @@ longer follows the client: it goes on to the end if the client disconnects.
 | --- | --- | --- |
 | 409 | `app_busy` | A volume backup, a restore or another action of the app still held it after 35 seconds. Nothing was changed. Call again once it ends. |
 | 502 | `nomad_unavailable`, `nomad_rejected`, `secret_store_unavailable` | Nomad couldn't be reached, refused a step or didn't answer in time (the message then says "didn't answer in time"), or the secrets couldn't be deleted. The app is kept, but part of it, such as its copies or its volumes, may already be gone. Call again to finish: what is already gone counts as done. |
-| 503 | `stopping` | Caravana stopped while the delete still waited for the app. Nothing was changed. The answer has `Retry-After: 30`. |
+| 503 | `stopping` | Caravana stopped before the delete had the app: at its first read, or while it waited for the app. Nothing was changed. The answer has `Retry-After: 30`. |
 
 `DELETE /v1/projects/{project}/previews/{environment}` closes a [preview](../../previews.md): it deletes the preview's
 apps one at a time, each as `DELETE /v1/apps/{id}` does, then the environment, so give a client about 100 seconds for
