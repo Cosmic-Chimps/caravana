@@ -649,8 +649,10 @@ func (s *Service) buildCancelled(r *buildRun, cause error, jobID string) {
 	}
 }
 
-// purgeBuild erases the build's job and variable; a failure is logged, and the
-// start-up sweep removes what is left.
+// purgeBuild erases the build's job and variable; a failure is logged. The
+// start-up sweep removes the jobs Nomad still lists and the builds left open, not
+// the variable of a build that ended here with no job (a rare window: Nomad
+// refused the register, then stalled this purge; noted in the 022 history).
 func (s *Service) purgeBuild(ctx context.Context, jobID string) {
 	if err := s.deployer.PurgeBuild(ctx, jobID); err != nil {
 		s.log.Warn("build: purge the build job", "job", jobID, "error", err)

@@ -289,7 +289,9 @@ func (s *Service) purgeAfterStall(jobID string) {
 // (s.unpurged). The start deletes nothing itself, so the variable it may have written is still
 // there, and Nomad may have the job. It makes no Nomad call, for the reason purgeAfterStall gives.
 // A purge of a job or variable Nomad doesn't have is a success, so it is safe when the start failed
-// before the variable was written.
+// before the variable was written. s.unpurged lives in memory: if Caravana restarts before a pass
+// reaches Nomad, the run is already settled and nothing purges its variable (a rare window, noted in
+// the 022 history).
 func (s *Service) purgeLater(jobID string) {
 	s.runMu.Lock()
 	s.unpurged[jobID] = true

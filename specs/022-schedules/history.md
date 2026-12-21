@@ -41,3 +41,20 @@ command on a timer in a fresh copy of one service of an app.
   links and a Check preview), the sidebar's Schedules entry, a Schedules panel on Configure.
   `TestConsoleLab` has a step `console-schedules` and the gate a step `schedules` (with
   `RestartCaravana` during a run).
+
+## A start that fails leaves its cleanup to the watcher (tasks 73nw, tjrd, 2026-12-21)
+
+- 73nw: a run whose register Nomad didn't answer in time is settled `could_not_start` with "Nomad didn't answer
+  in time", and the watcher purges its job and variable on every pass for 10 minutes (`purgeAfterStall`,
+  `stalledPurgeWindow`), since Nomad may apply the register late.
+- tjrd: `registerWithVariable` (`deploy/schedules.go`) used to delete the variable after a failed register, on a
+  fresh 5 s context. With the 25 s budget that reached the server's 30 s write timeout when Nomad stalled the
+  delete too, so the alert and the API error were lost. Now it deletes nothing; `startRun` hands every failed start
+  to the watcher (a stall to `purgeAfterStall`, anything else to `purgeLater`, purged once and retried until it
+  works). The request answers in the budget plus a store write. Builds and scans (`StartBuild`, `StartScan`) share
+  the register and purge their job and variable themselves after a failed start; `recoverBuilds` purges each build
+  the last process left open by its job ID, so a variable left by a stop mid-register goes too.
+- Rare windows kept (review of tjrd): `s.unpurged` lives in memory, so a restart before a pass reaches Nomad leaves
+  a failed start's variable (with the service's secrets) in Nomad; the old inline delete had the same gap with
+  Nomad down. A build whose register Nomad refused and whose one purge then stalled keeps its variable (the deploy
+  key or token): its record is final and Nomad lists no job, so the start-up sweep doesn't find it.
