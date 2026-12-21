@@ -104,6 +104,8 @@ type Nomad struct {
 
 	holdRegisters func()                   // non-nil: register requests call it, then answer nothing until their request ends
 	holdPurges    bool                     // purge requests answer nothing until their request ends
+	holdVarDels   bool                     // variable delete requests answer nothing until their request ends
+	varDeletes    map[string]int           // variable delete requests that reached the fake, by path, held or not
 	purgeDelay    time.Duration            // purge requests answer this long after they arrived, if their request lasts
 	purgeArrivals chan string              // non-nil: the job ID of every purge request, as it arrives
 	holdInfos     chan struct{}            // non-nil: job reads wait for their request to end or for it to be closed
@@ -615,6 +617,21 @@ func (n *Nomad) HoldJobPurges(hold bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.holdPurges = hold
+}
+
+// HoldVariableDeletes makes every variable delete request answer nothing until its request ends, as a
+// Nomad that stalls does; false undoes it. VariableDeletes still counts them, and a held delete deletes nothing.
+func (n *Nomad) HoldVariableDeletes(hold bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.holdVarDels = hold
+}
+
+// VariableDeletes counts the variable delete requests that reached the fake for path, held or not.
+func (n *Nomad) VariableDeletes(path string) int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.varDeletes[path]
 }
 
 // DelayJobPurges makes every purge request wait d before it is answered as usual, as a Nomad that is slow
@@ -1878,6 +1895,15 @@ func (n *Nomad) variable(w http.ResponseWriter, r *http.Request, path string) {
 		n.writeJSON(w, &api.Variable{Namespace: "default", Path: path, Items: v.Items, ModifyIndex: n.index})
 	case http.MethodDelete:
 		n.mu.Lock()
+		if n.varDeletes == nil {
+			n.varDeletes = map[string]int{}
+		}
+		n.varDeletes[path]++
+		if n.holdVarDels {
+			n.mu.Unlock()
+			<-r.Context().Done()
+			return
+		}
 		defer n.mu.Unlock()
 		n.index++
 		delete(n.vars, path)

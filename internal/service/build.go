@@ -649,8 +649,10 @@ func (s *Service) buildCancelled(r *buildRun, cause error, jobID string) {
 	}
 }
 
-// purgeBuild erases the build's job and variable; a failure is logged, and the
-// start-up sweep removes what is left.
+// purgeBuild erases the build's job and variable; a failure is logged. The
+// start-up sweep removes the jobs Nomad still lists and the builds left open, not
+// the variable of a build that ended here with no job (a rare window: Nomad
+// refused the register, then stalled this purge; noted in the 022 history).
 func (s *Service) purgeBuild(ctx context.Context, jobID string) {
 	if err := s.deployer.PurgeBuild(ctx, jobID); err != nil {
 		s.log.Warn("build: purge the build job", "job", jobID, "error", err)
@@ -748,14 +750,19 @@ func printableText(s string, max int) string {
 // recoverBuilds settles the builds a previous process left queued or running:
 // a build doesn't outlive the process that ran it. Each fails with its
 // deployment, so resume doesn't pick the deployment up, and the owner is told as
-// for any failed deploy. The jobs Nomad still has go in the background
-// (sweepBuildJobs): Start never waits for Nomad.
+// for any failed deploy. Their jobs and variables, and the build jobs Nomad still
+// has, go in the background (sweepBuildJobs): Start never waits for Nomad. Each
+// open build is purged by its job ID, not only when Nomad lists its job: a
+// process that stopped while it registered the job left the variable, with the
+// build's credentials, and no job (StartBuild deletes nothing when it fails).
 func (s *Service) recoverBuilds(ctx context.Context) error {
 	open, err := s.store.OpenBuilds(ctx)
 	if err != nil {
 		return fmt.Errorf("settle the builds running at the last stop: %w", err)
 	}
+	left := make([]string, 0, len(open))
 	for _, b := range open {
+		left = append(left, nomadjob.BuildJobID(b.AppID, b.ID))
 		be := &BuildError{Reason: buildReasonRestarted}
 		if err := s.store.EndBuild(ctx, b.ID, store.BuildEnd{Status: store.BuildFailed, Error: be.Error()}); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return fmt.Errorf("settle the build %s: %w", b.ID, err)
@@ -773,15 +780,19 @@ func (s *Service) recoverBuilds(ctx context.Context) error {
 	s.backupWatcher.Add(1)
 	go func() {
 		defer s.backupWatcher.Done()
-		s.sweepBuildJobs(ctx)
+		s.sweepBuildJobs(ctx, left)
 	}()
 	return nil
 }
 
-// sweepBuildJobs purges the build jobs Nomad has whose build isn't open: what a
-// process that ended left behind. A build that starts after Start has an open
-// row before its job exists, so a live build is never swept.
-func (s *Service) sweepBuildJobs(ctx context.Context) {
+// sweepBuildJobs purges the jobs and variables of left, the builds the last process
+// left open, then the build jobs Nomad has whose build isn't open: what a process that
+// ended left behind. A build that starts after Start has an open row before its job
+// exists, so a live build is never swept.
+func (s *Service) sweepBuildJobs(ctx context.Context, left []string) {
+	for _, id := range left {
+		s.purgeBuild(ctx, id)
+	}
 	jobs, err := s.deployer.BuildJobs(ctx, "")
 	if err != nil {
 		if ctx.Err() == nil {

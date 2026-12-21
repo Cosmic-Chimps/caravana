@@ -125,7 +125,7 @@ type Service struct {
 	// guards starting, unpurged and stalled.
 	runMu    sync.Mutex
 	starting map[string]bool // runs startRun is registering; the watcher leaves them alone
-	unpurged map[string]bool // run jobs whose purge failed; the watcher tries again
+	unpurged map[string]bool // run jobs whose purge or start failed; the watcher purges them, trying again until it works
 	// stalled holds the run jobs whose register Nomad didn't answer in time, by the time it
 	// stalled; the watcher purges them on every pass for stalledPurgeWindow (schedulerun.go).
 	stalled map[string]time.Time

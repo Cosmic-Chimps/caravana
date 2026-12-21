@@ -445,6 +445,13 @@ func TestBuildsStartedBeforeARestartAreFailed(t *testing.T) {
 	}
 	// A job the last process left, whose build is no longer open, and one of a live build.
 	l.nomad.AddForeignJob(&api.Job{ID: new("shop_build-aaaaaaaaaaaa"), Name: new("shop_build-aaaaaaaaaaaa")})
+	// A build the last process left open while it registered its job: its variable, with no job (task tjrd).
+	if _, err := l.store.CreateDeploymentWithBuild(ctx, "shop", app.Deployment{ID: "d-unregistered", Trigger: app.TriggerManual, Digests: map[string]string{}}, &a, nil, "",
+		store.BuildRecord{ID: "bbbbbbbbbbbb", Service: "web", Repository: "http://127.0.0.1:8098/app.git", Branch: "main", Image: builtImageID}); err != nil {
+		t.Fatal(err)
+	}
+	leftVar := nomadjob.BuildVariablePath("shop_build-bbbbbbbbbbbb")
+	l.nomad.SetVariable(leftVar, map[string]string{nomadjob.BuildItemGitCredentials: "https://x:tok@example.com"})
 
 	// A second service on the same store and Nomad is the restart.
 	svc := startService(t, l.store, l.registry, l.nomad, l.secrets)
@@ -457,6 +464,7 @@ func TestBuildsStartedBeforeARestartAreFailed(t *testing.T) {
 		t.Errorf("build = %s, want failed", b.Status)
 	}
 	waitFor(t, "the stray job to be purged", func() bool { return l.nomad.Purged("shop_build-aaaaaaaaaaaa") })
+	waitFor(t, "the variable of a build with no job to be deleted", func() bool { return l.nomad.Variable(leftVar) == nil })
 }
 
 func TestBuildSecretsAreOnlyInNomadVariables(t *testing.T) {

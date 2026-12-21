@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/deploy/deploytest"
 	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
@@ -27,7 +28,13 @@ const runSentinel = "s3cret-sentinel-022-output"
 // run schedules in.
 func schedEnv(t *testing.T) *consoleEnv {
 	t.Helper()
-	e := newConsoleEnv(t)
+	return schedEnvWith(t, nil)
+}
+
+// schedEnvWith is schedEnv with setup run on the service and the fake Nomad before the service starts.
+func schedEnvWith(t *testing.T, setup func(*service.Service, *deploytest.Nomad)) *consoleEnv {
+	t.Helper()
+	e := newConsoleEnvWith(t, setup)
 	e.seed(t, whoamiApp(), seedDeploy{ID: "w1", Trigger: app.TriggerConsole, Status: store.StatusHealthy, Version: 7})
 	e.copies("whoami", "web", 7, 2, 0)
 	e.seed(t, blogApp(), seedDeploy{ID: "b1", Trigger: app.TriggerManual, Status: store.StatusHealthy, Version: 4})

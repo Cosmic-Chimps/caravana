@@ -74,8 +74,10 @@ const runMarkerItem = "CARAVANA_RUN"
 // name, plus the registry credentials when a task of the job pulls from a
 // private registry (a task whose docker config has an auth block: the job
 // holds placeholders and these are the values, as for backups). With nothing
-// to hold it gets a marker item. A variable left behind by a failed start is
-// deleted again.
+// to hold it gets a marker item. A start that fails deletes nothing: the caller
+// purges the job and its variable (PurgeScheduleRun), because Nomad may apply
+// a register it didn't answer late, and a delete here would add Nomad's time to
+// the caller's answer.
 //
 // Nomad saying no is a *RunStartError; a Nomad that couldn't be reached is
 // ErrNomadUnavailable, unwrapped.
@@ -113,8 +115,10 @@ func (d *Deployer) StartScheduleRun(ctx context.Context, job *api.Job, secrets m
 }
 
 // registerWithVariable writes the job's variable at path (none when items is nil) and
-// registers the job. A variable left behind by a registration that fails is
-// deleted again, since nothing would purge it. Nomad saying no is a
+// registers the job. A registration that fails leaves the variable, and the job
+// when Nomad applies it late, to the caller to purge: Nomad may have taken a
+// register it didn't answer, and a delete here runs on the caller's time, which a
+// stalling Nomad would spend past the caller's own answer. Nomad saying no is a
 // *RunStartError; a Nomad that couldn't be reached is ErrNomadUnavailable,
 // unwrapped.
 func (d *Deployer) registerWithVariable(ctx context.Context, job *api.Job, path string, items map[string]string) error {
@@ -128,13 +132,6 @@ func (d *Deployer) registerWithVariable(ctx context.Context, job *api.Job, path 
 		}
 	}
 	if _, _, err := d.nomad.Jobs().Register(job, (&api.WriteOptions{}).WithContext(ctx)); err != nil {
-		// The job isn't there, so nothing will settle the run and purge it:
-		// don't leave the secrets in Nomad.
-		if items != nil {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			defer cancel()
-			_ = d.deleteVariable(cleanup, path)
-		}
 		err = d.registerError(id, err)
 		if errors.Is(err, ErrNomadRejected) || errors.Is(err, ErrJobConflict) {
 			return &RunStartError{Reason: "Nomad refused the job", Err: err}
