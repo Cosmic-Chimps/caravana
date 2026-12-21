@@ -27,7 +27,8 @@ import (
 // ended. On an installation that never used the feature nothing is written: the Traefik job's own
 // domain is the route. The caller holds the console mutex, so the write has a limit of its own: syncs
 // and changes wait for it. An error is Nomad refusing the write or not answering it; the cache is
-// already fresh, and the next pass writes again.
+// already fresh, and the next pass writes again, also when what it should say went back to what was written
+// before: Nomad may have applied a write it didn't answer.
 func (s *Service) reconcileConsoleRouteLocked(ctx context.Context) error {
 	hosts, used, err := s.refreshConsoleRoutedLocked(ctx)
 	if err != nil {
@@ -54,10 +55,10 @@ func (s *Service) reconcileConsoleRouteLocked(ctx context.Context) error {
 				return nil
 			}
 		}
-		if err := s.deployer.SetConsoleHosts(write, nil); err != nil {
-			return err
-		}
-	} else if err := s.deployer.SetConsoleHosts(write, hosts); err != nil {
+		hosts = nil
+	}
+	if err := s.deployer.SetConsoleHosts(write, hosts); err != nil {
+		s.consoleAddr.written = nil // it may say either now
 		return err
 	}
 	s.consoleAddr.written = &want

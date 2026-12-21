@@ -7,6 +7,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/deploy"
+	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
 // Work that goes on by itself once a request has started it has a time limit of its own, not the request's:
@@ -171,5 +172,29 @@ func TestASyncDoesNotWaitForTheConsoleAddressLock(t *testing.T) {
 		}
 	case <-time.After(consoleSyncWait + 20*time.Second):
 		t.Fatal("the sync waits for the console address lock")
+	}
+}
+
+// A route write that Nomad didn't answer may be applied later. When the change it was for has failed by then,
+// the pass takes the domain out of the route again, though the route should say what it said before the write.
+func TestAnUnansweredConsoleRouteWriteIsUndoneByThePass(t *testing.T) {
+	ctx := context.Background()
+	e := newConsoleEnv(t)
+	e.svc.consoleAddressPass(ctx) // this process knows that the route says nothing
+	e.svc.SetNomadReadLimitForTests(100 * time.Millisecond)
+	e.routeOK.Store(false)
+	e.nomad.StallWrites("/v1/var/")
+	t.Cleanup(e.nomad.ReleaseWrites)
+	c, err := e.svc.StartConsoleAddressChange(ctx, "new.example.com", 30, false)
+	if err != nil {
+		t.Fatalf("StartConsoleAddressChange: %v", err)
+	}
+	e.wait(t, c.ID, store.ConsoleCheckFailed)
+
+	e.nomad.ReleaseWrites()
+	e.nomad.SetVariable(deploy.ConsoleHostsPath, map[string]string{"hosts": "console.example.com new.example.com"})
+	e.svc.consoleAddressPass(ctx)
+	if got := e.hosts(); got != "" {
+		t.Errorf("the route still says %q after the change failed", got)
 	}
 }

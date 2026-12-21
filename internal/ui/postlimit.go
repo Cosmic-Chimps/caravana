@@ -2,7 +2,8 @@ package ui
 
 // The posts that wait for Nomad as they did before every request had a limit (75bk, 7djc): each writes
 // something a limit could leave half written, or does work that takes longer than the limit, and needs words
-// of its own for a Nomad that doesn't answer. Every other route that isn't a stream has the request's clock.
+// of its own for a Nomad that doesn't answer. Every other route that isn't a stream has the request's clock;
+// a domain's Try again has it for its reads only, until 7vjm limits deploy.OrderCertificates.
 const (
 	waitsForCredentials = "writes credentials or certificates, or points backups elsewhere: task 7vjm"
 	waitsForWork        = "changes a server or a volume, or runs a backup, a restore or a destination's test: task cd8x"

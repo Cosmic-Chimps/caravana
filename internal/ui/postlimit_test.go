@@ -150,6 +150,9 @@ func TestStalledNomadServerActionsSayItDidNotAnswerInTime(t *testing.T) {
 		resp, body = e.postBounded(t, "/ops/servers", url.Values{"name": {"fsn-3"}})
 		wantRefusal(t, resp, body, http.StatusBadGateway,
 			"Nomad can't be reached right now, so the join command can't be made. Try again in a moment.")
+		if !strings.Contains(text(body), "Make the command to start.") {
+			t.Errorf("the Checks panel is empty:\n%s", text(body))
+		}
 	})
 }
 
@@ -185,6 +188,19 @@ func TestStalledNomadRestartSaysTheAppWasNotRestarted(t *testing.T) {
 	// The app page is drawn again after the clock is spent: it says what it can't read, and is no 500.
 	wantRefusal(t, resp, body, http.StatusBadGateway,
 		"Nomad didn't answer in time, so the app wasn't restarted. Try again in a moment.")
+	acts, err := e.Svc.ListActions(context.Background(), "whoami", 20)
+	if err != nil || len(acts) != 0 {
+		t.Errorf("actions = %+v, %v, want none recorded", acts, err)
+	}
+}
+
+// Run a command lists the app's copies before it sends anything, so a stall there ran nothing.
+func TestStalledNomadRunACommandSaysNothingWasRun(t *testing.T) {
+	e := actionsEnv(t)
+	e.stallNomad(t)
+	resp, body := e.postBounded(t, "/apps/whoami/copies/"+actCopy1+"/run", url.Values{"command": {"date"}})
+	wantRefusal(t, resp, body, http.StatusBadGateway,
+		"Nomad didn't answer in time, so nothing was run. Try again in a moment.")
 	acts, err := e.Svc.ListActions(context.Background(), "whoami", 20)
 	if err != nil || len(acts) != 0 {
 		t.Errorf("actions = %+v, %v, want none recorded", acts, err)

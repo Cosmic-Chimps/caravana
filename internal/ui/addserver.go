@@ -125,8 +125,13 @@ func (s *server) showAddServer(w http.ResponseWriter, r *http.Request, session s
 	if !view.Cluster.CanAdd {
 		page.Unavailable = s.unavailableOf(r, view.Cluster, nil)
 	}
-	page.Checks = joinChecks{Intro: &joinIntro{Text: "Make the command to start."}, Lines: joinLinesOf(nil)}
+	page.Checks = idleJoinChecks()
 	s.drawAddServer(w, r, http.StatusOK, page)
+}
+
+// idleJoinChecks is the Checks panel before there is a command.
+func idleJoinChecks() joinChecks {
+	return joinChecks{Intro: &joinIntro{Text: "Make the command to start."}, Lines: joinLinesOf(nil)}
 }
 
 // createServerJoin answers POST /ops/servers: it makes the join and answers 200 with the command. The
@@ -135,7 +140,8 @@ func (s *server) showAddServer(w http.ResponseWriter, r *http.Request, session s
 func (s *server) createServerJoin(w http.ResponseWriter, r *http.Request, session string) {
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	pool := strings.TrimSpace(r.PostFormValue("pool"))
-	page := addServerPage{Name: formField{ID: "name", Value: name}, Pool: formField{ID: "pool", Value: cmp.Or(pool, "default")}}
+	page := addServerPage{Name: formField{ID: "name", Value: name}, Pool: formField{ID: "pool", Value: cmp.Or(pool, "default")},
+		Checks: idleJoinChecks()}
 
 	j, err := s.svc.CreateJoin(r.Context(), name, pool, s.origin(r))
 	var fe *app.FieldError

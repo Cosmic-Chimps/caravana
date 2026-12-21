@@ -20,9 +20,9 @@ info:
     resource, or call again. A deploy, a stop, a start, a schedule's run and a delete go on a time
     limit of their own. Reads that stay open on purpose (following logs, a file or log download, the
     terminal) are not cut. Some writes wait longer than 10 seconds: saving or removing credentials,
-    certificates or a backup destination, changing a project or its previews' settings, pinning a
-    backup, a server's labels and drain, deleting a volume, and backups, restores and a
-    destination's test.
+    certificates or a backup destination, ordering a domain's certificate again, changing a project
+    or its previews' settings, pinning a backup, a server's labels and drain, deleting a volume, and
+    backups, restores and a destination's test.
 
     Durations (`health.interval`, `health.timeout`) are Go duration strings such as `"10s"` or
     `"1m30s"`, in requests and responses.

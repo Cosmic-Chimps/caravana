@@ -63,7 +63,7 @@
 {{range .Passwords}}<div class="cv-main">{{template "domain-once" .}}</div>{{end}}
 {{with .Notes}}<div class="cv-main"><div class="cv-panel p-4"><p class="cv-tplnotes">{{.}}</p></div></div>{{end}}{{end}}
 {{with .Notice}}<div class="cv-main"><div role="status" class="cv-notice"><span class="cv-mark cv-mark-healthy" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div></div>{{end}}
-{{with .Refusal}}<div role="alert" class="cv-main cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
+{{with .Refusal}}<div class="cv-main"><div role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div></div>{{end}}
 <section class="cv-main" aria-label="App" hx-get="{{.HeaderHref}}" hx-trigger="sse:app, sse:deleted, sse:scans, sse:sync" hx-swap="innerHTML">{{template "app-header" .}}</section>
 {{with .Next}}{{template "next-steps" .}}{{end}}
 {{with .Running}}{{template "running" .}}{{end}}

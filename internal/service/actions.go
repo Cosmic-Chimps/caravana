@@ -44,6 +44,9 @@ var (
 	// deploy's error, re-exported so the API and the console never import
 	// deploy.
 	ErrCopyNotRunning = deploy.ErrCopyNotRunning
+	// ErrNothingRan is a command Caravana never sent, because it couldn't read the app's copies. It comes
+	// with Nomad's error. A Nomad error without it is the exec's own, and proves nothing about the command.
+	ErrNothingRan = errors.New("nothing was run")
 )
 
 // The limits of a command and its answer (research R1).
@@ -360,7 +363,8 @@ func truncateBytes(s string, n int) string {
 //
 // Errors: an unknown app, or a copy that isn't the app's, is store.ErrNotFound;
 // a bad command is a *app.FieldError on "command"; a copy that has ended or
-// isn't running is ErrCopyNotRunning; Nomad's own failures are deploy's.
+// isn't running is ErrCopyNotRunning; Nomad's own failures are deploy's, with ErrNothingRan when
+// they came before the command was sent.
 // A command that doesn't exist in an image with no shell, where Nomad can't start even the
 // bare command, is a result with FailedToStart; an exec Nomad drops while the wrapper may have
 // started is not (deploy.RunCommand follows it in the result file).
@@ -382,7 +386,7 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 	}
 	copies, err := s.deployer.Copies(ctx, appID)
 	if err != nil {
-		return CommandResult{}, fmt.Errorf("list copies of %q: %w", appID, err)
+		return CommandResult{}, fmt.Errorf("%w: list copies of %q: %w", ErrNothingRan, appID, err)
 	}
 	i := slices.IndexFunc(copies, func(c Copy) bool { return c.ID == copyID })
 	if i < 0 {

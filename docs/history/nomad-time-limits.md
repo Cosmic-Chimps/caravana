@@ -10,7 +10,8 @@ or setting.
   its reads, its short writes and the page it is answered with. The route tables of `internal/ui` and `internal/api` mark
   every route that isn't a stream. The agents' routes and the webhook go through the API's own handler, so they have it too.
 - **The writes still without it** are named in `postlimit.go` of both packages, each with the task that will limit it. A
-  test walks both route tables and fails on a name that is no route any more.
+  test walks both route tables and fails on a name that is no route any more. A domain's Try again is on the clock for
+  its reads, but its own write (`OrderCertificates`) has no limit until `7vjm`.
 - **Writes.** `limitWrite` is `limitRead` for a variable, a purge or a stop. A write that ran out may have been applied, so
   its words say "may" or name the action that finishes it (DESIGN.md).
 - **Work with a budget of its own** (a deploy, Stop, Start, Run now, Delete, a volume backup) runs on `ownTime`: not
@@ -25,6 +26,10 @@ or setting.
 - **Words that were wrong.** A DNS zone's Test blamed Cloudflare when Nomad didn't give the zone's token, and stored that
   as the test's result. A deploy refused before it was recorded said its attempt was in the history. A built service's
   Git access that Nomad didn't give was called a refusal of the secret store.
+- **A cut write may land later.** The console's route write forgets what was written before when it fails, so the next
+  pass writes again, also when the change failed meanwhile and the route should say what it said at first.
+- **Run a command** reads the app's copies before it sends anything: `service.ErrNothingRan` marks that failure, so only
+  it says "so nothing was run". An error of the exec itself proves nothing.
 - **Rare windows left:**
   - A console address start whose Nomad reads take nearly 10 s and whose DNS provider is slow as well can pass 30 s: the
     provider's calls there have only their own limits.
