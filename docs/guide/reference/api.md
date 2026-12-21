@@ -206,10 +206,15 @@ while :; do
 done
 ```
 
-The deployment also has `digests` (each service's image as deployed, pinned by digest), `warnings`,
-`error` when it failed (and on a `pending` deployment whose register Nomad didn't answer in time, while Caravana checks
-whether Nomad took the job; it is cleared once the deployment runs), `progress` while it is rolling out, and
-`replacedServices` once Nomad has accepted it: the services whose copies it replaced, `[]` when it changed nothing.
+The deployment also has `digests` (each service's image as deployed, pinned by digest), `warnings`, `error`,
+`progress` while it is rolling out, and `replacedServices` once Nomad has accepted it: the services whose copies it
+replaced, `[]` when it changed nothing.
+
+`error`: Why it failed, reverted or was superseded. A pending deployment whose register Nomad didn't answer in time
+holds that error while Caravana checks whether Nomad took the job, until 2 minutes after its register ran out of time,
+or later while Nomad answers nothing; it is cleared once the deployment runs, and stays as the reason if Nomad still
+has no such version then. Absent otherwise.
+
 When two deploys of one app overlap, the one requested last wins and the others end `superseded`, except a deploy that
 changes nothing compared with the one rolling out: it joins that rollout and ends with its result.
 

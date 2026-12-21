@@ -30,7 +30,7 @@ The reasons Caravana words for a deploy that never started:
 | the registry refused the stored credentials | See "Image not found" below. |
 | the registry couldn't be reached | The registry didn't answer. Try again; check the host's outbound network and DNS. |
 | Nomad couldn't be reached | Caravana couldn't connect to the host's Nomad, or Nomad answered with an error. Check `sudo systemctl status nomad` and `sudo caravana-nomad status`. |
-| Nomad didn't answer in time | Caravana reached Nomad, but a call to it ran past the 25 seconds a deploy has, and Nomad didn't take the new version: either the call came before Caravana sent it, or Nomad answered later that it doesn't have it (see [When Nomad answers late](#when-nomad-answers-late)). Deploy again. If it happens again, check `sudo systemctl status nomad` and the server's memory and CPU on **Monitoring › This host**. |
+| Nomad didn't answer in time | Caravana reached Nomad, but a call to it ran past the 25 seconds a deploy has, and Nomad didn't take the new version: either the call came before Caravana sent it, or Nomad still didn't have it 2 minutes after it didn't answer (see [When Nomad answers late](#when-nomad-answers-late)). Deploy again. If it happens again, check `sudo systemctl status nomad` and the server's memory and CPU on **Monitoring › This host**. |
 | Nomad rejected the job | Nomad refused what Caravana registered. The message names the reason; if it names a limit (a memory or health-check value), change it on **Configure › Services**. |
 | a job with this name already exists in Nomad and caravana didn't create it | Another job in Nomad has this app's ID. Give your app another name, or remove the other job yourself (`sudo caravana-nomad job status <name>` shows it). |
 | the Nomad job changed while deploying | Two changes raced. Deploy again. |
@@ -39,21 +39,20 @@ A deploy to a stopped app is refused with "The app is stopped: start it first."
 
 ### When Nomad answers late
 
-Nomad can be slow to answer a new version: it may take it and answer only after the 25 seconds a deploy has. So when
-the answer doesn't come in time, Caravana asks Nomad whether it has the version before it calls the deploy anything:
+Nomad can be slow to take a new version: it may take it and answer only after the 25 seconds a deploy has. So when the
+answer doesn't come in time, Caravana doesn't call the deploy anything yet. The entry stays **rolling out** and reads
+"Nomad didn't answer in time. Caravana keeps checking whether it took this deploy." Caravana keeps asking Nomad for the
+version until 2 minutes after Nomad didn't answer, also across a restart:
 
 - **Nomad has it.** The deploy goes on as any other, with nothing to tell it apart. Its **Queued** stage includes the
   time Nomad took.
-- **Nomad answers that it doesn't.** The entry ends **failed** with "This deploy didn't start: Nomad didn't answer in
-  time." and the version that was serving, if any, keeps serving.
-- **Nomad can't say yet.** The entry stays **rolling out** and reads "Nomad hasn't answered yet. Caravana keeps checking
-  whether it took this deploy." Caravana keeps asking until Nomad answers, also after a restart, and the deploy then
-  ends in one of the two ways above.
+- **Nomad still doesn't have it after 2 minutes.** The entry ends **failed** with "This deploy didn't start: Nomad
+  didn't answer in time." The version that was serving, if any, keeps serving. Deploy again.
 
-When Nomad has the version, or can't say yet, the deploy form shows no message and the API answers `202`, as for any
-deploy that started. Only when Nomad answers at once that it doesn't have it does the form say "Nomad didn't answer in
-time, so the deploy didn't start." If the line stays for minutes, Nomad is struggling: check
-`sudo systemctl status nomad` and the server's memory and CPU on **Monitoring › This host**.
+If Nomad answers nothing at all, Caravana keeps asking after the 2 minutes, and its first answer decides.
+
+Either way the deploy form shows no message, and the API answers `202`, as for any deploy that started; the outcome is
+in the history.
 
 ## A slow first start (database migrations)
 
