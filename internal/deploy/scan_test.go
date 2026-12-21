@@ -172,7 +172,7 @@ func TestStartScan(t *testing.T) {
 		}
 	})
 
-	t.Run("Nomad refusing the job is a RunStartError, and the variable is taken back", func(t *testing.T) {
+	t.Run("Nomad refusing the job is a RunStartError, and the variable is the caller's to purge", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		if err := d.SaveRegistrySecret(ctx, "registry.example.com:5000", "deploy", registrySecret); err != nil {
 			t.Fatal(err)
@@ -183,8 +183,16 @@ func TestStartScan(t *testing.T) {
 		if !errors.As(err, &start) || !errors.Is(err, ErrNomadRejected) {
 			t.Fatalf("error = %v, want a *RunStartError", err)
 		}
-		if nomad.Variable("nomad/jobs/"+scanJobID) != nil || nomad.Job(scanJobID) != nil {
-			t.Error("a refused scan left its variable or job in Nomad")
+		// The start deletes nothing (tjrd); the caller's purge takes the variable away.
+		if nomad.Variable("nomad/jobs/"+scanJobID) == nil || nomad.VariableDeletes("nomad/jobs/"+scanJobID) != 0 || nomad.Job(scanJobID) != nil {
+			t.Errorf("variable kept = %v, deletes = %d, job = %v, want the variable kept, no delete and no job",
+				nomad.Variable("nomad/jobs/"+scanJobID) != nil, nomad.VariableDeletes("nomad/jobs/"+scanJobID), nomad.Job(scanJobID) != nil)
+		}
+		if err := d.PurgeScan(ctx, scanJobID); err != nil {
+			t.Fatal(err)
+		}
+		if nomad.Variable("nomad/jobs/"+scanJobID) != nil {
+			t.Error("the purge left the scan's variable")
 		}
 	})
 

@@ -85,7 +85,9 @@ func overlapReason(sched store.ScheduleRecord, open int) string {
 // and returned without an error; if Nomad (or the secret store) couldn't be
 // reached it is settled could_not_start too, and the error is returned: "Nomad
 // didn't answer in time" when Caravana's own time limit (s.budget) cut the call
-// short, "Nomad couldn't be reached" for any other failure of the call.
+// short, "Nomad couldn't be reached" for any other failure of the call. Whatever the failure, the
+// job and its variable are left to the watcher to purge (purgeAfterStall, purgeLater): the start
+// makes no Nomad call after the failure, so the answer reaches the caller in the budget's time.
 // Without a live version it is ErrNoLiveDeployment and nothing is written:
 // callers check runBlocker first. A schedule that runs in the running copy
 // goes to startCopyRun, which has no job to register.
@@ -158,12 +160,17 @@ func (s *Service) startRun(ctx context.Context, sched store.ScheduleRecord, trig
 		if errors.As(err, &refused) {
 			s.log.Warn("Nomad refused a schedule's run", "schedule", sched.ID, "run", id, "job", jobID, "error", err)
 			out, _ := s.couldNotStart(ctx, run, refused.Reason, nil)
+			s.purgeLater(jobID)
 			return out, nil
 		}
+		// The start deletes nothing itself (Deployer.StartScheduleRun), and the variable may be written
+		// whether or not the register was: the watcher purges the job and its variable, not this request.
 		reason := stalledOr(err, "Nomad couldn't be reached")
 		out, cause := s.couldNotStart(ctx, run, reason, err)
 		if reason == NomadTimedOutWords {
 			s.purgeAfterStall(jobID)
+		} else {
+			s.purgeLater(jobID)
 		}
 		return out, cause
 	}
@@ -273,6 +280,19 @@ func (s *Service) couldNotStart(ctx context.Context, run store.ScheduleRunRecord
 func (s *Service) purgeAfterStall(jobID string) {
 	s.runMu.Lock()
 	s.stalled[jobID] = s.clock.Now()
+	s.runMu.Unlock()
+	s.wakes.wake(runsKey)
+}
+
+// purgeLater hands the job of a run that failed to start for any reason but a stall to the
+// watcher, which erases the job and its variable once, trying again until Nomad takes it
+// (s.unpurged). The start deletes nothing itself, so the variable it may have written is still
+// there, and Nomad may have the job. It makes no Nomad call, for the reason purgeAfterStall gives.
+// A purge of a job or variable Nomad doesn't have is a success, so it is safe when the start failed
+// before the variable was written.
+func (s *Service) purgeLater(jobID string) {
+	s.runMu.Lock()
+	s.unpurged[jobID] = true
 	s.runMu.Unlock()
 	s.wakes.wake(runsKey)
 }

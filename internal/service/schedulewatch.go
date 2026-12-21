@@ -20,8 +20,8 @@ import (
 // the start deadline. A run Nomad no longer has is lost. The runs are read
 // from the store on every pass, so the first pass after a restart is their
 // recovery. Only the jobs it still owes a purge are kept in memory (s.unpurged,
-// a purge that failed, and s.stalled, a register that stalled): a restart
-// forgets them.
+// a purge that failed or a start that failed, which deletes nothing itself, and
+// s.stalled, a register that stalled): a restart forgets them.
 
 // runStopGrace is how long a run that was asked to stop may stay without a
 // copy before it is settled by its stop reason: Nomad never placed it, and
@@ -348,8 +348,8 @@ func (s *Service) purgeRun(ctx context.Context, jobID string) {
 	}
 }
 
-// retryPurges purges the jobs the watcher owes a purge: the ones whose purge failed (s.unpurged),
-// kept until one works, and the ones whose register stalled (s.stalled), purged on every pass
+// retryPurges purges the jobs the watcher owes a purge: the ones whose purge failed or whose start
+// failed (s.unpurged), kept until one works, and the ones whose register stalled (s.stalled), purged on every pass
 // until stalledPurgeWindow after the stall, as Nomad may apply that register late. A purge of a
 // job Nomad doesn't have is a success. Each call has its own timeout, so a stalled Nomad can't
 // hold the pass.

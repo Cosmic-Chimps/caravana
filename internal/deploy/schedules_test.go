@@ -96,7 +96,7 @@ func TestStartScheduleRun(t *testing.T) {
 		}
 	})
 
-	t.Run("Nomad refusing the job is a RunStartError, and the variable is taken back", func(t *testing.T) {
+	t.Run("Nomad refusing the job is a RunStartError, and the variable is the caller's to purge", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		nomad.RejectNext(400, "invalid job: "+runSentinel)
 		err := d.StartScheduleRun(ctx, testRunJobOf(testRunJob, "busybox@sha256:"+runDigest, false), map[string]string{"A": runSentinel})
@@ -107,11 +107,20 @@ func TestStartScheduleRun(t *testing.T) {
 		if start.Reason != "Nomad refused the job" || !errors.Is(err, ErrNomadRejected) {
 			t.Errorf("reason = %q, is ErrNomadRejected = %v", start.Reason, errors.Is(err, ErrNomadRejected))
 		}
-		if nomad.Variable("nomad/jobs/"+testRunJob) != nil {
-			t.Error("the variable with the secrets was left behind")
+		// The start deletes nothing (tjrd): a delete here would run on the caller's time, and Nomad may apply
+		// a register it didn't answer late. The caller's purge takes the variable away.
+		if nomad.Variable("nomad/jobs/"+testRunJob) == nil || nomad.VariableDeletes("nomad/jobs/"+testRunJob) != 0 {
+			t.Errorf("variable = %v, deletes = %d, want the variable kept and no delete on the start",
+				nomad.Variable("nomad/jobs/"+testRunJob) != nil, nomad.VariableDeletes("nomad/jobs/"+testRunJob))
 		}
 		if nomad.Job(testRunJob) != nil {
 			t.Error("a refused job is in Nomad")
+		}
+		if err := d.PurgeScheduleRun(ctx, testRunJob); err != nil {
+			t.Fatal(err)
+		}
+		if nomad.Variable("nomad/jobs/"+testRunJob) != nil {
+			t.Error("the purge left the variable with the secrets")
 		}
 	})
 

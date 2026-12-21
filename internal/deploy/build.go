@@ -234,8 +234,8 @@ type BuildInput struct {
 // job's own variable (the only one its tasks can read) and registers the job.
 // The variable holds what the job's templates read: the deploy key or the
 // token's credential line, the host keys, and the registry's push credentials
-// as a Docker config. The job holds no value. A variable left behind by a
-// failed start is deleted again.
+// as a Docker config. The job holds no value. A failed start deletes nothing:
+// the caller purges the job and its variable (PurgeBuild).
 //
 // A deploy key or token the service no longer has is ErrGitAccessMissing.
 // Credentials that went since the caller chose them leave the push anonymous,

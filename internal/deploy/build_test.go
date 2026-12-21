@@ -255,7 +255,7 @@ func TestStartBuild(t *testing.T) {
 		}
 	})
 
-	t.Run("Nomad refusing the job is a RunStartError and the variable is taken back", func(t *testing.T) {
+	t.Run("Nomad refusing the job is a RunStartError and the variable is the caller's to purge", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		if err := d.SaveGitAccess(ctx, buildAppID, "web", GitAccess{Kind: app.BuildAccessDeployKey, PrivateKey: buildKeySent, CreatedAt: at}); err != nil {
 			t.Fatal(err)
@@ -267,8 +267,16 @@ func TestStartBuild(t *testing.T) {
 		if !errors.As(err, &start) {
 			t.Fatalf("error = %v, want a *RunStartError", err)
 		}
+		// The start deletes nothing (tjrd); the caller's purge takes the variable away.
+		if nomad.Variable("nomad/jobs/"+buildJobID) == nil || nomad.VariableDeletes("nomad/jobs/"+buildJobID) != 0 {
+			t.Errorf("variable kept = %v, deletes = %d, want the variable kept and no delete on the start",
+				nomad.Variable("nomad/jobs/"+buildJobID) != nil, nomad.VariableDeletes("nomad/jobs/"+buildJobID))
+		}
+		if err := d.PurgeBuild(ctx, buildJobID); err != nil {
+			t.Fatal(err)
+		}
 		if nomad.Variable("nomad/jobs/"+buildJobID) != nil {
-			t.Error("a refused build left its variable")
+			t.Error("the purge left the build's variable")
 		}
 	})
 }

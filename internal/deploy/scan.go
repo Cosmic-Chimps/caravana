@@ -92,8 +92,8 @@ func (d *Deployer) DeleteScanVolume(ctx context.Context) error {
 // an image on a registry Caravana holds credentials for (an entry of private,
 // as for ScanJob) first gets them in the job's own variable, the only one its
 // task can read: the job holds no value. The other shapes (an SBOM rescan, a
-// database update) read no variable. A variable left behind by a failed start
-// is deleted again.
+// database update) read no variable. A failed start deletes nothing: the caller
+// purges the job and its variable (PurgeScan).
 //
 // Nomad saying no is a *RunStartError; a Nomad that couldn't be reached is
 // ErrNomadUnavailable, unwrapped.
