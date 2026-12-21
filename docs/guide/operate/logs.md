@@ -110,7 +110,12 @@ Caravana reads Nomad's output files live, so the page can show only what Nomad s
   **read from 14:21 UTC**, which is how far back the lines go; if the time ran out before the budget did it adds
   **not all read in time**. A shorter range, or one service or one copy, reads further back.
 - At most two page reads run at once on one installation, so a busy moment can make the page slow.
-- If Nomad cannot be reached, the page says "Nomad can't be reached right now, so logs can't be read."
+- If Nomad cannot be reached, the page says "Nomad can't be reached right now, so logs can't be read." If Nomad is
+  reached but doesn't answer within the page's 10 seconds, it says "Nomad didn't answer in time, so logs can't be
+  read." (see [When a page says Nomad didn't answer in
+  time](../host/troubleshooting.md#when-a-page-says-nomad-didnt-answer-in-time)). The 10 seconds are for finding
+  the copies; reading their lines has the 5 seconds above, and waiting for a turn counts in neither. **Live**
+  following is not cut by the 10 seconds.
 
 Caravana does not forward logs to another system today, so if you need them for longer than Nomad keeps
 them, download them before they go.

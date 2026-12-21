@@ -260,9 +260,12 @@ without opening a terminal. It reads only: you cannot edit or upload a file here
   path (404, "There is nothing at that path."), and a bad path, a secrets folder, a link or a pipe (422, "That path
   can't be shown."). Over the API these are `app_stopped`, `copy_not_running`, `file_not_found` and
   `invalid_field` on `path`. When Nomad can't give the files (502), the page says "Nomad can't be reached." and "The
-  files come from Nomad, and it didn't answer. Try again in a moment.", or, when Caravana's Nomad policy lacks the
-  permission to read them, "Nomad refused to read the copy's files." and "Caravana's policy needs the read-fs
-  capability. Run the installer again to update it."
+  files come from Nomad, and it didn't answer. Try again in a moment.", or, when Nomad was reached but didn't answer
+  within the page's 10 seconds (see [When a page says Nomad didn't answer in
+  time](../host/troubleshooting.md#when-a-page-says-nomad-didnt-answer-in-time)), "Nomad didn't answer in time." and
+  "The files come from Nomad. Try again in a moment.", or, when Caravana's Nomad policy lacks the permission to read
+  them, "Nomad refused to read the copy's files." and "Caravana's policy needs the read-fs capability. Run the
+  installer again to update it."
 - **It needs no script.** Every folder and file is a plain link. Over the API the same two reads are
   `listCopyFiles` and `downloadCopyFile`.
 

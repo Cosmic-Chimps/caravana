@@ -58,6 +58,18 @@ While the entry waits, the app's schedule runs and its autoscaling wait for it, 
 rolling out. If this happens often, Nomad is struggling: check `sudo systemctl status nomad` and the server's memory
 and CPU on **Monitoring › This host**.
 
+### When a page says Nomad didn't answer in time
+
+A console page gives Nomad 10 seconds in all, however many things it reads from it; the time it spends on Caravana's
+own records doesn't count. When Nomad is reached but stalls past that, the page still opens, and where it would say
+"Nomad can't be reached right now, so …" it says "Nomad didn't answer in time, so …" instead: "Nomad didn't answer in
+time, so copies can't be shown.", "Nomad didn't answer in time, so logs can't be read." and so on. The needs-you list
+says "Copies couldn't be checked: Nomad didn't answer in time.", and Files in a copy and the Terminal page say "Nomad
+didn't answer in time." An app whose state couldn't be read shows **unknown**. Nothing was changed: reload the page to
+ask Nomad again. Following logs with **Live**, a download and a terminal session are not cut by the 10 seconds. The API
+does the same for its reads (see [Errors](../reference/api.md#errors)). If it keeps happening, Nomad is struggling:
+check `sudo systemctl status nomad` and the server's memory and CPU on **Monitoring › This host**.
+
 ## A slow first start (database migrations)
 
 An app that runs database migrations when it starts may take longer than the 3 minutes a copy has to pass its first health check. When that happens the copy is counted unhealthy, the rollout makes no progress and fails at its progress deadline (10 minutes), and the entry in the history says so.
