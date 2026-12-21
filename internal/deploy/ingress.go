@@ -20,6 +20,8 @@ type IngressFeatures struct {
 // IngressFeatures reads Traefik's job. A host with no job named traefik has no features, and that
 // is not an error: the caller says what to run. Any other failure to read it is one.
 func (d *Deployer) IngressFeatures(ctx context.Context) (IngressFeatures, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	job, err := d.proxyJob(ctx)
 	if errors.Is(err, ErrNoProxy) {
 		return IngressFeatures{}, nil

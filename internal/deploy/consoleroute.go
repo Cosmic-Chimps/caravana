@@ -31,6 +31,8 @@ const consoleHostsItem = "hosts"
 // can't change until the installer runs again (which restarts Traefik once). A host with no job named
 // traefik is ErrNoProxy.
 func (d *Deployer) ConsoleRouteSupported(ctx context.Context) (bool, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	job, err := d.proxyJob(ctx)
 	if err != nil {
 		return false, err
@@ -58,7 +60,7 @@ func (d *Deployer) proxyJob(ctx context.Context) (*api.Job, error) {
 	job, _, err := d.nomad.Jobs().Info(ProxyJob, (&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, d.callError("read the traefik job", ctx.Err())
 		}
 		if statusOf(err) == http.StatusNotFound {
 			return nil, ErrNoProxy

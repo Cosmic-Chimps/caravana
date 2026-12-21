@@ -53,6 +53,8 @@ func (d *Deployer) Restore(ctx context.Context, appID string, svc app.Service, i
 // Nomad says it is dead, then RunSucceeded or RunFailed with the tool's last
 // line. A job Nomad no longer has is RunFailed.
 func (d *Deployer) RestoreStatus(ctx context.Context, appID, service string) (status, message string, err error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	id := nomadjob.RestoreJobID(appID, service)
 	job, _, err := d.nomad.Jobs().Info(id, (&api.QueryOptions{}).WithContext(ctx))
 	if statusOf(err) == http.StatusNotFound {

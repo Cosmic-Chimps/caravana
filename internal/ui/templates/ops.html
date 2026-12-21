@@ -19,7 +19,7 @@
 {{if .NomadDown}}
 <div role="status" class="cv-notice">
   <span class="cv-mark cv-mark-warning" aria-hidden="true"></span>
-  <span>Nomad can't be reached right now, so the server's state isn't shown.</span>
+  <span>{{.NomadWords}}</span>
 </div>
 {{end}}
 {{if .Panels}}

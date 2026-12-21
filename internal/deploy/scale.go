@@ -35,6 +35,8 @@ type ScaleState struct {
 // ScaleState reads the job's counts and whether its latest Nomad deployment
 // still goes.
 func (d *Deployer) ScaleState(ctx context.Context, jobID string) (ScaleState, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	job, _, err := d.nomad.Jobs().Info(jobID, (&api.QueryOptions{}).WithContext(ctx))
 	if statusOf(err) == http.StatusNotFound {
 		return ScaleState{}, nil

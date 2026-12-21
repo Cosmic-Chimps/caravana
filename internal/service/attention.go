@@ -261,6 +261,11 @@ type Attention struct {
 	// and is marked only for a raised one (task w9vf). It isn't part of the API's needs-you list.
 	Findings      []AttentionItem
 	CopiesUnknown bool // Nomad couldn't be read: the copy kinds are missing
+	// CopiesTimedOut says why, when CopiesUnknown: every read of Nomad that failed was cut short by
+	// Caravana's own limit (NomadTimedOut), so Nomad was reached and didn't answer in time. One read that
+	// found Nomad unreachable makes it false. It is for the console's words only, not part of the API's
+	// needs-you list (copiesUnknown says the rest).
+	CopiesTimedOut bool
 	// DisksUnknown says the host wasn't sampled in the last 5 minutes (or
 	// ever): the disk kind is missing because it couldn't be judged, not
 	// because the disks are fine, so the notifier sends no "resolved" for it.
@@ -367,10 +372,11 @@ func (s *Service) Attention(ctx context.Context) (Attention, error) {
 	}
 	out.SecurityUnjudged = securityUnjudged
 	out.Items = append(out.Items, securityItems...)
-	placementItems, placementKnown := s.placementItems(ctx, apps, s.clock.Now().UTC())
-	if !placementKnown {
+	placementItems, placementErr := s.placementItems(ctx, apps, s.clock.Now().UTC())
+	if placementErr != nil {
 		out.CopiesUnknown = true // copies_unplaced comes from Nomad's job summaries, like the copy kinds
 	}
+	out.CopiesTimedOut = onlyStalls(copiesErr, placementErr)
 	out.Items = append(out.Items, placementItems...)
 	scaleItems, err := s.scaleItems(ctx, apps, s.clock.Now().UTC())
 	if err != nil {
@@ -654,6 +660,23 @@ func (s *Service) scheduleFactsOf(ctx context.Context) (scheduleFacts, error) {
 		}
 	}
 	return out, nil
+}
+
+// onlyStalls says that at least one of the reads failed and every one that failed was a Nomad that didn't
+// answer within Caravana's limit (NomadTimedOut). A read that found Nomad unreachable, or refused, is a
+// different cause with different words, and wins.
+func onlyStalls(errs ...error) bool {
+	failed := false
+	for _, err := range errs {
+		if err == nil {
+			continue
+		}
+		failed = true
+		if !NomadTimedOut(err.Error()) {
+			return false
+		}
+	}
+	return failed
 }
 
 // attentionOf applies the rules of data-model "Attention item". It is pure:

@@ -45,6 +45,8 @@ func (d *Deployer) ProxyCopy(ctx context.Context) (Copy, error) {
 // restart are in the files of those older allocations. With no running
 // allocation it is ErrNoProxy.
 func (d *Deployer) ProxyCopies(ctx context.Context) ([]Copy, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	stubs, _, err := d.nomad.Allocations().List((&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {
 		return nil, d.callError("list Traefik's allocations", err)
@@ -101,6 +103,8 @@ func (d *Deployer) ProxyCopies(ctx context.Context) ([]Copy, error) {
 // the job without it, and the page says to run the installer again. A host with
 // no job named traefik is ErrNoProxy.
 func (d *Deployer) ProxyAccessLog(ctx context.Context) (bool, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	job, err := d.proxyJob(ctx)
 	if err != nil {
 		return false, err

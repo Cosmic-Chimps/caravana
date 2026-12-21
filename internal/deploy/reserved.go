@@ -140,6 +140,8 @@ func FlattenReserved(tasks []TaskReservation) (cpuMHz, memoryMB int) {
 // job (Jobs().Info), once per job version, and a job that is gone counts its
 // tasks as main tasks. Errors are ErrNomadUnavailable.
 func (d *Deployer) Reservations(ctx context.Context) (Reservations, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	q := (&api.QueryOptions{Params: map[string]string{"resources": "true"}}).WithContext(ctx)
 	stubs, _, err := d.nomad.Allocations().List(q)
 	if err != nil {

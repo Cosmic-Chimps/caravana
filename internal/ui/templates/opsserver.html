@@ -186,7 +186,7 @@
 {{if .NomadDown}}
 <div role="status" class="cv-notice">
   <span class="cv-mark cv-mark-warning" aria-hidden="true"></span>
-  <span>Nomad can't be reached right now. The numbers and facts here are the last ones Caravana read.</span>
+  <span>{{.NomadWords}}</span>
 </div>
 {{end}}
 {{range .Banners}}{{template "srv-banner" .}}{{end}}

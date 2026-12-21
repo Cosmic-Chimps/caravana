@@ -606,7 +606,9 @@ Precise and unadorned: controls feel like labeled switches on a panel, not soft 
 One line of status, in the voice of the screen: the mark first, then a plain sentence in Readout
 White (`cv-notice`), balanced so no word is left alone on a line. A refusal is `role="alert"`; a
 calm fact ("Your session ended. Sign in again.", "Password changed.") is `role="status"`. It never
-has a solid fill and never a colored border.
+has a solid fill and never a colored border. A live read that Nomad doesn't answer within the console's
+limit says "Nomad didn't answer in time, so …" in the slot, mark and status of its "Nomad can't be reached
+right now, so …" sibling.
 
 ### Command block
 A command someone has to copy gets its own block (`cv-cmd`): Raised Control fill, Control Edge
@@ -1537,7 +1539,8 @@ entry, the stream is in the open row). Caravana stores no lines: every read goes
 - **Under the rows:** "Older lines were dropped." and "Show older" (`.cv-lolder`), the empty sentences
   (`.cv-lempty`, 24 padding, 14px fg-3: "No lines match. Try a wider time range or turn on more levels." and, with
   no filter, "No output yet. New lines appear here."), and Nomad being down (`.cv-lerror`: the idle mark and
-  "Nomad can't be reached right now, so logs can't be read.", the histogram its empty bars).
+  "Nomad can't be reached right now, so logs can't be read." or, when Nomad didn't answer in time, "Nomad
+  didn't answer in time, so logs can't be read.", the histogram its empty bars).
 - **The footer** (`.cv-lfoot`, 13px fg-3): the retention sentence, "Kept as long as Nomad keeps them. Send
   them somewhere longer from Settings › Connections, later." (it names the later feature without a link: no
   connection exists yet, and the console doesn't link what isn't there), and Download (secondary small, the

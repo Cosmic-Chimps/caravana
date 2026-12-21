@@ -10,6 +10,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/acmelog"
 	"github.com/cosmic-chimps/caravana/internal/audit"
+	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/edge"
 	"github.com/cosmic-chimps/caravana/internal/logline"
 	"github.com/cosmic-chimps/caravana/internal/store"
@@ -269,7 +270,7 @@ func (s *Service) readACMEFailures(ctx context.Context, now time.Time) (map[stri
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	readCtx, cancel := context.WithTimeout(ctx, s.logDeadline)
+	readCtx, cancel := context.WithTimeout(deploy.WithoutReadLimit(ctx), s.logDeadline) // its own budget, not the request's Nomad clock (75bk)
 	defer cancel()
 	res, _, err := s.walkProxyOutput(readCtx, copies, logline.Stderr, walkLimits{budget: acmeLogBudget, from: now.Add(-acmeLogWindow)})
 	if err != nil {

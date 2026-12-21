@@ -252,6 +252,8 @@ func killedForMemory(ts *api.TaskState) bool {
 // job's latest deployment, and for a copy running outside a rollout, its
 // service checks.
 func (d *Deployer) Copies(ctx context.Context, jobID string) ([]Copy, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	stubs, _, err := d.nomad.Jobs().Allocations(jobID, false, (&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {
 		return nil, d.callError("list copies of "+jobID, err)
@@ -271,6 +273,8 @@ func (d *Deployer) Copies(ctx context.Context, jobID string) ([]Copy, error) {
 // AllCopies lists every job's copies, by job ID, in one request, for the Apps
 // page. Each job's list is filtered and ordered as Copies does.
 func (d *Deployer) AllCopies(ctx context.Context) (map[string][]Copy, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	stubs, _, err := d.nomad.Allocations().List((&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {
 		return nil, d.callError("list copies", err)

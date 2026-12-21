@@ -16,9 +16,9 @@ import (
 // The key is copies_unplaced|<app>|<service>|: the queued count changes as Nomad retries, and is
 // still the one problem.
 
-// placementItems reads Nomad's queued copies, only when some app has a service with placement. known
-// is false when Nomad couldn't be read: the kind is then not judged either way.
-func (s *Service) placementItems(ctx context.Context, apps []store.AppRecord, now time.Time) (items []AttentionItem, known bool) {
+// placementItems reads Nomad's queued copies, only when some app has a service with placement. err is
+// the read's error when Nomad couldn't be read: the kind is then not judged either way.
+func (s *Service) placementItems(ctx context.Context, apps []store.AppRecord, now time.Time) (items []AttentionItem, err error) {
 	want := false
 	for _, rec := range apps {
 		for _, svc := range rec.App.Services {
@@ -26,14 +26,14 @@ func (s *Service) placementItems(ctx context.Context, apps []store.AppRecord, no
 		}
 	}
 	if !want {
-		return nil, true
+		return nil, nil
 	}
 	queued, err := s.deployer.QueuedCopies(ctx)
 	if err != nil {
 		s.log.Warn("can't read queued copies from Nomad; the needs-you list leaves copies_unplaced out", "error", err)
-		return nil, false
+		return nil, err
 	}
-	return placementItemsOf(now, apps, queued), true
+	return placementItemsOf(now, apps, queued), nil
 }
 
 // placementItemsOf is the pure part: queued is the job summaries' non-zero queued counts, by job ID

@@ -67,6 +67,8 @@ func (d *Deployer) Reserved(r app.Resources) (cpuMHz, memoryMB, memoryMaxMB int)
 // callError builds it); the others are not affected. Usage returns no error of
 // its own. When ctx ends, the copies not yet answered have an Err.
 func (d *Deployer) Usage(ctx context.Context, copies []Copy) map[string]CopyUsage {
+	ctx, done := limitRead(ctx)
+	defer done()
 	var (
 		mu  sync.Mutex
 		out = map[string]CopyUsage{}

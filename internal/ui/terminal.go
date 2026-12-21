@@ -77,6 +77,11 @@ func (s *server) showTerminal(w http.ResponseWriter, r *http.Request, session st
 	copies, err := s.svc.Copies(r.Context(), id)
 	if errors.Is(err, deploy.ErrNomadUnavailable) || errors.Is(err, deploy.ErrNomadRejected) {
 		s.log.Warn("can't read copies for a terminal", "app", id, "error", err)
+		if service.NomadTimedOut(err.Error()) { // Caravana's own limit cut the read short (75bk)
+			s.message(w, r, http.StatusBadGateway, "Terminal", service.NomadTimedOutWords+".",
+				"The terminal needs to know the app's copies. Try again in a moment.")
+			return
+		}
 		s.message(w, r, http.StatusBadGateway, "Terminal", "Nomad can't be reached.",
 			"The terminal needs to know the app's copies, and Nomad didn't answer. Try again in a moment.")
 		return

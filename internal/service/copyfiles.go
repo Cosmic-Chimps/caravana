@@ -93,7 +93,8 @@ type CopyFile struct {
 // nothing has been written. It satisfies io.WriterTo.
 func (f *CopyFile) WriteTo(w io.Writer) (int64, error) {
 	cw := &countWriter{w: w}
-	err := f.svc.deployer.ReadFile(f.ctx, f.copyID, f.Info.Path, f.Info.Size, cw)
+	// A download streams for as long as the file takes: not on the request's Nomad clock (75bk).
+	err := f.svc.deployer.ReadFile(deploy.WithoutReadLimit(f.ctx), f.copyID, f.Info.Path, f.Info.Size, cw)
 	return cw.n, copyFilesError(err)
 }
 

@@ -149,6 +149,9 @@ type Service struct {
 	// Requests (feature 047), see requests.go and requestslive.go.
 	requestWatch logWatcher // the places Live Requests pages watch
 
+	// nomadReadLimit is the Nomad time one marked request may use (readlimit.go).
+	nomadReadLimit time.Duration
+
 	// Domains (feature 023), see domains.go and domainwatch.go.
 	domainMu        sync.Mutex     // guards edgeCfg, the two gaps, domainsWatching, acmeReadErr and lastNudge
 	acmeReadErr     string         // the last failed read of Traefik's log for failed orders, logged once
@@ -382,6 +385,8 @@ func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Lo
 
 		logSem:      make(chan struct{}, logReadsAtOnce),
 		logDeadline: logReadDeadline,
+
+		nomadReadLimit: NomadReadLimit,
 
 		metricsGap: defaultMetricsGap,
 		sampler:    samplerState{offset: defaultSamplerOffset},

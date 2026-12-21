@@ -37,6 +37,8 @@ func checksRefused(checks api.AllocCheckStatuses) bool {
 // failed. An error is returned only when the copies can't be listed; a copy whose checks can't be
 // read is skipped.
 func (d *Deployer) RefusedChecks(ctx context.Context, jobID string, jobVersion uint64) (refused map[string]bool, read bool, err error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	stubs, _, err := d.nomad.Jobs().Allocations(jobID, false, (&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {
 		return nil, false, d.callError("list copies of "+jobID, err)

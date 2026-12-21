@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.93.1
+  version: 0.93.2
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -12,6 +12,12 @@ info:
     status, including 404 for unknown paths and 405 for wrong methods. The API never answers
     a request with a redirect. An error raised after a deployment record exists also carries a
     `Location` header pointing at that record.
+
+    A read (`GET`) that asks Nomad waits at most 10 seconds for it, in total, however many things it
+    reads. A Nomad that doesn't answer in that time is a 502 `nomad_unavailable` whose message says
+    "didn't answer in time"; one that can't be reached at all is the same status and code with other
+    words. Reads that stay open on purpose (following logs, a file or log download, the terminal) are
+    not cut.
 
     Durations (`health.interval`, `health.timeout`) are Go duration strings such as `"10s"` or
     `"1m30s"`, in requests and responses.

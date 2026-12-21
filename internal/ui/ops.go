@@ -66,8 +66,10 @@ type opsHead struct {
 // panel and the copies are not drawn.
 type opsServerRegion struct {
 	NomadDown bool
-	Room      *monRoom
-	Node      opsNode
+	// NomadWords is the notice's sentence when NomadDown (opsStateWords).
+	NomadWords string
+	Room       *monRoom
+	Node       opsNode
 	// Panels are the servers' panels, in index order, when the cluster has more than one server (feature
 	// 031); Node is then not drawn. The section's label reads "Servers" and links to the list.
 	Panels []opsNode
@@ -329,6 +331,9 @@ func (s *server) loadOps(r *http.Request) (opsData, attentionRegion, error) {
 		s.log.Warn("can't read the copies for the Operator overview", "error", copiesErr)
 	}
 	down := copiesErr != nil || nomadUnread(host)
+	// "Didn't answer in time" only when the live read was cut short and the sampler didn't find Nomad
+	// unread either (75bk): otherwise the unreachable words stand.
+	stalled := copiesErr != nil && service.NomadTimedOut(copiesErr.Error()) && !nomadUnread(host)
 	now := s.now()
 
 	rows := s.opsRows(ctx, now, pl, host, sums, listedApps(items), tagsOf(found), copies, copiesErr)
@@ -337,6 +342,10 @@ func (s *server) loadOps(r *http.Request) (opsData, attentionRegion, error) {
 		Head:   opsHead{Headline: headlineOf(sums, items), Stats: opsStats(host, len(sums), copies, copiesErr, needs.Count())},
 		Apps:   opsAppsOf(rows, sums, copies, copiesErr),
 		Server: opsServerRegion{NomadDown: down, Room: roomOf(host), Node: s.opsNode(host, rows, copies, down)},
+	}
+	if down {
+		d.Server.NomadWords = opsStateWords(stalled)
+		d.Server.Node.Message = d.Server.NomadWords
 	}
 	// Caravana's own backup, on the first server's panel (feature 063). A read that fails leaves the line out:
 	// the page of its own says what is wrong.
@@ -636,13 +645,22 @@ func opsUseOf(svs []service.ServiceMetrics, coreMHz float64) opsUse {
 	return u
 }
 
+// opsStateWords is the Server section's notice when Nomad couldn't be read: unreachable, or, when stalled,
+// Nomad reached and not answering within Caravana's limit.
+func opsStateWords(stalled bool) string {
+	if stalled {
+		return service.NomadTimedOutWords + ", so the server's state isn't shown."
+	}
+	return "Nomad can't be reached right now, so the server's state isn't shown."
+}
+
 // opsNode builds the host's panel. rows are the apps' rows in table order, so
 // the chips are grouped by app as the table lists them.
 func (s *server) opsNode(h service.HostView, rows []opsAppRow, copies map[string][]service.Copy, down bool) opsNode {
 	n := h.Node
 	switch {
 	case down:
-		return opsNode{Mark: "idle", Message: "Nomad can't be reached right now, so the server's state isn't shown."}
+		return opsNode{Mark: "idle", Message: opsStateWords(false)}
 	case n == nil:
 		return opsNode{Mark: "idle", Message: "Waiting for the first reading of the server."}
 	}

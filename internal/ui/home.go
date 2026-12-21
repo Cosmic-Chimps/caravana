@@ -223,7 +223,7 @@ func (s *server) deployingCardOf(ctx context.Context, sum service.AppSummary, pl
 		if !errors.Is(err, store.ErrNotFound) {
 			s.log.Warn("can't read copies for the Deploying now card", "app", sum.App.ID, "error", err)
 		}
-		card.Summary = "Nomad can't be reached right now, so the copies aren't shown."
+		card.Summary = nomadSo(err.Error(), "the copies aren't shown.")
 		return card
 	}
 	card.Chips = chipsOf(card.Name, len(sum.App.Services), copies, rec.JobVersion)

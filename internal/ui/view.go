@@ -430,6 +430,9 @@ func headlineOf(sums []service.AppSummary, items []service.AttentionItem) senten
 			// Stopped on purpose: not trouble, and nothing is expected of it.
 			stopped++
 		case service.StateUnknown:
+			if service.NomadTimedOut(sum.Status.NomadError) {
+				return sentence{plain(service.NomadTimedOutWords + "; showing what caravana last recorded.")}
+			}
 			return sentence{plain("Nomad can't be reached; showing what caravana last recorded.")}
 		}
 	}
@@ -710,6 +713,17 @@ func nameList(names []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
+// nomadSo words a live read of Nomad that failed with errText, as "Nomad can't be reached right now, so
+// <so>", or, when Caravana's own limit cut the read short (service.NomadTimedOut), as "Nomad didn't
+// answer in time, so <so>": the same slot, mark and status either way, only the first clause changes
+// (75bk). Every sentence of that shape on a page that reads Nomad is made here.
+func nomadSo(errText, so string) string {
+	if service.NomadTimedOut(errText) {
+		return service.NomadTimedOutWords + ", so " + so
+	}
+	return "Nomad can't be reached right now, so " + so
+}
+
 // summaryOf is the app page's one-line summary: what runs now, and when and
 // how it was last deployed ("2 copies running v7. Last deployed 3 minutes ago,
 // from the console.").
@@ -767,7 +781,7 @@ func summaryOfAgain(sum service.AppSummary, now time.Time, again *uint64) senten
 			out = sentence{plain("No copies are running.")}
 		}
 	default:
-		out = sentence{plain("Nomad can't be reached right now, so caravana can't say what's running.")}
+		out = sentence{plain(nomadSo(st.NomadError, "caravana can't say what's running."))}
 	}
 
 	if d := sum.LastDeployment; d != nil {

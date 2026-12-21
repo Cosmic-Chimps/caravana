@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	gotoken "go/token"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -210,42 +207,6 @@ func TestActionRefusalSaysNomadDidntAnswerInTime(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// The live reads keep their words (task km2t, K1): a stall can't reach them until they have a limit of their own,
-// so none of them may tell a stalled Nomad apart yet.
-func TestLiveReadsDontTellAStallApart(t *testing.T) {
-	fset := gotoken.NewFileSet()
-	files := map[string][]string{
-		"app.go":       {"loadCopies"},
-		"home.go":      {"deployingCardOf"},
-		"copyfiles.go": {"filesRefusal"},
-	}
-	for file, funcs := range files {
-		f, err := parser.ParseFile(fset, file, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, name := range funcs {
-			found := false
-			for _, d := range f.Decls {
-				fn, ok := d.(*ast.FuncDecl)
-				if !ok || fn.Name.Name != name {
-					continue
-				}
-				found = true
-				ast.Inspect(fn, func(n ast.Node) bool {
-					if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "NomadTimedOut" {
-						t.Errorf("%s in %s calls NomadTimedOut", name, file)
-					}
-					return true
-				})
-			}
-			if !found {
-				t.Errorf("%s not found in %s", name, file)
-			}
-		}
 	}
 }
 

@@ -129,6 +129,11 @@ func (s *Service) Logs(ctx context.Context, appID string, q LogQuery, out chan<-
 		lines = maxLogLines
 	}
 
+	// A follow reads for as long as the viewer stays, so it is not on the request's Nomad clock (75bk). A tail
+	// alone is a read like any other and keeps it.
+	if q.Follow {
+		ctx = deploy.WithoutReadLimit(ctx)
+	}
 	if err := s.tailLogs(ctx, targets, lines, out); err != nil {
 		return err
 	}

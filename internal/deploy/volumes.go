@@ -303,6 +303,8 @@ type HostVolumeInfo struct {
 // show where each lives and to list the ones no service mounts any more. The
 // list call doesn't carry the host path, so each volume is read once more.
 func (d *Deployer) HostVolumes(ctx context.Context, appID string) (map[string]HostVolumeInfo, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	prefix := nomadjob.VolumePrefix(appID)
 	have, err := d.listVolumes(ctx, prefix)
 	if err != nil {
@@ -325,6 +327,8 @@ func (d *Deployer) HostVolumes(ctx context.Context, appID string) (map[string]Ho
 // listVolumes returns the host volumes whose names start with prefix, by
 // name. The prefix ends in "_", so one app's never match another's.
 func (d *Deployer) listVolumes(ctx context.Context, prefix string) (map[string]*api.HostVolumeStub, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	stubs, _, err := d.nomad.HostVolumes().List(&api.HostVolumeListRequest{}, (&api.QueryOptions{Prefix: prefix}).WithContext(ctx))
 	if err != nil {
 		return nil, d.volumeError("list volumes "+prefix+"*", err)
@@ -381,6 +385,8 @@ type HostVolumeStub struct {
 
 // AllHostVolumes lists every dynamic host volume Nomad has, whatever app (or none) it belongs to.
 func (d *Deployer) AllHostVolumes(ctx context.Context) ([]HostVolumeStub, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	stubs, _, err := d.nomad.HostVolumes().List(&api.HostVolumeListRequest{}, (&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {
 		return nil, d.volumeError("list volumes", err)
@@ -401,6 +407,8 @@ type VolumeDetail struct {
 
 // HostVolumeDetail reads one host volume by ID. One Nomad doesn't have is ErrVolumeNotFound.
 func (d *Deployer) HostVolumeDetail(ctx context.Context, id string) (VolumeDetail, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	v, _, err := d.nomad.HostVolumes().Get(id, (&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {
 		if statusOf(err) == http.StatusNotFound {

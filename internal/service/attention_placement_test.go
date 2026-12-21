@@ -88,8 +88,8 @@ func TestAttentionHasCopiesUnplaced(t *testing.T) {
 	}
 	// Nomad can't be read: the kind is not judged, and the list says so.
 	e.nomad.Down()
-	if items, known := e.svc.placementItems(ctx, []store.AppRecord{{App: a}}, time.Now()); known || len(items) != 0 {
-		t.Errorf("with Nomad down: %+v, known %v, want none and unknown", items, known)
+	if items, err := e.svc.placementItems(ctx, []store.AppRecord{{App: a}}, time.Now()); err == nil || len(items) != 0 {
+		t.Errorf("with Nomad down: %+v, err %v, want none and an error", items, err)
 	}
 	e.nomad.Up()
 }
@@ -99,8 +99,8 @@ func TestPlacementItemsAskNothingWithoutRules(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
 	e.nomad.Down() // any call would fail
-	if items, known := e.svc.placementItems(ctx, []store.AppRecord{{App: appWith("plain", 1)}}, time.Now()); !known || len(items) != 0 {
-		t.Errorf("= %+v, known %v, want none and known", items, known)
+	if items, err := e.svc.placementItems(ctx, []store.AppRecord{{App: appWith("plain", 1)}}, time.Now()); err != nil || len(items) != 0 {
+		t.Errorf("= %+v, err %v, want none and no error", items, err)
 	}
 }
 

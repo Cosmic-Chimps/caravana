@@ -167,6 +167,8 @@ func (d *Deployer) NodeFacts(ctx context.Context) (NodeFacts, error) {
 
 // NodeFactsOf is NodeFacts for one node (feature 031); "" is NodeFacts' own choice.
 func (d *Deployer) NodeFactsOf(ctx context.Context, nodeID string) (NodeFacts, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	q := (&api.QueryOptions{}).WithContext(ctx)
 	nodes, _, err := d.nomad.Nodes().List(q)
 	if err != nil {
@@ -213,6 +215,8 @@ type cachedImage struct {
 // resources. It is "" with no error when there is no such job or it names no
 // image: Traefik may be run another way. ImageVersion gives the tag.
 func (d *Deployer) TraefikImage(ctx context.Context) (string, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	c := &d.cache
 	c.mu.Lock()
 	hit := c.traefik

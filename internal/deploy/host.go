@@ -124,6 +124,8 @@ type cachedNode struct {
 //
 // A 403 is ErrNodeReadDenied; any other failure is ErrNomadUnavailable.
 func (d *Deployer) HostStats(ctx context.Context, nodeID, dockerRoot string) (Host, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	q := (&api.QueryOptions{}).WithContext(ctx)
 	nodes, _, err := d.nomad.Nodes().List(q)
 	if err != nil {

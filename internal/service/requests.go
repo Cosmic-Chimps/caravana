@@ -227,7 +227,8 @@ func (s *Service) ReadRequests(ctx context.Context, q RequestQuery) (RequestRead
 	case <-ctx.Done():
 		return RequestRead{}, ctx.Err()
 	}
-	readCtx, cancel := context.WithTimeout(ctx, s.logDeadline)
+	// The walk has its own budget (logDeadline): not on the request's Nomad clock (75bk, see ReadLogs).
+	readCtx, cancel := context.WithTimeout(deploy.WithoutReadLimit(ctx), s.logDeadline)
 	defer cancel()
 
 	res, oldest, err := s.walkProxyOutput(readCtx, copies, logline.Stdout, walkLimits{budget: requestStreamBudget, from: win.from, upper: win.upper()})
