@@ -270,7 +270,9 @@ func TestRunCommandStopsWhatRunsPastItsLimit(t *testing.T) {
 				}
 				nomad.SetCopies("whoami", api.AllocationListStub{ID: id, TaskGroup: "web", ClientStatus: tc.status, JobVersion: 1})
 			})
-			res, err := run(d, id, 100*time.Millisecond)
+			// A limit far above the wrapper exec's round trip: the copy turns while the exec is held, and the stop
+			// only starts at the limit.
+			res, err := run(d, id, time.Second)
 			if err != nil || !res.TimedOut || res.Stopped != tc.wantStopped {
 				t.Errorf("result = %+v, err = %v; want timed out, stopped %v", res, err, tc.wantStopped)
 			}
