@@ -125,7 +125,7 @@ func (s *Service) prepareSidecarRun(ctx context.Context, engine, appID, service,
 // recorded on the run. The errors are prepareSidecarRun's.
 func (s *Service) startSQLiteBackup(ctx context.Context, appID, service, trigger string) (store.BackupRecord, error) {
 	// A browser that goes away must not cancel the run halfway.
-	ctx = context.WithoutCancel(ctx)
+	ctx = ownTime(ctx)
 	run, err := s.prepareSidecarRun(ctx, app.BackupSQLite, appID, service, deploy.VolumeBackup, "", "")
 	if err != nil {
 		return store.BackupRecord{}, err
@@ -225,7 +225,7 @@ func (s *Service) settleSidecarBackup(rec store.BackupRecord, out nomadjob.SQLit
 // running service and returns the restore's record, running. trigger and label
 // are recorded on it, as for restoreBackup. The errors are prepareSidecarRun's.
 func (s *Service) startSQLiteRestore(ctx context.Context, appID string, b store.BackupRecord, place restorePlace, trigger, label string) (store.RestoreRecord, error) {
-	ctx = context.WithoutCancel(ctx)
+	ctx = ownTime(ctx)
 	run, err := s.prepareSidecarRun(ctx, app.BackupSQLite, appID, b.Service, deploy.VolumeRestoreSQLite, place.Object, place.Destination)
 	if err != nil {
 		return store.RestoreRecord{}, err

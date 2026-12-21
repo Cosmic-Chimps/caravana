@@ -65,6 +65,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -111,6 +112,7 @@ type Nomad struct {
 	holdInfos     chan struct{}            // non-nil: job reads wait for their request to end or for it to be closed
 	holdVersions  chan struct{}            // non-nil: versions requests wait for their request to end or for it to be closed
 	stalled       *readStall               // non-nil: matching GET requests wait (StallReads)
+	stalledWrites *readStall               // see StallWrites
 	slow          *readStall               // non-nil: matching GET requests are answered late (DelayReads)
 	slowBy        time.Duration            // how late
 	heldRegisters []api.JobRegisterRequest // the registers held, for ApplyHeldRegisters
@@ -426,6 +428,9 @@ func (n *Nomad) store(job *api.Job) *api.Job {
 func (n *Nomad) serve(w http.ResponseWriter, r *http.Request) {
 	n.mu.Lock()
 	down, token, stall, slow, slowBy := n.down, n.token, n.stalled, n.slow, n.slowBy
+	if r.Method != http.MethodGet {
+		stall = n.stalledWrites
+	}
 	n.mu.Unlock()
 	if down {
 		drop(w)
@@ -439,6 +444,12 @@ func (n *Nomad) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if stall != nil && stall.holds(r) {
+		// The server only notices the caller going away once the body is read, so it is read first.
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		select {
 		case stall.arrived <- r.URL.Path:
 		default: // nobody is reading the channel any more

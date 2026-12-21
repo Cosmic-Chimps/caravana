@@ -704,9 +704,11 @@ func (s *Service) setStopped(ctx context.Context, appID string, trigger app.Trig
 	}
 
 	// The change is Nomad's and the store's together: past this point it
-	// finishes even if the client goes away.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.budget)
+	// finishes even if the client goes away, on a budget of its own.
+	req, budget := ctx, s.budgetAfter(ctx)
+	ctx, cancel := context.WithTimeout(ownTime(ctx), budget)
 	defer cancel()
+	defer func() { spendIfStalled(req, ctx, err) }()
 	backups := deploy.BackupJobIDs(rec.App)
 	redeployed := false // Start deployed the live version, which also took the stop marker off
 	if stop {

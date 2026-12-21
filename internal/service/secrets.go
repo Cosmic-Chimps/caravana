@@ -72,12 +72,30 @@ func (s *Service) checkSecrets(ctx context.Context, a app.App) error {
 	return nil
 }
 
+// secretsTimeout is how long the secret store work of a deploy that failed gets, and secretsAfterBudget how
+// much of that may run past the deploy's budget: the request that runs the deploy still has to be answered
+// before the server's write timeout (25 s of budget and 3 s more, under 30 s).
+const (
+	secretsTimeout     = 10 * time.Second
+	secretsAfterBudget = 3 * time.Second
+)
+
+// secretsContext is the context of that work, not ended with deploy, which may have run out. Its end is counted
+// from the deploy's, so two such steps one after the other don't add up.
+func secretsContext(deploy context.Context) (context.Context, context.CancelFunc) {
+	limit := secretsTimeout
+	if end, ok := deploy.Deadline(); ok {
+		limit = min(limit, time.Until(end)+secretsAfterBudget)
+	}
+	return context.WithTimeout(context.WithoutCancel(deploy), limit)
+}
+
 // restoreSecrets puts back the secrets a deploy replaced before Nomad
 // accepted its job. The caller holds the app's lock. One try: if it fails,
 // the kept copy stays owned by this deployment, and the app's next deploy
 // takes it over.
-func (s *Service) restoreSecrets(appID, deploymentID string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *Service) restoreSecrets(deploy context.Context, appID, deploymentID string) {
+	ctx, cancel := secretsContext(deploy)
 	defer cancel()
 	if err := s.secrets.Restore(ctx, appID, deploymentID); err != nil {
 		s.log.Error("put back the secrets of a failed deploy", "app", appID, "deployment", deploymentID, "error", err)
@@ -100,7 +118,8 @@ func (s *Service) keepNewSecrets(ctx context.Context, a app.App, deploymentID st
 	if s.latestOf(a.ID) != deploymentID {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	deploy := ctx
+	ctx, cancel := secretsContext(deploy)
 	defer cancel()
 	resolved, err := s.resolveReferences(ctx, a)
 	if err != nil {
@@ -114,7 +133,7 @@ func (s *Service) keepNewSecrets(ctx context.Context, a app.App, deploymentID st
 	}
 	if err := s.secrets.Replace(ctx, a.ID, deploymentID, sets); err != nil {
 		s.log.Error("keep the secrets of a deploy that failed before registering: not written", "app", a.ID, "deployment", deploymentID, "error", err)
-		s.restoreSecrets(a.ID, deploymentID) // Replace may have written some of them
+		s.restoreSecrets(deploy, a.ID, deploymentID) // Replace may have written some of them
 		return
 	}
 	if err := s.secrets.Restore(ctx, a.ID, deploymentID); err != nil {

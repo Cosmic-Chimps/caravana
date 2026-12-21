@@ -1,0 +1,38 @@
+# Actions answer within a limit when Nomad stalls
+
+Tasks `7djc` (this part), `7vjm` (writes of credentials and certificates) and `cd8x` (servers, volumes, backups and
+restores), after `75bk`, which gave the reads of a page and of an API GET their limit. API 0.93.3; no migration, module
+or setting.
+
+- **Problem.** A post that reads Nomad before it acts (Remove server, Restart, a deploy's checks, a provider's test)
+  waited for a stalled Nomad for as long as it took. The server's 30 s WriteTimeout then dropped the answer.
+- **One clock.** The clock of 75bk now marks posts too: 10 s of Nomad time per request (`service.NomadReadLimit`), over
+  its reads, its short writes and the page it is answered with. The route tables of `internal/ui` and `internal/api` mark
+  every route that isn't a stream. The agents' routes and the webhook go through the API's own handler, so they have it too.
+- **The writes still without it** are named in `postlimit.go` of both packages, each with the task that will limit it. A
+  test walks both route tables and fails on a name that is no route any more.
+- **Writes.** `limitWrite` is `limitRead` for a variable, a purge or a stop. A write that ran out may have been applied, so
+  its words say "may" or name the action that finishes it (DESIGN.md).
+- **Work with a budget of its own** (a deploy, Stop, Start, Run now, Delete, a volume backup) runs on `ownTime`: not
+  cancelled, off the clock. A context's values survive `context.WithoutCancel`, so the clock has to be dropped by name.
+  - `budgetAfter` takes what the request already waited off the 25 s budget.
+  - `spendIfStalled` leaves the clock nothing after such work stalled, so the refusal page asks Nomad nothing more.
+  - Putting a failed deploy's secrets back ends at most 3 s after the budget (10 s on top of it before).
+- **Arithmetic.** At most 10 s for Nomad, 15 s for the one outside thing a request may ask (a secret provider's test had
+  30 s), and 5 s for the store and the page. An agent gives up on its own request after 20 s.
+- **Locks.** Nomad is asked before `serverMu` is taken, never while it is held: one stalled sync used to hold up every
+  other server's and the owner's actions. A sync waits 2 s for the console address lock, then leaves the change to a later sync.
+- **Words that were wrong.** A DNS zone's Test blamed Cloudflare when Nomad didn't give the zone's token, and stored that
+  as the test's result. A deploy refused before it was recorded said its attempt was in the history. A built service's
+  Git access that Nomad didn't give was called a refusal of the secret store.
+- **Rare windows left:**
+  - A console address start whose Nomad reads take nearly 10 s and whose DNS provider is slow as well can pass 30 s: the
+    provider's calls there have only their own limits.
+  - The budget of a deploy starts once it holds the app's lock, so one that waited behind another deploy can answer late.
+    The API's deploy routes have 60 s for that, the console's 30 s.
+  - A server that joins at the moment it is removed is looked up in Nomad under `serverMu`.
+  - Start of an app whose job Nomad purged deploys it again, with a full budget after what Start already used.
+  - The DNS provider calls of a deploy, made before it is recorded, share no limit: each has 10 s of its own.
+  - Putting a failed deploy's secrets back is skipped when the work before it ran more than 3 s past the budget. The kept
+    copy stays and the app's next deploy takes it over.
+  - The delete of an app's build cache can end at the limit: the cache stays, with a warning in the log.

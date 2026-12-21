@@ -332,7 +332,7 @@ func (s *server) handler(routes []route) http.Handler {
 			h = s.authenticate(rt)
 		}
 		handle := s.handle(h)
-		if rt.method == http.MethodGet {
+		if writesNotLimited[rt.method+" "+rt.path] == "" {
 			handle = s.limitNomadReads(handle)
 		}
 		if sub, ok := serverSubRoutes[rt.method+" "+rt.path]; ok {
@@ -360,10 +360,10 @@ func (s *server) handler(routes []route) http.Handler {
 	return s.jsonOnly(mux)
 }
 
-// limitNomadReads gives every Nomad read a GET makes the service's read limit (75bk): a stalled Nomad
-// answers 502 nomad_unavailable, "didn't answer in time", after it. Reads that stay open by design (a
-// follow, a download, the terminal's websocket) drop the clock in the service, so marking every GET is
-// safe. A write is not marked and keeps waiting as it did.
+// limitNomadReads gives a request the service's Nomad limit (75bk): a stalled Nomad answers 502
+// nomad_unavailable, "didn't answer in time", after it. It covers what the request asks of Nomad on its
+// own context, reads and short writes. What stays open by design (a follow, a download, the terminal's
+// websocket, a command in a copy) drops the clock in the service, and so does work with a budget of its own.
 func (s *server) limitNomadReads(h http.HandlerFunc) http.HandlerFunc {
 	if s.svc == nil {
 		return h

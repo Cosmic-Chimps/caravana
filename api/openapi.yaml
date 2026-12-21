@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.93.2
+  version: 0.93.3
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -13,11 +13,16 @@ info:
     a request with a redirect. An error raised after a deployment record exists also carries a
     `Location` header pointing at that record.
 
-    A read (`GET`) that asks Nomad waits at most 10 seconds for it, in total, however many things it
-    reads. A Nomad that doesn't answer in that time is a 502 `nomad_unavailable` whose message says
+    A request that asks Nomad waits at most 10 seconds for it, in total, however many things it
+    asks. A Nomad that doesn't answer in that time is a 502 `nomad_unavailable` whose message says
     "didn't answer in time"; one that can't be reached at all is the same status and code with other
-    words. Reads that stay open on purpose (following logs, a file or log download, the terminal) are
-    not cut.
+    words. A write answered "didn't answer in time" may have been applied in part: read the
+    resource, or call again. A deploy, a stop, a start, a schedule's run and a delete go on a time
+    limit of their own. Reads that stay open on purpose (following logs, a file or log download, the
+    terminal) are not cut. Some writes wait longer than 10 seconds: saving or removing credentials,
+    certificates or a backup destination, changing a project or its previews' settings, pinning a
+    backup, a server's labels and drain, deleting a volume, and backups, restores and a
+    destination's test.
 
     Durations (`health.interval`, `health.timeout`) are Go duration strings such as `"10s"` or
     `"1m30s"`, in requests and responses.
@@ -623,6 +628,8 @@ paths:
                 $ref: "#/components/schemas/Error"
         "500":
           $ref: "#/components/responses/Internal"
+        "502":
+          $ref: "#/components/responses/NomadUnavailable"
 
   /v1/servers/joins/{id}:
     parameters:
@@ -1541,6 +1548,8 @@ paths:
                 $ref: "#/components/schemas/Error"
         "500":
           $ref: "#/components/responses/Internal"
+        "502":
+          $ref: "#/components/responses/NomadUnavailable"
 
   /v1/node/sync:
     post:
@@ -1686,6 +1695,8 @@ paths:
                 $ref: "#/components/schemas/Error"
         "500":
           $ref: "#/components/responses/Internal"
+        "502":
+          $ref: "#/components/responses/NomadUnavailable"
 
   /v1/projects:
     get:
@@ -5118,6 +5129,8 @@ paths:
           $ref: "#/components/responses/DNSZoneNotFound"
         "500":
           $ref: "#/components/responses/Internal"
+        "502":
+          $ref: "#/components/responses/NomadUnavailable"
 
   /v1/dns/records:
     get:
@@ -7881,6 +7894,8 @@ paths:
                 $ref: "#/components/schemas/Error"
         "500":
           $ref: "#/components/responses/Internal"
+        "502":
+          $ref: "#/components/responses/NomadUnavailable"
 
   /v1/apps/{id}/deployments/{deploymentId}/jobspec:
     parameters:
@@ -18649,7 +18664,8 @@ components:
     NomadUnavailable:
       description: |
         Nomad couldn't be used: `nomad_unavailable` (unreachable, or the token was refused) or
-        `nomad_rejected` (the message is what Nomad said). Nothing was changed.
+        `nomad_rejected` (the message is what Nomad said). Nothing was changed, except that a write
+        answered "didn't answer in time" may have been applied in part.
       content:
         application/json:
           schema:

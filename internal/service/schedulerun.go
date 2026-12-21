@@ -91,7 +91,7 @@ func overlapReason(sched store.ScheduleRecord, open int) string {
 // Without a live version it is ErrNoLiveDeployment and nothing is written:
 // callers check runBlocker first. A schedule that runs in the running copy
 // goes to startCopyRun, which has no job to register.
-func (s *Service) startRun(ctx context.Context, sched store.ScheduleRecord, trigger string, slot *time.Time) (ScheduleRun, error) {
+func (s *Service) startRun(ctx context.Context, sched store.ScheduleRecord, trigger string, slot *time.Time) (started ScheduleRun, failed error) {
 	if sched.Target == store.TargetCopy {
 		return s.startCopyRun(ctx, sched, trigger, slot)
 	}
@@ -137,11 +137,13 @@ func (s *Service) startRun(ctx context.Context, sched store.ScheduleRecord, trig
 	s.schedulesChanged(sched.AppID)
 
 	// The row says starting: from here the run ends recorded, whatever the
-	// caller does. The caller's cancellation is cut off (WithoutCancel) and the
+	// caller does. The caller's cancellation is cut off (ownTime) and the
 	// budget is the run's own time limit; couldNotStart settles on a context of
 	// its own because this one has run out when the budget is what ended the start.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.budget)
+	req, budget := ctx, s.budgetAfter(ctx)
+	ctx, cancel := context.WithTimeout(ownTime(ctx), budget)
 	defer cancel()
+	defer func() { spendIfStalled(req, ctx, failed) }()
 	jobID := deploy.ScheduleRunJobID(sched.AppID, id)
 
 	sets, err := s.secrets.Read(ctx, sched.AppID)

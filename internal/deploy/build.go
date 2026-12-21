@@ -198,6 +198,8 @@ func (d *Deployer) BuildAvoidsIngress(ctx context.Context) (bool, error) {
 // refuses while a build job still mounts it, which is retried as for an app's
 // volumes. A volume that isn't there is deleted.
 func (d *Deployer) DeleteBuildCache(ctx context.Context, appID string) error {
+	ctx, done := limitWrite(ctx)
+	defer done()
 	name := nomadjob.BuildCacheVolume(appID)
 	have, err := d.listVolumes(ctx, name)
 	if err != nil {

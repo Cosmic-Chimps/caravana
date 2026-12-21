@@ -560,7 +560,7 @@ func (s *Service) DeleteApp(ctx context.Context, id string) error {
 }
 
 // deleteApp is DeleteApp without its note, for ClosePreview, which notes the close as one entry.
-func (s *Service) deleteApp(ctx context.Context, id string) error {
+func (s *Service) deleteApp(ctx context.Context, id string) (failed error) {
 	// Checked before the lock, so asking about an ID that doesn't exist
 	// creates no state.
 	if s.beforeDeleteRead != nil {
@@ -591,8 +591,9 @@ func (s *Service) deleteApp(ctx context.Context, id string) error {
 	// Nomad and secret store steps share one limit instead, so a stalled Nomad ends it with an answer; the
 	// copies with volumes add their stop time to it. Only the store's own delete below has none: once
 	// Nomad's part is done the store must finish.
-	stepCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.deleteBudget+deploy.VolumeStopWait(rec.App))
+	stepCtx, cancel := context.WithTimeout(ownTime(ctx), s.deleteBudget+deploy.VolumeStopWait(rec.App))
 	defer cancel()
+	defer func() { spendIfStalled(ctx, stepCtx, failed) }()
 
 	if err := s.deployer.Purge(stepCtx, id, s.owns(id)); err != nil {
 		return fmt.Errorf("delete app %q: %w", id, err)
@@ -621,7 +622,7 @@ func (s *Service) deleteApp(ctx context.Context, id string) error {
 
 	// What is left only logs when it fails, and shares one short time of its own: a budget the steps above used
 	// up must not skip it.
-	cleanCtx, cleanCancel := context.WithTimeout(context.WithoutCancel(ctx), s.deleteCleanup)
+	cleanCtx, cleanCancel := context.WithTimeout(ownTime(ctx), s.deleteCleanup)
 	defer cleanCancel()
 
 	// The archives of a static site (feature 064) go with it: what to delete is read from the app's

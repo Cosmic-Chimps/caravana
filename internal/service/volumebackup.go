@@ -246,8 +246,7 @@ func (s *Service) startVolumeRun(run volumeRun) {
 func (s *Service) startVolumeBackup(ctx context.Context, appID, service, trigger string) (store.BackupRecord, error) {
 	// Once the request is written the run is under way: a browser that goes
 	// away while it waits for the copy must not cancel it halfway.
-	// WithoutCancel keeps the request's values but drops its cancellation.
-	ctx = context.WithoutCancel(ctx)
+	ctx = ownTime(ctx)
 	run, err := s.prepareVolumeRun(ctx, appID, service, deploy.VolumeBackup, "", "")
 	if err != nil {
 		return store.BackupRecord{}, err
@@ -277,7 +276,7 @@ func (s *Service) startVolumeBackup(ctx context.Context, appID, service, trigger
 // The restore's record ID is the request's ID with the app's: request IDs
 // are only unique within an app, restore IDs across all of them.
 func (s *Service) startVolumeRestore(ctx context.Context, appID string, b store.BackupRecord, place restorePlace, trigger, label string) (store.RestoreRecord, error) {
-	ctx = context.WithoutCancel(ctx) // as for a backup: the client going away doesn't stop it
+	ctx = ownTime(ctx) // as for a backup: the client going away doesn't stop it
 	run, err := s.prepareVolumeRun(ctx, appID, b.Service, deploy.VolumeRestore, place.Object, place.Destination)
 	if err != nil {
 		return store.RestoreRecord{}, err

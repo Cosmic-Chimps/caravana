@@ -10,6 +10,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/deploy"
+	"github.com/cosmic-chimps/caravana/internal/service"
 )
 
 // shortError is the shape of deploy's cutShort error: its words, and the context's error under them.
@@ -43,9 +44,18 @@ const (
 
 func TestRefusalsSayNomadDidntAnswerInTime(t *testing.T) {
 	t.Run("the deploy form", func(t *testing.T) {
-		status, notice, ok := refuseDeploy(&deployForm{}, nomadDidntAnswer())
-		if !ok || status != http.StatusBadGateway || notice.String() != "Nomad didn't answer in time, so the deploy didn't start. The attempt is in the history below." {
-			t.Errorf("refuseDeploy = %d, %q, %v", status, notice.String(), ok)
+		recorded := &service.DeployError{AppID: "x", DeploymentID: "d1", Err: nomadDidntAnswer()}
+		for _, tc := range []struct {
+			err  error
+			want string
+		}{
+			{recorded, didntAnswerNotice + " The attempt is in the history below."},
+			{nomadDidntAnswer(), didntAnswerNotice}, // refused before the deploy was recorded
+		} {
+			status, notice, ok := refuseDeploy(&deployForm{}, tc.err)
+			if !ok || status != http.StatusBadGateway || notice.String() != tc.want {
+				t.Errorf("refuseDeploy = %d, %q, %v; want %q", status, notice.String(), ok, tc.want)
+			}
 		}
 	})
 	t.Run("the deploy form, a dial that timed out", func(t *testing.T) {

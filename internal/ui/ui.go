@@ -419,13 +419,13 @@ func Routes() []Route {
 	return out
 }
 
-// streamRoutes are the GET routes that stay open and push events: the Nomad read limit would end them, so
+// streamRoutes are the GET routes that stay open and push events: the Nomad limit would end them, so
 // they are not marked. Each page part they ask for is a GET of its own and is marked.
 var streamRoutes = map[string]bool{"/live": true, "/live/apps/{id}": true}
 
-// limitNomadReads gives every Nomad read a page makes the service's read limit (75bk): when Nomad stalls
-// the page answers after it, saying so, instead of loading until the browser gives up. Only GET pages are
-// marked: a post keeps waiting as it did.
+// limitNomadReads gives a request the service's Nomad limit (75bk): when Nomad stalls, a page or a post
+// answers after it, saying so, instead of loading until the browser gives up. It covers what the request
+// asks of Nomad on its own context: its reads, its short writes and the drawing of the page it answers with.
 func (s *server) limitNomadReads(h http.HandlerFunc) http.HandlerFunc {
 	if s.svc == nil { // some tests build a console with no service
 		return h
@@ -437,8 +437,13 @@ func (s *server) limitNomadReads(h http.HandlerFunc) http.HandlerFunc {
 
 // routes is the server's handler, with the security headers around it.
 func (s *server) routes() http.Handler {
+	return s.securityHeaders(s.rememberMode(s.mux(s.routeTable())))
+}
+
+// mux serves the routes of table, each with what every route of its kind has around it.
+func (s *server) mux(table []route) *http.ServeMux {
 	mux := http.NewServeMux()
-	for _, rt := range s.routeTable() {
+	for _, rt := range table {
 		h := rt.handler
 		if rt.method == http.MethodPost || auditedReads[rt.method+" "+rt.path] {
 			// Every form post runs in an audit scope (feature 057): the service's notes become one entry.
@@ -446,13 +451,13 @@ func (s *server) routes() http.Handler {
 			// the client's address.
 			h = s.auditScope(rt, h)
 		}
-		if rt.method == http.MethodGet && !streamRoutes[rt.path] {
+		if !streamRoutes[rt.path] && postsNotLimited[rt.method+" "+rt.path] == "" {
 			h = s.limitNomadReads(h)
 		}
 		mux.HandleFunc(rt.method+" "+rt.path, h)
 	}
 	mux.HandleFunc("/", s.notFound)
-	return s.securityHeaders(s.rememberMode(mux))
+	return mux
 }
 
 // hashAssets gives every file under static/ (stylesheet, scripts, fonts) a

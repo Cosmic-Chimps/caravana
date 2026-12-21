@@ -606,13 +606,13 @@ func (s *Service) deployWarned(ctx context.Context, a app.App, trigger app.Trigg
 // deployRecorded deploys the recorded deployment rec of a: from the app's lock to the
 // watcher. built is the image a build pushed (nil for an app that didn't build). state is
 // the app's state as markLatest returned it, so a delete that comes meanwhile is seen.
-func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store.DeploymentRecord, a app.App, m made, pin *pinned, built *builtImage) (DeployResult, error) {
+func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store.DeploymentRecord, a app.App, m made, pin *pinned, built *builtImage) (res DeployResult, err error) {
 	dep := rec.Deployment
-	var err error
 
-	// From here on the deploy finishes even if the client goes away:
-	// WithoutCancel keeps the request's values but drops its cancellation.
-	ctx = context.WithoutCancel(ctx)
+	// From here on the deploy finishes even if the client goes away, on a budget
+	// of its own (ownTime).
+	req, budget := ctx, s.budgetAfter(ctx)
+	ctx = ownTime(ctx)
 
 	// sync.Mutex isn't first-come, first-served: a newer deploy may get the
 	// lock before an older one. The latest check below is what keeps an
@@ -631,8 +631,13 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 	}
 	// The budget starts once the lock is held, so waiting behind another
 	// deploy of the same app doesn't eat into it (research R11).
-	ctx, cancel := context.WithTimeout(ctx, s.budget)
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
+	// A deploy that waited out a Nomad that doesn't answer leaves the request no Nomad
+	// time: what it answers next, with any password this deploy made, must not wait again.
+	// (A deferred function runs as this one returns, before cancel above, and reads the
+	// named result err.)
+	defer func() { spendIfStalled(req, ctx, err) }()
 
 	var (
 		digests  map[string]string
@@ -681,7 +686,7 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 		return asResult(s.fail(rec, err))
 	}
 	if err := s.secrets.Replace(ctx, a.ID, dep.ID, sets); err != nil {
-		s.restoreSecrets(a.ID, dep.ID) // Replace may have written some of them
+		s.restoreSecrets(ctx, a.ID, dep.ID) // Replace may have written some of them
 		return asResult(s.fail(rec, err))
 	}
 
@@ -689,7 +694,7 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 	// one pulls with them. Read from the store, as the export does.
 	private, err := s.privateRegistries(ctx)
 	if err != nil {
-		s.restoreSecrets(a.ID, dep.ID)
+		s.restoreSecrets(ctx, a.ID, dep.ID)
 		return asResult(s.fail(rec, err))
 	}
 
@@ -697,21 +702,21 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 	// none yet, and Traefik its middleware, before a router names it.
 	shown, err := s.ensureTeamPasswords(ctx, a)
 	if err != nil {
-		s.restoreSecrets(a.ID, dep.ID)
+		s.restoreSecrets(ctx, a.ID, dep.ID)
 		return asResult(s.fail(rec, err))
 	}
 	// The records that point the app's hosts here (feature 048), made before
 	// the job so the hosts resolve as soon as the copies are up. What was made
 	// before a failure stays owned (its rows are written at once).
 	if err := s.ensureDNSRecords(ctx, a, m.dns); err != nil {
-		s.restoreSecrets(a.ID, dep.ID)
+		s.restoreSecrets(ctx, a.ID, dep.ID)
 		s.forgetTeamPasswords(ctx, shown)
 		return asResult(s.fail(rec, err))
 	}
 
 	// The variable a static site's task reads its destination's key from (feature 064), before the job names it.
 	if err := s.writeSiteVariables(ctx, a); err != nil {
-		s.restoreSecrets(a.ID, dep.ID)
+		s.restoreSecrets(ctx, a.ID, dep.ID)
 		s.forgetTeamPasswords(ctx, shown)
 		return asResult(s.fail(rec, err))
 	}
@@ -726,7 +731,7 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 		if sent, ok := deploy.RegisterUnanswered(err); ok {
 			return s.registerUnanswered(ctx, state, run, sent, err)
 		}
-		s.restoreSecrets(a.ID, dep.ID)
+		s.restoreSecrets(ctx, a.ID, dep.ID)
 		s.forgetTeamPasswords(ctx, shown)
 		return asResult(s.fail(rec, err))
 	}

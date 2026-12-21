@@ -125,7 +125,8 @@ const consoleAgentFresh = 10 * time.Minute
 type consoleAddressState struct {
 	// mu serializes the calls that read a change and then move it: a start, a cancel, a switch, the
 	// check goroutine's steps, the pass and the settling from an agent's report. It is taken after
-	// serverMu, never before.
+	// serverMu, never before, and a sync that holds serverMu waits for it only consoleSyncWait: it
+	// is held while Nomad is written, so every such write has a limit.
 	mu sync.Mutex
 	// running holds the IDs of the changes whose check goroutine is going in this process; a change
 	// that is checking and not in it was left by a process that ended. Guarded by mu.
@@ -355,13 +356,14 @@ func (s *Service) StartConsoleAddressChange(ctx context.Context, domain string, 
 		return store.ConsoleAddressChange{}, app.NewFieldError("domain", "%s is the console's address already", domain)
 	}
 
-	s.consoleAddr.mu.Lock()
-	defer s.consoleAddr.mu.Unlock()
+	// Read before the lock: a server's sync waits for it, and this reads Nomad.
 	if reason, err := s.consoleSupport(ctx); err != nil {
 		return store.ConsoleAddressChange{}, err
 	} else if reason != "" {
 		return store.ConsoleAddressChange{}, &ConsoleUnsupportedError{Words: reason}
 	}
+	s.consoleAddr.mu.Lock()
+	defer s.consoleAddr.mu.Unlock()
 	if _, open, err := s.store.OpenConsoleAddressChange(ctx); err != nil {
 		return store.ConsoleAddressChange{}, err
 	} else if open {
@@ -481,11 +483,11 @@ func (s *Service) checkConsoleDNS(ctx context.Context, domain string, createReco
 func (s *Service) createConsoleRecords(ctx context.Context, host string, zone store.DNSZone, addrs []netip.Addr) (made bool, err error) {
 	zc, err := s.dnsClient(ctx, zone)
 	if err != nil {
-		return false, dnsProviderError("domain", zone.Zone, err)
+		return false, dnsError("domain", zone.Zone, err)
 	}
 	existing, err := zc.p.Records(ctx, zc.id, host)
 	if err != nil {
-		return false, dnsProviderError("domain", zone.Zone, err)
+		return false, dnsError("domain", zone.Zone, err)
 	}
 	here := map[string]bool{}
 	for _, a := range addrs {
@@ -509,7 +511,7 @@ func (s *Service) createConsoleRecords(ctx context.Context, host string, zone st
 		}
 		if _, err := zc.p.Create(ctx, zc.id, dns.Record{Type: typ, Name: host, Content: a.String(),
 			Proxied: zone.Proxied, Comment: "caravana:console", TTL: 1}); err != nil {
-			return made, dnsProviderError("domain", zone.Zone, err)
+			return made, dnsError("domain", zone.Zone, err)
 		}
 		made = true
 	}

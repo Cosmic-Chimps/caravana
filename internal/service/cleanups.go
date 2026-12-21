@@ -108,14 +108,17 @@ func agentReporting(row store.Server, now time.Time) (NodeReport, bool) {
 // (ErrCleanupRunning), and the keep list must fit (ErrKeepListTooLong). trigger is store.CleanupByOwner
 // or CleanupBySchedule; dockerVolumes also prunes Docker's leftover volumes.
 func (s *Service) RequestCleanup(ctx context.Context, serverName, trigger string, dockerVolumes bool) (store.ImageCleanup, error) {
+	// The lab's one node has a name and no row: it exists, and has no agent. Nomad says so, asked before
+	// the lock, as in NodeSync.
+	if _, err := s.store.ServerByName(ctx, serverName); errors.Is(err, store.ErrNotFound) {
+		if v, verr := s.Server(ctx, serverName); verr == nil && !v.Managed {
+			return store.ImageCleanup{}, &RefusalError{Field: "name", Err: &NoAgentError{Server: serverName}}
+		}
+	}
 	s.serverMu.Lock()
 	defer s.serverMu.Unlock()
 	row, err := s.store.ServerByName(ctx, serverName)
 	if errors.Is(err, store.ErrNotFound) {
-		// The lab's one node has a name and no row: it exists, and has no agent.
-		if v, verr := s.Server(ctx, serverName); verr == nil && !v.Managed {
-			return store.ImageCleanup{}, &RefusalError{Field: "name", Err: &NoAgentError{Server: serverName}}
-		}
 		return store.ImageCleanup{}, &RefusalError{Field: "name", Err: ErrServerNotFound}
 	}
 	if err != nil {

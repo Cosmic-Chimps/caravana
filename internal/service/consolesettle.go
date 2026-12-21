@@ -25,8 +25,9 @@ import (
 // (and, while it is switching, the old one: after the restart the current host is the new one, and the
 // old one must keep answering until the change is settled), then each old domain whose window hasn't
 // ended. On an installation that never used the feature nothing is written: the Traefik job's own
-// domain is the route. The caller holds the console mutex. An error is Nomad refusing the write; the
-// cache is already fresh, and the next pass writes again.
+// domain is the route. The caller holds the console mutex, so the write has a limit of its own: syncs
+// and changes wait for it. An error is Nomad refusing the write or not answering it; the cache is
+// already fresh, and the next pass writes again.
 func (s *Service) reconcileConsoleRouteLocked(ctx context.Context) error {
 	hosts, used, err := s.refreshConsoleRoutedLocked(ctx)
 	if err != nil {
@@ -41,6 +42,8 @@ func (s *Service) reconcileConsoleRouteLocked(ctx context.Context) error {
 	if s.consoleAddr.written != nil && *s.consoleAddr.written == want {
 		return nil
 	}
+	write, cancel := context.WithTimeout(ctx, s.nomadReadLimit)
+	defer cancel()
 	if want == "" {
 		if s.consoleAddr.written == nil {
 			// First look in this process: only a host that ever had a change can have a variable.
@@ -51,10 +54,10 @@ func (s *Service) reconcileConsoleRouteLocked(ctx context.Context) error {
 				return nil
 			}
 		}
-		if err := s.deployer.SetConsoleHosts(ctx, nil); err != nil {
+		if err := s.deployer.SetConsoleHosts(write, nil); err != nil {
 			return err
 		}
-	} else if err := s.deployer.SetConsoleHosts(ctx, hosts); err != nil {
+	} else if err := s.deployer.SetConsoleHosts(write, hosts); err != nil {
 		return err
 	}
 	s.consoleAddr.written = &want
@@ -295,26 +298,63 @@ func consoleURLOf(public string) string {
 	return u
 }
 
+// consoleSyncWait is how long a server's sync waits for the console mutex, which a change being started
+// or cancelled holds while it writes to Nomad. The agent repeats its report, so a later sync does what
+// this one left.
+const consoleSyncWait = 2 * time.Second
+
+// lockConsoleWithin takes the console mutex, and says false when it couldn't within wait or before ctx
+// ended. (Go's Mutex has no lock with a limit, so it is tried again and again.)
+func (s *Service) lockConsoleWithin(ctx context.Context, wait time.Duration) bool {
+	timeout := time.After(wait)
+	for !s.consoleAddr.mu.TryLock() {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timeout:
+			return false
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	return true
+}
+
+// reconcileConsoleRouteSoon takes a settled change's domain out of the console's route, for a sync, once
+// it has let serverMu go. The pass does it when this can't.
+func (s *Service) reconcileConsoleRouteSoon(ctx context.Context) {
+	if !s.lockConsoleWithin(ctx, consoleSyncWait) {
+		return
+	}
+	defer s.consoleAddr.mu.Unlock()
+	if err := s.reconcileConsoleRouteLocked(ctx); err != nil {
+		s.log.Warn("console address: take the domain out of the route; the pass tries again", "error", err)
+	}
+}
+
 // consoleHandoff is what a sync does about the console's address, called with serverMu held after the
 // report is stored. First, the outcome the agent reports for the change that is switching settles it
 // (failed and refused end it; applied ends it when Caravana runs under the new address, and is failed
 // when it doesn't). Then the answer: consoleURL for every agent, and the request itself, only to an
 // agent that reports it runs the console, while a change is switching. It never fails the sync: what
-// goes wrong is logged and the answer has no request.
-func (s *Service) consoleHandoff(ctx context.Context, report NodeReport, now time.Time) (consoleURL string, req *NodeConsoleAddress) {
+// goes wrong is logged and the answer has no request. routeStale says a settled change's domain is still
+// in the console's route: the caller takes it out once it has let serverMu go.
+func (s *Service) consoleHandoff(ctx context.Context, report NodeReport, now time.Time) (consoleURL string, req *NodeConsoleAddress, routeStale bool) {
 	consoleURL = consoleURLOf(s.PublicURL())
 	if !report.RunsConsole {
-		return consoleURL, nil
+		return consoleURL, nil, false
 	}
-	s.consoleAddr.mu.Lock()
+	if !s.lockConsoleWithin(ctx, consoleSyncWait) {
+		s.log.Info("console address: busy; a later sync hands the change to the agent")
+		return consoleURL, nil, false
+	}
 	defer s.consoleAddr.mu.Unlock()
 	c, ok, err := s.store.OpenConsoleAddressChange(ctx)
 	if err != nil {
 		s.log.Warn("console address: read the open change", "error", err)
-		return consoleURL, nil
+		return consoleURL, nil, false
 	}
 	if !ok || c.Status != store.ConsoleSwitching {
-		return consoleURL, nil
+		return consoleURL, nil, false
 	}
 	if o := report.ConsoleAddress; o != nil && o.ID == c.ID {
 		switch o.State {
@@ -325,12 +365,9 @@ func (s *Service) consoleHandoff(ctx context.Context, report NodeReport, now tim
 			}
 			if err := s.endOpenConsoleChange(ctx, c, store.ConsoleSwitching, to, o.Reason, now); err != nil {
 				s.log.Warn("console address: settle from the agent's report", "error", err)
-				return consoleURL, nil
+				return consoleURL, nil, false
 			}
-			if err := s.reconcileConsoleRouteLocked(ctx); err != nil {
-				s.log.Warn("console address: take the domain out of the route; the pass tries again", "error", err)
-			}
-			return consoleURL, nil
+			return consoleURL, nil, true
 		case "applied":
 			var err error
 			if s.consoleHost() == c.Domain {
@@ -342,8 +379,8 @@ func (s *Service) consoleHandoff(ctx context.Context, report NodeReport, now tim
 			if err != nil {
 				s.log.Warn("console address: settle from the agent's report", "error", err)
 			}
-			return consoleURL, nil
+			return consoleURL, nil, false
 		}
 	}
-	return consoleURL, &NodeConsoleAddress{ID: c.ID, Domain: c.Domain}
+	return consoleURL, &NodeConsoleAddress{ID: c.ID, Domain: c.Domain}, false
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/registry"
+	"github.com/cosmic-chimps/caravana/internal/secrets"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
@@ -198,7 +199,8 @@ func (s *Service) checkBuild(ctx context.Context, a app.App) error {
 	if b.Access != app.BuildAccessPublic {
 		g, found, err := s.deployer.ReadGitAccess(ctx, a.ID, svc.Name)
 		if err != nil {
-			return gitStoreError("read", err)
+			// The chain is kept, unlike gitStoreError's: a deploy stopped by a Nomad that didn't answer says so.
+			return fmt.Errorf("read the Git access: %w: %w", secrets.ErrUnavailable, err)
 		}
 		if !found || g.Kind != b.Access {
 			return &RefusalError{Field: field + ".build.access", Err: fmt.Errorf("service %q: %w", svc.Name, ErrGitAccessMissing)}

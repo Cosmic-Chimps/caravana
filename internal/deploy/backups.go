@@ -463,6 +463,8 @@ func (d *Deployer) listJobs(ctx context.Context, prefix string) ([]*api.JobListS
 
 // purgeJob stops and erases one job; one Nomad no longer has is done.
 func (d *Deployer) purgeJob(ctx context.Context, jobID string) error {
+	ctx, done := limitWrite(ctx)
+	defer done()
 	_, _, err := d.nomad.Jobs().Deregister(jobID, true, (&api.WriteOptions{}).WithContext(ctx))
 	if err != nil && statusOf(err) != http.StatusNotFound {
 		return d.callError("purge job "+jobID, err)
@@ -484,6 +486,8 @@ func (d *Deployer) readVariable(ctx context.Context, path string) (map[string]st
 }
 
 func (d *Deployer) writeVariable(ctx context.Context, path string, items map[string]string) error {
+	ctx, done := limitWrite(ctx)
+	defer done()
 	if _, _, err := d.nomad.Variables().Create(&api.Variable{Path: path, Items: items}, (&api.WriteOptions{}).WithContext(ctx)); err != nil {
 		return d.volumeError("write "+path, err)
 	}
@@ -491,6 +495,8 @@ func (d *Deployer) writeVariable(ctx context.Context, path string, items map[str
 }
 
 func (d *Deployer) deleteVariable(ctx context.Context, path string) error {
+	ctx, done := limitWrite(ctx)
+	defer done()
 	if _, err := d.nomad.Variables().Delete(path, (&api.WriteOptions{}).WithContext(ctx)); err != nil && statusOf(err) != http.StatusNotFound {
 		return d.volumeError("delete "+path, err)
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/dns"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
@@ -100,6 +101,16 @@ func dnsProviderError(field, zone string, err error) *DNSProviderError {
 		e.Err, e.Words = dns.ErrUnavailable, fmt.Sprintf("%s could not be reached for zone %s", providerName, zone)
 	}
 	return e
+}
+
+// dnsError is the error to return when a zone's provider client, or one of its calls, failed: Nomad's own
+// error when the zone's token couldn't be read from Nomad, which says nothing of the provider, and otherwise
+// a *DNSProviderError.
+func dnsError(field, zone string, err error) error {
+	if errors.Is(err, deploy.ErrNomadUnavailable) || errors.Is(err, deploy.ErrNomadRejected) {
+		return err
+	}
+	return dnsProviderError(field, zone, err)
 }
 
 // dnsHost is a host an app answers on and the field of the request it came from.
@@ -259,13 +270,13 @@ func (s *Service) checkDNSRecords(ctx context.Context, a app.App) (*dnsPlan, err
 		zc, ok := clients[zone]
 		if !ok {
 			if zc, err = s.dnsClient(ctx, zones[zone]); err != nil {
-				return nil, dnsProviderError(h.Field, zone, err)
+				return nil, dnsError(h.Field, zone, err)
 			}
 			clients[zone] = zc
 		}
 		recs, err := zc.p.Records(ctx, zc.id, h.Host)
 		if err != nil {
-			return nil, dnsProviderError(h.Field, zone, err)
+			return nil, dnsError(h.Field, zone, err)
 		}
 		hp := dnsHostPlan{host: h.Host, zone: zone, field: h.Field}
 		satisfied := map[string]bool{} // type|content
@@ -345,14 +356,14 @@ func (s *Service) ensureDNSRecords(ctx context.Context, a app.App, plan *dnsPlan
 			zc, ok := clients[hp.zone]
 			if !ok {
 				if zc, err = s.dnsClient(ctx, z); err != nil {
-					return dnsProviderError(hp.field, hp.zone, err)
+					return dnsError(hp.field, hp.zone, err)
 				}
 				clients[hp.zone] = zc
 			}
 			made, err := zc.p.Create(ctx, zc.id, dns.Record{Type: typ, Name: hp.host, Content: addr.String(),
 				Proxied: z.Proxied, Comment: dnsComment(a.ID), TTL: 1})
 			if err != nil {
-				return dnsProviderError(hp.field, hp.zone, err)
+				return dnsError(hp.field, hp.zone, err)
 			}
 			if err := s.store.InsertDNSRecord(ctx, store.DNSRecord{Host: hp.host, Type: typ, Zone: hp.zone, AppID: a.ID,
 				RecordID: made.ID, Content: addr.String(), Proxied: z.Proxied, CreatedAt: s.clock.Now().UTC()}); err != nil {
@@ -421,7 +432,7 @@ func (s *Service) removeDNSRows(ctx context.Context, rows []store.DNSRecord) int
 		if !tried {
 			c, err := s.dnsClient(ctx, z)
 			if err != nil {
-				s.log.Warn("remove DNS records: the provider isn't usable; the pass tries again", "zone", r.Zone, "error", dnsProviderError("", r.Zone, err).Words)
+				s.log.Warn("remove DNS records: the provider isn't usable; the pass tries again", "zone", r.Zone, "error", dnsError("", r.Zone, err))
 			} else {
 				zc = &c
 			}
