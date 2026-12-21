@@ -73,6 +73,8 @@ func DestinationSecretPath(name string) string { return "caravana/backup-destina
 
 // BackupSecret returns the secret key kept at path, or "" when none is kept.
 func (d *Deployer) BackupSecret(ctx context.Context, path string) (string, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	v, _, err := d.nomad.Variables().Read(path, (&api.QueryOptions{}).WithContext(ctx))
 	if errors.Is(err, api.ErrVariablePathNotFound) {
 		return "", nil
@@ -469,6 +471,8 @@ func (d *Deployer) purgeJob(ctx context.Context, jobID string) error {
 }
 
 func (d *Deployer) readVariable(ctx context.Context, path string) (map[string]string, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	v, _, err := d.nomad.Variables().Read(path, (&api.QueryOptions{}).WithContext(ctx))
 	if errors.Is(err, api.ErrVariablePathNotFound) {
 		return nil, fmt.Errorf("%w: variable %s is gone", ErrNomadRejected, path)

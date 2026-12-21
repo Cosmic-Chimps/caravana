@@ -327,6 +327,8 @@ func (d *Deployer) HostVolumes(ctx context.Context, appID string) (map[string]Ho
 // listVolumes returns the host volumes whose names start with prefix, by
 // name. The prefix ends in "_", so one app's never match another's.
 func (d *Deployer) listVolumes(ctx context.Context, prefix string) (map[string]*api.HostVolumeStub, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	stubs, _, err := d.nomad.HostVolumes().List(&api.HostVolumeListRequest{}, (&api.QueryOptions{Prefix: prefix}).WithContext(ctx))
 	if err != nil {
 		return nil, d.volumeError("list volumes "+prefix+"*", err)

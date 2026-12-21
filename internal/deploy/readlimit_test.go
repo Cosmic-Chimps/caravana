@@ -259,6 +259,38 @@ func TestEveryLimitedReadSaysItDidNotAnswerInTime(t *testing.T) {
 			return err
 		}},
 		{"VolumeSizes", func(ctx context.Context, d *Deployer) error { _, err := d.VolumeSizes(ctx, "c1"); return err }},
+		// The helpers that read a variable or list volumes for a Settings, Schedules or Security page.
+		{"NotificationSecret", func(ctx context.Context, d *Deployer) error { _, err := d.NotificationSecret(ctx, "ntfy1"); return err }},
+		{"ReadGitAccess", func(ctx context.Context, d *Deployer) error {
+			_, _, err := d.ReadGitAccess(ctx, "blog", "web")
+			return err
+		}},
+		{"RegistryCredentials", func(ctx context.Context, d *Deployer) error {
+			_, _, _, err := d.RegistryCredentials(ctx, "ghcr.io")
+			return err
+		}},
+		{"BackupSecret", func(ctx context.Context, d *Deployer) error {
+			_, err := d.BackupSecret(ctx, DestinationSecretPath("main"))
+			return err
+		}},
+		{"DNSZoneTokenFor", func(ctx context.Context, d *Deployer) error {
+			_, _, err := d.DNSZoneTokenFor(ctx, "example.com")
+			return err
+		}},
+		{"SecretProviderCredentials", func(ctx context.Context, d *Deployer) error {
+			_, _, err := d.SecretProviderCredentials(ctx, "vault")
+			return err
+		}},
+		{"ScanVolumeNode", func(ctx context.Context, d *Deployer) error { _, _, err := d.ScanVolumeNode(ctx); return err }},
+		{"RestoreStatus", func(ctx context.Context, d *Deployer) error {
+			_, _, err := d.RestoreStatus(ctx, "blog", "db")
+			return err
+		}},
+		{"BuildLog", func(ctx context.Context, d *Deployer) error { _, _, err := d.BuildLog(ctx, "a1"); return err }},
+		{"ReadLogTail", func(ctx context.Context, d *Deployer) error {
+			// A tail read without files (the frame stream) ends at the limit with the same words, not as an empty output.
+			return d.Logs(ctx, "c1", "web", LogStdout, 1<<10, false, make(chan LogLine, 8))
+		}},
 	}
 	for _, tc := range calls {
 		t.Run(tc.name, func(t *testing.T) {
@@ -273,6 +305,20 @@ func TestEveryLimitedReadSaysItDidNotAnswerInTime(t *testing.T) {
 				t.Errorf("%s = %v, want ErrNomadUnavailable with \"didn't answer in time\"", tc.name, err)
 			}
 		})
+	}
+}
+
+// A tail whose caller's own deadline ran out, with no read clock (a background pass), is still an empty
+// output and no error, as before 75bk: only the request's read limit makes a stalled tail a failure.
+func TestTailOnTheCallersOwnDeadlineIsNoFailure(t *testing.T) {
+	d, arrived := stalledReads(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	errc := make(chan error, 1)
+	go func() { errc <- d.Logs(ctx, "c1", "web", LogStdout, 1<<10, false, make(chan LogLine, 8)) }()
+	<-arrived
+	if err := <-errc; err != nil {
+		t.Errorf("a tail cut by its caller's own deadline = %v, want nil (no output)", err)
 	}
 }
 

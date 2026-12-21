@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/service"
+	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
 // The console's live reads of Nomad have a limit (task 75bk): a Nomad that doesn't answer leaves no page
@@ -175,6 +176,62 @@ func TestStalledNomadPagesSayItDidNotAnswerInTime(t *testing.T) {
 	}
 }
 
+// The pages that read a Nomad variable or list its volumes behind their data (a channel's token, the scanner's
+// server) answer within the limit too, with the words they already have for a read that failed: the channel
+// is listed without its token mark, the scanner without its server. They have no "didn't answer in time"
+// words of their own (L16).
+func TestStalledNomadVariableAndVolumeReadsEndAtTheLimit(t *testing.T) {
+	t.Run("the Notifications settings with an ntfy channel", func(t *testing.T) {
+		e := newConsoleEnv(t)
+		rcv := newNotifyReceiver(t)
+		in := serviceInput("ntfy", "phone", rcv.URL+"/topic")
+		in.Token = "tk_sentinel"
+		if _, err := e.Svc.CreateNotificationChannel(context.Background(), in); err != nil {
+			t.Fatal(err)
+		}
+		arrived := e.stallNomad(t)
+		for _, path := range []string{"/settings/notifications", "/settings"} {
+			resp, body := e.getBounded(t, path)
+			if resp.StatusCode != http.StatusOK {
+				t.Errorf("GET %s = %d, want 200:\n%s", path, resp.StatusCode, text(body))
+			}
+			if got := text(body); strings.Contains(got, "tk_sentinel") || strings.Contains(got, service.NomadTimedOutWords) {
+				t.Errorf("GET %s:\n%s", path, got)
+			}
+		}
+		select {
+		case p := <-arrived:
+			if !strings.HasPrefix(p, "/v1/var/") {
+				t.Errorf("the page's first read of Nomad was %s, want its variable", p)
+			}
+		default:
+			t.Error("the settings never read the channel's secret from Nomad")
+		}
+		resp, body := e.getBounded(t, "/settings/notifications")
+		if got := text(body); resp.StatusCode != http.StatusOK || !strings.Contains(got, "phone") {
+			t.Errorf("the channel isn't listed while Nomad stalls (%d):\n%s", resp.StatusCode, got)
+		}
+	})
+	t.Run("Operator Security with the scanner installed", func(t *testing.T) {
+		e := newConsoleEnv(t)
+		e.setAddon(t, store.AddonInstalled, "")
+		arrived := e.stallNomad(t)
+		resp, body := e.getBounded(t, "/ops/security")
+		got := text(body)
+		if resp.StatusCode != http.StatusOK || strings.Contains(got, service.NomadTimedOutWords) {
+			t.Errorf("GET /ops/security = %d:\n%s", resp.StatusCode, got)
+		}
+		select {
+		case p := <-arrived:
+			if !strings.HasPrefix(p, "/v1/volumes") {
+				t.Errorf("the page's first read of Nomad was %s, want its volumes", p)
+			}
+		default:
+			t.Error("the page never asked Nomad where the scanner's volume is")
+		}
+	})
+}
+
 // A Nomad that can't be reached keeps the old words, and the detail under the summary that only that case has.
 func TestUnreachableNomadKeepsItsWords(t *testing.T) {
 	e := runningEnv(t)
@@ -298,12 +355,24 @@ func TestLogsWaitForATurnIsNotNomadsStall(t *testing.T) {
 
 // A read that is long by design isn't cut by the limit: a Files download and a Logs download go on past it.
 func TestLongReadsOutliveTheLimit(t *testing.T) {
-	e := filesEnv(t)
-	e.Svc.SetNomadReadLimitForTests(stallLimit)
-	// Every read of the file's chunks waits twice the limit: a read on the limit's clock would be cut.
-	e.Nomad.DelayReads(2*stallLimit, "/v1/client/fs/readat/")
-	resp, body := e.getBounded(t, "/apps/whoami/copies/"+actCopy1+"/files/download?path=web%2Flocal%2Fdump.bin")
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "PK") {
-		t.Errorf("a download that takes longer than the limit = %d: %.200q", resp.StatusCode, body)
-	}
+	t.Run("a Files download", func(t *testing.T) {
+		e := filesEnv(t)
+		e.Svc.SetNomadReadLimitForTests(stallLimit)
+		// Every read of the file's chunks waits twice the limit: a read on the limit's clock would be cut.
+		e.Nomad.DelayReads(2*stallLimit, "/v1/client/fs/readat/")
+		resp, body := e.getBounded(t, "/apps/whoami/copies/"+actCopy1+"/files/download?path=web%2Flocal%2Fdump.bin")
+		if resp.StatusCode != http.StatusOK || !strings.Contains(body, "PK") {
+			t.Errorf("a download that takes longer than the limit = %d: %.200q", resp.StatusCode, body)
+		}
+	})
+	t.Run("a Logs download", func(t *testing.T) {
+		e := logsPageEnv(t)
+		e.Svc.SetNomadReadLimitForTests(stallLimit)
+		// Every read of a log file's lines waits twice the limit, as above.
+		e.Nomad.DelayReads(2*stallLimit, "/v1/client/fs/readat/")
+		resp, body := e.getBounded(t, "/logs/download?levels=error%2Cwarn%2Cinfo%2Cdebug")
+		if resp.StatusCode != http.StatusOK || !strings.Contains(body, "connection refused to db") || strings.Contains(text(body), service.NomadTimedOutWords) {
+			t.Errorf("a logs download that takes longer than the limit = %d: %.300q", resp.StatusCode, body)
+		}
+	})
 }

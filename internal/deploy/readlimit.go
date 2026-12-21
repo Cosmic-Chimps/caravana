@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -16,6 +17,11 @@ import (
 // asks it for a deadline (limitRead). When the deadline runs out the Nomad call fails with
 // context.DeadlineExceeded while the request itself is still alive, which callError words "Nomad at
 // <address> didn't answer in time": the words service.NomadTimedOut tests for.
+
+// errReadLimit is the cause (context.Cause) of a read that the clock's deadline ended, so a read can tell
+// the request's limit from a deadline of its caller's own (endedRead). It wraps context.DeadlineExceeded:
+// net/http reports a context's cause in place of its error, and cutShort must still see a deadline.
+var errReadLimit = fmt.Errorf("the request's time for Nomad ran out: %w", context.DeadlineExceeded)
 
 // readClockKey is the context key of a request's readClock.
 type readClockKey struct{}
@@ -64,7 +70,7 @@ func limitRead(ctx context.Context) (context.Context, context.CancelFunc) {
 		return ctx, func() {}
 	}
 	left := c.start()
-	ctx, cancel := context.WithTimeout(ctx, left)
+	ctx, cancel := context.WithTimeoutCause(ctx, left, errReadLimit)
 	return ctx, func() {
 		cancel()
 		c.end()

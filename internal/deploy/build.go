@@ -457,6 +457,8 @@ const buildLogSeparator = "--- build ---"
 // included, so it is returned and not logged, and the caller masks it before
 // keeping it. An allocation or file Nomad no longer has is no output.
 func (d *Deployer) BuildLog(ctx context.Context, allocID string) (log string, cut bool, err error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	var b strings.Builder
 	for i, task := range []string{nomadjob.BuildSourceTask, nomadjob.BuildTask} {
 		if i > 0 {

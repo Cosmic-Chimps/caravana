@@ -224,6 +224,8 @@ func hasVolumeBackup(svc app.Service) bool {
 // readVariableIfAny reads a variable's items; found is false when there is
 // none.
 func (d *Deployer) readVariableIfAny(ctx context.Context, path string) (items map[string]string, found bool, err error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	v, _, err := d.nomad.Variables().Read(path, (&api.QueryOptions{}).WithContext(ctx))
 	if errors.Is(err, api.ErrVariablePathNotFound) {
 		return nil, false, nil

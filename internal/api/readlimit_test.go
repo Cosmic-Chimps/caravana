@@ -74,6 +74,61 @@ func TestGetReadsAnswerWithinTheLimitWhenNomadStalls(t *testing.T) {
 	})
 }
 
+// The tail of an app's logs is a read like the others: when only Nomad's file reads of the copy stall (the list of
+// its files, then its output), the answer is the 502 of "didn't answer in time" within the limit, not an
+// empty list. A follow is not cut by the limit: it goes on past it and still sends a line written later.
+func TestLogsTailIsLimitedAndFollowIsNot(t *testing.T) {
+	const limit = 200 * time.Millisecond
+	t.Run("the tail", func(t *testing.T) {
+		e := logsEnv(t)
+		e.Service.SetNomadReadLimitForTests(limit)
+		arrived := e.Nomad.StallReads("/v1/client/fs/")
+		t.Cleanup(e.Nomad.ReleaseReads)
+		type answer struct {
+			status int
+			raw    []byte
+		}
+		done := make(chan answer, 1)
+		go func() {
+			status, _, raw := call(t, http.MethodGet, e.URL+"/v1/apps/whoami/logs", "", "")
+			done <- answer{status, raw}
+		}()
+		var a answer
+		select {
+		case a = <-done:
+		case <-time.After(60 * time.Second):
+			t.Fatal("GET logs never answered: the tail ignored the limit")
+		}
+		body := decodeAs[errorBody](t, a.raw)
+		if a.status != http.StatusBadGateway || body.Error.Code != codeNomadUnavailable ||
+			!strings.Contains(body.Error.Message, "didn't answer in time") {
+			t.Errorf("GET logs = %d %s, want 502 nomad_unavailable with \"didn't answer in time\"", a.status, a.raw)
+		}
+		select {
+		case <-arrived:
+		default:
+			t.Error("the tail never asked Nomad for the copy's files")
+		}
+	})
+	t.Run("the follow", func(t *testing.T) {
+		e := logsEnv(t)
+		e.Service.SetNomadReadLimitForTests(limit)
+		// Every read of the copy's files answers after twice the limit: a tail on the request's clock would be cut.
+		e.Nomad.DelayReads(2*limit, "/v1/client/fs/")
+		c := openSSE(t, e.URL+"/v1/apps/whoami/logs?follow=true&stream=stdout", nil)
+		for range 3 { // the tail
+			c.nextLog()
+		}
+		waitLogStreams(t, e, 2)
+		e.Nomad.WriteLog("w2", "stdout", "w2 out later\n")
+		if l := c.nextLog(); l.Text != "w2 out later" {
+			t.Errorf("a line written after the limit = %+v", l)
+		}
+		c.cancel()
+		waitLogStreams(t, e, 0)
+	})
+}
+
 // A Nomad that can't be reached is still "unreachable", and a request that has no clock waits as before: the
 // limit marks GETs only.
 func TestWritesAreNotMarkedWithTheReadLimit(t *testing.T) {

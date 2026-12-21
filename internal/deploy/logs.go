@@ -3,6 +3,7 @@ package deploy
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -65,11 +66,19 @@ func (d *Deployer) readLogs(ctx context.Context, copyID, task string, stream Log
 	if cut != nil {
 		*cut = false
 	}
+	if !follow { // a tail is a read like any other; a follow lasts as long as its caller
+		var done context.CancelFunc
+		ctx, done = limitRead(ctx)
+		defer done()
+	}
 	q := (&api.QueryOptions{}).WithContext(ctx)
 	alloc, _, err := d.nomad.Allocations().Info(copyID, q)
 	if err != nil {
-		if ctx.Err() != nil || statusOf(err) == http.StatusNotFound {
+		if statusOf(err) == http.StatusNotFound {
 			return nil
+		}
+		if ctx.Err() != nil {
+			return d.endedRead(ctx, follow, "read copy "+copyID)
 		}
 		return d.callError("read copy "+copyID, err)
 	}
@@ -84,7 +93,7 @@ func (d *Deployer) readLogs(ctx context.Context, copyID, task string, stream Log
 	cancel := make(chan struct{})
 	frames, errCh := d.nomad.AllocFS().Logs(alloc, follow, task, string(stream), "end", offset, cancel, q)
 	if frames == nil { // the request itself failed
-		return d.logsError(ctx, copyID, <-errCh)
+		return d.logsError(ctx, follow, copyID, <-errCh)
 	}
 	// Closing cancel stops the library's reader once its next frame is read,
 	// but it may be blocked sending the frame it holds to a reader that is
@@ -148,20 +157,34 @@ func (d *Deployer) readLogs(ctx context.Context, copyID, task string, stream Log
 			}
 		case err := <-errCh:
 			abandoned = false
-			return d.logsError(ctx, copyID, err)
+			return d.logsError(ctx, follow, copyID, err)
 		case <-ctx.Done():
-			return nil
+			return d.endedRead(ctx, follow, "read output of copy "+copyID)
 		}
 	}
 }
 
 // logsError is the error of a failed read of output. A cancelled ctx is no
-// failure; a missing copy or file has no output.
-func (d *Deployer) logsError(ctx context.Context, copyID string, err error) error {
-	if ctx.Err() != nil || statusOf(err) == http.StatusNotFound {
+// failure (see endedRead); a missing copy or file has no output.
+func (d *Deployer) logsError(ctx context.Context, follow bool, copyID string, err error) error {
+	if statusOf(err) == http.StatusNotFound {
 		return nil
 	}
+	if ctx.Err() != nil {
+		return d.endedRead(ctx, follow, "read output of copy "+copyID)
+	}
 	return d.callError("read output of copy "+copyID, err)
+}
+
+// endedRead is the result of a read of output whose ctx ended. A follow runs until its caller stops it,
+// and a cancelled ctx is the caller going away: both are nil, and so is a deadline of the caller's own (a
+// background pass that settles with the output it got, as before 75bk). A tail that the request's read limit
+// cut short (errReadLimit) is a failure that says Nomad didn't answer in time, not an empty output.
+func (d *Deployer) endedRead(ctx context.Context, follow bool, action string) error {
+	if !follow && errors.Is(context.Cause(ctx), errReadLimit) {
+		return d.callError(action, ctx.Err())
+	}
+	return nil
 }
 
 // lineSplitter turns chunks of bytes into lines.
