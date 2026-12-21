@@ -38,9 +38,23 @@ The console follows the designer's rulings T1 to T11, which are in the task file
 pending entry whose error is a cut-short register shows one progress line instead of the raw error: "Nomad hasn't
 answered yet. Caravana keeps checking whether it took this deploy."
 
-**Still open.** One answer from Nomad is taken as the truth: if Nomad answers "no such version" and only applies the
-stalled register later, the record stays failed while the job runs. The app's next deploy owns that job (its marker is
-a recorded deployment of the app) and replaces it.
+**A 2-minute window (63x3, 2026-12-20).** One answer from Nomad was taken as the truth: Nomad serves versions from its
+state store while a stalled register may still wait to commit, so it could answer "no such version" and apply the
+register later, leaving the job running under a failed record with the old secrets. Now a cut-short register is
+looked for until 2 minutes after the register ran out of time (`registerWindow`, `awaitRegistered`): a "no such version"
+inside the window keeps the record pending with the register's error, as an unanswered look did, and the request
+answers as a started deploy. The record must stay pending because `store.allowedNext` has no failed → running. Only a
+"no" at or after the window's end fails it (`finish`: notified, secrets put back, Team-only passwords forgotten if it
+is still the latest); a Nomad that answers nothing keeps being asked after the window, and its first answer decides.
+The window counts from the cut-short register, not from the record's creation: a deploy from Git is created when its
+build is queued and any deploy may wait for the app's lock, so its register can come minutes later (the review's
+finding). Resume reads that moment from the pending record's `updated_at`, which `NoteDeploymentError` wrote with the
+error. The console's line became the designer's W1: "Nomad didn't
+answer in time. Caravana keeps checking whether it took this deploy." Rulings W1 to W11 are in the 63x3 task file.
+
+**Still open.** A resumed cut-short deploy that ends failed keeps the Team-only passwords it made: resume has no
+record of which passwords the deploy showed (`registering.shown`), so only the running path forgets them. 63x3 makes this
+more likely, as every first "no" now waits in the background where a restart can cut in.
 
 Two narrower gaps (review nice findings, kept as they are): a deploy that changes nothing, or only removes a
 service, sends no group with its own marker, so the look can't find it and a late answer still reads "didn't

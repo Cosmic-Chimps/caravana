@@ -37,7 +37,8 @@ type env struct {
 	nomad    *deploytest.Nomad
 	secrets  *secretstest.Store
 	sources  *fakeSources
-	dir      string // the store's folder
+	dir      string     // the store's folder
+	window   *fakeClock // the clock the store and the service share once a test calls windowClock
 }
 
 // newEnv opens a store in a temp dir and starts a service on it. The fake
