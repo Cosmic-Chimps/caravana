@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/hashicorp/nomad/api"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/notify"
 	"github.com/cosmic-chimps/caravana/internal/secrets"
@@ -126,8 +128,8 @@ func TestDeployRegisterStalledAfterNomadTookTheJob(t *testing.T) {
 	}
 }
 
-// A Team-only domain's password, shown by the deploy, is kept when Nomad took the job (it stays
-// Team only) and forgotten when Nomad never did (nobody saw it).
+// A Team-only domain's password, shown by the deploy, stays whether Nomad took the job or not: it is a password
+// that was shown, and the next deploy uses it (task g3k2).
 func TestDeployRegisterStalledTeamPasswords(t *testing.T) {
 	ctx := context.Background()
 	shop := func() app.App { return teamApp("shop", app.Domain{Host: "admin.example.com", TeamOnly: true}) }
@@ -149,30 +151,52 @@ func TestDeployRegisterStalledTeamPasswords(t *testing.T) {
 		}
 	})
 
-	t.Run("Nomad never took it: the password stays through the window, then is forgotten", func(t *testing.T) {
+	t.Run("Nomad never took it: the shown password stays after the deploy fails, and the next deploy uses it", func(t *testing.T) {
 		e := newTeamEnv(t)
 		e.stallRegisterWithoutTaking()
 		res, err := e.svc.DeployIfResult(ctx, shop(), Condition{}, app.TriggerManual)
 		if err != nil || res.Status != store.StatusPending || !NomadTimedOut(res.Error) {
 			t.Fatalf("DeployIfResult = %s %q, %v; want a started, pending deploy", res.Status, res.Error, err)
 		}
-		if res.TeamPasswords["admin.example.com"] == "" {
-			t.Error("the answer shows no password: the owner would never see it")
+		password := res.TeamPasswords["admin.example.com"]
+		if password == "" {
+			t.Fatal("the answer shows no password: the owner would never see it")
 		}
-		// Nomad said it has no such version, but the window is open: the job may still be applied, so the
-		// password it would need stays.
-		e.waitReads(t, 2)
-		if rows, _ := e.store.TeamPasswords(ctx); len(rows) != 1 || rows[0].Host != "admin.example.com" {
-			t.Errorf("rows inside the window = %+v, want the shown password's", rows)
+		row, err := e.store.TeamPassword(ctx, "admin.example.com")
+		if err != nil || row.AppID != "shop" || !deploy.CheckTeamPassword(row.Hash, password) {
+			t.Fatalf("row = %+v (%v), want shop's, verifying the shown password", row, err)
 		}
+		router := nomadjob.DomainRouterName("shop", "web", "admin.example.com")
+		traefik := map[string]string{nomadjob.TeamAuthMiddleware(router): "team:" + row.Hash}
+		if got := e.teamVariable(); fmt.Sprint(got) != fmt.Sprint(traefik) {
+			t.Fatalf("Traefik's variable = %v, want %v", got, traefik)
+		}
+
+		e.waitReads(t, 2) // Nomad answered "no such version" inside the window
 		e.pastWindow()
 		final := waitFinal(t, e.store, res.Deployment.ID)
 		waitIdle(t, e.svc, "shop")
-		if final.Status != store.StatusFailed {
-			t.Fatalf("final = %s, want failed", final.Status)
+		if final.Status != store.StatusFailed || final.Error != res.Error {
+			t.Fatalf("final = %s %q, want failed with the register's error %q", final.Status, final.Error, res.Error)
 		}
-		if rows, _ := e.store.TeamPasswords(ctx); len(rows) != 0 {
-			t.Errorf("rows = %+v, want none: the password was never used", rows)
+		if after, err := e.store.TeamPassword(ctx, "admin.example.com"); err != nil || after.Hash != row.Hash || after.AppID != "shop" {
+			t.Errorf("row after the failure = %+v (%v), want the shown password's, unchanged", after, err)
+		}
+		if got := e.teamVariable(); fmt.Sprint(got) != fmt.Sprint(traefik) {
+			t.Errorf("Traefik's variable after the failure = %v, want %v", got, traefik)
+		}
+
+		// Nomad answers again: the next deploy uses the shown password and shows nothing new.
+		e.nomad.HoldJobRegisters(nil)
+		next := e.deployResult(t, shop())
+		if next.TeamPasswords != nil {
+			t.Errorf("the next deploy's TeamPasswords = %v, want nil", next.TeamPasswords)
+		}
+		if again, _ := e.store.TeamPassword(ctx, "admin.example.com"); again.Hash != row.Hash {
+			t.Error("the next deploy changed the hash: the shown password no longer works")
+		}
+		if got := e.teamVariable(); fmt.Sprint(got) != fmt.Sprint(traefik) {
+			t.Errorf("Traefik's variable after the next deploy = %v, want %v", got, traefik)
 		}
 	})
 }
@@ -323,7 +347,7 @@ func TestDeployRegisterStalledSilentNomadPastTheWindow(t *testing.T) {
 }
 
 // A newer deploy asked for during the window (task 63x3): the older deploy's watcher keeps looking, but when its window
-// ends with no version it touches neither the newer deploy's secrets nor its Team-only passwords.
+// ends with no version it leaves the newer deploy's secrets as they are.
 func TestDeployRegisterStalledThenANewerDeploy(t *testing.T) {
 	e := newEnv(t)
 	deployHealthy(t, e, tokenWhoami("old"))

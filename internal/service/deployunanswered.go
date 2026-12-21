@@ -46,6 +46,18 @@ func (s *Service) SetRegisterWindowForTests(window, recheck time.Duration) {
 	s.registerWindow, s.registerRecheck = window, recheck
 }
 
+// SetClockForTests makes the service read the time from c, so a test of another package can move it past the
+// window a deploy whose register ran out of time is looked for (task g3k2). Call it before Start.
+func (s *Service) SetClockForTests(c interface{ Now() time.Time }) {
+	s.clock = c
+}
+
+// SetTeamHashForTests sets how a Team-only domain's password is hashed (deploytest.CheapTeamHash), so bcrypt's cost
+// doesn't eat a deploy's short test budget. Call it before Start.
+func (s *Service) SetTeamHashForTests(hash func(password string) (string, error)) {
+	s.teamHash = hash
+}
+
 // SetDeleteTimingForTests sets how long a delete waits for the app's lock, the time its Nomad and secret store
 // steps get and the time its steps that only log get, so a test needs no 25 s to see a stall. Call it before the
 // first delete.
@@ -70,9 +82,12 @@ func (s *Service) SetBeforeDeleteReadForTests(f func()) {
 //     background (watchRegistered).
 //   - The look got no answer, or Nomad answered that no version has it: the record keeps the
 //     register's error while pending (a failed record can't become running), the caller gets a started
-//     deploy, and the background keeps looking (watchRegistered). The secrets and the passwords stay:
-//     the job may still be applied. The request never waits for the window: the server's write timeout
-//     is 30 s. Only a "no such version" at or after the window's end fails the deploy.
+//     deploy, and the background keeps looking (watchRegistered). The secrets stay: the job may still
+//     be applied. The request never waits for the window: the server's write timeout is 30 s. Only a
+//     "no such version" at or after the window's end fails the deploy. The Team-only passwords stay
+//     whatever the end: a deploy's answer may have shown them, and a password that was shown is kept
+//     (task g3k2). A caller that answers with the record alone (recordOnly, a build's deploy) showed
+//     nobody its password; it stays too, as after a healthy deploy, and New password replaces it.
 //
 // The look finds only a version that carries this deployment's marker. A deploy that changes nothing,
 // or only removes a service, sends no group with its marker, so a late answer to it still reads as
@@ -137,14 +152,6 @@ func (s *Service) awaitRegistered(ctx context.Context, appID, deploymentID strin
 	}
 }
 
-// forgetShownPasswords undoes the Team-only passwords a deploy made and never showed, on a context
-// of its own: the deploy's has run out.
-func (s *Service) forgetShownPasswords(ctx context.Context, r registering) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
-	defer cancel()
-	s.forgetTeamPasswords(ctx, r.shown)
-}
-
 // watchRegistered finishes, in the background, a deploy whose register Nomad didn't answer in time.
 // version is the job version when the look found it, nil when it must still be found (then failed
 // is the record's text if Nomad answers that it has no such version once the window is over at until). It tracks the app as followed
@@ -154,9 +161,9 @@ func (s *Service) forgetShownPasswords(ctx context.Context, r registering) {
 //  1. finds the version when it isn't known (awaitRegistered): it asks again every registerRecheck
 //     until the window that registerUnanswered describes is over, and keeps asking a Nomad that
 //     answers nothing, with no time limit. Only Nomad answering that it has none at or after the end
-//     of the window ends the deploy failed with the register's error, the passwords it made
-//     forgotten, and the secrets put back. Until then the record stays pending (a failed record
-//     can't become running) and nothing is put back, as the job may still be applied;
+//     of the window ends the deploy failed with the register's error and the secrets put back (the
+//     Team-only passwords it showed stay, see registerUnanswered). Until then the record stays pending
+//     (a failed record can't become running) and nothing is put back, as the job may still be applied;
 //  2. under the app's lock, runs the steps that need Nomad or DNS unless a newer deploy was asked for
 //     since (that one does its own; if it fails before Nomad has its job, the backup jobs and counts
 //     wait for the app's next deploy that reaches Nomad);
@@ -184,7 +191,6 @@ func (s *Service) watchRegistered(state *appState, r registering, version *uint6
 				return
 			}
 			if !found {
-				s.forgetIfLatest(ctx, state, r)
 				s.finish(appID, depID, store.StatusFailed, failed)
 				return
 			}
@@ -202,15 +208,4 @@ func (s *Service) watchRegistered(state *appState, r registering, version *uint6
 			Warnings: r.recordWarnings(sent.Warnings, late), Markers: sent.Markers}
 		s.follow(ctx, appID, depID, version, running)
 	}()
-}
-
-// forgetIfLatest forgets the Team-only passwords the deploy made, under the app's lock, unless a newer
-// deploy started since: it may be using a password this one made (it makes none of its own when the
-// host has one), and it keeps or forgets its own.
-func (s *Service) forgetIfLatest(ctx context.Context, state *appState, r registering) {
-	state.mu.Lock()
-	defer state.mu.Unlock()
-	if s.latestOf(r.a.ID) == r.rec.Deployment.ID {
-		s.forgetShownPasswords(ctx, r)
-	}
 }

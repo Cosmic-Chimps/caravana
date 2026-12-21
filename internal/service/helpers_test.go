@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"log/slog"
 	"sync"
@@ -22,7 +21,6 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/secrets/secretstest"
 	"github.com/cosmic-chimps/caravana/internal/store"
 	"github.com/cosmic-chimps/caravana/internal/store/storetest"
-	"golang.org/x/crypto/bcrypt"
 )
 
 const (
@@ -130,7 +128,7 @@ func startServiceWith(t *testing.T, st *store.Store, d *deploy.Deployer, sec sec
 func startServiceLogging(t *testing.T, st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Logger) *Service {
 	t.Helper()
 	svc := New(st, d, sec, log)
-	svc.teamHash = cheapTeamHash
+	svc.teamHash = deploytest.CheapTeamHash
 	svc.retryGap = 5 * time.Millisecond
 	svc.backupPoll = 10 * time.Millisecond
 	// Rollouts: read again at least every 20 ms and no more often than every
@@ -263,15 +261,4 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-}
-
-// cheapTeamHash is deploy.TeamPasswordHash at bcrypt's lowest cost, for the service the tests start: a
-// Team-only password's hash at cost 10 takes seconds under -race on a loaded machine, inside a deploy's
-// one-second test budget (task cqfb). CheckTeamPassword reads any cost.
-func cheapTeamHash(password string) (string, error) {
-	h, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
-	if err != nil {
-		return "", fmt.Errorf("hash the team password: %w", err)
-	}
-	return string(h), nil
 }
