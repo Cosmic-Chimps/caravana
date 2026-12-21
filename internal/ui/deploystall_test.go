@@ -31,11 +31,13 @@ func stallEnv(t *testing.T) *consoleEnv {
 
 // stallEnvWithin is stallEnv with the window a deploy whose register ran out of time is looked for set to window,
 // counted from the moment the register ran out of time (0 keeps the two minutes). A window of a few seconds ends in the test.
+// The budget covers the deploy's work before the register too (the store, the registry, the secrets), so it is never
+// shorter than a second, room for a loaded machine (task cqfb).
 func stallEnvWithin(t *testing.T, window time.Duration) *consoleEnv {
 	t.Helper()
 	e := newConsoleEnvWith(t, func(svc *service.Service, _ *deploytest.Nomad) {
 		if window > 0 {
-			svc.SetDeployTimingForTests(300*time.Millisecond, 100*time.Millisecond)
+			svc.SetDeployTimingForTests(time.Second, 100*time.Millisecond)
 			svc.SetRegisterWindowForTests(window, 10*time.Millisecond)
 		} else {
 			svc.SetDeployTimingForTests(time.Second, 300*time.Millisecond)

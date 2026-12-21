@@ -182,7 +182,7 @@ func (s *Service) ensureTeamPasswords(ctx context.Context, a app.App) (map[strin
 			continue
 		}
 		password := newTeamPassword()
-		hash, err := deploy.TeamPasswordHash(password)
+		hash, err := s.teamHash(password)
 		if err != nil {
 			return nil, err
 		}
@@ -340,7 +340,7 @@ func (s *Service) RotateTeamPassword(ctx context.Context, appID, host string) (s
 		return "", oldErr
 	}
 	password := newTeamPassword()
-	hash, err := deploy.TeamPasswordHash(password)
+	hash, err := s.teamHash(password)
 	if err != nil {
 		return "", err
 	}

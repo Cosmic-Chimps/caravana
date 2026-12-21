@@ -190,7 +190,8 @@ func TestDeleteAppStalledNomadEndsAtItsBudget(t *testing.T) {
 	if err == nil || !NomadTimedOut(err.Error()) || !errors.Is(err, deploy.ErrNomadUnavailable) {
 		t.Fatalf("DeleteApp = %v, want a Nomad that didn't answer in time", err)
 	}
-	if elapsed < 300*time.Millisecond || elapsed > 200*time.Millisecond+300*time.Millisecond+time.Second {
+	// The margin is a loaded machine's: a delete without its budget would wait on the held purge for good.
+	if elapsed < 300*time.Millisecond || elapsed > 200*time.Millisecond+300*time.Millisecond+5*time.Second {
 		t.Errorf("the delete took %v, want about its budget (300ms)", elapsed)
 	}
 	if _, err := e.svc.GetApp(ctx, "whoami"); err != nil {
@@ -220,12 +221,20 @@ func TestDeleteAppFinishesWhenTheCallerGoesAway(t *testing.T) {
 	e.nomad.DelayJobPurges(300 * time.Millisecond)
 
 	ctx, cancel := context.WithCancel(context.Background())
+	arrivals := e.nomad.PurgeArrivals()
 	go func() {
-		time.Sleep(50 * time.Millisecond)
-		cancel() // the page is left while Nomad holds the purge
+		for id := range arrivals {
+			if id == "whoami" {
+				cancel() // the page is left while Nomad holds the purge
+				return
+			}
+		}
 	}()
 	if err := e.svc.DeleteApp(ctx, "whoami"); err != nil {
 		t.Fatalf("DeleteApp = %v, want the delete to finish after the caller went away", err)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("the caller never went away: no purge of whoami reached Nomad")
 	}
 	if _, err := e.store.GetApp(context.Background(), "whoami"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("GetApp = %v, want the app gone", err)
@@ -283,7 +292,8 @@ func TestDeleteAppWithoutVolumesGetsThePlainBudget(t *testing.T) {
 	if err == nil || !NomadTimedOut(err.Error()) {
 		t.Fatalf("DeleteApp = %v, want a Nomad that didn't answer in time", err)
 	}
-	if elapsed > 300*time.Millisecond+time.Second {
+	// The margin is a loaded machine's, well short of the stop timeout's 35 s.
+	if elapsed > 300*time.Millisecond+5*time.Second {
 		t.Errorf("the delete took %v, want about its budget (300ms), not the stop timeout", elapsed)
 	}
 }

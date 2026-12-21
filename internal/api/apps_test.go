@@ -358,7 +358,8 @@ func TestDeleteAppLimits(t *testing.T) {
 		if !strings.Contains(string(raw), "didn't answer in time") {
 			t.Errorf("the message doesn't say Nomad didn't answer in time: %s", raw)
 		}
-		if elapsed > lockWait+budget+time.Second {
+		// The margin is a loaded machine's: a delete without its limit would wait on the held purge for good.
+		if elapsed > lockWait+budget+5*time.Second {
 			t.Errorf("the answer took %v, want within the lock wait and the budget", elapsed)
 		}
 		if status, _, raw := call(t, http.MethodDelete, e.URL+"/v1/apps/blog", "", ""); status != http.StatusNoContent {

@@ -165,6 +165,7 @@ type Nomad struct {
 	execs        []ExecRequest
 	execStatus   int // non-zero: every exec answers it before the upgrade
 	onExec       func(ExecRequest) ExecReply
+	onPlayed     func(ExecRequest)
 	checks       map[string]api.AllocCheckStatuses // by copy ID
 	checksStatus int                               // non-zero: every checks read answers it
 

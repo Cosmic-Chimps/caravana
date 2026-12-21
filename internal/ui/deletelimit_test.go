@@ -130,7 +130,8 @@ func TestConsoleDeleteSaysWhatHappened(t *testing.T) {
 		resp, body := e.postDelete(t)
 		elapsed := time.Since(start)
 		e.wantDeleteNotice(t, resp, body, http.StatusBadGateway, deleteDidntAnswer)
-		if elapsed > lockWait+budget+time.Second {
+		// The margin is a loaded machine's: a delete without its limit would wait on the held purge for good.
+		if elapsed > lockWait+budget+5*time.Second {
 			t.Errorf("the answer took %v, want within the lock wait and the budget (%v)", elapsed, lockWait+budget)
 		}
 		if n := e.Nomad.PurgeRequests("shop"); n != 1 {

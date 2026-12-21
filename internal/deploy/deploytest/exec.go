@@ -63,6 +63,18 @@ func (n *Nomad) OnExec(fn func(ExecRequest) ExecReply) {
 	n.onExec = fn
 }
 
+// OnExecPlayed sets fn, called without the fake's lock once the fake has played the reply to an
+// exec: for a Hold, when its output was sent and the exec is held open; for any other reply, once
+// the client closed the exec (it read the end) or a second passed. A test acts there (cancels its
+// caller, removes the copy) once the command is under way, whatever the machine's load, instead of
+// on a timer. A terminal's shell, and an exec whose client went away mid-reply, call nothing. nil
+// removes the hook.
+func (n *Nomad) OnExecPlayed(fn func(ExecRequest)) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.onPlayed = fn
+}
+
 // OnCommand is OnExec for the owner's commands (Run a command and a schedule that runs
 // in a copy), which Caravana runs through nomadjob's wrapper: fn sees the command as the
 // owner asked for it, with no wrapper and no input, and its reply is played as the wrapper
@@ -237,9 +249,27 @@ func (n *Nomad) serveExec(w http.ResponseWriter, r *http.Request, id string) {
 		}
 	}()
 
+	// played calls the OnExecPlayed hook, if one is set; ended first waits for the client to close the exec.
+	played := func(ended bool) {
+		n.mu.Lock()
+		fn := n.onPlayed
+		n.mu.Unlock()
+		if fn == nil {
+			return
+		}
+		if ended {
+			select {
+			case <-gone:
+			case <-time.After(time.Second):
+			}
+		}
+		fn(req)
+	}
+
 	if reply.Fail != "" {
 		_ = conn.WriteControl(websocket.CloseMessage,
 			websocket.FormatCloseMessage(websocket.CloseInternalServerErr, reply.Fail), time.Now().Add(time.Second))
+		played(true)
 		return
 	}
 	// A client that is not a terminal ends its standard input at once. Wait
@@ -277,11 +307,13 @@ func (n *Nomad) serveExec(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	switch {
 	case reply.Hold:
+		played(false)
 		<-gone
 		return
 	case reply.NoExit:
 		_ = conn.WriteControl(websocket.CloseMessage,
 			websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
+		played(true)
 		return
 	case !reply.ExitFirst:
 		send(exit)
@@ -291,4 +323,5 @@ func (n *Nomad) serveExec(w http.ResponseWriter, r *http.Request, id string) {
 	case <-gone:
 	case <-time.After(time.Second):
 	}
+	played(false)
 }

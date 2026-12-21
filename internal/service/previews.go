@@ -12,7 +12,6 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/audit"
-	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
@@ -346,7 +345,7 @@ func (s *Service) SetPreviewSettings(ctx context.Context, project string, in Pre
 		}
 		set.ClearPassword = true
 	case in.Password != nil:
-		hash, err := deploy.TeamPasswordHash(*in.Password)
+		hash, err := s.teamHash(*in.Password)
 		if err != nil {
 			return PreviewSettingsResult{}, err
 		}
