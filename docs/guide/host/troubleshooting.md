@@ -52,7 +52,11 @@ version until 2 minutes after Nomad didn't answer, also across a restart:
 If Nomad answers nothing at all, Caravana keeps asking after the 2 minutes, and its first answer decides.
 
 Either way the deploy form shows no message, and the API answers `202`, as for any deploy that started; the outcome is
-in the history.
+in the history. The form says "Nomad didn't answer in time, so the deploy didn't start." only when Nomad ran out of
+time on a call before Caravana sent the new version (reading the app's job, for example). Then the entry fails at once.
+While the entry waits, the app's schedule runs and its autoscaling wait for it, as they do for any deploy that is
+rolling out. If this happens often, Nomad is struggling: check `sudo systemctl status nomad` and the server's memory
+and CPU on **Monitoring › This host**.
 
 ## A slow first start (database migrations)
 
