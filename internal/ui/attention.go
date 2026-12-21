@@ -31,6 +31,18 @@ type attentionRegion struct {
 	Rows     []attentionRow
 	Security *securityGroup // nil without findings
 	Unknown  bool
+	// UnknownWords is the notice's sentence when Unknown: Nomad unreachable, or (75bk) Nomad reached and
+	// not answering in time. It is made here, not in the template, so there is one place for both.
+	UnknownWords string
+}
+
+// copiesUnknownWords is the needs-you notice for copies that couldn't be checked. timedOut is the
+// service's Attention.CopiesTimedOut: every failed read was a stall, so the words say that.
+func copiesUnknownWords(timedOut bool) string {
+	if timedOut {
+		return "Copies couldn't be checked: " + service.NomadTimedOutWords + "."
+	}
+	return "Copies couldn't be checked: Nomad can't be reached."
 }
 
 // Count is how many rows the list draws: the items and the Security group as one.
@@ -65,7 +77,7 @@ func (s *server) loadAttentionWhere(r *http.Request, pl places, sums []service.A
 	for _, sum := range sums {
 		byID[sum.App.ID] = sum
 	}
-	region := attentionRegion{Unknown: att.CopiesUnknown}
+	region := attentionRegion{Unknown: att.CopiesUnknown, UnknownWords: copiesUnknownWords(att.CopiesTimedOut)}
 	for _, it := range att.Items {
 		if it.Kind == service.AttentionImageVulnerable || it.Kind == service.AttentionCaravanaImageVulnerable {
 			continue // the Security group below holds these

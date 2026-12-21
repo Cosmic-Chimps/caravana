@@ -27,6 +27,8 @@ type Progress struct {
 // false when Nomad has no deployment for that version, which is not an error:
 // the rollout may not have started, or the job may not exist.
 func (d *Deployer) Progress(ctx context.Context, jobID string, jobVersion uint64) (p Progress, found bool, err error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	deployments, _, err := d.nomad.Jobs().Deployments(jobID, false, (&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {
 		if statusOf(err) == http.StatusNotFound {

@@ -239,6 +239,8 @@ func (d *Deployer) readVariableIfAny(ctx context.Context, path string) (items ma
 // is none: the service has no copy yet, it is still starting, or it has
 // stopped. A service with a volume runs one copy.
 func (d *Deployer) RunningCopy(ctx context.Context, appID, service string) (copyID string, ok bool, err error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	copies, err := d.Copies(ctx, appID) // newest version first
 	if err != nil {
 		return "", false, err
@@ -378,6 +380,8 @@ func (d *Deployer) VolumeResult(ctx context.Context, copyID, requestID string) (
 // copy's task measured them when the copy last started. A copy whose task has
 // not measured yet (one made before the task existed) gives none.
 func (d *Deployer) VolumeSizes(ctx context.Context, copyID string) (map[string]int64, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	text, found, err := d.readCopyFile(ctx, copyID, nomadjob.VolumeSizesFile)
 	if err != nil || !found {
 		return map[string]int64{}, err

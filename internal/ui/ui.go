@@ -419,6 +419,22 @@ func Routes() []Route {
 	return out
 }
 
+// streamRoutes are the GET routes that stay open and push events: the Nomad read limit would end them, so
+// they are not marked. Each page part they ask for is a GET of its own and is marked.
+var streamRoutes = map[string]bool{"/live": true, "/live/apps/{id}": true}
+
+// limitNomadReads gives every Nomad read a page makes the service's read limit (75bk): when Nomad stalls
+// the page answers after it, saying so, instead of loading until the browser gives up. Only GET pages are
+// marked: a post keeps waiting as it did.
+func (s *server) limitNomadReads(h http.HandlerFunc) http.HandlerFunc {
+	if s.svc == nil { // some tests build a console with no service
+		return h
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		h(w, r.WithContext(s.svc.LimitNomadReads(r.Context())))
+	}
+}
+
 // routes is the server's handler, with the security headers around it.
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
@@ -429,6 +445,9 @@ func (s *server) routes() http.Handler {
 			// So do the reads that hand out a file's content, so their entry has the console's door and
 			// the client's address.
 			h = s.auditScope(rt, h)
+		}
+		if rt.method == http.MethodGet && !streamRoutes[rt.path] {
+			h = s.limitNomadReads(h)
 		}
 		mux.HandleFunc(rt.method+" "+rt.path, h)
 	}

@@ -285,6 +285,9 @@ func (s *server) header(ctx context.Context, sum service.AppSummary, current str
 		Summary:    summaryOfAgain(s.mineSummary(ctx, sum), s.now(), s.repeatedFor(ctx, sum.LastDeployment)),
 		NomadError: sum.Status.NomadError,
 	}
+	if service.NomadTimedOut(h.NomadError) {
+		h.NomadError = "" // the summary says it in words; the unreachable case keeps Nomad's own text as detail
+	}
 	// An app with no definition can't be deployed, so it gets no Deploy: the
 	// Running tab's "define it in Configure" is its next step.
 	if sum.StoppedAt == nil && sum.App.Defined() && s.hasTab("deployments") {
@@ -635,7 +638,7 @@ func (s *server) loadCopies(r *http.Request, appID string) (copiesRegion, error)
 		return region, nil
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't read copies from Nomad", "app", appID, "error", err)
-		region.Notice = sentence{plain("Nomad can't be reached right now, so copies can't be shown.")}
+		region.Notice = sentence{plain(nomadSo(err.Error(), "copies can't be shown."))}
 		return region, nil
 	case err != nil:
 		return copiesRegion{}, err
@@ -1033,7 +1036,7 @@ func (s *server) historyEntry(ctx context.Context, now time.Time, rec store.Depl
 		switch p, err := s.svc.Progress(ctx, rec); {
 		case err != nil:
 			s.log.Warn("can't read rollout progress", "deployment", rec.Deployment.ID, "error", err)
-			e.Progress = "Nomad can't be reached right now, so the rollout's progress isn't shown."
+			e.Progress = nomadSo(err.Error(), "the rollout's progress isn't shown.")
 		case p == nil:
 			e.Progress = "Nomad hasn't started this rollout yet."
 		default:

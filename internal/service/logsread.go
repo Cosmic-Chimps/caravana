@@ -304,7 +304,9 @@ func (s *Service) ReadLogs(ctx context.Context, q EnvLogQuery) (LogRead, error) 
 	case <-ctx.Done():
 		return LogRead{}, ctx.Err()
 	}
-	readCtx, cancel := context.WithTimeout(ctx, s.logDeadline)
+	// The walk has its own budget (logDeadline) and says "not all read in time" when it runs out, so it
+	// doesn't run on the request's Nomad clock (75bk); the reads before it keep that clock.
+	readCtx, cancel := context.WithTimeout(deploy.WithoutReadLimit(ctx), s.logDeadline)
 	defer cancel()
 
 	streams, err := s.readLogStreams(ctx, readCtx, q, win, copies, streamBudget, true)

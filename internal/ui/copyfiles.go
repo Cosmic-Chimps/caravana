@@ -285,9 +285,13 @@ func (s *server) filesRefusal(w http.ResponseWriter, r *http.Request, v filesVie
 		return
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't read the files of a copy", "app", v.AppID, "error", err)
-		refused = filesRefused{"Nomad can't be reached.", "The files come from Nomad, and it didn't answer. Try again in a moment."}
-		if strings.Contains(err.Error(), "read-fs") {
+		switch {
+		case service.NomadTimedOut(err.Error()): // Caravana's own limit cut the read short (75bk)
+			refused = filesRefused{service.NomadTimedOutWords + ".", "The files come from Nomad. Try again in a moment."}
+		case strings.Contains(err.Error(), "read-fs"):
 			refused = filesRefused{"Nomad refused to read the copy's files.", "Caravana's policy needs the read-fs capability. Run the installer again to update it."}
+		default:
+			refused = filesRefused{"Nomad can't be reached.", "The files come from Nomad, and it didn't answer. Try again in a moment."}
 		}
 		status = http.StatusBadGateway
 	default:

@@ -494,7 +494,6 @@ type rqHistRow struct{ From, Requests, C2, C3, C4, C5 string }
 const (
 	requestsNoProxy     = "Traefik isn't running, so there are no requests to show."
 	requestsNoAccessLog = "Traefik isn't writing its access log yet: rerun the installer, which restarts Traefik once."
-	requestsNomadDown   = "Nomad can't be reached right now, so requests can't be read."
 	requestsNoMatch     = "No requests match. Try a wider time range or fewer filters."
 	requestsNone        = "No requests yet. New requests appear here."
 	requestsNoneInRange = "No requests in this range."
@@ -704,7 +703,7 @@ func (s *server) requestsRegionOf(ctx context.Context, q requestsReq) (*requests
 		reg.Problem, reg.status = "That app isn't in this environment.", http.StatusNotFound
 	case isNomadDown(err):
 		s.log.Warn("can't read requests from Nomad", "error", err)
-		reg.Problem = requestsNomadDown
+		reg.Problem = nomadSo(err.Error(), "requests can't be read.")
 	default:
 		return nil, err
 	}

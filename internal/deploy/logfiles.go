@@ -55,6 +55,8 @@ type LogFile struct {
 // nothing yet has no files: an empty list and nil. A token without the read-fs
 // capability is ErrNomadUnavailable and says to run the installer again.
 func (d *Deployer) LogFiles(ctx context.Context, copyID, task string) ([]LogFile, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	q := (&api.QueryOptions{}).WithContext(ctx)
 	alloc, err := d.logAlloc(ctx, copyID)
 	if err != nil {
@@ -126,6 +128,8 @@ func parseLogFileName(task, name string) (logline.Stream, int, bool) {
 // the file holds (it only grows), and a body of any other length is taken for
 // Nomad's message.
 func (d *Deployer) ReadLogAt(ctx context.Context, copyID, path string, offset, limit int64) ([]byte, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	if !validLogPath(path) {
 		return nil, fmt.Errorf("read log %q of copy %s: not a file in %s", path, copyID, logFilesDir)
 	}
@@ -159,8 +163,8 @@ func (d *Deployer) ReadLogAt(ctx context.Context, copyID, path string, offset, l
 	defer r.Close()
 	body, err := io.ReadAll(io.LimitReader(r, max(want+1, maxFSMessage)))
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+		if ctx.Err() != nil { // the body's own error may not say why the context ended it
+			err = ctx.Err()
 		}
 		return nil, d.callError(action, err)
 	}
@@ -182,7 +186,7 @@ func (d *Deployer) logAlloc(ctx context.Context, copyID string) (*api.Allocation
 	alloc, _, err := d.nomad.Allocations().Info(copyID, (&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, d.callError("read copy "+copyID, ctx.Err())
 		}
 		if statusOf(err) == http.StatusNotFound {
 			return nil, fmt.Errorf("%w: %s", ErrCopyNotFound, copyID)
@@ -197,7 +201,7 @@ func (d *Deployer) logAlloc(ctx context.Context, copyID string) (*api.Allocation
 // token lacks it.
 func (d *Deployer) logFSError(ctx context.Context, action, copyID string, err error) error {
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return d.callError(action, ctx.Err())
 	}
 	if statusOf(err) == http.StatusNotFound {
 		return d.logMessageError(action, copyID, errorBody(err))
@@ -237,6 +241,8 @@ func errorBody(err error) string {
 // stopped is the one whose output is still on the node. Those terminal copies
 // have Gone set. A job with no copies adds none; no jobs make no request.
 func (d *Deployer) LogCopies(ctx context.Context, jobIDs []string) ([]Copy, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	if len(jobIDs) == 0 {
 		return nil, nil
 	}

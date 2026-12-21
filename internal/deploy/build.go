@@ -522,6 +522,8 @@ var buildJobRE = regexp.MustCompile(`^(.+)_build-([0-9a-f]{12})$`)
 // BuildJobs lists the build jobs Nomad has, for the app (or for every app when
 // appID is ""): what a process that ended left behind.
 func (d *Deployer) BuildJobs(ctx context.Context, appID string) ([]BuildJob, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	prefix := ""
 	if appID != "" {
 		prefix = nomadjob.AppJobPrefix(appID)

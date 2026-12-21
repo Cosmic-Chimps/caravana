@@ -408,7 +408,7 @@ func (s *Service) RunCommand(ctx context.Context, appID, copyID string, command 
 	s.noteApp(ctx, audit.ActionRanCommand, appID, actionRecord(rec.ID),
 		audit.Change{Path: "program", Op: audit.OpAdded, To: rec.Program})
 
-	runCtx, cancel := context.WithTimeout(ctx, s.commandTimeout)
+	runCtx, cancel := context.WithTimeout(deploy.WithoutReadLimit(ctx), s.commandTimeout) // its own limit (75bk)
 	defer cancel()
 	res, err := s.deployer.RunCommand(runCtx, copyID, c.Service, command, commandOutputLimit, rec.ID)
 

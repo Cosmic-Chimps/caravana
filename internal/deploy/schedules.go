@@ -200,6 +200,8 @@ const (
 // task. A job Nomad doesn't have is ErrRunGone. A job with no allocation yet
 // is Found and not Terminal: Nomad hasn't placed it.
 func (d *Deployer) ScheduleRunState(ctx context.Context, jobID, task string) (RunState, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	q := (&api.QueryOptions{}).WithContext(ctx)
 	if _, _, err := d.nomad.Jobs().Info(jobID, q); err != nil {
 		if statusOf(err) == http.StatusNotFound {

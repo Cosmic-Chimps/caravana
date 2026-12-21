@@ -110,7 +110,7 @@
 {{if .Unknown}}
 <div role="status" class="cv-notice">
   <span class="cv-mark cv-mark-warning" aria-hidden="true"></span>
-  <span>Copies couldn't be checked: Nomad can't be reached.</span>
+  <span>{{.UnknownWords}}</span>
 </div>
 {{end}}
 {{if or .Rows .Security}}

@@ -316,6 +316,8 @@ func (d *Deployer) ForceBackup(ctx context.Context, appID, service string) (stri
 // BackupRuns returns the runs of service's backup job that Nomad still
 // remembers, with the outcome of the finished ones.
 func (d *Deployer) BackupRuns(ctx context.Context, appID, service string) ([]BackupRun, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	stubs, err := d.listJobs(ctx, nomadjob.BackupJobID(appID, service)+"/periodic-")
 	if err != nil {
 		return nil, err

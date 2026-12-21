@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/logline"
 )
 
@@ -87,6 +88,8 @@ func (s *Service) DownloadLogs(ctx context.Context, q EnvLogQuery, w io.Writer) 
 }
 
 func (s *Service) download(ctx context.Context, q EnvLogQuery, w io.Writer, b downloadBudgets) error {
+	// A download is a long read with its own deadline, whole: not on the request's Nomad clock (75bk).
+	ctx = deploy.WithoutReadLimit(ctx)
 	q.Lines, q.Before = 0, time.Time{}
 	if err := q.Validate(); err != nil {
 		return err

@@ -406,6 +406,8 @@ type LiveJob struct {
 // Live reads appID's job as it runs now. found is false when Nomad has no job,
 // or a stopped one.
 func (d *Deployer) Live(ctx context.Context, appID string) (live LiveJob, found bool, err error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	job, _, err := d.nomad.Jobs().Info(appID, (&api.QueryOptions{}).WithContext(ctx))
 	if statusOf(err) == http.StatusNotFound {
 		return LiveJob{}, false, nil

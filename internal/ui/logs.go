@@ -728,7 +728,7 @@ func (s *server) logsRegionOf(ctx context.Context, q logsReq) (*logsRegion, erro
 		reg.Problem, reg.status = "That app isn't in this environment.", http.StatusNotFound
 	case isNomadDown(err):
 		s.log.Warn("can't read logs from Nomad", "error", err)
-		reg.Problem = logsNomadDown
+		reg.Problem = nomadSo(err.Error(), "logs can't be read.")
 	default:
 		return nil, err
 	}
@@ -1178,7 +1178,7 @@ func (s *server) logsAroundOf(ctx context.Context, q logsReq) (*logsRegion, erro
 		reg.Problem, reg.status = logsAroundGone, http.StatusNotFound
 	case isNomadDown(err):
 		s.log.Warn("can't read logs from Nomad", "error", err)
-		reg.Problem = logsNomadDown
+		reg.Problem = nomadSo(err.Error(), "logs can't be read.")
 	default:
 		return nil, err
 	}

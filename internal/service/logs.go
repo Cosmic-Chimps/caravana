@@ -129,6 +129,8 @@ func (s *Service) Logs(ctx context.Context, appID string, q LogQuery, out chan<-
 		lines = maxLogLines
 	}
 
+	// The tail and the follow read for as long as the viewer stays: not on the request's Nomad clock (75bk).
+	ctx = deploy.WithoutReadLimit(ctx)
 	if err := s.tailLogs(ctx, targets, lines, out); err != nil {
 		return err
 	}

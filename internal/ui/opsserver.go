@@ -101,6 +101,16 @@ func itemsOf(texts []string) []srvItem {
 	return out
 }
 
+// srvNomadWords is the server page's notice when Nomad couldn't be read: the numbers and facts are the
+// last ones the sampler read either way. stalled says the live read of the server's copies was cut short.
+func srvNomadWords(stalled bool) string {
+	lead := "Nomad can't be reached right now"
+	if stalled {
+		lead = service.NomadTimedOutWords
+	}
+	return lead + ". The numbers and facts here are the last ones Caravana read."
+}
+
 // srvBody is everything under the head, one live region: the notice, the banners, the numbers
 // and the room line, and the two columns.
 type srvBody struct {
@@ -113,6 +123,9 @@ type srvBody struct {
 	// NomadDown says Nomad couldn't be read: the notice is drawn, the numbers carry "as of", and
 	// Running here says it can't read Nomad.
 	NomadDown bool
+	// NomadWords is the notice's sentence when NomadDown: Nomad unreachable, or reached and not answering in
+	// time (75bk, srvNomadWords).
+	NomadWords string
 	// Waiting is set before the sampler's first reading of the node: the body is this one sentence.
 	Waiting string
 	Banners []srvBanner
@@ -394,7 +407,10 @@ func (s *server) loadOpsServer(r *http.Request, name string, extra srvExtras) (s
 	if copiesErr != nil && !errors.Is(copiesErr, deploy.ErrNomadUnavailable) {
 		s.log.Warn("can't read the copies for the server page", "error", copiesErr)
 	}
+	// "Didn't answer in time" only when the live read was cut short and the sampler didn't find Nomad
+	// unread either: otherwise the unreachable words stand.
 	d.body.NomadDown = d.body.NomadDown || copiesErr != nil
+	d.body.NomadWords = srvNomadWords(copiesErr != nil && service.NomadTimedOut(copiesErr.Error()) && !nomadUnread(host))
 
 	sums, err := s.svc.ListApps(ctx)
 	if err != nil {

@@ -58,6 +58,8 @@ func metaOf(meta map[string]string) (server string, labels map[string]string) {
 // them. It reads the cached node record (at most ten minutes old, fresh after SetNodeLabels), so it
 // is cheap enough for a list; FreshNodeLabels asks Nomad.
 func (d *Deployer) NodeLabels(ctx context.Context, nodeID string) (server string, labels map[string]string, err error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	node, err := d.nodeInfo(ctx, nodeID)
 	if err != nil {
 		return "", nil, err
@@ -243,6 +245,8 @@ func labelConstraint(text string) (name, value string, ok bool) {
 // node to put them on. Only non-zero entries are listed. It reads the job list with its summaries
 // in one request.
 func (d *Deployer) QueuedCopies(ctx context.Context) (map[string]map[string]int, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	stubs, _, err := d.nomad.Jobs().List((&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {
 		return nil, d.callError("list jobs", err)

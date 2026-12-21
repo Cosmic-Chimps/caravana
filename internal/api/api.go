@@ -332,6 +332,9 @@ func (s *server) handler(routes []route) http.Handler {
 			h = s.authenticate(rt)
 		}
 		handle := s.handle(h)
+		if rt.method == http.MethodGet {
+			handle = s.limitNomadReads(handle)
+		}
 		if sub, ok := serverSubRoutes[rt.method+" "+rt.path]; ok {
 			dispatched[sub] = handle
 			continue
@@ -342,6 +345,7 @@ func (s *server) handler(routes []route) http.Handler {
 		if rt.method != http.MethodGet || auditedReads[rt.method+" "+rt.path] {
 			handle = s.audited(rt, handle)
 		}
+
 		mux.Handle(rt.method+" "+rt.path, handle)
 	}
 	if len(dispatched) > 0 {
@@ -354,6 +358,19 @@ func (s *server) handler(routes []route) http.Handler {
 		}))
 	}
 	return s.jsonOnly(mux)
+}
+
+// limitNomadReads gives every Nomad read a GET makes the service's read limit (75bk): a stalled Nomad
+// answers 502 nomad_unavailable, "didn't answer in time", after it. Reads that stay open by design (a
+// follow, a download, the terminal's websocket) drop the clock in the service, so marking every GET is
+// safe. A write is not marked and keeps waiting as it did.
+func (s *server) limitNomadReads(h http.HandlerFunc) http.HandlerFunc {
+	if s.svc == nil {
+		return h
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		h(w, r.WithContext(s.svc.LimitNomadReads(r.Context())))
+	}
 }
 
 // serverSubPattern and serverSubRoutes: Go's router can't tell GET /v1/servers/joins/{id} (getServerJoin)

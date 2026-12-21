@@ -49,6 +49,8 @@ func (n Node) Holding() bool { return n.Status == "disconnected" && n.KeptCopies
 // Nodes lists every Nomad node, oldest first. A 403 is ErrNodeReadDenied (the token's policy has no
 // node:read); any other failure is ErrNomadUnavailable.
 func (d *Deployer) Nodes(ctx context.Context) ([]Node, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	q := (&api.QueryOptions{Params: map[string]string{"resources": "true"}}).WithContext(ctx)
 	stubs, _, err := d.nomad.Nodes().List(q)
 	if err != nil {

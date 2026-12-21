@@ -108,6 +108,9 @@ type Nomad struct {
 	purgeArrivals chan string              // non-nil: the job ID of every purge request, as it arrives
 	holdInfos     chan struct{}            // non-nil: job reads wait for their request to end or for it to be closed
 	holdVersions  chan struct{}            // non-nil: versions requests wait for their request to end or for it to be closed
+	stalled       *readStall               // non-nil: matching GET requests wait (StallReads)
+	slow          *readStall               // non-nil: matching GET requests are answered late (DelayReads)
+	slowBy        time.Duration            // how late
 	heldRegisters []api.JobRegisterRequest // the registers held, for ApplyHeldRegisters
 
 	// Allocations have their own index, so the deployments endpoint's
@@ -420,11 +423,29 @@ func (n *Nomad) store(job *api.Job) *api.Job {
 
 func (n *Nomad) serve(w http.ResponseWriter, r *http.Request) {
 	n.mu.Lock()
-	down, token := n.down, n.token
+	down, token, stall, slow, slowBy := n.down, n.token, n.stalled, n.slow, n.slowBy
 	n.mu.Unlock()
 	if down {
 		drop(w)
 		return
+	}
+	if slow != nil && slow.holds(r) {
+		select {
+		case <-time.After(slowBy):
+		case <-r.Context().Done():
+			return
+		}
+	}
+	if stall != nil && stall.holds(r) {
+		select {
+		case stall.arrived <- r.URL.Path:
+		default: // nobody is reading the channel any more
+		}
+		select {
+		case <-r.Context().Done(): // the caller gave up: nothing is answered
+			return
+		case <-stall.release:
+		}
 	}
 	if token != "" && r.Header.Get("X-Nomad-Token") != token {
 		http.Error(w, "Permission denied", http.StatusForbidden)

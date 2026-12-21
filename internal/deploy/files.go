@@ -143,6 +143,8 @@ func fsPath(p string) string { return "/" + p }
 // copy Nomad doesn't have ErrCopyNotFound, and a token without read-fs is
 // ErrNomadUnavailable naming the capability.
 func (d *Deployer) ListFiles(ctx context.Context, copyID, path string) ([]FileInfo, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	path, err := CleanFilePath(path)
 	if err != nil {
 		return nil, err
@@ -197,6 +199,8 @@ func (d *Deployer) ListFiles(ctx context.Context, copyID, path string) ([]FileIn
 // of ListFiles. The root has no information of its own and is ErrFileNotFound
 // here: list it instead.
 func (d *Deployer) StatFile(ctx context.Context, copyID, path string) (FileInfo, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	path, err := CleanFilePath(path)
 	if err != nil {
 		return FileInfo{}, err
@@ -281,6 +285,8 @@ func fileInfoOf(dir string, fi *api.AllocFileInfo) FileInfo {
 // anything else is taken for the message and never quoted, since it may be the
 // file's own content. Nothing has been written to w when the first chunk fails.
 func (d *Deployer) ReadFile(ctx context.Context, copyID, path string, size int64, w io.Writer) error {
+	ctx, done := limitRead(ctx)
+	defer done()
 	info, err := d.StatFile(ctx, copyID, path)
 	if err != nil {
 		return err
@@ -307,8 +313,8 @@ func (d *Deployer) ReadFile(ctx context.Context, copyID, path string, size int64
 		body, err := io.ReadAll(io.LimitReader(r, max(want+1, maxFSMessage)))
 		_ = r.Close()
 		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
+			if ctx.Err() != nil { // the body's own error may not say why the context ended it
+				err = ctx.Err()
 			}
 			return d.callError(action, err)
 		}
@@ -325,8 +331,10 @@ func (d *Deployer) ReadFile(ctx context.Context, copyID, path string, size int64
 
 // fileError maps a failed file call to the errors above.
 func (d *Deployer) fileError(ctx context.Context, action, copyID string, err error) error {
+	// A call its context ended is worded by callError (cancelled, or didn't answer in time), whatever
+	// Nomad's client made of the error.
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return d.callError(action, ctx.Err())
 	}
 	body := errorBody(err)
 	switch {
