@@ -49,8 +49,8 @@ func (s *Service) settle(ctx context.Context, rec store.DeploymentRecord) {
 	if rec.Status == store.StatusPending && NomadTimedOut(rec.Error) {
 		// Its register ran out of time (registerUnanswered): Nomad may still apply it, so the deploy is
 		// looked for until the window is over, as a running Caravana would. The window began when the
-		// register ran out of time, which is when NoteDeploymentError wrote the pending record's error and
-		// its updated_at (nothing else writes a pending record after that). After the window, or in a
+		// register's error was noted, which NoteDeploymentError wrote with the pending record's updated_at
+		// (nothing else writes a pending record after that). After the window, or in a
 		// restart that came later, Nomad's first "no such version" decides.
 		v, found = s.awaitRegistered(ctx, rec.AppID, id, rec.UpdatedAt.Add(s.registerWindow))
 	} else {

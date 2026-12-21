@@ -30,7 +30,7 @@ func stallEnv(t *testing.T) *consoleEnv {
 }
 
 // stallEnvWithin is stallEnv with the window a deploy whose register ran out of time is looked for set to window,
-// counted from the deployment's creation (0 keeps the two minutes). A window of a few seconds ends in the test.
+// counted from the moment the register ran out of time (0 keeps the two minutes). A window of a few seconds ends in the test.
 func stallEnvWithin(t *testing.T, window time.Duration) *consoleEnv {
 	t.Helper()
 	e := newConsoleEnvWith(t, func(svc *service.Service, _ *deploytest.Nomad) {

@@ -80,9 +80,6 @@ func (s *Service) SetBeforeDeleteReadForTests(f func()) {
 // deploy takes it over.
 func (s *Service) registerUnanswered(ctx context.Context, state *appState, r registering, sent deploy.Registered, regErr error) (DeployResult, error) {
 	appID, depID := r.a.ID, r.rec.Deployment.ID
-	// The window starts now, when the register ran out of time. NoteDeploymentError below writes the same
-	// moment as the record's updated_at, which is where a resumed deploy counts it from (settle).
-	until := s.clock.Now().Add(s.registerWindow)
 	look, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.registerLook)
 	v, found, lookErr := s.deployer.FindVersion(look, appID, depID)
 	cancel()
@@ -100,12 +97,16 @@ func (s *Service) registerUnanswered(ctx context.Context, state *appState, r reg
 		s.log.Warn("a deploy's register ran out of time and Nomad has no version for it yet; looking in the background until the window ends",
 			"app", appID, "deployment", depID)
 	}
+	// The window starts when the register's error is noted: the record's updated_at, which is where a resumed
+	// deploy counts it from too (settle). Now, if the note can't be written.
+	until := s.clock.Now().Add(s.registerWindow)
 	rec := r.rec
 	noteCtx, cancelNote := context.WithTimeout(context.WithoutCancel(ctx), registerNoteTimeout)
 	if noted, err := s.store.NoteDeploymentError(noteCtx, depID, regErr.Error()); err != nil {
 		s.log.Error("keep the error of a deploy whose register ran out of time", "deployment", depID, "error", err)
 	} else {
 		rec = noted
+		until = noted.UpdatedAt.Add(s.registerWindow)
 		s.deploymentChanged(appID)
 	}
 	cancelNote()
