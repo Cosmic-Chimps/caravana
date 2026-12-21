@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.93.0
+  version: 0.93.1
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -17497,7 +17497,7 @@ components:
             $ref: "#/components/schemas/Warning"
         error:
           type: string
-          description: Why it failed, reverted or was superseded. A pending deployment whose register Nomad didn't answer in time holds that error while Caravana checks whether Nomad took the job; it is cleared once the deployment runs. Absent otherwise.
+          description: Why it failed, reverted or was superseded. A pending deployment whose register Nomad didn't answer in time holds that error while Caravana checks whether Nomad took the job, until 2 minutes after the deployment was created, or later while Nomad answers nothing; it is cleared once the deployment runs, and stays as the reason if Nomad still has no such version then. Absent otherwise.
         source:
           type: string
           description: |

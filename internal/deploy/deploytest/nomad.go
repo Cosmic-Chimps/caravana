@@ -93,6 +93,7 @@ type Nomad struct {
 	rejectStatus  int
 	rejectBody    string
 	failVersions  int
+	versionReads  int // versions requests answered, counting the scripted failures (not the held ones that ended unanswered)
 	token         string
 	down          bool
 	registrations int
@@ -105,6 +106,7 @@ type Nomad struct {
 	holdPurges    bool                     // purge requests answer nothing until their request ends
 	purgeDelay    time.Duration            // purge requests answer this long after they arrived, if their request lasts
 	purgeArrivals chan string              // non-nil: the job ID of every purge request, as it arrives
+	holdInfos     chan struct{}            // non-nil: job reads wait for their request to end or for it to be closed
 	holdVersions  chan struct{}            // non-nil: versions requests wait for their request to end or for it to be closed
 	heldRegisters []api.JobRegisterRequest // the registers held, for ApplyHeldRegisters
 
@@ -506,7 +508,7 @@ func (n *Nomad) serve(w http.ResponseWriter, r *http.Request) {
 		id, sub := jobPath(r)
 		switch sub {
 		case "":
-			n.info(w, id)
+			n.info(w, r, id)
 		case "versions":
 			n.versions(w, r, id)
 		case "deployments":
@@ -566,6 +568,22 @@ func (n *Nomad) HoldVersionReads(hold bool) {
 	case !hold && n.holdVersions != nil:
 		close(n.holdVersions)
 		n.holdVersions = nil
+	}
+}
+
+// HoldJobReads makes every request for one job (a read of its definition) wait, as a Nomad that stalls does,
+// until its request ends (the caller gave up) or the hold is undone with false, when the waiting requests are
+// answered as usual. A deploy reads the job before it registers the new one, so this cuts a call short before
+// the register.
+func (n *Nomad) HoldJobReads(hold bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	switch {
+	case hold && n.holdInfos == nil:
+		n.holdInfos = make(chan struct{})
+	case !hold && n.holdInfos != nil:
+		close(n.holdInfos)
+		n.holdInfos = nil
 	}
 }
 
@@ -689,6 +707,14 @@ func sameSpec(a, b *api.Job) bool {
 	}
 	x, y := norm(a), norm(b)
 	return x != nil && bytes.Equal(x, y)
+}
+
+// VersionReads counts the requests for a job's versions the fake has answered, so a test can wait until a
+// caller has asked again. A request HoldVersionReads kept until its caller gave up isn't counted.
+func (n *Nomad) VersionReads() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.versionReads
 }
 
 // Versions counts the stored versions of jobID.
@@ -876,8 +902,17 @@ func (n *Nomad) Stops(jobID string) int {
 	return n.stops[jobID]
 }
 
-func (n *Nomad) info(w http.ResponseWriter, id string) {
+func (n *Nomad) info(w http.ResponseWriter, r *http.Request, id string) {
 	n.mu.Lock()
+	if held := n.holdInfos; held != nil {
+		n.mu.Unlock()
+		select {
+		case <-held: // Nomad answers at last
+		case <-r.Context().Done():
+			return
+		}
+		n.mu.Lock()
+	}
 	defer n.mu.Unlock()
 	n.jobInfos++
 	versions := n.jobs[id]
@@ -900,6 +935,7 @@ func (n *Nomad) versions(w http.ResponseWriter, r *http.Request, id string) {
 		n.mu.Lock()
 	}
 	defer n.mu.Unlock()
+	n.versionReads++
 	if n.failVersions > 0 {
 		n.failVersions--
 		http.Error(w, "scripted versions failure", http.StatusInternalServerError)
