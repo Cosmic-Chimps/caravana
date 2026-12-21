@@ -85,7 +85,9 @@ func (s *Service) SetBeforeDeleteReadForTests(f func()) {
 //     deploy, and the background keeps looking (watchRegistered). The secrets stay: the job may still
 //     be applied. The request never waits for the window: the server's write timeout is 30 s. Only a
 //     "no such version" at or after the window's end fails the deploy. The Team-only passwords stay
-//     whatever the end: the answer shows them, and a password that was shown is kept (task g3k2).
+//     whatever the end: a deploy's answer may have shown them, and a password that was shown is kept
+//     (task g3k2). A caller that answers with the record alone (recordOnly, a build's deploy) showed
+//     nobody its password; it stays too, as after a healthy deploy, and New password replaces it.
 //
 // The look finds only a version that carries this deployment's marker. A deploy that changes nothing,
 // or only removes a service, sends no group with its marker, so a late answer to it still reads as

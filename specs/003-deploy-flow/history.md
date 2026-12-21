@@ -57,11 +57,13 @@ shows the new Team-only password; a deploy that then failed after the window for
 password the owner had noted stopped working and the next deploy showed another. The maintainer ruled that a password
 once shown stays, like any other Team-only password, until the owner turns Team only off or makes a new one. A failed
 cut-short deploy now keeps its passwords on the running path as on resume, which never forgot them;
-`forgetIfLatest` and `forgetShownPasswords` went. The next deploy finds the host's row and shows nothing new; its
-entry and the guide say nothing more (rulings P1 to P5 in the g3k2 task file). The failed deploy's entry still says
-only W6's words: the serving job may lack the host's basic auth until the next deploy reaches Nomad, so the words
-can't say the password works yet. A deploy that fails before its register (a DNS record, a site variable) or whose
-register Nomad refuses still forgets what it made: the request's answer is an error, which shows no password.
+`forgetIfLatest` and `forgetShownPasswords` went. The next deploy finds the host's row and shows nothing new. The
+guide's Team only bullet says that a shown password stays; the failed deploy's entry says only W6's words, as the
+serving job may lack the host's basic auth until the next deploy reaches Nomad (rulings P1 to P5 in the g3k2 task
+file). A deploy that fails before its register (a DNS record, a site variable) or whose register Nomad refuses still
+forgets what it made: the request's answer is an error, which shows no password. Rare window, kept: a cut-short
+deploy whose caller answers with the record alone (a webhook, a rollback, a promotion, a secret or backup edit, a
+build) keeps a password nobody saw, as a healthy one on those paths does; New password replaces it.
 
 Two narrower gaps (review nice findings, kept as they are): a deploy that changes nothing, or only removes a
 service, sends no group with its own marker, so the look can't find it and a late answer still reads "didn't
