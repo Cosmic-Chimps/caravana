@@ -131,6 +131,12 @@ absent when no single field is.
 | 502 | `registry_unavailable`, `nomad_unavailable`, `nomad_rejected` | A registry or Nomad could not be used. |
 | 503 | `stopping` | Caravana is stopping for a restart or an update. `runCommand` answers it, with a `Retry-After` header only when the command was not run: see [When Caravana stops during a command](../operate/commands.md#when-caravana-stops-during-a-command). Deleting an app and closing a preview answer it too: see [Delete an app or close a preview](#delete-an-app-or-close-a-preview). |
 
+A read (`GET`) that asks Nomad waits at most 10 seconds for it, in total, however many things it reads. When Nomad is
+reached but doesn't answer in that time, the read answers 502 `nomad_unavailable` with a message that says "didn't
+answer in time"; a Nomad that can't be reached at all gives the same status and code with other words. A read changes
+nothing, so a client can retry such a 502 after a short wait. Reads that stay open on purpose (following logs, a file
+or log download, the terminal) are not cut.
+
 Most codes are listed in the description of the `Error` schema in the OpenAPI file; each operation's
 description names the ones it adds.
 
