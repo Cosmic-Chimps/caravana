@@ -15,8 +15,10 @@ import (
 // so the caller still gets its answer.
 const registerLookTimeout = 3 * time.Second
 
-// registerFollowWindow is how long, counted from the deployment's creation, Caravana keeps looking for the
-// version of a deploy whose register ran out of time before it calls the deploy failed (task 63x3). Nomad
+// registerFollowWindow is how long, counted from the moment a deploy's register ran out of time, Caravana keeps
+// looking for the deploy's version before it calls the deploy failed (task 63x3). It counts from then, not from
+// the deployment's creation: a deploy from Git is created when its build is queued, and any deploy may wait for
+// the app's lock, so its register can come minutes after the record. Nomad
 // answers "no such version" from its state store while the register it was sent may still be waiting to be
 // applied (a slow disk, a stalled raft), so one "no" is not proof that it never took the job. The window
 // is long enough for such a stall to clear, and short enough that a deploy that really didn't start
@@ -38,7 +40,7 @@ func (s *Service) SetDeployTimingForTests(budget, look time.Duration) {
 }
 
 // SetRegisterWindowForTests sets how long a deploy whose register ran out of time keeps looking for its version
-// (from the deployment's creation) and how long it waits between two looks, so a test needs no 2 minutes. Call it
+// (from the moment the register ran out of time) and how long it waits between two looks, so a test needs no 2 minutes. Call it
 // before Start.
 func (s *Service) SetRegisterWindowForTests(window, recheck time.Duration) {
 	s.registerWindow, s.registerRecheck = window, recheck
@@ -61,19 +63,16 @@ func (s *Service) SetBeforeDeleteReadForTests(f func()) {
 // have stored the job and answered after the deadline, or may still apply the register later, and then
 // it runs a job Caravana would call failed, restoring the old secrets under copies that already read the
 // new ones. So it takes one look at the job's versions, on a context of its own as the deploy's has run
-// out, and keeps looking until a window (registerWindow, 2 minutes) counted from the deployment's
-// creation has passed:
+// out, and keeps looking until a window (registerWindow, 2 minutes) counted from now has passed:
 //
 //   - A version carries this deployment: Nomad took the job. The deploy is a started one, whatever
 //     the register's error said; the secrets stay, and the steps that need Nomad or DNS run in the
 //     background (watchRegistered).
-//   - The look got no answer, or Nomad answered that no version has it while the window is still open:
-//     the record keeps the register's error while pending, the caller gets a started deploy, and the
-//     background keeps looking (watchRegistered). The secrets stay and the passwords stay too: the job
-//     may still be applied. The request never waits for the window: the server's write timeout is 30 s.
-//   - Nomad answered that no version has it, and the window is over: it never took the job. The deploy
-//     fails as it does for any refused register, with the register's error. (A request that follows the
-//     deploy's budget and this look ends well inside the window, so this is only for correctness.)
+//   - The look got no answer, or Nomad answered that no version has it: the record keeps the
+//     register's error while pending (a failed record can't become running), the caller gets a started
+//     deploy, and the background keeps looking (watchRegistered). The secrets and the passwords stay:
+//     the job may still be applied. The request never waits for the window: the server's write timeout
+//     is 30 s. Only a "no such version" at or after the window's end fails the deploy.
 //
 // The look finds only a version that carries this deployment's marker. A deploy that changes nothing,
 // or only removes a service, sends no group with its marker, so a late answer to it still reads as
@@ -81,20 +80,18 @@ func (s *Service) SetBeforeDeleteReadForTests(f func()) {
 // deploy takes it over.
 func (s *Service) registerUnanswered(ctx context.Context, state *appState, r registering, sent deploy.Registered, regErr error) (DeployResult, error) {
 	appID, depID := r.a.ID, r.rec.Deployment.ID
+	// The window starts now, when the register ran out of time. NoteDeploymentError below writes the same
+	// moment as the record's updated_at, which is where a resumed deploy counts it from (settle).
+	until := s.clock.Now().Add(s.registerWindow)
 	look, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.registerLook)
 	v, found, lookErr := s.deployer.FindVersion(look, appID, depID)
 	cancel()
-	switch {
-	case lookErr == nil && found:
+	if lookErr == nil && found {
 		s.log.Warn("Nomad took a job whose register it answered too late; following it", "app", appID, "deployment", depID, "job_version", v)
 		rec := s.markRunning(r.rec, store.DeploymentUpdate{Status: store.StatusRunning, JobVersion: &v, Digests: r.digests,
 			Warnings: r.recordWarnings(sent.Warnings, nil), Markers: sent.Markers})
-		s.watchRegistered(state, r, &v, sent, "")
+		s.watchRegistered(state, r, &v, sent, "", time.Time{})
 		return s.started(rec, r.shown), nil
-	case lookErr == nil && !s.clock.Now().Before(s.registerUntil(r.rec)):
-		s.restoreSecrets(appID, depID)
-		s.forgetShownPasswords(ctx, r)
-		return asResult(s.fail(r.rec, regErr))
 	}
 	if lookErr != nil {
 		s.log.Warn("a deploy's register ran out of time and Nomad can't say whether it took the job; looking in the background",
@@ -112,14 +109,8 @@ func (s *Service) registerUnanswered(ctx context.Context, state *appState, r reg
 		s.deploymentChanged(appID)
 	}
 	cancelNote()
-	s.watchRegistered(state, r, nil, sent, regErr.Error())
+	s.watchRegistered(state, r, nil, sent, regErr.Error(), until)
 	return s.started(rec, r.shown), nil
-}
-
-// registerUntil is when the window ends in which a deploy whose register ran out of time is still looked
-// for: registerWindow after the deployment was created.
-func (s *Service) registerUntil(rec store.DeploymentRecord) time.Time {
-	return rec.CreatedAt.Add(s.registerWindow)
 }
 
 // awaitRegistered looks for the job version that carries deploymentID until Nomad has it or the window
@@ -155,7 +146,7 @@ func (s *Service) forgetShownPasswords(ctx context.Context, r registering) {
 
 // watchRegistered finishes, in the background, a deploy whose register Nomad didn't answer in time.
 // version is the job version when the look found it, nil when it must still be found (then failed
-// is the record's text if Nomad answers that it has no such version once the window is over). It tracks the app as followed
+// is the record's text if Nomad answers that it has no such version once the window is over at until). It tracks the app as followed
 // from the start, so a test waiting for the app to be idle doesn't pass between the answer and the
 // work. The goroutine:
 //
@@ -172,7 +163,7 @@ func (s *Service) forgetShownPasswords(ctx context.Context, r registering) {
 //
 // If the context ends first (shutdown, the app deleted) the record stays as it is, and the next
 // start resumes it.
-func (s *Service) watchRegistered(state *appState, r registering, version *uint64, sent deploy.Registered, failed string) {
+func (s *Service) watchRegistered(state *appState, r registering, version *uint64, sent deploy.Registered, failed string, until time.Time) {
 	appID, depID := r.a.ID, r.rec.Deployment.ID
 	s.mu.Lock()
 	state.following++
@@ -187,7 +178,7 @@ func (s *Service) watchRegistered(state *appState, r registering, version *uint6
 			s.mu.Unlock()
 		}()
 		if version == nil {
-			v, found := s.awaitRegistered(ctx, appID, depID, s.registerUntil(r.rec))
+			v, found := s.awaitRegistered(ctx, appID, depID, until)
 			if ctx.Err() != nil {
 				return
 			}

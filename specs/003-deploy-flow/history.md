@@ -41,15 +41,22 @@ answered yet. Caravana keeps checking whether it took this deploy."
 **A 2-minute window (63x3, 2026-12-20).** One answer from Nomad was taken as the truth: Nomad serves versions from its
 state store while a stalled register may still wait to commit, so it could answer "no such version" and apply the
 register later, leaving the job running under a failed record with the old secrets. Now a cut-short register is
-looked for until 2 minutes after the record was created (`registerWindow`, `awaitRegistered`): a "no such version"
+looked for until 2 minutes after the register ran out of time (`registerWindow`, `awaitRegistered`): a "no such version"
 inside the window keeps the record pending with the register's error, as an unanswered look did, and the request
 answers as a started deploy. The record must stay pending because `store.allowedNext` has no failed → running. Only a
 "no" at or after the window's end fails it (`finish`: notified, secrets put back, Team-only passwords forgotten if it
 is still the latest); a Nomad that answers nothing keeps being asked after the window, and its first answer decides.
-Resume counts the window from the record's creation too. The console's line became the designer's W1: "Nomad didn't
+The window counts from the cut-short register, not from the record's creation: a deploy from Git is created when its
+build is queued and any deploy may wait for the app's lock, so its register can come minutes later (the review's
+finding). Resume reads that moment from the pending record's `updated_at`, which `NoteDeploymentError` wrote with the
+error. The console's line became the designer's W1: "Nomad didn't
 answer in time. Caravana keeps checking whether it took this deploy." Rulings W1 to W11 are in the 63x3 task file.
 
-**Still open.** Two narrower gaps (review nice findings, kept as they are): a deploy that changes nothing, or only removes a
+**Still open.** A resumed cut-short deploy that ends failed keeps the Team-only passwords it made: resume has no
+record of which passwords the deploy showed (`registering.shown`), so only the running path forgets them. 63x3 makes this
+more likely, as every first "no" now waits in the background where a restart can cut in.
+
+Two narrower gaps (review nice findings, kept as they are): a deploy that changes nothing, or only removes a
 service, sends no group with its own marker, so the look can't find it and a late answer still reads "didn't
 start". And the background skips the steps after register when a newer deploy was asked for since; if that one
 fails before Nomad has its job, the backup jobs and counts wait for the next deploy that reaches Nomad.

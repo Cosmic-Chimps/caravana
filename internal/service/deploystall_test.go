@@ -640,3 +640,54 @@ func TestDeployRegisterStalledLookErrorKeepsTheRegistersWords(t *testing.T) {
 		t.Errorf("final = %s %q, want failed with the register's error %q", final.Status, final.Error, pending)
 	}
 }
+
+// A deploy that reaches its register long after its record was made (task 63x3 review): a deploy from Git is created when
+// its build is queued, and any deploy may wait for the app's lock. The window counts from the moment the register ran
+// out of time, so Nomad's first "no such version" still leaves it pending, and a register Nomad applies late is followed.
+func TestDeployRegisterStalledAfterAWaitLongerThanTheWindow(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	deployHealthy(t, e, tokenWhoami("old"))
+	e.stallRegisterWithoutTaking()
+
+	unlock := e.svc.HoldAppLockForTests("whoami") // a volume run, say, holds the app
+	type answer struct {
+		rec store.DeploymentRecord
+		err error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		rec, err := e.svc.Deploy(ctx, tokenWhoami("new"), app.TriggerManual)
+		answered <- answer{rec, err}
+	}()
+	waitFor(t, "the deploy's record", func() bool {
+		recs, _ := e.store.ListDeployments(ctx, "whoami", 1)
+		return len(recs) == 1 && recs[0].Status == store.StatusPending
+	})
+	e.pastWindow() // the deploy waits for the lock longer than the window
+	unlock()
+
+	got := <-answered
+	if got.err != nil || got.rec.Status != store.StatusPending || !NomadTimedOut(got.rec.Error) {
+		t.Fatalf("Deploy() = %s %q, %v; want a started, pending deploy with the register's error", got.rec.Status, got.rec.Error, got.err)
+	}
+	e.waitReads(t, 2) // Nomad said "no such version" more than once, and the deploy waits on
+	if inside, _ := e.store.GetDeployment(ctx, got.rec.Deployment.ID); inside.Status != store.StatusPending {
+		t.Fatalf("after Nomad's first no = %s %q, want pending: the window began when the register ran out of time", inside.Status, inside.Error)
+	}
+	if live := e.secrets.Live("whoami"); !live.Equal(tokenSets("new")) {
+		t.Errorf("live secrets = %v, want the new values: Nomad may still apply the register", live)
+	}
+
+	if applied := e.nomad.ApplyHeldRegisters(); applied != 1 {
+		t.Fatalf("ApplyHeldRegisters = %d, want the one held register", applied)
+	}
+	final := waitFinal(t, e.store, got.rec.Deployment.ID)
+	waitIdle(t, e.svc, "whoami")
+	if final.Status != store.StatusHealthy || final.Error != "" || len(final.Warnings) != 0 {
+		t.Errorf("final = %s %q warnings %v; want healthy with neither", final.Status, final.Error, final.Warnings)
+	}
+	if live := e.secrets.Live("whoami"); !live.Equal(tokenSets("new")) {
+		t.Errorf("live secrets = %v, want the new values", live)
+	}
+}

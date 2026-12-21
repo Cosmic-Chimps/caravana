@@ -76,7 +76,7 @@ type Service struct {
 
 	// registerLook is the one look a deploy takes at Nomad's job versions when its register ran out of time (deployunanswered.go).
 	registerLook time.Duration
-	// registerWindow is how long, from the deployment's creation, a deploy whose register ran out of time is
+	// registerWindow is how long, from the moment its register ran out of time, a deploy is
 	// still looked for before a "no such version" fails it, and registerRecheck how long the background waits
 	// between two looks inside it (deployunanswered.go).
 	registerWindow  time.Duration
@@ -333,7 +333,7 @@ func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Lo
 		rolloutMinGap: time.Second,
 		budget:        DefaultBudget,
 		registerLook:  registerLookTimeout,
-		// A register Nomad takes late is followed for two minutes after the deploy began, asking every five seconds.
+		// A register Nomad takes late is followed for two minutes after it ran out of time, asking every five seconds.
 		registerWindow:  registerFollowWindow,
 		registerRecheck: registerRecheckGap,
 		retryGap:        time.Second,
