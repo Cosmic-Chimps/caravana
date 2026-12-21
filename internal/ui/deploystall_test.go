@@ -2,13 +2,16 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/deploy/deploytest"
 	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
@@ -226,5 +229,102 @@ func TestHistoryEntryOfAPendingDeployWhoseRegisterRanOutOfTime(t *testing.T) {
 		if entry.Progress != tt.wantProgress || entry.Error != tt.wantError {
 			t.Errorf("%s (%s): progress %q error %q; want %q and %q", tt.id, rec.Status, entry.Progress, entry.Error, tt.wantProgress, tt.wantError)
 		}
+	}
+}
+
+// A stalled deploy that turned Team only on (task g3k2). The console shows its password, as for any deploy that
+// started; when the window ends with no version the deploy fails with 63x3's words and nothing about the password,
+// the password stays (stored, and in Traefik's entries), and the next deploy uses it and shows nothing new. The
+// service and the store read one clock the test moves past the window by hand.
+func TestConsoleStalledDeployKeepsTheShownTeamPassword(t *testing.T) {
+	ctx := context.Background()
+	const host = "admin.example.com"
+	clk := &fakeClock{t: time.Now()}
+	e := newConsoleEnvWith(t, func(svc *service.Service, _ *deploytest.Nomad) {
+		svc.SetDeployTimingForTests(time.Second, 100*time.Millisecond)
+		svc.SetRegisterWindowForTests(2*time.Minute, 10*time.Millisecond)
+		svc.SetClockForTests(clk)
+		svc.SetTeamHashForTests(deploytest.CheapTeamHash)
+	})
+	// A microsecond more on every read by the store, so records made one after the other keep their order.
+	var ticks atomic.Int64
+	e.Store.SetClock(func() time.Time { return clk.Now().Add(time.Duration(ticks.Add(1)) * time.Microsecond) })
+	e.deploy(t, domainsApp("shop", host))
+
+	// Team only on while Nomad never takes the register: the post draws the password panel with the host.
+	e.Nomad.HoldJobRegisters(func() {})
+	resp, body := e.postForm(t, "/domains/"+host+"/options", optionsOf(e, t, "shop", "web", url.Values{"teamOnly": {"on"}}))
+	m := passwordRe.FindStringSubmatch(body)
+	if resp.StatusCode != http.StatusOK || m == nil || !strings.Contains(body, `class="cv-panel cv-once"`) {
+		t.Fatalf("Team only = %d, want 200 with the password panel:\n%s", resp.StatusCode, text(body))
+	}
+	if got := text(body); !strings.Contains(got, "Copy the password for "+host+" now. User name team.") {
+		t.Errorf("the panel's words:\n%s", got)
+	}
+	password := m[1]
+	rec := e.newestDeployment(t, "shop")
+	if rec.Status != store.StatusPending || !service.NomadTimedOut(rec.Error) {
+		t.Fatalf("newest deployment = %s %q, want pending with the register's cut-short error", rec.Status, rec.Error)
+	}
+	row, err := e.Store.TeamPassword(ctx, host)
+	if err != nil || !deploy.CheckTeamPassword(row.Hash, password) {
+		t.Fatalf("the stored hash doesn't verify the shown password (%v)", err)
+	}
+	traefik := fmt.Sprint(e.Nomad.Variable(deploy.TraefikVariablePath))
+	if !strings.Contains(traefik, "team:"+row.Hash) {
+		t.Fatalf("Traefik's entries = %s, want the shown password's hash", traefik)
+	}
+
+	// The window ends with Nomad saying it has no such version: the deploy fails.
+	clk.Advance(2*time.Minute + time.Second)
+	failed := e.waitStatus(t, rec.Deployment.ID, store.StatusFailed)
+	if failed.Error != rec.Error {
+		t.Errorf("failed with %q, want the register's error %q", failed.Error, rec.Error)
+	}
+	if after, err := e.Store.TeamPassword(ctx, host); err != nil || after.Hash != row.Hash {
+		t.Errorf("the password's row after the failure = %+v (%v), want it unchanged", after, err)
+	}
+	if got := fmt.Sprint(e.Nomad.Variable(deploy.TraefikVariablePath)); got != traefik {
+		t.Errorf("Traefik's entries after the failure = %s, want %s", got, traefik)
+	}
+
+	// The failed entry says what 63x3's does (W6), and nothing about the password: no note, mark or pill.
+	_, page := e.get(t, "/apps/shop/deployments")
+	got := text(page)
+	for _, want := range []string{"This deploy didn't start: Nomad didn't answer in time.", " keeps serving.", "register job shop: Nomad at ", "Deploy again"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the tab lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(strings.ToLower(got), "password") || strings.Contains(got, checkingLine) {
+		t.Errorf("the tab speaks of the password, or still checks:\n%s", got)
+	}
+	entry := e.Server.historyEntry(ctx, time.Now(), failed, deployFacts{})
+	if entry.Note != nil || entry.Replaced != nil || entry.ImageUpdate != nil || entry.Progress != "" || len(entry.Warnings) != 0 || entry.Error != failed.Error {
+		t.Errorf("the failed entry = note %v replaced %v image update %v progress %q warnings %v error %q; want only the error",
+			entry.Note, entry.Replaced, entry.ImageUpdate, entry.Progress, entry.Warnings, entry.Error)
+	}
+
+	// The domain's row is as before: Team only, with New password the only way to get another.
+	if r := dmRowOf(e.pageOf(t, "/domains"), host); !strings.Contains(r, `name="teamOnly" value="on" checked`) || !strings.Contains(text(r), "New password") || strings.Contains(r, "cv-once") {
+		t.Errorf("the domain's row after the failure isn't Team only with New password:\n%s", text(r))
+	}
+
+	// Nomad answers again: the next deploy uses the shown password, so the post shows nothing once.
+	e.Nomad.HoldJobRegisters(nil)
+	resp, body = e.postForm(t, "/domains/"+host+"/options", optionsOf(e, t, "shop", "web", url.Values{"teamOnly": {"on"}, "path": {"/v2"}}))
+	if resp.StatusCode != http.StatusSeeOther || strings.Contains(body, "cv-once") || strings.Contains(body, password) {
+		t.Fatalf("the next save = %d, want 303 with nothing shown once:\n%s", resp.StatusCode, text(body))
+	}
+	next := e.newestDeployment(t, "shop")
+	e.waitStatus(t, next.Deployment.ID, store.StatusHealthy)
+	if after, _ := e.Store.TeamPassword(ctx, host); after.Hash != row.Hash {
+		t.Error("the next deploy changed the hash: the shown password no longer works")
+	}
+	if got := fmt.Sprint(e.Nomad.Variable(deploy.TraefikVariablePath)); got != traefik {
+		t.Errorf("Traefik's entries after the next deploy = %s, want %s", got, traefik)
+	}
+	if r := dmRowOf(e.pageOf(t, "/domains"), host); !strings.Contains(r, `name="teamOnly" value="on" checked`) || !strings.Contains(text(r), "New password") {
+		t.Errorf("the domain's row isn't Team only with New password:\n%s", text(r))
 	}
 }

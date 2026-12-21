@@ -138,7 +138,8 @@ the same service.
 - **Force HTTPS.** Always on, for every domain, and not switchable: plain HTTP requests are redirected to HTTPS.
 - **Team only (a shared password).** Puts HTTP basic authentication in front of the domain. The user name is
   `team`. Caravana makes a password when you turn it on and shows it **once**, on the page that answers the
-  save; it keeps only a hash and cannot show it again. **New password** (then **Make a new password**) replaces
+  save; it keeps only a hash and cannot show it again. A password that was shown stays, even when that deploy
+  fails: the next deploy uses it and shows nothing new. **New password** (then **Make a new password**) replaces
   it: the old one stops working at once and the new one is shown once.
 - **Redirect `example.com` here** / **Redirect `www.example.com` here.** Makes this domain the target of its
   pair: for an apex such as `example.com` the pair is `www.example.com`, and for a `www.` host the pair is the

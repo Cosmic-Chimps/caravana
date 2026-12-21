@@ -44,17 +44,24 @@ register later, leaving the job running under a failed record with the old secre
 looked for until 2 minutes after the register ran out of time (`registerWindow`, `awaitRegistered`): a "no such version"
 inside the window keeps the record pending with the register's error, as an unanswered look did, and the request
 answers as a started deploy. The record must stay pending because `store.allowedNext` has no failed → running. Only a
-"no" at or after the window's end fails it (`finish`: notified, secrets put back, Team-only passwords forgotten if it
-is still the latest); a Nomad that answers nothing keeps being asked after the window, and its first answer decides.
+"no" at or after the window's end fails it (`finish`: notified, secrets put back); a Nomad that answers nothing keeps
+being asked after the window, and its first answer decides.
 The window counts from the cut-short register, not from the record's creation: a deploy from Git is created when its
 build is queued and any deploy may wait for the app's lock, so its register can come minutes later (the review's
 finding). Resume reads that moment from the pending record's `updated_at`, which `NoteDeploymentError` wrote with the
 error. The console's line became the designer's W1: "Nomad didn't
 answer in time. Caravana keeps checking whether it took this deploy." Rulings W1 to W11 are in the 63x3 task file.
 
-**Still open.** A resumed cut-short deploy that ends failed keeps the Team-only passwords it made: resume has no
-record of which passwords the deploy showed (`registering.shown`), so only the running path forgets them. 63x3 makes this
-more likely, as every first "no" now waits in the background where a restart can cut in.
+**A shown password stays (g3k2, 2026-12-21).** 63x3 answers a cut-short register as a started deploy, so the page
+shows the new Team-only password; a deploy that then failed after the window forgot it (`forgetIfLatest`), so the
+password the owner had noted stopped working and the next deploy showed another. The maintainer ruled that a password
+once shown stays, like any other Team-only password, until the owner turns Team only off or makes a new one. A failed
+cut-short deploy now keeps its passwords on the running path as on resume, which never forgot them;
+`forgetIfLatest` and `forgetShownPasswords` went. The next deploy finds the host's row and shows nothing new; its
+entry and the guide say nothing more (rulings P1 to P5 in the g3k2 task file). The failed deploy's entry still says
+only W6's words: the serving job may lack the host's basic auth until the next deploy reaches Nomad, so the words
+can't say the password works yet. A deploy that fails before its register (a DNS record, a site variable) or whose
+register Nomad refuses still forgets what it made: the request's answer is an error, which shows no password.
 
 Two narrower gaps (review nice findings, kept as they are): a deploy that changes nothing, or only removes a
 service, sends no group with its own marker, so the look can't find it and a late answer still reads "didn't
