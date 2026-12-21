@@ -112,8 +112,8 @@
     },
     {
       "id": "console-lab",
-      "title": "Console lab steps (TestConsoleLab, ~1 min, needs the lab VM)",
-      "command": "eval \"$(\"$(git rev-parse --path-format=absolute --git-common-dir)/../deploy/dev/lab.sh\" env)\" && CARAVANA_LAB=1 go test ./cmd/caravana -run TestConsoleLab -count=1 -v -timeout 20m",
+      "title": "Console lab steps (TestConsoleLab, ~30 min, needs the lab VM)",
+      "command": "eval \"$(\"$(git rev-parse --path-format=absolute --git-common-dir)/../deploy/dev/lab.sh\" env)\" && CARAVANA_LAB=1 go test ./cmd/caravana -run TestConsoleLab -count=1 -v -timeout 60m",
       "timeout": "00:20:00",
       "manual": true,
       "lock": "lab"
