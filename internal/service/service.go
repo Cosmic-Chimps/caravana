@@ -73,6 +73,9 @@ type Service struct {
 	deleteCleanup  time.Duration
 	// beforeDeleteRead, when set (tests only), runs just before a delete's first read of the app.
 	beforeDeleteRead func()
+	// teamHash makes the hash of a Team-only domain's password: deploy.TeamPasswordHash. Tests set a cheap one,
+	// so bcrypt's cost (seconds under -race on a loaded machine) never eats a deploy's short test budget.
+	teamHash func(password string) (string, error)
 
 	// registerLook is the one look a deploy takes at Nomad's job versions when its register ran out of time (deployunanswered.go).
 	registerLook time.Duration
@@ -333,6 +336,7 @@ func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Lo
 		rolloutMinGap: time.Second,
 		budget:        DefaultBudget,
 		registerLook:  registerLookTimeout,
+		teamHash:      deploy.TeamPasswordHash,
 		// A register Nomad takes late is followed for two minutes after it ran out of time, asking every five seconds.
 		registerWindow:  registerFollowWindow,
 		registerRecheck: registerRecheckGap,

@@ -406,9 +406,11 @@ func TestDeployRegisterStalledAndNomadStallsTheLook(t *testing.T) {
 		if rec.Status != store.StatusPending || rec.JobVersion != nil || !NomadTimedOut(rec.Error) {
 			t.Fatalf("answer = %s v%v %q, want pending with the register's cut-short error", rec.Status, rec.JobVersion, rec.Error)
 		}
-		// The deadline's budget and the look: 1 s + 0.3 s, plus what the two takes (a margin).
-		if elapsed < stallBudget || elapsed > stallBudget+stallLook+750*time.Millisecond {
-			t.Errorf("Deploy took %v, want about budget %v + look %v", elapsed, stallBudget, stallLook)
+		// The deadline's budget and the look: 1 s + 0.3 s, plus what the two take. The margin is wide for a loaded
+		// machine and still short of the look's own 3 s (registerLookTimeout), which a deploy that ignored the
+		// test's look would wait.
+		if limit := stallBudget + (stallLook+registerLookTimeout)/2; elapsed < stallBudget || elapsed > limit {
+			t.Errorf("Deploy took %v, want about budget %v + look %v (at most %v)", elapsed, stallBudget, stallLook, limit)
 		}
 		stored, _ := e.store.GetDeployment(context.Background(), rec.Deployment.ID)
 		if stored.Status != store.StatusPending || stored.Error != rec.Error {

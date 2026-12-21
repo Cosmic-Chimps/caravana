@@ -9,12 +9,13 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/service"
 )
 
-// A register that Nomad doesn't answer in time (tasks tsc2 and 63x3). The deploy budget is 300 ms and the look at
-// Nomad's versions 100 ms, so a stall ends the request quickly.
+// A register that Nomad doesn't answer in time (tasks tsc2 and 63x3). The deploy budget is a second and the look at
+// Nomad's versions 100 ms, so a stall ends the request quickly. The budget also covers the deploy's work before the
+// register (the store, the registry, the secrets), so it keeps room for a loaded machine (task cqfb).
 func stallEnv(t *testing.T) *testEnv {
 	t.Helper()
 	return newTestEnvWith(t, "", func(s *service.Service) {
-		s.SetDeployTimingForTests(300*time.Millisecond, 100*time.Millisecond)
+		s.SetDeployTimingForTests(time.Second, 100*time.Millisecond)
 		s.SetRegisterWindowForTests(2*time.Minute, 10*time.Millisecond)
 	})
 }
