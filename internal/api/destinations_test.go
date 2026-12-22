@@ -410,9 +410,11 @@ func TestRestoreFromAPlaceEndpoint(t *testing.T) {
 			return "caravana-check: unreachable 1\ncaravana-check: missing 2\n", ""
 		})
 		status, raw := restore(e, b.ID, "")
-		if got := decodeAs[errorBody](t, raw).Error; status != http.StatusBadGateway || got.Code != codeNomadUnavailable || !strings.Contains(got.Message, "couldn't be reached") {
-			t.Errorf("restore = %d %s, want 502", status, raw)
+		const want = "The backup isn't in offsite any more, and main couldn't be reached, so nothing was restored. Try again in a moment."
+		if got := decodeAs[errorBody](t, raw).Error; status != http.StatusBadGateway || got.Code != codeBackupDestinationUnreachable || got.Message != want {
+			t.Errorf("restore = %d %s, want 502 backup_destination_unreachable: %q", status, raw, want)
 		}
+		checkSchema(t, doc, raw, "Error")
 	})
 }
 

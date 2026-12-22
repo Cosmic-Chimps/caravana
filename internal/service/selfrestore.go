@@ -503,11 +503,11 @@ func (s *Service) restoreDataOf(ctx context.Context, restoreID string, it SelfRe
 			return
 		}
 		set(store.RestoreItemRunning, it.Ref, "", now(), time.Time{})
-		rec, err := s.restoreBackup(ctx, it.App, b, store.RestoreTriggerOwner, "", "")
+		rec, err := s.restoreBackup(ctx, it.App, b, store.RestoreTriggerOwner, "", "", 0)
 		switch {
 		case ctx.Err() != nil:
 			return
-		case err != nil:
+		case rec.ID == "":
 			set(store.RestoreItemFailed, "", truncateBytes(err.Error(), 300), time.Time{}, now())
 			return
 		}

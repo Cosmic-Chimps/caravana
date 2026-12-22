@@ -128,7 +128,7 @@ func pinList(stamps []string) string { return strings.Join(stamps, " ") }
 // again.
 func (d *Deployer) WriteVolumeVariable(ctx context.Context, a app.App, svc app.Service,
 	dest *BackupDestination, keep int, req *VolumeRequest) error {
-	return d.writeVariable(ctx, nomadjob.VolumeVariablePath(a.ID, svc.Name), volumeItems(a, svc, dest, keep, req))
+	return d.writeVariableSent(ctx, nomadjob.VolumeVariablePath(a.ID, svc.Name), volumeItems(a, svc, dest, keep, req))
 }
 
 // ClearVolumeRequest removes the request from the service's variable and keeps
@@ -315,18 +315,24 @@ func (d *Deployer) capabilityError(action, capability string, err error) error {
 // WaitRequestRendered waits until the copy's task has rendered the request
 // into its file, so that restarting the copy runs this request and no other.
 // It reads the file every Timing.RenderGap, for at most Timing.RenderWait,
-// and then fails with ErrRequestNotRendered.
+// and then fails with ErrRequestNotRendered. A ctx that ends first is the
+// error: of a read that had waited Timing.RenderPatience for Nomad when it ran
+// out, which says Nomad didn't answer, and ctx's own otherwise.
 func (d *Deployer) WaitRequestRendered(ctx context.Context, copyID, requestID string) error {
 	timing := d.Timing.withDefaults()
 	waitCtx, cancel := context.WithTimeout(ctx, timing.RenderWait)
 	defer cancel()
 	want := "REQUEST='" + requestID + "'"
 	for {
+		asked := time.Now()
 		text, found, err := d.readCopyFile(waitCtx, copyID, nomadjob.VolumeRequestFile)
 		if err != nil {
 			// A read cut short is the caller giving up, or the wait running
 			// out; say which, not "Nomad is unreachable".
 			switch {
+			case errors.Is(ctx.Err(), context.DeadlineExceeded) && time.Since(asked) >= timing.RenderPatience:
+				// The read's own error says Nomad didn't answer in time, and wraps the deadline.
+				return err
 			case ctx.Err() != nil:
 				return ctx.Err()
 			case waitCtx.Err() != nil:

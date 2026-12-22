@@ -451,7 +451,7 @@ func (s *server) mux(table []route) *http.ServeMux {
 			// the client's address.
 			h = s.auditScope(rt, h)
 		}
-		if !streamRoutes[rt.path] && postsNotLimited[rt.method+" "+rt.path] == "" {
+		if !streamRoutes[rt.path] {
 			h = s.limitNomadReads(h)
 		}
 		mux.HandleFunc(rt.method+" "+rt.path, h)

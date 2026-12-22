@@ -57,19 +57,16 @@ type sidecarRun struct {
 	release func() // the app's deploy lock and claim; the owner of the run calls it
 }
 
-// prepareSidecarRun claims the app and checks what may have changed since the
-// caller looked, as prepareVolumeRun does: the service is still backed up with
-// engine (sqlite, or opensearch, feature 061), the app isn't stopped, there is a destination, nothing else runs, and
-// a copy is running. Nothing is asked of the copy yet. action and object (a
-// restore only) go into the request, whose ID names the run.
+// prepareSidecarRun checks, for an app the caller has claimed (claimBackupRun), what
+// may have changed since the caller looked, as prepareVolumeRun does: the
+// service is still backed up with engine (sqlite, or opensearch, feature 061),
+// the app isn't stopped, there is a destination, nothing else runs, and a copy
+// is running. Nothing is asked of the copy yet. action and object (a restore
+// only) go into the request, whose ID names the run.
 //
-// On an error the claim is given back; on success the caller owns it, and
-// run.release gives it back.
-func (s *Service) prepareSidecarRun(ctx context.Context, engine, appID, service, action, object, from string) (sidecarRun, error) {
-	release, err := s.claimVolumeRun(appID)
-	if err != nil {
-		return sidecarRun{}, err
-	}
+// On an error the claim is given back; on success the caller owns it, as
+// run.release.
+func (s *Service) prepareSidecarRun(ctx context.Context, release func(), engine, appID, service, action, object, from string) (sidecarRun, error) {
 	handedOver := false
 	defer func() {
 		if !handedOver {
@@ -124,15 +121,20 @@ func (s *Service) prepareSidecarRun(ctx context.Context, engine, appID, service,
 // returns its record, running. trigger (store.BackupTriggerOwner or Timer) is
 // recorded on the run. The errors are prepareSidecarRun's.
 func (s *Service) startSQLiteBackup(ctx context.Context, appID, service, trigger string) (store.BackupRecord, error) {
-	// A browser that goes away must not cancel the run halfway.
-	ctx = ownTime(ctx)
-	run, err := s.prepareSidecarRun(ctx, app.BackupSQLite, appID, service, deploy.VolumeBackup, "", "")
+	own, finish, release, err := s.claimBackupRun(ctx, appID, s.backupLockWait(trigger))
+	if err != nil {
+		return store.BackupRecord{}, err
+	}
+	run, err := s.prepareSidecarRun(own, release, app.BackupSQLite, appID, service, deploy.VolumeBackup, "", "")
+	finish(err)
 	if err != nil {
 		return store.BackupRecord{}, err
 	}
 	rec := store.BackupRecord{AppID: appID, ID: run.req.ID, Service: service, JobID: sqliteJobID(appID, service, run.req.TS),
 		Engine: app.BackupSQLite, Status: store.BackupRunning, StartedAt: run.started, Trigger: trigger, Destination: run.dest.Name, Actor: callerEmail(ctx)}
-	if err := s.store.SaveBackup(ctx, rec); err != nil {
+	rctx, done := recordContext(ctx)
+	defer done()
+	if err := s.store.SaveBackup(rctx, rec); err != nil {
 		run.release()
 		return store.BackupRecord{}, err
 	}
@@ -224,15 +226,21 @@ func (s *Service) settleSidecarBackup(rec store.BackupRecord, out nomadjob.SQLit
 // startSQLiteRestore starts the restore of the sqlite backup b into the
 // running service and returns the restore's record, running. trigger and label
 // are recorded on it, as for restoreBackup. The errors are prepareSidecarRun's.
-func (s *Service) startSQLiteRestore(ctx context.Context, appID string, b store.BackupRecord, place restorePlace, trigger, label string) (store.RestoreRecord, error) {
-	ctx = ownTime(ctx)
-	run, err := s.prepareSidecarRun(ctx, app.BackupSQLite, appID, b.Service, deploy.VolumeRestoreSQLite, place.Object, place.Destination)
+func (s *Service) startSQLiteRestore(ctx context.Context, appID string, b store.BackupRecord, place restorePlace, trigger, label string, wait time.Duration) (store.RestoreRecord, error) {
+	own, finish, release, err := s.claimBackupRun(ctx, appID, wait)
+	if err != nil {
+		return store.RestoreRecord{}, err
+	}
+	run, err := s.prepareSidecarRun(own, release, app.BackupSQLite, appID, b.Service, deploy.VolumeRestoreSQLite, place.Object, place.Destination)
+	finish(err)
 	if err != nil {
 		return store.RestoreRecord{}, err
 	}
 	rec := store.RestoreRecord{ID: restoreRecordID(appID, run.req.ID), AppID: appID, Service: b.Service, BackupID: b.ID,
 		Engine: app.BackupSQLite, Status: store.BackupRunning, CreatedAt: run.started, Trigger: trigger, Pin: label, Destination: run.dest.Name, Actor: callerEmail(ctx)}
-	if err := s.store.SaveRestore(ctx, rec); err != nil {
+	rctx, done := recordContext(ctx)
+	defer done()
+	if err := s.store.SaveRestore(rctx, rec); err != nil {
 		run.release()
 		return store.RestoreRecord{}, err
 	}

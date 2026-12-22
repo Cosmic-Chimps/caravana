@@ -69,8 +69,10 @@ type Service struct {
 	// A delete waits up to deleteLockWait for the app's lock, runs its Nomad and secret store steps within
 	// deleteBudget (plus its copies' stop time) and the steps that only log within deleteCleanup.
 	deleteLockWait time.Duration
-	deleteBudget   time.Duration
-	deleteCleanup  time.Duration
+	// runLockWait is how long the owner's backup or restore waits for a deploy that has the app.
+	runLockWait   time.Duration
+	deleteBudget  time.Duration
+	deleteCleanup time.Duration
 	// beforeDeleteRead, when set (tests only), runs just before a delete's first read of the app.
 	beforeDeleteRead func()
 	// teamHash makes the hash of a Team-only domain's password: deploy.TeamPasswordHash. Tests set a cheap one,
@@ -236,6 +238,8 @@ type Service struct {
 	// copyMu makes the passes that start and settle backup copies (feature 052) one at a time.
 	copyMu sync.Mutex
 
+	// volumeDeleteLimit is what the delete of an archived volume gets, in the background.
+	volumeDeleteLimit time.Duration
 	// spaceMu guards deleting, the volumes whose deletion is going: one at a time per volume.
 	spaceMu  sync.Mutex
 	deleting map[string]bool
@@ -350,6 +354,7 @@ func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Lo
 		retryGap:        time.Second,
 		backupPoll:      2 * time.Minute,
 
+		runLockWait:    runLockWait,
 		deleteLockWait: DeleteLockWait,
 		deleteBudget:   DeleteBudget,
 		deleteCleanup:  DeleteCleanupBudget,
@@ -418,6 +423,8 @@ func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Lo
 		cleanupGap: defaultCleanupGap,
 		dnsGap:     defaultDNSPassGap,
 		deleting:   map[string]bool{},
+
+		volumeDeleteLimit: archivedDeleteLimit,
 
 		previewGap: defaultPreviewReapGap,
 

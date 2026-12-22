@@ -476,7 +476,7 @@ func TestRestoreScheduleRestoresAnOpenSearchBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.onOpenSearch(l.openSearchOK(l.id(0)))
-	rec, err := l.svc.restoreBackup(ctx, "whoami", b, store.RestoreTriggerSchedule, "golden", "")
+	rec, err := l.svc.restoreBackup(ctx, "whoami", b, store.RestoreTriggerSchedule, "golden", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

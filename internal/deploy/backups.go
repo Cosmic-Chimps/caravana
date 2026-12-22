@@ -48,6 +48,8 @@ const (
 	RunRunning   = "running"
 	RunSucceeded = "succeeded"
 	RunFailed    = "failed"
+	// RunMissing is RestoreStatus' answer for a job Nomad doesn't have; no record holds it.
+	RunMissing = "missing"
 )
 
 // BackupRun is one run of a backup job, as Nomad records it.
@@ -303,14 +305,17 @@ func splitBackupJobID(jobID string) (appID, service string, ok bool) {
 // ForceBackup starts a run of service's backup job now and returns the
 // run's job ID.
 func (d *Deployer) ForceBackup(ctx context.Context, appID, service string) (string, error) {
+	ctx, done := limitWrite(ctx)
+	defer done()
 	id := nomadjob.BackupJobID(appID, service)
 	evalID, _, err := d.nomad.Jobs().PeriodicForce(id, (&api.WriteOptions{}).WithContext(ctx))
 	if err != nil {
-		return "", d.volumeError("start a backup of "+appID+"/"+service, err)
+		return "", sent(d.volumeError("start a backup of "+appID+"/"+service, err), err)
 	}
 	eval, _, err := d.nomad.Evaluations().Info(evalID, (&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {
-		return "", d.callError("read the backup's evaluation", err)
+		// The run has started by now, whatever this read says.
+		return "", Mark(d.callError("read the backup's evaluation", err), ErrMayHaveLanded)
 	}
 	return eval.JobID, nil
 }
@@ -486,12 +491,27 @@ func (d *Deployer) readVariable(ctx context.Context, path string) (map[string]st
 }
 
 func (d *Deployer) writeVariable(ctx context.Context, path string, items map[string]string) error {
-	ctx, done := limitWrite(ctx)
-	defer done()
-	if _, _, err := d.nomad.Variables().Create(&api.Variable{Path: path, Items: items}, (&api.WriteOptions{}).WithContext(ctx)); err != nil {
+	if err := d.putVariable(ctx, path, items); err != nil {
 		return d.volumeError("write "+path, err)
 	}
 	return nil
+}
+
+// writeVariableSent is writeVariable for a write whose caller must know whether Nomad may have taken it
+// (ErrMayHaveLanded).
+func (d *Deployer) writeVariableSent(ctx context.Context, path string, items map[string]string) error {
+	if err := d.putVariable(ctx, path, items); err != nil {
+		return sent(d.volumeError("write "+path, err), err)
+	}
+	return nil
+}
+
+// putVariable writes a variable and returns the client's own error.
+func (d *Deployer) putVariable(ctx context.Context, path string, items map[string]string) error {
+	ctx, done := limitWrite(ctx)
+	defer done()
+	_, _, err := d.nomad.Variables().Create(&api.Variable{Path: path, Items: items}, (&api.WriteOptions{}).WithContext(ctx))
+	return err
 }
 
 func (d *Deployer) deleteVariable(ctx context.Context, path string) error {

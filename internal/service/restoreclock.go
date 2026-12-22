@@ -124,11 +124,12 @@ func (s *Service) scheduledRestore(ctx context.Context, rec store.AppRecord, svc
 		return
 	}
 
-	started, err := s.restoreBackup(ctx, appID, b, store.RestoreTriggerSchedule, label, "")
+	started, err := s.restoreBackup(ctx, appID, b, store.RestoreTriggerSchedule, label, "", 0)
 	switch {
-	case err == nil:
+	case started.ID != "":
+		// With an error too: Nomad may have started it, and the watcher settles the record. No second one.
 		s.log.Info("scheduled restore started", "app", appID, "service", svc.Name, "label", label, "backup", b.ID,
-			"restore", started.ID, "slot", slot)
+			"restore", started.ID, "slot", slot, "error", err)
 		// Caravana restores for the owner, on the schedule the owner set (plan D14): its own entry.
 		s.audit(ctx, audit.Entry{Action: audit.ActionRestored, Resource: backupResource(appID, b.ID, svc.Name),
 			Record: &audit.Record{Kind: audit.RecordRestore, ID: started.ID}})

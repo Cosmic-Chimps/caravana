@@ -11,6 +11,7 @@ import (
 type readStall struct {
 	writes   bool
 	applied  bool // a held write has already happened (StallAppliedWrites)
+	broken   bool // the connection is closed once the request has arrived (BreakWrites, BreakAppliedWrites)
 	prefixes []string
 	arrived  chan string
 	release  chan struct{}
@@ -82,6 +83,24 @@ func (n *Nomad) StallAppliedWrites(prefixes ...string) <-chan string {
 	}
 	n.stalledWrites = s
 	return s.arrived
+}
+
+// BreakAppliedWrites is BreakWrites for writes that happen all the same: the connection is lost after the change.
+func (n *Nomad) BreakAppliedWrites(prefixes ...string) { n.breakWrites(true, prefixes) }
+
+// BreakWrites makes every request that changes something, on a path that starts with one of prefixes,
+// lose its connection once it has arrived: the call left, and the caller can't know what became of it. It
+// replaces StallWrites' rule, and ReleaseWrites undoes it.
+func (n *Nomad) BreakWrites(prefixes ...string) { n.breakWrites(false, prefixes) }
+
+func (n *Nomad) breakWrites(applied bool, prefixes []string) {
+	s := &readStall{writes: true, broken: true, applied: applied, prefixes: prefixes, arrived: make(chan string, 1), release: make(chan struct{})}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.stalledWrites != nil {
+		close(n.stalledWrites.release)
+	}
+	n.stalledWrites = s
 }
 
 // ReleaseWrites undoes StallWrites.

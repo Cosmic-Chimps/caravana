@@ -15,8 +15,8 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/mesh"
 )
 
-// Every route has the request's clock for Nomad unless writesNotLimited names it, and every name there is a route.
-func TestEveryRouteTakesTheNomadClockUnlessNamed(t *testing.T) {
+// Every route has the request's clock for Nomad.
+func TestEveryRouteTakesTheNomadClock(t *testing.T) {
 	e := newTestEnv(t, "")
 	s := newServer(Deps{Service: e.Service, Auth: e.Auth, Store: e.Store, Log: e.log})
 	var ran string
@@ -53,13 +53,8 @@ func TestEveryRouteTakesTheNomadClockUnlessNamed(t *testing.T) {
 			t.Errorf("%s %s reached %q, want %q", rt.method, path, ran, key)
 			continue
 		}
-		if want := writesNotLimited[key] == ""; clocked != want {
-			t.Errorf("%s: clock = %v, want %v", key, clocked, want)
-		}
-	}
-	for key := range writesNotLimited {
-		if !keys[key] {
-			t.Errorf("writesNotLimited names %q, which is no route: remove the entry", key)
+		if !clocked {
+			t.Errorf("%s: the request has no clock", key)
 		}
 	}
 }

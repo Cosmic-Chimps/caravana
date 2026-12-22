@@ -256,6 +256,10 @@ func (s *server) testBackupDestination(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 	name := strings.TrimSpace(r.PostFormValue("name"))
+	// The test runs a job and waits for it, which outlasts the server's 30 s write timeout.
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.svc.DestinationTestAnswerWithin())); err != nil {
+		s.log.Warn("can't extend the write deadline of a destination's test", "destination", name, "error", err)
+	}
 	t, err := s.svc.TestBackupDestination(r.Context(), name)
 	switch {
 	case err == nil:
@@ -265,10 +269,21 @@ func (s *server) testBackupDestination(w http.ResponseWriter, r *http.Request, s
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't test the backup destination", "destination", name, "error", err)
 		s.renderSettings(w, r, entryBackupStorage, settingsData{Status: http.StatusBadGateway, Dest: destData{
-			RowErrName: name, RowErr: &fieldError{Text: "Nomad couldn't run the check: " + err.Error()}}})
+			RowErrName: name, RowErr: &fieldError{Text: testOutcomeWords(err)}}})
 	default:
 		s.serverError(w, r, "test backup destination", err)
 	}
+}
+
+// testOutcomeWords says why a destination's test has no outcome. "90 s" is the check job's own wait
+// (deploy.Timing.CheckWait).
+func testOutcomeWords(err error) string {
+	const again = " Test it again in a moment."
+	if errors.Is(err, deploy.ErrCheckUnfinished) {
+		return "The check didn't end within 90 s, so the test has no outcome." + again
+	}
+	return sentRefusal(err, ", so the test has no outcome."+again,
+		"Nomad can't be reached right now, so the test has no outcome."+again, "the test has no outcome")
 }
 
 // makeDefaultBackupDestination answers POST /settings/backups/default, with the destination in "name".

@@ -154,6 +154,9 @@ type CheckPlace struct {
 
 // CheckResult is what a check job found.
 type CheckResult struct {
+	// ID names the check that was started, or may have been, for RemoveCheck; it
+	// is set beside an error too.
+	ID string
 	// OK is a test that passed. Failed is the step it failed at ("list",
 	// "write" or "delete"; "" when the job failed some other way), and Message
 	// the tool's own words, without any secret key.
@@ -169,15 +172,37 @@ type CheckResult struct {
 	Unreachable []int
 }
 
+// ErrCheckUnfinished means a check job didn't end within Timing.CheckWait, with
+// Nomad answering: nothing is known about the places. It matches
+// ErrNomadUnavailable too.
+var ErrCheckUnfinished = fmt.Errorf("%w: the check didn't finish", ErrNomadUnavailable)
+
+// CheckAnswerWithin is the longest CheckBackupPlaces takes: the start, the wait
+// for the job and the reading of its output.
+func (d *Deployer) CheckAnswerWithin() time.Duration {
+	t := d.Timing.withDefaults()
+	return t.CheckCall + t.CheckWait + t.CheckCall
+}
+
+// RemoveCheck stops and erases the check job id and deletes its variable, which
+// holds the destinations' keys. A check that is already gone is done.
+func (d *Deployer) RemoveCheck(ctx context.Context, id string) error {
+	jobID := nomadjob.BackupCheckJobID(id)
+	return errors.Join(d.purgeJob(ctx, jobID), d.deleteVariable(ctx, nomadjob.BackupVariablePath(jobID)))
+}
+
 // CheckBackupPlaces runs a check job and waits for it (Timing.CheckWait, 90 s by
 // default): mode nomadjob.CheckModeTest checks the one place it is given (list,
 // write and delete a small object), nomadjob.CheckModeLocate looks for the
 // object in each place in order and stops at the first that has it. The
 // destinations' keys are in the job's own variable only. The job and the variable
-// are removed when this returns, whatever happened, within a fresh 30 s.
+// stay until the caller removes them (RemoveCheck with the result's ID). The
+// request's Nomad clock is left alone: a check takes longer than it allows, and
+// has limits of its own (CheckAnswerWithin in all). ctx still cancels it.
 //
 // A check that ran and said no is a CheckResult; an error is Nomad's: it
-// couldn't run the check, or it didn't end in time (ErrNomadUnavailable).
+// couldn't run the check, didn't answer in time, or the job didn't end in time
+// (ErrCheckUnfinished).
 func (d *Deployer) CheckBackupPlaces(ctx context.Context, mode string, places []CheckPlace) (res CheckResult, err error) {
 	switch {
 	case mode != nomadjob.CheckModeTest && mode != nomadjob.CheckModeLocate:
@@ -202,30 +227,34 @@ func (d *Deployer) CheckBackupPlaces(ctx context.Context, mode string, places []
 	}
 
 	defer func() {
-		// The caller's context may be over (the wait timed out): the clean-up gets its own time.
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		perr := errors.Join(d.purgeJob(cleanup, jobID), d.deleteVariable(cleanup, nomadjob.BackupVariablePath(jobID)))
-		if perr != nil && err == nil {
-			err = perr
-		}
+		res.ID = id
 		if err != nil {
 			err = redactErrors(err, dests)
 		}
 	}()
 
-	if err := d.writeVariable(ctx, nomadjob.BackupVariablePath(jobID), items); err != nil {
+	ctx = WithoutReadLimit(ctx)
+	timing := d.Timing.withDefaults()
+	if err := d.startCheck(ctx, id, mode, items, timing); err != nil {
 		return CheckResult{}, err
 	}
-	job := nomadjob.BackupCheckJob(id, mode, d.settings)
-	if _, _, err := d.nomad.Jobs().Register(job, (&api.WriteOptions{}).WithContext(ctx)); err != nil {
-		return CheckResult{}, d.registerError(jobID, err)
-	}
-	alloc, err := d.awaitCheck(ctx, jobID, d.Timing.withDefaults())
+	alloc, err := d.awaitCheck(ctx, jobID, timing)
 	if err != nil {
 		return CheckResult{}, err
 	}
-	stdout, err := d.taskOutput(ctx, alloc.ID, nomadjob.BackupCheckTaskName, LogStdout)
+
+	ctx, cancel := context.WithTimeout(ctx, timing.CheckCall)
+	defer cancel()
+	// A log read that its deadline cut short says nothing (endedRead), and no
+	// output would read as a job that said nothing.
+	output := func(stream LogStream) ([]string, error) {
+		lines, err := d.taskOutput(ctx, alloc.ID, nomadjob.BackupCheckTaskName, stream)
+		if err == nil && ctx.Err() != nil {
+			err = d.callError("read the output of "+jobID, ctx.Err())
+		}
+		return lines, err
+	}
+	stdout, err := output(LogStdout)
 	if err != nil {
 		return CheckResult{}, err
 	}
@@ -241,7 +270,7 @@ func (d *Deployer) CheckBackupPlaces(ctx context.Context, mode string, places []
 		res.Message = cleanMessage(o.message, dests)
 	} else if out.Failed != "" {
 		// rclone's own words, from the end of the task's standard error.
-		lines, err := d.taskOutput(ctx, alloc.ID, nomadjob.BackupCheckTaskName, LogStderr)
+		lines, err := output(LogStderr)
 		if err != nil {
 			return CheckResult{}, err
 		}
@@ -267,13 +296,32 @@ func (d *Deployer) CheckBackupPlaces(ctx context.Context, mode string, places []
 	return res, nil
 }
 
+// startCheck writes the check job's variable and registers it, within
+// Timing.CheckCall in all.
+func (d *Deployer) startCheck(ctx context.Context, id, mode string, items map[string]string, timing Timing) error {
+	ctx, cancel := context.WithTimeout(ctx, timing.CheckCall)
+	defer cancel()
+	jobID := nomadjob.BackupCheckJobID(id)
+	if err := d.writeVariable(ctx, nomadjob.BackupVariablePath(jobID), items); err != nil {
+		return err
+	}
+	job := nomadjob.BackupCheckJob(id, mode, d.settings)
+	if _, _, err := d.nomad.Jobs().Register(job, (&api.WriteOptions{}).WithContext(ctx)); err != nil {
+		return d.registerError(jobID, err)
+	}
+	return nil
+}
+
 // awaitCheck polls the job's copy until it has ended and returns it. The job
-// must end within Timing.CheckWait, copy or not.
+// must end within Timing.CheckWait, copy or not, and each look is answered
+// within Timing.CheckCall.
 func (d *Deployer) awaitCheck(ctx context.Context, jobID string, timing Timing) (*api.AllocationListStub, error) {
 	ctx, cancel := context.WithTimeout(ctx, timing.CheckWait)
 	defer cancel()
 	for {
-		allocs, _, err := d.nomad.Jobs().Allocations(jobID, true, (&api.QueryOptions{}).WithContext(ctx))
+		look, done := context.WithTimeout(ctx, timing.CheckCall)
+		allocs, _, err := d.nomad.Jobs().Allocations(jobID, true, (&api.QueryOptions{}).WithContext(look))
+		done()
 		if err != nil {
 			if ctx.Err() != nil {
 				break
@@ -293,7 +341,7 @@ func (d *Deployer) awaitCheck(ctx context.Context, jobID string, timing Timing) 
 	if err := ctx.Err(); err != nil && !errors.Is(err, context.DeadlineExceeded) {
 		return nil, err // the caller gave up
 	}
-	return nil, fmt.Errorf("%w: the check didn't finish in %s", ErrNomadUnavailable, timing.CheckWait)
+	return nil, fmt.Errorf("%w in %s", ErrCheckUnfinished, timing.CheckWait)
 }
 
 // redactErrors is err without the secret keys of dests: an error whose text holds

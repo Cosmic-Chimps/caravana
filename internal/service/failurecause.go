@@ -60,9 +60,10 @@ func NomadTimedOut(errText string) bool {
 }
 
 // mayHaveLanded says whether a failed write may have been applied all the same, so that it is put right:
-// Nomad didn't answer it in time, or the request was cancelled (the owner closed the page) while it waited.
+// Nomad didn't answer it in time, the request was cancelled (the owner closed the page) while it waited, or
+// the connection broke after the call left (deploy.ErrMayHaveLanded).
 func mayHaveLanded(err error) bool {
-	return NomadTimedOut(err.Error()) || errors.Is(err, context.Canceled)
+	return NomadTimedOut(err.Error()) || errors.Is(err, context.Canceled) || errors.Is(err, deploy.ErrMayHaveLanded)
 }
 
 // NomadNotReached says whether a Nomad error that isn't a stall (NomadTimedOut) holds no answer of Nomad's:

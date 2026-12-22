@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
-	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
@@ -514,6 +513,8 @@ func deleteRefusal(err error, server, volume string) (int, sentence) {
 	switch {
 	case errors.As(err, &field) && field.Field == "confirm":
 		return http.StatusUnprocessableEntity, sentence{plain("Type "), mono(volume), plain(" to confirm.")}
+	case errors.Is(err, service.ErrNothingLeftToBackUp):
+		return http.StatusNotFound, plainS("The earlier delete finished, so there was nothing left to back up.")
 	case errors.Is(err, service.ErrVolumeNotFound):
 		return http.StatusNotFound, sentence{plain("Nomad has no volume called "), mono(volume), plain(". It may be deleted already.")}
 	case errors.As(err, &notOrphan):
@@ -524,8 +525,17 @@ func deleteRefusal(err error, server, volume string) (int, sentence) {
 		return http.StatusConflict, plainS("A deletion of this volume is already going.")
 	case errors.Is(err, service.ErrNoBackupDestination):
 		return http.StatusConflict, plainS("No backup destination is set: add one under Settings › Backup storage, or delete without backing up.")
-	case errors.Is(err, deploy.ErrNomadUnavailable):
-		return http.StatusBadGateway, plainS(refusalWords(err))
+	case errors.Is(err, service.ErrVolumeMayBeGone):
+		return http.StatusBadGateway, plainS(service.NomadTimedOutWords +
+			", so the delete didn't finish. The volume's data may already be gone. Delete it again to finish.")
+	case fromNomad(err):
+		none := "nothing was deleted"
+		if errors.Is(err, service.ErrDeleteUnfinished) {
+			none = "the delete didn't finish"
+		}
+		again := ". Try again in a moment."
+		return http.StatusBadGateway, plainS(nomadRefusal(err, ", so nothing was deleted"+again,
+			"Nomad can't be reached right now, so nothing was deleted"+again, none))
 	}
 	return http.StatusInternalServerError, nil
 }
@@ -572,6 +582,9 @@ func (s *server) drawDeleteVolume(w http.ResponseWriter, r *http.Request, server
 		} else {
 			page.Refusal = words
 		}
+	case orphan == nil && sp.OrphansUnavailable:
+		status = http.StatusBadGateway
+		page.Refusal = plainS("Nomad couldn't be read, so caravana can't tell whether the volume is still there. Try again in a moment.")
 	case orphan == nil:
 		status = http.StatusNotFound
 		page.Refusal = sentence{plain("No volume called "), mono(volume), plain(" is waiting on "), mono(sp.Server), plain(". It may be deleted already, or an app declares it.")}

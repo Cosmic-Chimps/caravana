@@ -989,7 +989,7 @@ func TestStopStartRefuseWhenBusy(t *testing.T) {
 	}
 	// A volume run holds the lock the same way (the claim and the lock are its).
 	l2 := newVolumeLab(t)
-	release, err := l2.svc.claimVolumeRun("whoami")
+	release, err := l2.svc.claimVolumeRun(ctx, "whoami", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

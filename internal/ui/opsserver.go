@@ -279,7 +279,9 @@ func (s *server) showOpsServer(w http.ResponseWriter, r *http.Request, session s
 type srvExtras struct {
 	LabelsText  *string
 	LabelsError sentence
-	Notice      sentence
+	// LabelsNoNote leaves out the Labels row's note that Nomad hasn't taken them yet.
+	LabelsNoNote bool
+	Notice       sentence
 }
 
 // drawOpsServer draws the page for name ("" for the page of a host not read yet).
@@ -511,7 +513,11 @@ func (s *server) loadOpsServer(r *http.Request, name string, extra srvExtras) (s
 	d.body.Security = &srvSecurityLine{}
 	if managed {
 		d.body.Security.Href = sshPageHref(d.head.Name)
-		d.body.Facts = withLabelsFact(d.body.Facts, labelsFormOf(view, extra.LabelsText, extra.LabelsError))
+		labels := labelsFormOf(view, extra.LabelsText, extra.LabelsError)
+		if extra.LabelsNoNote {
+			labels.Note = nil
+		}
+		d.body.Facts = withLabelsFact(d.body.Facts, labels)
 	}
 	if found && view.State != "down" && view.State != "disconnected" {
 		sp, err := s.spaceOf(r, view.Name, r.URL.Query())

@@ -163,7 +163,9 @@ func TestRestoreFromAPlace(t *testing.T) {
 		e, b, _ := newPlacesEnv(t)
 		locateHook(e, "caravana-check: unreachable 1\ncaravana-check: missing 2\n")
 		_, err := e.svc.Restore(ctx, "whoami", b.ID, "")
-		if errors.Is(err, ErrBackupMissing) || !errors.Is(err, deploy.ErrNomadUnavailable) || !strings.Contains(err.Error(), "main couldn't be reached") {
+		var unreachable *BackupUnreachableError
+		if !errors.As(err, &unreachable) || errors.Is(err, deploy.ErrNomadUnavailable) || err.Error() !=
+			"The backup isn't in offsite any more, and main couldn't be reached, so nothing was restored. Try again in a moment." {
 			t.Fatalf("Restore = %v, want the unreachable place named, not ErrBackupMissing", err)
 		}
 		got, _ := e.store.GetBackup(ctx, "whoami", b.ID)
@@ -211,7 +213,7 @@ func TestScheduledRestoreReadsAnyPlace(t *testing.T) {
 	if err != nil || pinned.Gone() || len(pinned.Copies) != 1 {
 		t.Fatalf("pinned = %+v, %v; want it not gone, with its copy", pinned, err)
 	}
-	r, err := e.svc.restoreBackup(ctx, "whoami", pinned, store.RestoreTriggerSchedule, "golden", "")
+	r, err := e.svc.restoreBackup(ctx, "whoami", pinned, store.RestoreTriggerSchedule, "golden", "", 0)
 	if err != nil || r.Destination != "offsite" || r.Pin != "golden" {
 		t.Fatalf("restoreBackup = %+v, %v", r, err)
 	}

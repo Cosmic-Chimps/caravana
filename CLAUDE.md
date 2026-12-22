@@ -47,16 +47,16 @@ Picked from the feature histories (linked in the index below); each history keep
   search for a sentinel (`s3cret-sentinel-…`). A new secret-bearing path gets such a test.
 - Nomad calls and time: every Nomad call has a known limit, and every answer arrives before the server's 30 s
   WriteTimeout. A request shares one 10 s clock of Nomad time over its reads and short writes, GET or post
-  (`service.NomadReadLimit`, `deploy.WithReadLimit`, 75bk); the writes that wait longer are named in `postlimit.go` of
-  `ui` and `api`. A new Deployer or Variables method takes `limitRead` or `limitWrite`, or is named in the guard test
-  with its reason. A long read (a follow, a download, the terminal) drops it with `deploy.WithoutReadLimit`. A change
-  that must not stop halfway (a deploy, Stop/Start, a schedule run, Delete) runs on `ownTime` (not cancelled, off the
-  clock) with a budget of its own (`s.budgetAfter`, km2t's `DeleteBudget`), and its record is written on a context of
-  its own, never on one that has just run out (73nw). Work that can't fit before the WriteTimeout goes to a watcher in
-  the background, or the handler extends its write deadline (km2t). Errors say which: unreachable, "didn't answer in
-  time" (chosen by `service.NomadTimedOut(err.Error())`, never by `errors.Is(err, context.DeadlineExceeded)`, which a
-  dial timeout also matches), refused, or cancelled (zzzj, p235). A call Nomad didn't answer may still have been
-  applied: look before calling it failed (tsc2, 63x3).
+  (`service.NomadReadLimit`, `deploy.WithReadLimit`, 75bk); every route that isn't a stream has it. A new Deployer or
+  Variables method takes `limitRead` or `limitWrite`, or is named in the guard test with its reason. A long read (a
+  follow, a download, the terminal) drops it with `deploy.WithoutReadLimit`. A change that must not stop halfway (a
+  deploy, Stop/Start, a schedule run, Delete) runs on `ownTime` (not cancelled, off the clock) with a budget of its
+  own (`s.budgetAfter`, km2t's `DeleteBudget`), and its record is written on a context of its own, never on one that
+  has just run out (73nw). Work that can't fit before the WriteTimeout goes to a watcher in the background, or the
+  handler extends its write deadline (km2t). Errors say which: unreachable, "didn't answer in time" (chosen by
+  `service.NomadTimedOut(err.Error())`, never by `errors.Is(err, context.DeadlineExceeded)`, which a dial timeout also
+  matches), refused, or cancelled (zzzj, p235). A call Nomad didn't answer may still have been applied: look before
+  calling it failed (tsc2, 63x3).
 - Exec: Nomad can answer an alloc exec with exit 0 and no output while the command goes on running (its Docker driver
   inspects the exec before it starts), so its output is lost. It can also end an exec with an error (`ErrExecFailed`)
   after the command started, so an error is no proof that nothing ran (gzcc, 020.5 history). A step run by exec proves it ran with a marker (stdout or

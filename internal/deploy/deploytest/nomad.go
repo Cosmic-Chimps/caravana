@@ -156,6 +156,7 @@ type Nomad struct {
 
 	volumes       map[string]*hostVolume // by ID
 	volumeStatus  int                    // non-zero: every host volume request answers it
+	volumeDelFail int                    // non-zero: every host volume delete answers it
 	volumeNodes   []string               // the nodes Nomad places a volume on when none is asked for, in turn
 	volumeNext    int                    // how many placements Nomad has chosen
 	volumeCreates []VolumeCreate         // every create request, as sent
@@ -451,6 +452,13 @@ func (n *Nomad) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
+		if stall.broken {
+			if stall.applied {
+				n.answer(httptest.NewRecorder(), r, token)
+			}
+			drop(w)
+			return
+		}
 		var made *httptest.ResponseRecorder
 		if stall.applied {
 			made = httptest.NewRecorder()
@@ -1726,10 +1734,21 @@ func (n *Nomad) FailVolumes(status int) {
 	n.volumeStatus = status
 }
 
+// FailVolumeDeletes is FailVolumes for the deletes alone: the reads before one still work.
+func (n *Nomad) FailVolumeDeletes(status int) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.volumeDelFail = status
+}
+
 // hostVolume answers the host volume endpoints.
 func (n *Nomad) hostVolume(w http.ResponseWriter, r *http.Request) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if r.Method == http.MethodDelete && n.volumeDelFail != 0 {
+		http.Error(w, "Permission denied", n.volumeDelFail)
+		return
+	}
 	if n.volumeStatus != 0 {
 		http.Error(w, "Permission denied", n.volumeStatus)
 		return

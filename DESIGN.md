@@ -613,7 +613,9 @@ time, so …" in the slot, mark and status of its "Nomad couldn't …" sibling, 
 may have taken the call, it says what may have changed and names the action that finishes it ("Delete it again
 to finish."), never "nothing was …". When Nomad answered with an error, the sentence is "Nomad answered with an
 error, so …: <cause>", without "Try again in a moment"; a "Nomad couldn't …" sentence that is true for both causes
-stays.
+stays. "Nothing was …" is said only when Nomad can't have taken the call: a read, a failed dial, or a call that
+Nomad refused before it did anything. A page that only asks says what caravana can't tell, never what wasn't done.
+A place that couldn't be reached is named, and never blamed on Nomad.
 
 ### Command block
 A command someone has to copy gets its own block (`cv-cmd`): Raised Control fill, Control Edge

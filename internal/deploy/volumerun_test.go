@@ -366,6 +366,26 @@ func TestWaitRequestRendered(t *testing.T) {
 			t.Errorf("WaitRequestRendered = %v, want ErrNomadUnavailable naming read-fs", err)
 		}
 	})
+	t.Run("a deadline that ends a read is Nomad not answering only when the read had waited", func(t *testing.T) {
+		d, _, nomad := newTestDeployer(t)
+		fastRender(d)
+		d.Timing.RenderWait = time.Minute
+		copyID := webCopy(nomad)
+		nomad.StallReads("/v1/client/fs/cat/")
+		defer nomad.ReleaseReads()
+		wait := func(patience time.Duration) error {
+			d.Timing.RenderPatience = patience
+			cctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+			defer cancel()
+			return d.WaitRequestRendered(cctx, copyID, "web-1")
+		}
+		if err := wait(time.Millisecond); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "didn't answer in time") {
+			t.Errorf("a read that waited = %v, want Nomad not answering in time", err)
+		}
+		if err := wait(time.Minute); err != context.DeadlineExceeded {
+			t.Errorf("a read cut short = %v, want the caller's deadline alone", err)
+		}
+	})
 	t.Run("the caller giving up ends the wait", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		fastRender(d)

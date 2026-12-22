@@ -163,7 +163,12 @@ func (s *server) deleteBackupDestination(w http.ResponseWriter, r *http.Request)
 // testBackupDestination answers POST /v1/backups/destinations/{name}/test: 200 with the outcome,
 // whether the bucket said yes or no.
 func (s *server) testBackupDestination(w http.ResponseWriter, r *http.Request) error {
-	t, err := s.svc.TestBackupDestination(r.Context(), r.PathValue("name"))
+	name := r.PathValue("name")
+	// The test runs a job and waits for it, which outlasts the server's 30 s write timeout.
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.svc.DestinationTestAnswerWithin())); err != nil {
+		s.log.Warn("can't extend the write deadline of a destination's test", "destination", name, "error", err)
+	}
+	t, err := s.svc.TestBackupDestination(r.Context(), name)
 	if err != nil {
 		return err
 	}

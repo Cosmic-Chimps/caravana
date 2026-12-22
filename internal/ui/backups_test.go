@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/deploy/deploytest"
+	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
@@ -19,7 +21,13 @@ const destSecret = "s3cr3t-key-marker"
 // destination, deployed through the service so its backup job exists.
 func backupsEnv(t *testing.T, destination bool) *consoleEnv {
 	t.Helper()
-	e := newConsoleEnv(t)
+	return backupsEnvWith(t, destination, nil)
+}
+
+// backupsEnvWith is backupsEnv with newConsoleEnvWith's hook.
+func backupsEnvWith(t *testing.T, destination bool, setup func(*service.Service, *deploytest.Nomad)) *consoleEnv {
+	t.Helper()
+	e := newConsoleEnvWith(t, setup)
 	if destination {
 		resp, body := e.postForm(t, "/settings/backups", url.Values{"endpoint": {"http://10.0.0.5:9000"}, "region": {"us-east-1"},
 			"bucket": {"backups"}, "accessKeyId": {"AK"}, "secretAccessKey": {destSecret}})

@@ -405,6 +405,34 @@ func nomadRefusal(err error, stalled, unreachable, answered string) string {
 	return "Nomad answered with an error, so " + answered + ": " + service.NomadCause(words)
 }
 
+// sentRefusal is nomadRefusal for an action whose write may have reached Nomad: a connection that broke after
+// the call left takes the stalled words too, since only a failed dial proves Nomad didn't get it.
+func sentRefusal(err error, stalled, unreachable, answered string) string {
+	if errors.Is(err, deploy.ErrMayHaveLanded) {
+		return service.NomadTimedOutWords + stalled
+	}
+	return nomadRefusal(err, stalled, unreachable, answered)
+}
+
+// nameSlot stands for a name in the words of a sentence until withName puts the name there, in mono. No
+// error's text holds it.
+const nameSlot = "\x00"
+
+// withName is words as a sentence with the names, in mono, where the nameSlots are, in order.
+func withName(words string, names ...string) sentence {
+	pieces := strings.Split(words, nameSlot)
+	out := sentence{plain(pieces[0])}
+	for i, piece := range pieces[1:] {
+		out = append(out, mono(names[i]), plain(piece))
+	}
+	return out
+}
+
+// fromNomad says err is Nomad's: it didn't answer, wasn't reached or answered with an error.
+func fromNomad(err error) bool {
+	return errors.Is(err, deploy.ErrNomadUnavailable) || errors.Is(err, deploy.ErrNomadRejected)
+}
+
 // appStoppedText is the refusal of anything that would deploy a stopped app.
 const appStoppedText = "The app is stopped: start it first."
 

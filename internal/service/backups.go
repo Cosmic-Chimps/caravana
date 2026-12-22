@@ -25,6 +25,9 @@ import (
 var (
 	ErrNoBackupDestination = errors.New("no backup destination is set")
 	ErrBackupRunning       = errors.New("a backup or restore of this service is running")
+	// ErrNothingRestored marks a restore that failed before its place was known: nothing can have been
+	// restored, whatever Nomad did.
+	ErrNothingRestored = errors.New("nothing was restored")
 )
 
 // Two kinds of backup, two ways to run (feature 016). A dump engine's backup
@@ -241,7 +244,9 @@ func (s *Service) backUpNow(ctx context.Context, appID, service, trigger string)
 	rec.Trigger = trigger
 	rec.Destination = primary // the run's own word replaces it once the job says where it went
 	rec.Actor = callerEmail(ctx)
-	if err := s.store.SaveBackup(ctx, rec); err != nil {
+	rctx, done := recordContext(ctx)
+	defer done()
+	if err := s.store.SaveBackup(rctx, rec); err != nil {
 		return store.BackupRecord{}, err
 	}
 	s.backupsChanged(appID)
@@ -303,72 +308,122 @@ func (s *Service) Restore(ctx context.Context, appID, backupID, from string) (st
 	if b.Status != store.BackupSucceeded || b.Gone() {
 		return store.RestoreRecord{}, fmt.Errorf("backup %s can't be restored: it %s: %w", backupID, map[bool]string{true: "was deleted by retention", false: "didn't succeed"}[b.Expired], store.ErrNotFound)
 	}
-	rec, err := s.restoreBackup(ctx, appID, b, store.RestoreTriggerOwner, "", from)
-	if err != nil {
-		return rec, err
+	rec, err := s.restoreBackup(ctx, appID, b, store.RestoreTriggerOwner, "", from, s.runLockWait)
+	// A record with an error is a restore Nomad may have started: it is noted like any other.
+	if rec.ID != "" {
+		s.audit(ctx, audit.Entry{Action: audit.ActionRestored, Resource: backupResource(appID, backupID, b.Service),
+			Record: &audit.Record{Kind: audit.RecordRestore, ID: rec.ID}})
 	}
-	s.audit(ctx, audit.Entry{Action: audit.ActionRestored, Resource: backupResource(appID, backupID, b.Service),
-		Record: &audit.Record{Kind: audit.RecordRestore, ID: rec.ID}})
-	return rec, nil
+	return rec, err
 }
 
 // restoreBackup starts the restore of b, a succeeded backup that is still in one
 // of its places, into its running service, and records it with trigger (the
 // owner's, or the service's restore schedule's, for which label is the one it
 // asked for; "" otherwise). from names the place to read from, "" for the first
-// place that has it. It is what Restore and the restore clock share, so a
+// place that has it, and wait is claimVolumeRun's, for the engines that restore
+// in the copy. It is what Restore and the restore clock share, so a
 // scheduled restore does exactly what the owner's does. The errors include
 // ErrAppStopped, ErrNoBackupDestination, ErrBackupRunning, ErrNoRunningCopy,
-// ErrBackupMissing and Nomad's.
-func (s *Service) restoreBackup(ctx context.Context, appID string, b store.BackupRecord, trigger, label, from string) (store.RestoreRecord, error) {
+// ErrBackupMissing and Nomad's; those from before the place is known are
+// ErrNothingRestored too. A record beside an error is a restore Nomad may have
+// started: it stays running and the watcher settles it.
+func (s *Service) restoreBackup(ctx context.Context, appID string, b store.BackupRecord, trigger, label, from string, wait time.Duration) (store.RestoreRecord, error) {
+	svc, place, source, err := s.restoreSource(ctx, appID, b, from)
+	if err != nil {
+		return store.RestoreRecord{}, deploy.Mark(err, ErrNothingRestored)
+	}
+	switch {
+	case hasVolumeBackup(svc):
+		return s.startVolumeRestore(ctx, appID, b, place, trigger, label, wait)
+	case hasSQLiteBackup(svc):
+		return s.startSQLiteRestore(ctx, appID, b, place, trigger, label, wait)
+	case hasOpenSearchBackup(svc):
+		return s.startOpenSearchRestore(ctx, appID, b, place, trigger, label, wait)
+	}
+	return s.startDumpRestore(ctx, appID, svc, b, place, source, trigger, label)
+}
+
+// restoreSource checks that b can be restored now and picks the place to read it from.
+func (s *Service) restoreSource(ctx context.Context, appID string, b store.BackupRecord, from string) (app.Service, restorePlace, deploy.BackupDestination, error) {
+	fail := func(err error) (app.Service, restorePlace, deploy.BackupDestination, error) {
+		return app.Service{}, restorePlace{}, deploy.BackupDestination{}, err
+	}
 	_, svc, err := s.backedUpService(ctx, appID, b.Service)
 	if err != nil {
-		return store.RestoreRecord{}, err
+		return fail(err)
 	}
 	if err := s.refuseIfStopped(ctx, appID); err != nil {
-		return store.RestoreRecord{}, err
+		return fail(err)
 	}
 	if b.Engine != svc.Backup.Engine {
-		return store.RestoreRecord{}, fmt.Errorf("backup %s was made by the %s engine, and the service now backs up with %s: %w",
-			b.ID, b.Engine, svc.Backup.Engine, store.ErrNotFound)
+		return fail(fmt.Errorf("backup %s was made by the %s engine, and the service now backs up with %s: %w",
+			b.ID, b.Engine, svc.Backup.Engine, store.ErrNotFound))
 	}
 	if busy, err := s.backupBusy(ctx, appID, svc); err != nil {
-		return store.RestoreRecord{}, err
+		return fail(err)
 	} else if busy {
-		return store.RestoreRecord{}, ErrBackupRunning
+		return fail(ErrBackupRunning)
 	}
 	place, source, err := s.chooseRestorePlace(ctx, appID, b, svc, from)
 	if err != nil {
-		return store.RestoreRecord{}, err
+		return fail(err)
 	}
-	if hasVolumeBackup(svc) {
-		return s.startVolumeRestore(ctx, appID, b, place, trigger, label)
+	return svc, place, source, nil
+}
+
+// startDumpRestore registers the Nomad job that loads a dump into the running database. It runs on a budget of
+// its own, and the restore's running record is saved just before the register, so that the record is there
+// whether or not Nomad answers it (design D3). A register that may have landed keeps the record and returns it
+// with the error; one that Nomad refused, or never got, takes it away.
+func (s *Service) startDumpRestore(ctx context.Context, appID string, svc app.Service, b store.BackupRecord, place restorePlace,
+	source deploy.BackupDestination, trigger, label string) (store.RestoreRecord, error) {
+	own, cancel := context.WithTimeout(ownTime(ctx), s.budgetAfter(ctx))
+	defer cancel()
+
+	var r store.RestoreRecord
+	saved := false
+	image, err := s.runningImage(own, appID, b.Service)
+	var private map[string]bool
+	if err == nil {
+		private, err = s.privateRegistries(own)
 	}
-	if hasSQLiteBackup(svc) {
-		return s.startSQLiteRestore(ctx, appID, b, place, trigger, label)
+	if err == nil {
+		// Asked again: the look for the backup may have taken minutes, and the start below removes the job of
+		// a restore that began meanwhile.
+		var busy bool
+		if busy, err = s.backupBusy(own, appID, svc); busy {
+			err = ErrBackupRunning
+		}
 	}
-	if hasOpenSearchBackup(svc) {
-		return s.startOpenSearchRestore(ctx, appID, b, place, trigger, label)
+	if err == nil {
+		err = s.deployer.Restore(own, appID, svc, image, place.Object, private, source, func() error {
+			r = store.RestoreRecord{ID: strings.ToLower(rand.Text()), AppID: appID, Service: b.Service, BackupID: b.ID,
+				Engine: svc.Backup.Engine, Status: store.BackupRunning, CreatedAt: time.Now().UTC(), Trigger: trigger, Pin: label,
+				Destination: place.Destination, Actor: callerEmail(ctx)}
+			rctx, done := recordContext(ctx)
+			defer done()
+			if err := s.store.SaveRestore(rctx, r); err != nil {
+				return err
+			}
+			saved = true
+			return nil
+		})
 	}
-	image, err := s.runningImage(ctx, appID, b.Service)
-	if err != nil {
-		return store.RestoreRecord{}, err
+	spendIfStalled(ctx, own, err)
+	if err != nil && saved && !mayHaveLanded(err) {
+		rctx, done := recordContext(ctx)
+		defer done()
+		if derr := s.store.DeleteRestore(rctx, appID, r.ID); derr != nil {
+			s.log.Warn("restore: remove the record of a restore that didn't start", "app", appID, "restore", r.ID, "error", derr)
+		}
+		saved = false
 	}
-	private, err := s.privateRegistries(ctx)
-	if err != nil {
-		return store.RestoreRecord{}, err
-	}
-	if err := s.deployer.Restore(ctx, appID, svc, image, place.Object, private, source); err != nil {
-		return store.RestoreRecord{}, err
-	}
-	r := store.RestoreRecord{ID: strings.ToLower(rand.Text()), AppID: appID, Service: b.Service, BackupID: b.ID,
-		Engine: svc.Backup.Engine, Status: store.BackupRunning, CreatedAt: time.Now().UTC(), Trigger: trigger, Pin: label,
-		Destination: place.Destination, Actor: callerEmail(ctx)}
-	if err := s.store.SaveRestore(ctx, r); err != nil {
+	if !saved {
 		return store.RestoreRecord{}, err
 	}
 	s.backupsChanged(appID)
-	return r, nil
+	return r, err
 }
 
 // runningImage is the pinned image of the service's newest deployment that
@@ -513,6 +568,14 @@ func (s *Service) recordRestores(ctx context.Context) {
 		if err != nil {
 			s.log.Warn("record restores: read", "app", r.AppID, "restore", r.ID, "error", err)
 			continue
+		}
+		if status == deploy.RunMissing {
+			// The record is saved before the job is registered, and Nomad may take a register it didn't
+			// answer late.
+			if time.Since(r.CreatedAt) < s.registerWindow {
+				continue
+			}
+			status = deploy.RunFailed
 		}
 		if status == deploy.RunRunning && time.Since(r.CreatedAt) > restoreTimeout {
 			status, msg = deploy.RunFailed, fmt.Sprintf("the restore didn't finish in %s", restoreTimeout)
