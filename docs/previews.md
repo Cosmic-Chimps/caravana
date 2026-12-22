@@ -114,7 +114,11 @@ PUT /v1/projects/blog/previews/settings
 ```
 
 - The password is 12 to 128 printable characters and at most 72 bytes (the limit of the hash that guards the address).
-- Changing it takes effect for every open preview **at once**, with no deploy.
+- Changing it takes effect for every open preview **at once**, with no deploy. When Nomad can't take a new password,
+  the settings say "Nomad couldn't keep the new password, so the old one still works." under **Password**. When Nomad
+  doesn't answer in time and Caravana can't find the new password there, they say "Nomad didn't answer in time, so the
+  old password may no longer work. Type the new one again and save." The old password stays, as for a domain's
+  [**New password**](guide/configure/domains.md#options-of-a-domain).
 - Setting it for the first time protects each open preview at its **next deploy**; the answer names the open ones.
 - Removing it is refused while a preview is open, since the open previews' routers name it. Close them first.
 - A preview's domain has no password of its own: **New password** on a preview domain is refused and points at the

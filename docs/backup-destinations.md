@@ -30,7 +30,11 @@ empty to keep it), Test, Make default and Remove, and the page has an Add destin
   small object and deletes it. The outcome ("listed, wrote and removed a test object", or "could not write: …") is
   kept with the destination and shown on its row. The message is rclone's line with the key blanked out.
 - Changing a destination's settings points every backup job that uses it at the new values from its **next run**.
-  Nothing is deployed.
+  Nothing is deployed. The change is saved even when Nomad doesn't let every job be pointed: the page then says
+  "Saved, but the backup jobs still point at the old destination:" and the cause, or, when Nomad didn't answer in
+  time, "Saved, but Nomad didn't answer in time, so some backup jobs may still use the old destination. Save again to
+  finish." Saving again points the rest. For **Make default**, or a destination added with **Make it the default**,
+  that last sentence ends "Save the new default again under Edit to finish." instead.
 
 ## Where a service's backups go
 
