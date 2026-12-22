@@ -10,6 +10,217 @@ released sections only. `tools/release.sh unreleased` shows what the next releas
 Each section has the changes that matter to a user, in this order and only as needed: Added,
 Changed, Fixed, Security, then **Upgrade** when an upgrade needs more than rerunning the installer.
 
+## 0.28.0 - 2026-12-22
+
+### Added
+- **A page for each server that says what on it is open to the internet and who logs in over SSH.** Open a server in
+  Operator › Servers and follow "SSH and open ports". It lists the ports that listen on a public address, whose each
+  is (SSH, Caravana's own, Docker's, an app's published port, or neither Caravana's nor an app's) and whether the
+  firewall lets it in; how SSH is set (password login, root login, key login, tries and port); what Fail2ban holds
+  (its jails and the addresses it bans); and the last SSH logins, with the addresses that failed most in the last day.
+  Caravana's agent on the server reads it every 5 minutes and nothing on the page changes the server: it shows the
+  command to run when something should change. A server Caravana doesn't manage, or whose agent is older, says so;
+  rerun the installer on a server to get an agent that reads it.
+- **Two new needs-you items for a server.** "SSH on `hel-1` accepts password logins", and "Port `5432/tcp` on `hel-1` is
+  open to the internet, and it isn't Caravana's or an app's". Each links to the page, and neither names an address. A
+  port an app publishes is its owner's own choice: it is listed on the page and raised nowhere.
+- **`GET /v1/servers/{name}/security`** answers the same for the API (owners and admins; deploy tokens are refused),
+  and the two items are new kinds of `GET /v1/attention`. API 0.92.0.
+- **A deploy token for a whole project, from the project.** A project's settings page has a Deploy token section: give
+  the token a name, pick an expiry date if you want one, and choose Every environment or one environment, and it makes the
+  same token Settings › API tokens makes with Deploy only. It is shown once, and listed and revoked in Settings › API
+  tokens. An app's Deploy token panel points to it.
+
+### Changed
+- **A command Nomad never delivered, which Caravana stopped and proved never ran, now says so.** When Nomad answered
+  a command early or dropped it and the command never started, Caravana waited about 15 seconds and said it "may still
+  start", leaving whatever waited for it in the copy. It now stops what waited for it and, when it finds nothing of it
+  left, says "not started": "It never ran: Nomad didn't deliver it to its copy within 15 s, and Caravana made sure it
+  won't start later. You can run it again." The copy's action row says "not started" with the cause. A command that
+  waited that way until its time limit says the same, instead of "stopped at the limit". A schedule run in a copy in
+  that state is `could_not_start`, not `failed`. When Caravana can't prove that nothing is left, the old words stay.
+  API 0.91.0 adds `CommandResult.neverRan`.
+- API 0.93.3: the description says that a write that asks Nomad answers within the limit too.
+- Saving an app that no longer builds from a repository waits at most 3 seconds for its build cache to be deleted. If a
+  build is still stopping, the save warns and the cache is deleted with the app.
+- API 0.93.4: saving or removing credentials, certificates and backup destinations, ordering a certificate again,
+  changing a project or its previews' settings, and pinning a backup answer within the limit too. A DNS zone's save
+  gives the provider 15 seconds for all the records it changes.
+- **An app's back arrow leads to its project.** The arrow above an app's name now reads
+  "← <project> / <environment>" and opens the project on the app's environment, on every tab and at
+  every width, instead of going to Home. A long project name is cut so the row stays on one line. The
+  page of a deleted app or project says "Back to Home".
+- API 0.93.5: saving a server's labels, moving work off a server or letting it take work again,
+  deleting a leftover volume, Back up now, Restore, Pin, Unpin and a backup destination's test
+  answer within a known limit when Nomad stalls, and say what may have changed. A restore that
+  can't reach a place its backup may be in has a code of its own,
+  `backup_destination_unreachable`.
+- Back up now and Restore of a volume, a SQLite file or an OpenSearch index wait 10 seconds for a
+  deploy that is going, then say the app is busy. Scheduled backups and restores wait as before.
+- A database restore is on the list of restores as soon as it may have started. A backup
+  destination's test and a restore that looks for its backup remove their check job after they
+  answer.
+- **Delete and Close preview say when a volume backup, a restore or another action still holds the app.** Delete
+  now waits up to 35 seconds for the app to be free, long enough for a deploy to end. If a volume backup, a restore
+  or another action of the app still holds it after that, Delete deletes nothing and says the app is busy (409
+  `app_busy` over the API). Close preview says the same about an app of the preview: the apps before it are already
+  deleted, and closing again finishes it. The archives of a deleted static site are deleted in the background, after
+  Delete answers.
+- **A deploy that Nomad didn't answer in time now says so.** When Nomad was reached but didn't answer within Caravana's
+  time limit, the needs-you list, the app's summary and the Deployments tab say "This deploy didn't start: Nomad didn't
+  answer in time", and the deploy forms refuse with "Nomad didn't answer in time, so the deploy didn't start", instead
+  of "Nomad couldn't be reached". A Nomad that can't be reached still says "couldn't be reached".
+- **Run a command answers 503 `stopping` while Caravana is stopping, not 500.** A command asked for as Caravana goes
+  down, or one that was running when it did, gets the code `stopping`, with words that say whether the command was
+  never run or was stopped as Caravana went down. Only a command that was never run gets a `Retry-After` of 30
+  seconds: one that was cut short ran, so check its recent actions before asking for it again. The console's Run a
+  command says the same, with the same header. API 0.90.0.
+- **A copy's ID in the needs-you list is set in the mono face** where a failed schedule's run names it ("its command
+  in copy 1a2b3c4d didn't finish in …"), as the other names in those sentences are. The words are unchanged.
+
+### Fixed
+- **Delete says Caravana is stopping, also at its very first step.** A delete that Caravana's stop caught before
+  it had read the app answered a server error (500); it now answers 503 `stopping` with a `Retry-After`, as a
+  delete caught waiting for the app does. Nothing was deleted.
+- **A deploy whose register Nomad answered too late gets 2 minutes before it is called failed.** Nomad can answer
+  that it doesn't have a new version and still take it a moment later. Caravana used to believe the first answer: the
+  deploy ended failed and the old secret values were put back while Nomad ran the new version. Now Caravana keeps
+  checking for 2 minutes after Nomad didn't answer. If Nomad takes the version, the deploy goes on as usual; if not,
+  it fails with "This deploy didn't start: Nomad didn't answer in time." Meanwhile the Deployments tab reads "Nomad
+  didn't answer in time. Caravana keeps checking whether it took this deploy.", the deploy form shows no message and
+  the API answers `202`. The failed-deploy notification comes up to 2 minutes later. API 0.93.1: the description of a
+  deployment's `error` says how long it is held.
+- A schedule run where Nomad didn't answer in time now says "Couldn't start: Nomad didn't answer in time." instead of
+  failing later as "lost while Caravana was restarting". Caravana also removes the run's job and its secrets from Nomad,
+  and, while Caravana runs, keeps removing the job for 10 minutes in case Nomad takes the late request.
+- When Nomad doesn't answer in time, the alert after Run now, Stop this run, Pause, Resume or Delete on a schedule says
+  "Nomad didn't answer in time. Try again in a moment." instead of "Nomad couldn't be reached, or refused. Nothing was
+  changed; try again."
+- **A page no longer loads for as long as Nomad stalls.** Every page of the console and every read of the API that
+  asks Nomad now waits at most 10 seconds for it, in total, and then answers. The page says "Nomad didn't answer in
+  time, so …" where it used to say "Nomad can't be reached right now, so …" (the copies, the Deploying now card,
+  Files in a copy, the Terminal page, Logs, Requests, the Operator overview and server pages, and the needs-you
+  notice), and the API answers 502 `nomad_unavailable` with the same words. A Nomad that can't be reached at all
+  keeps its words. Logs Live, a download and the terminal are not cut by the limit.
+  API 0.93.2: the description says that a GET that asks Nomad waits at most 10 seconds for it.
+- **An action no longer hangs, or loses its answer, while Nomad stalls.** A button or an API write that asks Nomad
+  now waits at most 10 seconds for it, in total, and then answers: the deploy didn't start, the app wasn't
+  restarted, the command wasn't run, a server can't be removed or joined, the console's address can't be changed,
+  or a secret provider, a notification channel or a DNS zone wasn't tested, each with "Nomad didn't answer in time". Stop, Start, deploy
+  and Run now still run to their end on their own time, with what was already spent waiting taken off. Servers'
+  reports no longer queue behind each other when Nomad stalls. A secret provider's test now gives the provider 15
+  seconds (30 before), and so does a DNS zone's test. Changing a server's labels or moving its work, and backups and
+  restores still wait as long as before.
+- A deploy that used all its time on a stalled Nomad now answers before the server's 30 s limit: putting the old
+  secrets back could add 10 seconds after it, and now ends at most 3 seconds past the deploy's time.
+- A DNS zone's Test no longer says Cloudflare could not be reached when it was Nomad that didn't give the zone's
+  token; nothing is stored as that test's result.
+- **Saving a secret no longer hangs, or loses its answer, while Nomad stalls.** Credentials, certificates, team and
+  preview passwords, Git access, backup destinations, DNS zones, registries, secret providers, notification channels,
+  pinning a backup and a domain's **Try again** now wait at most 10 seconds for Nomad and then say what may have
+  happened and what to do. When Nomad took a new password without answering, it is shown; when it didn't or can't be
+  told, the old password stays and Caravana keeps writing it back until Nomad takes it. A certificate or a
+  notification channel that wasn't saved has what was written of it removed afterwards.
+- **A Nomad that answers with an error is no longer called unreachable.** Adding or removing a server, the console's
+  address, a DNS zone's test, a domain's **Try again**, Git access and Restart say "Nomad answered with an error" and
+  what it said. Removing a registry, a DNS zone, a secret provider or a notification channel says what is still listed.
+- **Stopping a run in a running copy now stops its command.** Stop on a schedule run in the running copy, removing the
+  schedule, stopping the app, Caravana stopping, and a closed Run a command request used to end only Caravana's wait:
+  Nomad doesn't stop a command when its exec ends, so the command went on in the copy while Caravana said it was
+  stopped. Caravana now stops it, with every process it started that stayed with it, as it does at the limit, and
+  says "stopped" only when a check finds nothing of it left. When that can't be confirmed, the run fails ("The run
+  was stopped, but its command may still be running: Caravana couldn't confirm that it stopped.") and the copy's
+  action says "and the command may still be running". A run that Caravana left open when it crashed says the same.
+  Caravana waits for these stops when it is stopped normally (up to 45 seconds per command).
+- Saving a server's labels with Nomad unreachable says the labels are saved and not yet applied,
+  instead of failing.
+- Deleting a leftover volume again after Nomad didn't answer finishes it, and the activity feed
+  says the data may already be gone instead of that nothing was deleted.
+- **A command whose exec Nomad ends with an error is no longer called "couldn't start".** Nomad sometimes ends
+  the exec of Run a command, or of a schedule that runs in the running copy, with an error after the command has
+  started. Caravana now reads how the command ended from its result file, as it does when Nomad answers too early:
+  a schedule run shows the command's real exit code instead of "could not start", and the command is never run twice.
+  An exec Nomad refuses outright is now reported as unconfirmed (`not_started`) after about 15 seconds instead of at once
+  as "couldn't start": for a command in a running copy, `failedToStart` and `could_not_start` now mean only a program
+  that couldn't start in an image with no shell.
+- **A Team-only password shown by a deploy that Nomad didn't answer in time now stays when that deploy fails.** Such
+  a deploy shows the domain's new password at once; if Nomad still had no new version 2 minutes later, the deploy
+  failed and the password was deleted, so the one you had copied no longer worked and the next deploy showed another.
+  Now the password stays: the next deploy uses it and shows nothing new.
+- **Delete says what happened.** A delete that stopped partway, after Nomad had already taken the app's job or
+  volumes, no longer says nothing was deleted. It says the delete didn't finish and that the app's copies may
+  already be gone, and a second Delete finishes it.
+- **Delete waits out a deploy, then finishes on its own within a limit.** Once Delete holds the app, it runs on its
+  own whether or not the page is still open, for at most 15 seconds, plus the time the app's copies with volumes take
+  to stop (at most 35 seconds) and 5 seconds for the steps that only log. It says "Nomad didn't answer in time" when
+  Nomad stalled. API 0.93.0: `DELETE /v1/apps/{id}` can answer 409 `app_busy` (nothing touched), 502 (part of the app
+  may be gone) and 503 `stopping` (Caravana stopped while the delete waited for the app, nothing touched).
+- **Close preview keeps its answer past the 30 second write timeout.** A preview whose apps wait out a deploy
+  or take long to stop now gets its answer out, instead of a dropped connection.
+- **Close preview says when Caravana is stopping.** Caravana stopping before a close has deleted every app is answered
+  503 `stopping` (with `Retry-After`) in the API and on the console's page: not every app was deleted and the
+  environment stays. Close it again once Caravana is back. A stop during the delete of the last app lets the
+  close finish: the preview is closed.
+- **Files says when Nomad refused to read a copy's files.** A Nomad policy without the `read-fs` capability now
+  shows its own message, apart from "Nomad can't be reached."
+- **Stop and Start say when Nomad didn't answer in time.** A Nomad that stalled past Caravana's limit is no longer
+  reported as one that couldn't be reached.
+- **A command that runs past its limit is now stopped.** Run a command (after a minute) and a schedule that runs in a
+  copy (at its "Stop after") used to leave the command running in the copy while saying it was stopped: Nomad doesn't
+  stop a command when its time runs out. Caravana now stops it, and every process it started that stayed with it (a
+  daemon that detaches itself into a session of its own is not stopped), and says "stopped" only when a check finds
+  nothing of it left. When that can't be proven, the result says the command "didn't finish in
+  time and may still be running: Caravana couldn't confirm that it stopped", and a schedule run in that state is a
+  failed run. `runCommand` answers `stopped` (API 0.89.0).
+- **Run a command's answer arrives when the command takes more than 30 seconds.** The server cut every answer at 30
+  seconds, so a command that ran longer (up to its one-minute limit) answered nothing, in the console and through the
+  API.
+- **The Updates page shows who installed what a needed reboot is for, also on its first load and while the host's
+  files are read again.** It could show the reboot without "Installed by …", or, when apt's history couldn't be read,
+  with the previous reboot's.
+- **A command whose wrapper never got its input is now stopped, and Caravana says so.** When Nomad started a
+  command's wrapper without delivering its input, the wrapper waited past the limit and Caravana could neither
+  stop it nor prove anything: the run said it "may still be running" and the wrapper stayed in the copy. The
+  wrapper now marks itself before it waits, and Caravana stops it and finds none of it left. The command itself
+  never ran, and is still never run twice.
+- **A copy that Nomad lost, or that is still pending, no longer proves a command stopped.** Caravana took any copy
+  that wasn't running as "nothing of the command is left" and called the command stopped, though a lost copy's
+  container can still run on a server Nomad can't reach. Only a copy that is gone, or whose allocation completed or
+  failed, counts now; otherwise the run says the command may still be running.
+- When Nomad stalls, Run now on a schedule (in the console and through the API) now answers with "Nomad didn't answer in
+  time" instead of the request being cut off with no answer at all. Caravana removes the run's job and its secrets from
+  Nomad in the background, after the answer, and keeps trying while Caravana runs.
+- **A deploy whose register Nomad answered too late is followed, not called failed.** When Nomad took the job but
+  answered after Caravana's time limit, the deploy said "Nomad didn't answer in time" and put the old secret values
+  back while the new version rolled out. Caravana now checks whether Nomad has the job. If it does, the deploy goes on
+  as usual. If Nomad can't say yet, the Deployments tab says "Nomad didn't answer in time. Caravana keeps checking
+  whether it took this deploy." until it can. API 0.92.1: a pending deployment may hold that error meanwhile.
+- **A Nomad call that ran out of time no longer says that Nomad is unreachable.** When Nomad doesn't answer before a
+  deploy's or a request's time is up, the error now says that Nomad at its address didn't answer in time, and a call
+  cancelled because its page was closed or Caravana stopped says it was cancelled. "Nomad is unreachable" is kept for
+  a Nomad that can't be connected to. Both are still answered and recorded as Nomad being unavailable, as before. So a
+  Run a command whose call to Nomad was cancelled now ends "cancelled", and a self-backup that reaches its time limit
+  while it reads Nomad says that it took too long and was stopped.
+
+### Upgrade
+- **Rerun the installer on each server to get an agent that reads SSH and open ports.** On the first server, Update in
+  Operator › Updates (or the installer command); on a joined server, its join command again. Until then its page says
+  the agent is older. After the rerun, a server that accepts password logins over SSH, or has a port open to the
+  internet that isn't Caravana's or an app's, shows the new needs-you items and notifies its channels at once.
+- **Once the agents are updated, roll the console back only together with the installer of the same version on every
+  server.** A console older than this one refuses the syncs of a newer agent, so its servers would read as not
+  reporting.
+- Stopping or updating Caravana now waits for the commands running in copies to be stopped (45 seconds at most per command, about
+  130 seconds for the whole stop).
+  Runs and command actions that a Caravana left open when it stopped without settling them are now settled as
+  failed, saying the command may still be running: check the copy (for example with `ps` in Run a command).
+- API clients that delete an app (`DELETE /v1/apps/{id}`) or close a preview (`closePreview`) while a volume backup or
+  a restore runs now get 409 `app_busy` after 35 seconds instead of waiting for it. Retry when it ends.
+- **The installer rewrites Caravana's systemd unit with a longer stop timeout.** A clean stop can take up to about
+  130 seconds while Caravana stops the commands it runs in copies and settles their runs, past systemd's default of
+  90 seconds, so systemd killed Caravana before the runs were settled. The unit now has `TimeoutStopSec=150`; rerunning
+  the installer writes it and reloads systemd, nothing else is needed.
+
 ## 0.27.0 - 2026-12-07
 
 ### Added
