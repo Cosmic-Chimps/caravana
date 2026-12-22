@@ -28,8 +28,8 @@ places that draw the same rows:
 5. Create the DNS record the panel shows, where you manage DNS for the domain: **Type** `A` (and `AAAA` when
    the server has a public IPv6 address), **Name** the host (`@` for the root, or the first label of a
    subdomain), **Value** the server's public address.
-6. Press **Check now**. Under **Check** the panel shows two lines, each with a reason under it: `DNS points at
-   caravana` once the record is right, and **HTTPS certificate** (`issued after you add it` for a new domain whose DNS is already here, `ordered once DNS points here` for one whose DNS isn't, when the server gets its certificates from an issuer).
+6. Press **Check now**. Under **Check** the panel shows two lines, each with a reason under it:
+   `DNS points at caravana` once the record is right, and **HTTPS certificate** (`issued after you add it` for a new domain whose DNS is already here, `ordered once DNS points here` for one whose DNS isn't, when the server gets its certificates from an issuer).
 7. Press **Add domain and deploy**.
 
 Adding a domain is a deploy of the app, like any change to its definition: you land on the **Deployments**
@@ -140,7 +140,12 @@ the same service.
   `team`. Caravana makes a password when you turn it on and shows it **once**, on the page that answers the
   save; it keeps only a hash and cannot show it again. A password that was shown stays, even when that deploy
   fails: the next deploy uses it and shows nothing new. **New password** (then **Make a new password**) replaces
-  it: the old one stops working at once and the new one is shown once.
+  it: the old one stops working at once and the new one is shown once. When Nomad can't take the new password, the
+  page says "Nomad couldn't keep the new password, so the old one still works." When Nomad doesn't answer in time,
+  Caravana looks whether it took the password: if it did, the password is shown as usual. If it didn't, or Caravana
+  can't tell, the page says "Nomad didn't answer in time, so the old password may no longer work. Make a new password
+  again." The old password stays: Caravana writes it back to Nomad in the background, trying for up to about two
+  minutes, and it may not work until then. Or make a new password again.
 - **Redirect `example.com` here** / **Redirect `www.example.com` here.** Makes this domain the target of its
   pair: for an apex such as `example.com` the pair is `www.example.com`, and for a `www.` host the pair is the
   name without it. One certificate covers both names, and the pair is redirected to the same path on this host

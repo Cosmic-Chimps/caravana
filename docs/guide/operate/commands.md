@@ -54,9 +54,11 @@ When Nomad fails a **Stop** or a **Start**, the attempt is in **Recent actions**
 "Nomad didn't answer in time, so the app may not have changed. The attempt is in Recent actions." when Nomad didn't
 answer within Caravana's time limit, and "Nomad couldn't be reached or refused it, so the app may not have changed.
 The attempt is in Recent actions." when Caravana couldn't connect to Nomad or Nomad answered with an error.
-**Restart** first reads the app's copies from Nomad; when Nomad doesn't answer that in time, nothing is recorded and it
-says "Nomad didn't answer in time, so the app wasn't restarted. Try again in a moment." (see [When an action says
-it](../host/troubleshooting.md#when-an-action-says-it)).
+**Restart** first reads the app's copies from Nomad. When that read fails, nothing is recorded in **Recent actions**
+and the page says "Nomad didn't answer in time, so the app wasn't restarted. Try again in a moment." when Nomad didn't
+answer in time, "Nomad couldn't be reached, so the app wasn't restarted. Try again in a moment." when Caravana couldn't
+connect to Nomad, and "Nomad answered with an error, so the app wasn't restarted: " followed by Nomad's answer when
+Nomad answered with an error (see [When an action says it](../host/troubleshooting.md#when-an-action-says-it)).
 
 ## Run a command
 

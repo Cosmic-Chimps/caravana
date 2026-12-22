@@ -79,6 +79,15 @@ user name (`x-access-token`, which GitHub, GitLab and Gitea accept, when left em
 **Remove access** deletes the stored key or token. The private key and the token are in no page, answer, log line, job,
 export or database row. The build log is masked of the token's value.
 
+The key and the token are kept in Nomad, so a change to them needs Nomad. When Nomad doesn't take it, Git access says
+so above its buttons: "caravana couldn't reach Nomad's variables, where the key or token is kept, so nothing was
+changed." when Caravana couldn't connect to Nomad, and "Nomad answered with an error, so nothing was changed:" and
+Nomad's answer when Nomad refused. When Nomad didn't answer in time the change may have been made, and the sentence
+names the button that settles it: "Nomad didn't answer in time, so the deploy key may have changed. Make a new key
+again.", "… so the token may not have been saved. Add it again." or "… so the key or token may already be removed.
+Remove it again." If Caravana can't read what is stored either, the section doesn't show it and offers only that
+button.
+
 A deploy whose `access` names a key or token that isn't stored is refused (`409 git_access_missing` at
 `services[i].build.access`).
 

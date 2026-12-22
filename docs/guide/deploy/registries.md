@@ -76,11 +76,14 @@ login is accepted, and says that the first deploy of an image under that path sh
 - **Edit** changes the user name or the password. Leave **Password or token** empty to keep the current one.
 - When you save, Caravana rewrites the credentials of every app already deployed with that entry. Nothing restarts:
   a running copy picks up the new login the next time its task starts, which is a restart, or a deploy that replaces that
-  service's copies. If Caravana cannot
-  reach the secret store while doing this, the page says *saved, but apps already deployed still have the old
-  credentials*.
+  service's copies. The entry is saved even when this part fails: the page then says "Saved, but apps already deployed
+  still have the old credentials:" and the cause, or, when Nomad didn't answer in time, "Saved, but Nomad didn't answer
+  in time, so apps already deployed may still have the old credentials. Save them again to finish."
 - **Remove** deletes the entry. Apps already running keep running. The next deploy of a private image it covered fails
-  until you add credentials again, unless a host entry, or another path entry, covers the image.
+  until you add credentials again, unless a host entry, or another path entry, covers the image. When Nomad can't
+  delete the stored credentials, the entry stays and the page says "Nomad couldn't remove the credentials, so the
+  registry is still listed:" and the cause. Once the entry is gone, a failure to update the apps already deployed says
+  "Removed, but apps already deployed still have the old credentials:" and the cause.
 
 ## When a deploy can't pull
 

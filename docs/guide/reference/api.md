@@ -139,8 +139,14 @@ or log download, the terminal) are not cut.
 
 A write that asks Nomad answers within the same 10 seconds, with the same 502. Unlike a read, a write answered "didn't
 answer in time" may have been applied in part: read the resource to see where it stands, or call again; calling again
-finishes it. A deploy, a stop, a start, a schedule's run, a command run in a copy and a delete go on a time limit of
-their own, and a few writes wait longer than 10 seconds; the description in the OpenAPI file names them.
+finishes it. Writes that keep credentials or settings in Nomad's variables answer within the 10 seconds too:
+registries, secret providers, notification channels, certificates and the certificate issuer, DNS zones, backup
+destinations and a project's settings, Team-only and preview passwords, Git access, and pinning a backup. When such a
+write stored its change but couldn't finish what follows it, such as pointing backup jobs at a new destination or
+giving deployed apps new registry credentials, its 502 message begins "saved, but": the change is kept, and calling
+again finishes the rest. A deploy, a stop, a start, a schedule's run, a command run in a copy and a delete go on a time
+limit of their own, and a few writes wait longer than 10 seconds: a server's labels and drain, deleting a volume, and
+backups, restores and a backup destination's test.
 
 Most codes are listed in the description of the `Error` schema in the OpenAPI file; each operation's
 description names the ones it adds.

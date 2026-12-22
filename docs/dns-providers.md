@@ -24,7 +24,8 @@ unchanged: Traefik still gets them from Let's Encrypt, domain by domain.
    that moment and kept nowhere. A refused token or an unreachable Cloudflare is said in words, and the row turns
    to the failed mark. When Nomad doesn't give Caravana the zone's token, the test says "Nomad couldn't be reached, so
    the zone's token couldn't be read. Test it again in a moment." (or "Nomad didn't answer in time, so …" when Nomad
-   stalled), and the row keeps its last result.
+   stalled, or "Nomad answered with an error, so the zone's token couldn't be read:" and Nomad's answer when Nomad
+   refused), and the row keeps its last result.
 
 Caravana needs to know **its own public address** to make a record. It reads it from `CARAVANA_PUBLIC_URL` (the
 installer sets it from the console domain). Without one a deploy that needs a record is refused with
@@ -63,8 +64,9 @@ A removal that fails is logged and tried again every ten minutes; it never fails
 ## The proxy setting
 
 **Proxy through Cloudflare** is per zone. Turning it on or off in a zone's **Edit** form brings the records Caravana
-made in that zone to the new setting, through Cloudflare. If Cloudflare can't take some of them the zone is saved
-and the page says "saved, but the old setting stays on N records; the next save tries again".
+made in that zone to the new setting, through Cloudflare, which gets 15 seconds for all of them. If Cloudflare can't
+take some of them in that time, or Nomad doesn't give Caravana the zone's token, the zone is saved and the page says
+"Saved, but the old setting stays on N records; the next save tries again."
 
 A proxied domain's DNS answers are Cloudflare's addresses, not this host's. Until Let's Encrypt has issued its
 certificate the Domains page shows it as pointing elsewhere, and says that it is Cloudflare's proxy. Once the
@@ -96,6 +98,9 @@ a side effect.
 | `dns_provider_refused` | 422 | Cloudflare refused the token, or has no such zone for it |
 | `dns_provider_unavailable` | 502 | Cloudflare couldn't be reached |
 | `dns_zone_not_found` | 404 | no such zone in Caravana |
+
+When it is Nomad that doesn't give Caravana the zone's token, a test or a save answers 502 `nomad_unavailable` or
+`nomad_rejected`, not `dns_provider_unavailable`. A save's message still begins "saved, but", and the zone is saved.
 
 ## Not in this feature
 
