@@ -151,6 +151,27 @@ ask Nomad again. Following logs with **Live**, a download and a terminal session
 does the same for its reads (see [Errors](../reference/api.md#errors)). If it keeps happening, Nomad is struggling:
 check `sudo systemctl status nomad` and the server's memory and CPU on **Monitoring › This host**.
 
+### When an action says it
+
+An action answers within a limit too: most buttons give Nomad the same 10 seconds in all, over what they read, what
+they ask and the page they answer with. Where an action would say "Nomad couldn't …" or "Nomad can't be reached right
+now, so …", it says "Nomad didn't answer in time, so …" in the same place. Unlike a page, an action may have reached
+Nomad before its time ran out, so its sentence says what may have changed and what to do, usually the same action
+again:
+
+- Where the action had only read from Nomad, the sentence says nothing happened: "Nomad didn't answer in time, so the
+  app wasn't restarted. Try again in a moment.", "Nomad didn't answer in time, so `<command>` wasn't run. Try again
+  in a moment.", "Nomad didn't answer in time, so the join command can't be made. Try again in a moment.", "Nomad
+  didn't answer in time, so the provider wasn't tested. Test it again in a moment."
+- Where Nomad may have taken the change, the sentence says "may" and names the action that finishes it: "Nomad didn't
+  answer in time, so the delete didn't finish. Its copies may already be gone. Delete it again to finish."
+
+A deploy, Stop, Start and a schedule's **Run now** go on to their end with a time of their own, less what the button
+already waited (a deploy's is described in [When Nomad answers late](#when-nomad-answers-late)). Saving credentials,
+certificates and backup destinations, a domain's **Try again**, changing a server's labels or moving its work off,
+deleting a volume, and backups and restores can wait longer for Nomad. If actions keep saying it, check
+`sudo systemctl status nomad` and the server's memory and CPU on **Monitoring › This host**.
+
 ## The console doesn't answer
 
 1. Is Caravana running? On the server:

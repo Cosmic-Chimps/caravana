@@ -22,7 +22,9 @@ unchanged: Traefik still gets them from Let's Encrypt, domain by domain.
 3. Press **Test**. It reads the zone's records and says how many there are and how many Caravana made, and lists
    them (type, name, content, proxied, and the app a record of Caravana's was made for). The records are read at
    that moment and kept nowhere. A refused token or an unreachable Cloudflare is said in words, and the row turns
-   to the failed mark.
+   to the failed mark. When Nomad doesn't give Caravana the zone's token, the test says "Nomad couldn't be reached, so
+   the zone's token couldn't be read. Test it again in a moment." (or "Nomad didn't answer in time, so …" when Nomad
+   stalled), and the row keeps its last result.
 
 Caravana needs to know **its own public address** to make a record. It reads it from `CARAVANA_PUBLIC_URL` (the
 installer sets it from the console domain). Without one a deploy that needs a record is refused with

@@ -137,6 +137,11 @@ answer in time"; a Nomad that can't be reached at all gives the same status and 
 nothing, so a client can retry such a 502 after a short wait. Reads that stay open on purpose (following logs, a file
 or log download, the terminal) are not cut.
 
+A write that asks Nomad answers within the same 10 seconds, with the same 502. Unlike a read, a write answered "didn't
+answer in time" may have been applied in part: read the resource to see where it stands, or call again; calling again
+finishes it. A deploy, a stop, a start, a schedule's run, a command run in a copy and a delete go on a time limit of
+their own, and a few writes wait longer than 10 seconds; the description in the OpenAPI file names them.
+
 Most codes are listed in the description of the `Error` schema in the OpenAPI file; each operation's
 description names the ones it adds.
 
