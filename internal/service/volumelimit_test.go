@@ -87,6 +87,25 @@ func TestAStalledDeleteIsFinishedByDeletingAgain(t *testing.T) {
 	}
 }
 
+// A connection that broke after the delete left is the same to the owner as a stall: the volume may be gone.
+func TestADeleteWhoseConnectionBreaksIsFinishedByDeletingAgain(t *testing.T) {
+	e := orphanEnv(t)
+	e.nomad.BreakAppliedWrites(volumeDeletes)
+	t.Cleanup(e.nomad.ReleaseWrites)
+	if _, err := deleteVolume(limited(), e, false); !errors.Is(err, ErrVolumeMayBeGone) {
+		t.Fatalf("error = %v, want ErrVolumeMayBeGone", err)
+	}
+	e.nomad.ReleaseWrites()
+	en := deletionEntry(t, e)
+	if en.Status != ActivityWarning || en.Sentence !=
+		"Deleting the volume shop_cache of shop didn't finish: Nomad didn't answer in time, and its data may already be gone." {
+		t.Errorf("the feed = %s %q", en.Status, en.Sentence)
+	}
+	if d, err := deleteVolume(limited(), e, false); err != nil || d.Status != store.DeletionDone {
+		t.Errorf("the second delete = %+v, %v; want the first one done", d, err)
+	}
+}
+
 func TestASecondDeleteThatWasToBackUpFindsNothingLeft(t *testing.T) {
 	e := stalledDelete(t)
 	_, err := deleteVolume(limited(), e, true)
@@ -173,10 +192,9 @@ func TestAnArchivedVolumeWhoseDeleteStalls(t *testing.T) {
 	wantWithin(t, start, 5*time.Second)
 }
 
-// The stored text is cut at 300 bytes: the words NomadTimedOut reads stand before the archive's object, so a long
-// one can't cut them.
+// The stored text is cut at 300 bytes: its cause stands before the archive's object, so a long one can't cut it.
 func TestTheStoredCauseSurvivesALongObjectName(t *testing.T) {
-	stored := truncateBytes("the delete didn't finish, and the volume's data may already be gone: nomad unavailable: delete volume "+
+	stored := truncateBytes(deletionUnfinished+"nomad unavailable: delete volume "+
 		"8f14e45f-ceea-467a-9575-1c4e7a0c1234: Nomad at https://nomad.internal.example.com:4646 didn't answer in time; the archive was made at "+
 		strings.Repeat("a-long-object-name/", 20), 300)
 	if !NomadTimedOut(stored) {

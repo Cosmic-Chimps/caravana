@@ -389,6 +389,14 @@ func (s *Service) startDumpRestore(ctx context.Context, appID string, svc app.Se
 		private, err = s.privateRegistries(own)
 	}
 	if err == nil {
+		// Asked again: the look for the backup may have taken minutes, and the start below removes the job of
+		// a restore that began meanwhile.
+		var busy bool
+		if busy, err = s.backupBusy(own, appID, svc); busy {
+			err = ErrBackupRunning
+		}
+	}
+	if err == nil {
 		err = s.deployer.Restore(own, appID, svc, image, place.Object, private, source, func() error {
 			r = store.RestoreRecord{ID: strings.ToLower(rand.Text()), AppID: appID, Service: b.Service, BackupID: b.ID,
 				Engine: svc.Backup.Engine, Status: store.BackupRunning, CreatedAt: time.Now().UTC(), Trigger: trigger, Pin: label,

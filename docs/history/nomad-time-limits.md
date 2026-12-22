@@ -77,7 +77,8 @@ API 0.93.5; no migration, module or setting.
   - A restore's register whose connection broke after Nomad took it is indistinguishable from one Nomad never got: the
     record stays running until the watcher settles it.
   - Moves queue behind `moveMu`: one that waits for another's stalled reads can pass 30 s.
-  - A volume delete whose connection broke, rather than stalled, is not settled by a second delete.
+  - Two restores of one database that start at the same moment both run, and the second takes the first one's job
+    away. A restore asks whether another runs again just before its start, after the look for its backup.
   - Posts that wait for the Team-only lock wait up to 13 s for each one before them, and 3 s for a try in the background:
     the third in a row can pass 30 s.
   - An upload that replaces a certificate and can't tell whether the earlier one's variable is gone takes the new one

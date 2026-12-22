@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/cosmic-chimps/caravana/internal/service"
 )
 
 // The actions that change a server's node, against a Nomad that stalls, can't be reached, loses the
@@ -142,6 +144,13 @@ func TestTheMoveConfirmationSaysWhatItCannotTell(t *testing.T) {
 			resp, body = e.postBounded(t, "/ops/servers/fsn-1/move", url.Values{"deadline": {"7"}})
 			wantAlert(t, resp, body, http.StatusBadGateway, c.want)
 		})
+	}
+}
+
+func TestAcceptWorkWhileTheMoveStops(t *testing.T) {
+	got := acceptSentence(service.ErrServerMoving, "fsn-1").String()
+	if want := "The move is still stopping, so fsn-1 may still not take new work. Try again in a moment."; got != want {
+		t.Errorf("sentence = %q, want %q", got, want)
 	}
 }
 

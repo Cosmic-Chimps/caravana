@@ -72,6 +72,15 @@ func TestDeletingAgainAfterAStalledDelete(t *testing.T) {
 			t.Fatalf("POST = %d to %q:\n%s", resp.StatusCode, location(t, resp), text(body))
 		}
 	})
+	t.Run("its connection broke, and it was deleted", func(t *testing.T) {
+		e := faultedVolume(t, func(e *consoleEnv) { e.Nomad.BreakAppliedWrites("/v1/volume/host/") })
+		e.postBounded(t, leftover, typedRight())
+		e.Nomad.ReleaseWrites()
+		resp, body := e.postBounded(t, leftover, typedRight())
+		if resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("POST = %d:\n%s", resp.StatusCode, text(body))
+		}
+	})
 	t.Run("nothing left to back up", func(t *testing.T) {
 		e := faultedVolume(t, stall)
 		e.postBounded(t, leftover, typedRight())

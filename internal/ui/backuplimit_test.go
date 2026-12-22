@@ -234,5 +234,5 @@ func TestRestoreOfABackupThatIsInNoPlace(t *testing.T) {
 	})
 	resp, body := e.postBounded(t, "/apps/duo/backups/web-1700000000/restore", url.Values{"confirm": {"web"}})
 	wantBackupAlert(t, resp, body, http.StatusConflict,
-		"The backup is in none of its places any more: it isn't in main or offsite any more.")
+		"The backup isn't in main or offsite any more, so nothing was restored.")
 }

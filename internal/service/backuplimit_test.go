@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hashicorp/nomad/api"
+
 	"github.com/cosmic-chimps/caravana/internal/audit"
 	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/store"
@@ -64,6 +66,24 @@ func TestRestoreDumpWhenNomadStalls(t *testing.T) {
 		wantWithin(t, start, backupAnswer)
 		if !errors.Is(err, ErrNothingRestored) || r.ID != "" || len(restoresOf(t, e)) != 0 {
 			t.Errorf("Restore = %+v, %v; want nothing restored and no record", r, err)
+		}
+	})
+
+	t.Run("another restore began while the backup was looked for", func(t *testing.T) {
+		e, b, _ := newPlacesEnv(t)
+		e.nomad.FinishOnRegisterPrefix("_backup-check-", true, "", func(*api.Job) (string, string) {
+			if err := e.store.SaveRestore(context.Background(), store.RestoreRecord{ID: "other", AppID: "whoami", Service: "web",
+				BackupID: b.ID, Engine: b.Engine, Status: store.BackupRunning, CreatedAt: time.Now().UTC()}); err != nil {
+				t.Error(err)
+			}
+			return "caravana-check: found 1\n", ""
+		})
+		r, err := e.svc.Restore(context.Background(), "whoami", b.ID, "")
+		if !errors.Is(err, ErrBackupRunning) || r.ID != "" {
+			t.Errorf("Restore = %+v, %v; want ErrBackupRunning", r, err)
+		}
+		if e.nomad.Job(restoreJob) != nil {
+			t.Error("the restore's job was registered")
 		}
 	})
 

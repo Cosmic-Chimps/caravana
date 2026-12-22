@@ -1561,6 +1561,7 @@ func (s *server) refuseBackup(w http.ResponseWriter, r *http.Request, id string,
 	status, notice := http.StatusConflict, ""
 	var fe *app.FieldError
 	var unreachable *service.BackupUnreachableError
+	var missing *service.BackupMissingError
 	switch {
 	case errors.Is(err, service.ErrAppStopped):
 		notice = appStoppedText
@@ -1574,8 +1575,10 @@ func (s *server) refuseBackup(w http.ResponseWriter, r *http.Request, id string,
 		notice = "The service has no running copy. Start it with a deploy first."
 	case errors.Is(err, service.ErrNoBackupDestination):
 		notice = "No backup destination is set. Set one in Settings first."
-	case errors.Is(err, service.ErrBackupMissing):
-		notice = capital(err.Error()) + "."
+	case errors.As(err, &missing):
+		words := missing.Words(func(string) string { return nameSlot })
+		s.backupsPage(w, r, http.StatusConflict, id, backupsTab{Notice: withName(words, missing.Places...)})
+		return
 	case errors.As(err, &unreachable):
 		s.log.Warn("restore: a place of the backup couldn't be reached", "app", id, "error", err)
 		words := unreachable.Words(func(string) string { return nameSlot })

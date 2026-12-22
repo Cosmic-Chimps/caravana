@@ -16,9 +16,10 @@ info:
     A request that asks Nomad waits at most 10 seconds for it, in total, however many things it
     asks. A Nomad that doesn't answer in that time is a 502 `nomad_unavailable` whose message says
     "didn't answer in time"; one that can't be reached at all is the same status and code with other
-    words. A write answered "didn't answer in time" may have been applied in part: read the
-    resource, or call again; after a restore, list the restores first (`listBackups`). A deploy, a
-    stop, a start, a schedule's run, a command run in a copy, a delete, deleting a volume, a restore,
+    words. A write answered "didn't answer in time" may have been applied in part, and so may one
+    whose connection broke after it was sent ("is unreachable", then the connection's own error, not
+    a dial's): read the resource, or call again; after a restore, list the restores first
+    (`listBackups`). A deploy, a stop, a start, a schedule's run, a command run in a copy, a delete, deleting a volume, a restore,
     and a backup of a volume, a SQLite file or an OpenSearch index go on a time limit of their own.
     A destination's test and a restore that looks for its backup run a job and wait for it: they
     answer in up to about two and a half minutes. Reads that stay open on purpose (following logs, a
@@ -759,7 +760,8 @@ paths:
         server's name, which `placement.avoid` reads). The labels are stored first; then the call waits
         until Nomad's servers show them on the node (at most 15 seconds, since the scheduler only sees
         them then), so a deploy that follows plans against the new labels. A write the servers haven't
-        shown after that, one Nomad didn't answer and one that couldn't reach Nomad are no failure: the
+        shown after that, one Nomad didn't answer, one that couldn't reach Nomad and one that waits
+        behind Caravana's own pass over the labels are no failure: the
         answer is 200 with `labelsApplied: false`, and Caravana writes them again at its next pass. A
         server whose node is down keeps its labels for when it comes back.
 
@@ -1244,7 +1246,8 @@ paths:
         (`getVolumeDeletion`), and a failed archive leaves the volume untouched. Without it the volume
         is deleted before the answer: 200 with the record `done`. A deletion Nomad refuses is a 502 with
         Nomad's reason; the record, kept for the activity feed, says `failed`. After a 502 "didn't
-        answer in time" from the delete itself the volume's data may already be gone: delete it again.
+        answer in time" from the delete itself, or one whose connection broke after the delete was sent,
+        the volume's data may already be gone: delete it again.
         When Nomad no longer lists it, that second call settles the earlier record as `done` and answers
         200 with it (404 `volume_not_found` when it asked to back up first and the earlier deletion had
         made no archive: there is nothing left to back up). Answers are `Cache-Control: no-store`.
@@ -7319,7 +7322,8 @@ paths:
 
         A restore of a `volume`, `sqlite` or `opensearch` backup waits at most 10 seconds for a deploy or
         another run that holds the app, then answers 409 `app_busy`. After a 502 "didn't answer in
-        time" the restore may have started: list the restores before calling again. A database restore
+        time", or one whose connection broke after the call was sent, the restore may have
+        started: list the restores before calling again. A database restore
         that Nomad may have taken is on that list as `running`, and becomes `failed` after two minutes
         if Nomad turns out not to have the job.
       tags: [backups]
@@ -18680,8 +18684,9 @@ components:
       description: |
         The registry or Nomad couldn't be used: `registry_unavailable` (unreachable, erroring
         or rate-limiting; `field` is the service's `image`), `nomad_unavailable` (unreachable
-        or the token was refused) or `nomad_rejected` (the message is what Nomad said). A
-        secret provider that can't be reached or answered with a server error is
+        or the token was refused) or `nomad_rejected` (the message is what Nomad said).
+        `backup_destination_unreachable` (`restoreBackup`): a place the backup may be in couldn't be
+        reached. A secret provider that can't be reached or answered with a server error is
         `secret_provider_unavailable` (`field` `services[i].secrets[j].from`; only that deploy
         fails, running copies keep their values), and the secret store that holds provider
         credentials, `secret_store_unavailable`. A DNS provider that can't be reached, when a

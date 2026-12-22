@@ -32,19 +32,22 @@ func (e *BackupUnreachableError) Error() string {
 // Words is the error's sentence with each destination's name as mark returns it,
 // the missing ones first and then the unreachable ones.
 func (e *BackupUnreachableError) Words(mark func(string) string) string {
-	marked := func(names []string) []string {
-		out := make([]string, len(names))
-		for i, name := range names {
-			out[i] = mark(name)
-		}
-		return out
-	}
+	unreachable := joined(markedNames(e.Unreachable, mark), "and")
 	if len(e.Missing) == 0 {
-		return "None of the backup's places could be reached (" + joined(marked(e.Unreachable), "and") +
+		return "None of the backup's places could be reached (" + unreachable +
 			"), so nothing was restored. Try again in a moment."
 	}
-	return "The backup isn't in " + joined(marked(e.Missing), "or") + " any more, and " +
-		joined(marked(e.Unreachable), "and") + " couldn't be reached, so nothing was restored. Try again in a moment."
+	return "The backup isn't in " + joined(markedNames(e.Missing, mark), "or") + " any more, and " +
+		unreachable + " couldn't be reached, so nothing was restored. Try again in a moment."
+}
+
+// markedNames is names, each as mark returns it.
+func markedNames(names []string, mark func(string) string) []string {
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = mark(name)
+	}
+	return out
 }
 
 // joined lists words as a sentence does: "a", "a or b", "a, b or c".
@@ -58,6 +61,20 @@ func joined(words []string, last string) string {
 // ErrBackupMissing means the backup is in none of its places any more: every
 // place that could be asked says the object is gone.
 var ErrBackupMissing = errors.New("the backup is in none of its places any more")
+
+// BackupMissingError is ErrBackupMissing with the destinations that say so.
+type BackupMissingError struct{ Places []string }
+
+func (e *BackupMissingError) Error() string {
+	return ErrBackupMissing.Error() + ": it isn't in " + joined(e.Places, "or") + " any more"
+}
+
+func (e *BackupMissingError) Unwrap() error { return ErrBackupMissing }
+
+// Words is the console's sentence, with each destination's name as mark returns it.
+func (e *BackupMissingError) Words(mark func(string) string) string {
+	return "The backup isn't in " + joined(markedNames(e.Places, mark), "or") + " any more, so nothing was restored."
+}
 
 // restorePlace is one place a backup is: the destination's name and the object's
 // path in it.
@@ -200,7 +217,11 @@ func (s *Service) locateBackup(ctx context.Context, appID string, b store.Backup
 		}
 		return restorePlace{}, &BackupUnreachableError{Missing: names(res.Missing), Unreachable: names(res.Unreachable)}
 	}
-	return restorePlace{}, fmt.Errorf("%w: it isn't in %s any more", ErrBackupMissing, namesOf(asked))
+	gone := make([]string, len(asked))
+	for i, p := range asked {
+		gone[i] = p.Destination
+	}
+	return restorePlace{}, &BackupMissingError{Places: gone}
 }
 
 // checkAnswerMargin is the time a request that runs a check job has, beside the

@@ -222,7 +222,9 @@ func (s *server) acceptWork(w http.ResponseWriter, r *http.Request, session stri
 		http.Redirect(w, r, serverHref(name), http.StatusSeeOther)
 	case errors.Is(err, service.ErrServerNotFound):
 		s.drawOpsServerWith(w, r, name, http.StatusNotFound, srvExtras{})
-	case errors.Is(err, service.ErrServerNotReady), errors.Is(err, service.ErrServerMoving):
+	case errors.Is(err, service.ErrServerMoving):
+		s.drawOpsServerWith(w, r, name, http.StatusConflict, srvExtras{Notice: acceptSentence(err, name)})
+	case errors.Is(err, service.ErrServerNotReady):
 		s.drawOpsServerWith(w, r, name, http.StatusConflict, srvExtras{Notice: plainS(serverRefusalWords(err))})
 	case fromNomad(err):
 		s.drawOpsServerWith(w, r, name, http.StatusBadGateway, srvExtras{Notice: acceptSentence(err, name)})
@@ -231,10 +233,14 @@ func (s *server) acceptWork(w http.ResponseWriter, r *http.Request, session stri
 	}
 }
 
-// acceptSentence is what Accept work says when Nomad didn't let it happen.
+// acceptSentence is what Accept work says when Nomad didn't let it happen, or when the move it cancelled hasn't
+// settled yet.
 func acceptSentence(err error, name string) sentence {
 	const may = nameSlot + " may still not take new work"
 	const again = may + ". Try again in a moment."
+	if errors.Is(err, service.ErrServerMoving) {
+		return withName("The move is still stopping, so "+again, name)
+	}
 	return withName(sentRefusal(err, ", so "+again, "Nomad can't be reached right now, so "+again, may), name)
 }
 

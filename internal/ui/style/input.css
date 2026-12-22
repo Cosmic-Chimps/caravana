@@ -2694,6 +2694,7 @@
   .cv-srvchips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
   .cv-srvlabelsform { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
   .cv-srvlabelsform .cv-field { flex: 1 1 160px; min-width: 0; }
+  .cv-srvlabels .cv-error { font-family: var(--font-sans); }
   .cv-srvlabelsnote { font: 400 13px/1.4 var(--font-sans); color: var(--color-fg-3); text-wrap: pretty; }
   .cv-srvaction { margin: 0; }
   /* The list's labels sit under the roles, in the same small chips. */

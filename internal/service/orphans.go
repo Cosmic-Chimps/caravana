@@ -41,6 +41,13 @@ var (
 	ErrNothingLeftToBackUp = fmt.Errorf("the earlier delete finished, so there was nothing left to back up: %w", ErrVolumeNotFound)
 )
 
+// deletionUnfinished starts the stored error of a deletion Nomad may have made without answering. The feed and
+// a second delete find such a record by it, so nothing goes before it: the stored text is cut short.
+const deletionUnfinished = "the delete didn't finish, and the volume's data may already be gone: "
+
+// deletionMayHaveLanded says whether a failed deletion's stored error is one of those.
+func deletionMayHaveLanded(stored string) bool { return strings.HasPrefix(stored, deletionUnfinished) }
+
 // archivedDeleteLimit is what the delete of an archived volume gets, in the background.
 const archivedDeleteLimit = 2 * time.Minute
 
@@ -295,11 +302,14 @@ func (s *Service) DeleteOrphanVolume(ctx context.Context, name, confirm string, 
 	}
 	status, reason := store.DeletionDone, ""
 	if err != nil {
-		status, reason = store.DeletionFailed, truncateBytes(err.Error(), 300)
+		status, reason = store.DeletionFailed, err.Error()
+	}
+	if errors.Is(err, ErrVolumeMayBeGone) {
+		reason = deletionUnfinished + reason
 	}
 	rctx, done := recordContext(ctx)
 	defer done()
-	if serr := s.store.SettleVolumeDeletion(rctx, d.ID, status, s.clock.Now().UTC(), reason); serr != nil {
+	if serr := s.store.SettleVolumeDeletion(rctx, d.ID, status, s.clock.Now().UTC(), truncateBytes(reason, 300)); serr != nil {
 		s.log.Warn("delete volume: settle the record", "volume", name, "error", serr)
 	}
 	s.publish(Change{What: ChangeServers})
@@ -311,7 +321,7 @@ func (s *Service) DeleteOrphanVolume(ctx context.Context, name, confirm string, 
 }
 
 // finishStalledDeletion answers a delete of a volume Nomad doesn't list. When the newest deletion of it ended
-// because Nomad didn't answer, that delete worked: its record is settled as done and this one succeeds with
+// with Nomad not answering, that delete worked: its record is settled as done and this one succeeds with
 // it. Otherwise there is no such volume.
 func (s *Service) finishStalledDeletion(ctx context.Context, name string, backUpFirst bool) (store.VolumeDeletion, error) {
 	notFound := &RefusalError{Field: "name", Err: ErrVolumeNotFound}
@@ -321,7 +331,7 @@ func (s *Service) finishStalledDeletion(ctx context.Context, name string, backUp
 		return store.VolumeDeletion{}, notFound
 	case err != nil:
 		return store.VolumeDeletion{}, err
-	case d.Status != store.DeletionFailed || !NomadTimedOut(d.Error):
+	case d.Status != store.DeletionFailed || !deletionMayHaveLanded(d.Error):
 		return store.VolumeDeletion{}, notFound
 	}
 	rctx, done := recordContext(ctx)
@@ -382,9 +392,8 @@ func (s *Service) archiveThenDelete(ctx context.Context, d store.VolumeDeletion,
 	}
 	switch {
 	case err != nil && mayHaveLanded(err):
-		// The cause goes before the object: the stored text is cut short, and NomadTimedOut reads the cause.
-		settle(store.DeletionFailed, "the delete didn't finish, and the volume's data may already be gone: "+err.Error()+
-			"; the archive was made at "+object)
+		// The cause goes before the object, which may be long: the stored text is cut short.
+		settle(store.DeletionFailed, deletionUnfinished+err.Error()+"; the archive was made at "+object)
 		return
 	case err != nil:
 		settle(store.DeletionFailed, "the archive was made at "+object+", but the volume was not deleted: "+err.Error())

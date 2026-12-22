@@ -453,6 +453,9 @@ func (n *Nomad) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		if stall.broken {
+			if stall.applied {
+				n.answer(httptest.NewRecorder(), r, token)
+			}
 			drop(w)
 			return
 		}
