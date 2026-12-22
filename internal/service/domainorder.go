@@ -488,7 +488,11 @@ func (s *Service) orderNow(ctx context.Context, asked []string, by string) (map[
 			apps[c.AppID] = true
 		}
 	}
-	if err := s.deployer.OrderCertificates(ctx); err != nil {
+	// A limit of its own too: the background pass has no clock, and a stalled Nomad would hold teamMu.
+	order, cancel := context.WithTimeout(ctx, s.nomadReadLimit)
+	err = s.deployer.OrderCertificates(order)
+	cancel()
+	if err != nil {
 		return nil, fmt.Errorf("order certificates: %w", err)
 	}
 	s.domainMu.Lock()

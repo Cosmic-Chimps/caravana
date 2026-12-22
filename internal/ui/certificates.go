@@ -526,7 +526,9 @@ func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request, sessi
 		form.UploadAlert = err.Error() + "."
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't keep an uploaded certificate", "error", err)
-		form.UploadAlert, status = "Nomad couldn't keep the certificate, so nothing was saved.", http.StatusBadGateway
+		form.UploadAlert = nomadFailure(err, ", so the certificate may not have been saved. Upload it again.",
+			"Nomad couldn't keep the certificate, so nothing was saved.")
+		status = http.StatusBadGateway
 	default:
 		s.serverError(w, r, "upload a certificate", err)
 		return
@@ -546,7 +548,9 @@ func (s *server) removeUploadedCertificate(w http.ResponseWriter, r *http.Reques
 		http.Redirect(w, r, "/settings/certificates?upload=removed", http.StatusSeeOther)
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't remove an uploaded certificate", "error", err)
-		s.renderSettings(w, r, entryCertificates, settingsData{Certificates: certificatesData{UploadAlert: "Nomad couldn't remove the certificate, so nothing changed."}, Status: http.StatusBadGateway})
+		words := nomadFailure(err, ", so the certificate may already be gone. Remove it again.",
+			"Nomad couldn't remove the certificate, so nothing changed.")
+		s.renderSettings(w, r, entryCertificates, settingsData{Certificates: certificatesData{UploadAlert: words}, Status: http.StatusBadGateway})
 	default:
 		s.serverError(w, r, "remove an uploaded certificate", err)
 	}
@@ -645,7 +649,9 @@ func (s *server) setCertificateIssuer(w http.ResponseWriter, r *http.Request, se
 		form.Alert, status = err.Error(), http.StatusConflict
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't save the certificate issuer", "error", err)
-		form.Alert, status = "Nomad couldn't keep the issuer's settings, so nothing was saved.", http.StatusBadGateway
+		form.Alert = nomadFailure(err, ", so the issuer's settings may not have been saved. Save them again.",
+			"Nomad couldn't keep the issuer's settings, so nothing was saved.")
+		status = http.StatusBadGateway
 	default:
 		s.serverError(w, r, "save the certificate issuer", err)
 		return

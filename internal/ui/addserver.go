@@ -167,8 +167,9 @@ func (s *server) createServerJoin(w http.ResponseWriter, r *http.Request, sessio
 		field.Error, field.Alert = plainS(refusalWords(errors.New(labelOf(fe.Field)+" "+fe.Message))), true
 		s.drawAddServer(w, r, http.StatusUnprocessableEntity, page)
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
-		page.Refusal = plainS(nomadFailure(err, ", so the join command can't be made. Try again in a moment.",
-			"Nomad can't be reached right now, so the join command can't be made. Try again in a moment."))
+		page.Refusal = plainS(nomadRefusal(err, ", so the join command can't be made. Try again in a moment.",
+			"Nomad can't be reached right now, so the join command can't be made. Try again in a moment.",
+			"the join command can't be made"))
 		s.drawAddServer(w, r, http.StatusBadGateway, page)
 	default:
 		s.serverError(w, r, "make a join command", err)
@@ -241,7 +242,8 @@ func (s *server) cancelServerJoin(w http.ResponseWriter, r *http.Request, sessio
 	case err == nil, errors.As(err, &re) && errors.Is(err, service.ErrServerNotFound):
 		http.Redirect(w, r, "/ops/servers", http.StatusSeeOther)
 		return
-	case errors.Is(err, service.ErrServerRunning), errors.Is(err, service.ErrFirstServer), errors.Is(err, deploy.ErrNomadUnavailable):
+	case errors.Is(err, service.ErrServerRunning), errors.Is(err, service.ErrFirstServer),
+		errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 	default:
 		s.serverError(w, r, "cancel a join", err)
 		return
@@ -257,18 +259,19 @@ func (s *server) cancelServerJoin(w http.ResponseWriter, r *http.Request, sessio
 	}
 	page.Refusal = plainS(removeRefusalWords(err, page.Join.Name))
 	status = http.StatusConflict
-	if errors.Is(err, deploy.ErrNomadUnavailable) {
+	if errors.Is(err, deploy.ErrNomadUnavailable) || errors.Is(err, deploy.ErrNomadRejected) {
 		status = http.StatusBadGateway
 	}
 	s.drawAddServer(w, r, status, page)
 }
 
-// removeRefusalWords is the sentence for a refused removal. Nomad being out of reach, or not answering,
-// is said in words that tell the owner what to do; every other refusal is the service's.
+// removeRefusalWords is the sentence for a refused removal. Nomad being out of reach, not answering or
+// answering with an error is said in words that tell the owner what to do; every other refusal is the service's.
 func removeRefusalWords(err error, name string) string {
-	if errors.Is(err, deploy.ErrNomadUnavailable) {
-		unknown := ", so caravana can't tell whether " + name + " is running. Try again in a moment."
-		return nomadFailure(err, unknown, "Nomad can't be reached right now"+unknown)
+	if errors.Is(err, deploy.ErrNomadUnavailable) || errors.Is(err, deploy.ErrNomadRejected) {
+		cantTell := "caravana can't tell whether " + name + " is running"
+		unknown := ", so " + cantTell + ". Try again in a moment."
+		return nomadRefusal(err, unknown, "Nomad can't be reached right now"+unknown, cantTell)
 	}
 	return serverRefusalWords(err)
 }

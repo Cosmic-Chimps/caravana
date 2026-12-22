@@ -142,6 +142,7 @@ type Nomad struct {
 	vars         map[string]map[string]string // variable items, by path
 	varIndex     map[string]uint64            // the ModifyIndex of each variable, for check-and-set writes
 	varsStatus   int                          // non-zero: every variables request answers it
+	allocsStatus int                          // what a read of a job's allocations answers instead (FailAllocations)
 	varListFault listFault                    // the variables list under one prefix that fails (FailVariableList)
 
 	discovery      map[string]discoveryAnswer // Nomad's /.well-known answers, by path (discovery.go)
@@ -450,6 +451,11 @@ func (n *Nomad) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
+		var made *httptest.ResponseRecorder
+		if stall.applied {
+			made = httptest.NewRecorder()
+			n.answer(made, r, token)
+		}
 		select {
 		case stall.arrived <- r.URL.Path:
 		default: // nobody is reading the channel any more
@@ -459,7 +465,18 @@ func (n *Nomad) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-stall.release:
 		}
+		if made != nil {
+			maps.Copy(w.Header(), made.Header())
+			w.WriteHeader(made.Code)
+			_, _ = w.Write(made.Body.Bytes())
+			return
+		}
 	}
+	n.answer(w, r, token)
+}
+
+// answer is serve once nothing holds the request back.
+func (n *Nomad) answer(w http.ResponseWriter, r *http.Request, token string) {
 	if token != "" && r.Header.Get("X-Nomad-Token") != token {
 		http.Error(w, "Permission denied", http.StatusForbidden)
 		return
@@ -551,6 +568,13 @@ func (n *Nomad) serve(w http.ResponseWriter, r *http.Request) {
 		case "deployment":
 			n.latestDeployment(w, id)
 		case "allocations":
+			n.mu.Lock()
+			status := n.allocsStatus
+			n.mu.Unlock()
+			if status != 0 {
+				http.Error(w, "Permission denied", status)
+				return
+			}
 			n.allocations(w, r, id)
 		default:
 			http.NotFound(w, r)
@@ -1840,6 +1864,13 @@ func (n *Nomad) FailVariables(status int) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.varsStatus = status
+}
+
+// FailAllocations makes every read of a job's allocations answer status (0 undoes it).
+func (n *Nomad) FailAllocations(status int) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.allocsStatus = status
 }
 
 // VariablePaths returns every variable path, sorted.

@@ -27,7 +27,6 @@ var notLimited = map[string]string{
 	"DeleteHostVolume":    unlimitedWrite,
 	"ForceBackup":         unlimitedWrite,
 	"MoveCopy":            unlimitedWrite,
-	"OrderCertificates":   "writes Traefik's variable for Try again, a post on the clock, with no limit until task 7vjm limits the certificate writes",
 	"Purge":               unlimitedWrite,
 	"RestartCopy":         unlimitedWrite,
 	"Scale":               unlimitedWrite,

@@ -57,7 +57,8 @@ func (s *server) removeServer(w http.ResponseWriter, r *http.Request, session st
 	switch {
 	case err == nil, errors.Is(err, service.ErrServerNotFound):
 		http.Redirect(w, r, "/ops/servers", http.StatusSeeOther)
-	case errors.Is(err, service.ErrServerRunning), errors.Is(err, service.ErrFirstServer), errors.Is(err, deploy.ErrNomadUnavailable):
+	case errors.Is(err, service.ErrServerRunning), errors.Is(err, service.ErrFirstServer),
+		errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.drawRemoveServer(w, r, name, err)
 	default:
 		s.serverError(w, r, "remove a server", err)
@@ -84,7 +85,7 @@ func (s *server) drawRemoveServer(w http.ResponseWriter, r *http.Request, name s
 	status := http.StatusOK
 	if refused != nil {
 		status = http.StatusConflict
-		if errors.Is(refused, deploy.ErrNomadUnavailable) {
+		if errors.Is(refused, deploy.ErrNomadUnavailable) || errors.Is(refused, deploy.ErrNomadRejected) {
 			status = http.StatusBadGateway
 		}
 		page.Refusal = plainS(removeRefusalWords(refused, v.Name))

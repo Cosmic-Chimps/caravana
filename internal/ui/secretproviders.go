@@ -187,7 +187,8 @@ func (s *server) saveSecretProvider(w http.ResponseWriter, r *http.Request, sess
 		}
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't save the secret provider's credentials", "provider", form.Name, "error", err)
-		data.Alert = &fieldError{Text: "Nomad couldn't keep the credentials, so nothing was saved: " + err.Error()}
+		data.Alert = &fieldError{Text: nomadFailure(err, ", so the credentials may not have been saved. Save them again.",
+			"Nomad couldn't keep the credentials, so nothing was saved: "+err.Error())}
 	default:
 		s.serverError(w, r, "save secret provider", err)
 		return
@@ -283,7 +284,9 @@ func (s *server) removeSecretProvider(w http.ResponseWriter, r *http.Request, se
 		s.renderSettings(w, r, entrySecretProviders, settingsData{Providers: providersData{Alert: &fieldError{Text: inUse.Error()}}, Status: http.StatusConflict})
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't remove the secret provider's credentials", "provider", name, "error", err)
-		s.renderSettings(w, r, entrySecretProviders, settingsData{Providers: providersData{Alert: &fieldError{Text: err.Error()}}, Status: http.StatusBadGateway})
+		words := nomadFailure(err, ", so the provider is still listed, and its credentials may already be gone. Remove it again.",
+			"Nomad couldn't remove the credentials, so the provider is still listed: "+service.NomadCause(err.Error()))
+		s.renderSettings(w, r, entrySecretProviders, settingsData{Providers: providersData{Alert: &fieldError{Text: words}}, Status: http.StatusBadGateway})
 	default:
 		s.serverError(w, r, "remove secret provider", err)
 	}

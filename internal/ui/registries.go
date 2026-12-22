@@ -10,6 +10,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/deploy"
+	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
@@ -141,6 +142,7 @@ func (s *server) saveRegistry(w http.ResponseWriter, r *http.Request, session st
 		data = registriesData{EditHost: host, Edit: form}
 	}
 	var fieldErr *app.FieldError
+	var status int // 200 unless Nomad is why
 	switch {
 	case errors.As(err, &fieldErr):
 		form.Field, form.Err = fieldErr.Field, &fieldError{Text: registryFieldMessage(fieldErr)}
@@ -153,19 +155,28 @@ func (s *server) saveRegistry(w http.ResponseWriter, r *http.Request, session st
 			data.Add = form
 		}
 	case reg.Host != "":
-		// Saved, but the running apps' copies couldn't be told. The service
-		// says so in its own words.
+		// Saved, but the running apps' copies couldn't be told. The service's words say so, unless Nomad
+		// didn't answer in time.
 		s.log.Warn("registry saved, but its copies weren't updated", "registry", reg.Host, "error", err)
-		data = registriesData{Alert: &fieldError{Text: err.Error()}}
+		words := capital(err.Error())
+		if service.NomadTimedOut(err.Error()) {
+			words = "Saved, but " + service.NomadTimedOutWords + ", so apps already deployed may still have the old credentials. Save them again to finish."
+		}
+		if errors.Is(err, deploy.ErrNomadUnavailable) || errors.Is(err, deploy.ErrNomadRejected) {
+			status = http.StatusBadGateway
+		}
+		data = registriesData{Alert: &fieldError{Text: words}}
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't save the registry credentials", "registry", host, "error", err)
 		data = registriesData{Add: data.Add, EditHost: data.EditHost, Edit: data.Edit,
-			Alert: &fieldError{Text: "Nomad couldn't keep the credentials, so nothing was saved: " + err.Error()}}
+			Alert: &fieldError{Text: nomadFailure(err, ", so the credentials may not have been saved. Save them again.",
+				"Nomad couldn't keep the credentials, so nothing was saved: "+err.Error())}}
+		status = http.StatusBadGateway
 	default:
 		s.serverError(w, r, "save registry", err)
 		return
 	}
-	s.renderSettings(w, r, entryRegistries, settingsData{Registries: data})
+	s.renderSettings(w, r, entryRegistries, settingsData{Registries: data, Status: status})
 }
 
 // registryFieldMessage is a field error as a sentence for the input it names: the
@@ -212,10 +223,25 @@ func (s *server) removeRegistry(w http.ResponseWriter, r *http.Request, session 
 		http.Redirect(w, r, "/settings/registries", http.StatusSeeOther)
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't remove the registry credentials", "registry", entry, "error", err)
-		s.renderSettings(w, r, entryRegistries, settingsData{Registries: registriesData{Alert: &fieldError{Text: err.Error()}}})
+		s.renderSettings(w, r, entryRegistries, settingsData{Status: http.StatusBadGateway,
+			Registries: registriesData{Alert: &fieldError{Text: registryRemoveWords(err)}}})
 	default:
 		s.serverError(w, r, "remove registry", err)
 	}
+}
+
+// registryRemoveWords is the sentence for a removal Nomad stopped: before the entry was removed, or after,
+// while the copies apps hold were being rewritten ("removed, but ...").
+func registryRemoveWords(err error) string {
+	cause := service.NomadCause(err.Error())
+	if strings.HasPrefix(err.Error(), "removed, but") {
+		if service.NomadTimedOut(err.Error()) {
+			return "Removed, but " + service.NomadTimedOutWords + ", so apps already deployed may still have its credentials."
+		}
+		return "Removed, but apps already deployed still have the old credentials: " + cause
+	}
+	return nomadFailure(err, ", so the registry is still listed, and its credentials may already be gone. Remove it again.",
+		"Nomad couldn't remove the credentials, so the registry is still listed: "+cause)
 }
 
 // registriesSection fills in the rows of the page and the notice the request

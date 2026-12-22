@@ -242,9 +242,8 @@ func TestUploadCertificateRollsBackWhenTheRowFails(t *testing.T) {
 	if _, err := newBYOCert(t, []string{"*.byo.test"}, 90*24*time.Hour).upload(e); err == nil {
 		t.Fatal("an upload whose row can't be written succeeded")
 	}
-	if paths := certVariablePaths(e); len(paths) != 0 {
-		t.Errorf("variables = %v, want none left behind", paths)
-	}
+	// The row's absence is at once; the variable is taken back in the background.
+	waitFor(t, "the variable to be taken back", func() bool { return len(certVariablePaths(e)) == 0 })
 	if n, _ := e.store.CountUploadedCertificates(ctx); n != 0 {
 		t.Errorf("%d rows left", n)
 	}

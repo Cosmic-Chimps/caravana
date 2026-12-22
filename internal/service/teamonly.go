@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/audit"
@@ -138,6 +139,49 @@ func (s *Service) syncTeamPasswordsLocked(ctx context.Context, apps map[string]a
 		return fmt.Errorf("write the Team-only passwords for Traefik: %w", err)
 	}
 	return nil
+}
+
+// teamLookTimeout is how long the look at the variable may take after its write wasn't answered: time of its
+// own, the request's being spent. Each try to put the variable back, in the background or after a change that
+// couldn't be stored, takes at most as long.
+const teamLookTimeout = 3 * time.Second
+
+// syncNewTeamPasswordLocked is syncTeamPasswordsLocked for a password the owner has just been given or typed.
+// When Nomad didn't answer the write in time, it looks once: a variable that holds what was being written took
+// it, and that is no error. A cancelled request gets no look: nobody is there to be shown the password. A
+// caller that gets an error puts the table back and, when the write may have landed (mayHaveLanded), calls
+// putTeamPasswordsBack. The caller holds teamMu.
+func (s *Service) syncNewTeamPasswordLocked(ctx context.Context, apps map[string]app.App) error {
+	rows, err := s.store.TeamPasswords(ctx)
+	if err != nil {
+		return err
+	}
+	entries := teamEntries(rows, apps)
+	err = s.deployer.SyncTeamPasswords(ctx, entries)
+	if err == nil {
+		return nil
+	}
+	err = fmt.Errorf("write the Team-only passwords for Traefik: %w", err)
+	if !NomadTimedOut(err.Error()) {
+		return err
+	}
+	look, cancel := context.WithTimeout(ownTime(ctx), teamLookTimeout)
+	defer cancel()
+	if held, lookErr := s.deployer.TeamPasswordsHeld(look, entries); lookErr == nil && held {
+		return nil
+	}
+	return err
+}
+
+// putTeamPasswordsBack writes the variable from the table in the background until it works, after a write that
+// may still land with a password nobody saw. It takes the table as it is then, so a newer password wins. A try
+// holds teamMu, so it gets less time than keepTrying gives: a request may be waiting for the lock.
+func (s *Service) putTeamPasswordsBack() {
+	s.keepTrying("put the Team-only passwords back for Traefik", func(ctx context.Context) error {
+		try, cancel := context.WithTimeout(ctx, teamLookTimeout)
+		defer cancel()
+		return s.syncTeamPasswords(try)
+	})
 }
 
 // ensureTeamPasswords makes a password for each Team-only domain of a that has
@@ -304,7 +348,9 @@ func (s *Service) pruneTeamPasswords(ctx context.Context, a *app.App) error {
 // one, ErrDomainNotFound when the app has no such domain, ErrNotTeamOnly when
 // the domain isn't Team only, ErrPreviewPassword when the app is in a preview
 // of a project with a preview password (the domain uses that one). When the variable can't be written, the old
-// password stays.
+// password stays. A write Nomad didn't answer in time is looked at (syncNewTeamPasswordLocked). After one that
+// may have landed all the same (mayHaveLanded), the old password may work again only once the background has put
+// it back.
 func (s *Service) RotateTeamPassword(ctx context.Context, appID, host string) (string, error) {
 	host = normalizeHost(host)
 	rec, err := s.store.GetApp(ctx, appID)
@@ -349,18 +395,22 @@ func (s *Service) RotateTeamPassword(ctx context.Context, appID, host string) (s
 	}
 	apps, err := s.storedAppsByID(ctx, nil)
 	if err == nil {
-		err = s.syncTeamPasswordsLocked(ctx, apps)
+		err = s.syncNewTeamPasswordLocked(ctx, apps)
 	}
 	if err != nil {
-		// Traefik still has the old hash: keep the table saying so.
+		// Traefik has the old hash, or is about to get it back: keep the table saying so, also when the request
+		// is why it failed.
 		var undo error
 		if oldErr == nil {
-			undo = s.store.SetTeamPassword(ctx, host, old.AppID, old.Hash, old.CreatedAt)
+			undo = s.store.SetTeamPassword(ownTime(ctx), host, old.AppID, old.Hash, old.CreatedAt)
 		} else {
-			undo = s.store.DeleteTeamPassword(ctx, host)
+			undo = s.store.DeleteTeamPassword(ownTime(ctx), host)
 		}
 		if undo != nil {
 			s.log.Warn("put back a Team-only password after a failed rotation", "domain", host, "error", undo)
+		}
+		if mayHaveLanded(err) {
+			s.putTeamPasswordsBack()
 		}
 		return "", err
 	}

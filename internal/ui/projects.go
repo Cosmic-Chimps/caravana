@@ -496,7 +496,7 @@ func (s *server) updateProjectBackups(w http.ResponseWriter, r *http.Request, se
 		s.settingsPage(w, r, http.StatusUnprocessableEntity, id, projectExtras{Backups: &f})
 	case strings.HasPrefix(err.Error(), "saved, but"):
 		s.log.Warn("project backup destination saved, jobs not repointed", "project", id, "error", err)
-		s.settingsPage(w, r, http.StatusBadGateway, id, projectExtras{Alert: sentence{plain(capital(err.Error()) + ".")}})
+		s.settingsPage(w, r, http.StatusBadGateway, id, projectExtras{Alert: sentence{plain(repointWords(err, "Save again to finish."))}})
 	default:
 		s.serverError(w, r, "set the project's backup destination", err)
 	}

@@ -180,9 +180,9 @@ func (d *Deployer) withPullCredentials(ctx context.Context, items map[string]str
 // running copies keep the environment they started with (FR-008).
 func (d *Deployer) SyncRegistryCopies(ctx context.Context, entry string, private map[string]bool) error {
 	host := registry.EntryHost(entry)
-	metas, _, err := d.nomad.Variables().PrefixList("nomad/jobs/", (&api.QueryOptions{}).WithContext(ctx))
+	metas, err := d.appVariables(ctx)
 	if err != nil {
-		return d.volumeError("list the pull credentials of the apps", err)
+		return err
 	}
 	s := &registrySync{d: d, entry: entry, host: host, private: private,
 		creds: map[string]pullCreds{}, images: map[string]map[string]string{}}
@@ -231,6 +231,17 @@ func (d *Deployer) SyncRegistryCopies(ctx context.Context, entry string, private
 		}
 	}
 	return nil
+}
+
+// appVariables lists every variable of the apps' jobs.
+func (d *Deployer) appVariables(ctx context.Context) ([]*api.VariableMetadata, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
+	metas, _, err := d.nomad.Variables().PrefixList("nomad/jobs/", (&api.QueryOptions{}).WithContext(ctx))
+	if err != nil {
+		return nil, d.volumeError("list the pull credentials of the apps", err)
+	}
+	return metas, nil
 }
 
 // pullCreds is what an entry holds, read once per sync.
@@ -330,6 +341,8 @@ func (s *registrySync) serviceImage(ctx context.Context, appID, service string) 
 // jobImages maps each service of an app's job to the image of its main task
 // (the task named like its group). A job Nomad no longer has gives none.
 func (d *Deployer) jobImages(ctx context.Context, appID string) (map[string]string, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	job, _, err := d.nomad.Jobs().Info(appID, (&api.QueryOptions{}).WithContext(ctx))
 	if statusOf(err) == http.StatusNotFound {
 		return nil, nil
@@ -368,6 +381,8 @@ func (d *Deployer) rewritePullItems(ctx context.Context, path string, items, fre
 // restore job jobID whose docker auth block names host, "" when none does. A
 // job Nomad no longer has pulls from nowhere.
 func (d *Deployer) pullImage(ctx context.Context, jobID, host string) (string, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	job, _, err := d.nomad.Jobs().Info(jobID, (&api.QueryOptions{}).WithContext(ctx))
 	if statusOf(err) == http.StatusNotFound {
 		return "", nil

@@ -273,6 +273,9 @@ func (s *Service) CreateNotificationChannel(ctx context.Context, in Notification
 	}
 	// The secret first: a channel listed in the console always has one.
 	if err := s.deployer.SaveNotificationSecret(ctx, id, secrets); err != nil {
+		if mayHaveLanded(err) {
+			s.forgetNotificationSecret(id) // it may have landed
+		}
 		return CreatedNotificationChannel{}, err
 	}
 	now := time.Now().UTC()
@@ -281,13 +284,20 @@ func (s *Service) CreateNotificationChannel(ctx context.Context, in Notification
 		Events: events, Paused: in.Paused, Settings: encodeSettings(settings), CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.store.SaveNotificationChannel(ctx, row); err != nil {
-		// Don't leave a secret nobody can reach.
-		_ = s.deployer.DeleteNotificationSecret(ownTime(ctx), id)
+		s.forgetNotificationSecret(id)
 		return CreatedNotificationChannel{}, err
 	}
 	s.noteSetting(ctx, audit.ActionCreated, channelResource(row), nil,
 		diffMaps(nil, channelAuditView(row, channelSecrets{}, channelSecretsOf(secrets)))...)
 	return CreatedNotificationChannel{NotificationChannel: channelView(row, hasToken), SigningSecret: signing}, nil
+}
+
+// forgetNotificationSecret removes, in the background, the secret of a channel that wasn't made: nobody could
+// reach it. The ID is new, so nothing else can own it.
+func (s *Service) forgetNotificationSecret(id string) {
+	s.keepTrying("remove the secret of a notification channel that wasn't saved", func(ctx context.Context) error {
+		return s.deployer.DeleteNotificationSecret(ctx, id)
+	}, "channel", id)
 }
 
 // kindFields says which fields each kind of channel takes besides its name and events; an input

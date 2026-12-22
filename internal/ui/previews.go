@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/service"
 )
 
@@ -179,6 +180,12 @@ func (s *server) savePreviewSettings(w http.ResponseWriter, r *http.Request, ses
 			return
 		}
 		refuse(http.StatusUnprocessableEntity, field, sentence{plain(upperFirst(fieldAbout(fieldErr)) + ".")})
+	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
+		// Only a new password is written to Nomad.
+		s.log.Warn("can't write the preview password", "project", id, "error", err)
+		refuse(http.StatusBadGateway, typed.Password, sentence{plain(nomadFailure(err,
+			", so the old password may no longer work. Type the new one again and save.",
+			"Nomad couldn't keep the new password, so the old one still works."))})
 	default:
 		s.serverError(w, r, "save the preview settings", err)
 	}

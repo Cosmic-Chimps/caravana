@@ -156,15 +156,16 @@ func (s *server) saveDNSZone(w http.ResponseWriter, r *http.Request, session str
 	case errors.As(err, &fieldErr):
 		data.Alert = &fieldError{Text: fieldErr.Message}
 	case errors.As(err, &provErr):
-		// "saved, but the old setting stays on N records": the zone is saved, and the
+		// "Saved, but the old setting stays on N records": the zone is saved, and the
 		// page says what is left to do. A redirect would lose the sentence.
-		data = dnsData{Notice: &providersNotice{Text: provErr.Words + ".", Bad: true}}
-		if errors.Is(provErr, dns.ErrUnavailable) {
+		data = dnsData{Notice: &providersNotice{Text: capital(provErr.Words) + ".", Bad: true}}
+		if !errors.Is(provErr, dns.ErrRefused) { // the provider or Nomad couldn't be asked
 			status = http.StatusBadGateway
 		}
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't save the DNS zone's token", "zone", form.Zone, "error", err)
-		data.Alert = &fieldError{Text: "Nomad couldn't keep the token, so nothing was saved: " + err.Error()}
+		data.Alert = &fieldError{Text: nomadFailure(err, ", so the token may not have been saved. Save it again.",
+			"Nomad couldn't keep the token, so nothing was saved: "+err.Error())}
 		status = http.StatusBadGateway
 	default:
 		s.serverError(w, r, "save DNS zone", err)
@@ -214,7 +215,7 @@ func (s *server) testDNSZone(w http.ResponseWriter, r *http.Request, session str
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't read the DNS zone's token", "zone", zone, "error", err)
 		unread := ", so the zone's token couldn't be read. Test it again in a moment."
-		words := nomadFailure(err, unread, "Nomad couldn't be reached"+unread)
+		words := nomadRefusal(err, unread, "Nomad couldn't be reached"+unread, "the zone's token couldn't be read")
 		s.renderSettings(w, r, entryDNS, settingsData{DNS: dnsData{Alert: &fieldError{Text: words}}, Status: http.StatusBadGateway})
 	default:
 		s.serverError(w, r, "test DNS zone", err)
@@ -237,7 +238,9 @@ func (s *server) removeDNSZone(w http.ResponseWriter, r *http.Request, session s
 		http.Redirect(w, r, "/settings/dns", http.StatusSeeOther)
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't remove the DNS zone's token", "zone", zone, "error", err)
-		s.renderSettings(w, r, entryDNS, settingsData{DNS: dnsData{Alert: &fieldError{Text: err.Error()}}, Status: http.StatusBadGateway})
+		words := nomadFailure(err, ", so the zone is still listed, and its token may already be gone. Remove it again.",
+			"Nomad couldn't remove the token, so the zone is still listed: "+service.NomadCause(err.Error()))
+		s.renderSettings(w, r, entryDNS, settingsData{DNS: dnsData{Alert: &fieldError{Text: words}}, Status: http.StatusBadGateway})
 	default:
 		s.serverError(w, r, "remove DNS zone", err)
 	}

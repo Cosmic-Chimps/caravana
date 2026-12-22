@@ -174,6 +174,9 @@ func (s *Service) UploadCertificate(ctx context.Context, certificatePEM, keyPEM 
 		NotBefore: p.NotBefore, NotAfter: p.NotAfter, Fingerprint: p.Fingerprint, KeyType: p.KeyType,
 		Trusted: p.Trusted, UploadedAt: s.clock.Now().UTC()}
 	if err := s.deployer.SaveCertificate(ctx, id, string(p.ChainPEM), string(p.KeyPEM), p.Names); err != nil {
+		if mayHaveLanded(err) {
+			s.forgetCertificate(id, false) // it may have landed, and Traefik would serve it with no row
+		}
 		return UploadedCertificateView{}, err
 	}
 	if err := s.store.InsertUploadedCertificate(ctx, row); err != nil {
@@ -237,19 +240,19 @@ func (s *Service) removeCertificate(ctx context.Context, id string) error {
 	return s.store.DeleteUploadedCertificate(ctx, id)
 }
 
-// forgetCertificate undoes a half-made upload: the variable and, with row, the row. It uses a
-// context of its own, since the request's may be the reason it failed, and only logs.
+// forgetCertificate undoes a half-made upload: with row the row, at once, and the variable in the background,
+// so a stalled Nomad holds neither the request nor certMu. The ID is new, so nothing else can own the variable.
+// It only logs.
 func (s *Service) forgetCertificate(id string, row bool) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.bg), 10*time.Second)
-	defer cancel()
-	if err := s.deployer.DeleteCertificate(ctx, id); err != nil {
-		s.log.Warn("remove the variable of a certificate that wasn't saved", "certificate", id, "error", err)
-	}
 	if row {
-		if err := s.store.DeleteUploadedCertificate(ctx, id); err != nil {
+		// Not on the request's context, which may be the reason the upload failed.
+		if err := s.store.DeleteUploadedCertificate(context.WithoutCancel(s.background()), id); err != nil {
 			s.log.Warn("remove the row of a certificate that wasn't saved", "certificate", id, "error", err)
 		}
 	}
+	s.keepTrying("remove the variable of a certificate that wasn't saved", func(ctx context.Context) error {
+		return s.deployer.DeleteCertificate(ctx, id)
+	}, "certificate", id)
 }
 
 // newCertificateID is "crt_" and 12 random lowercase hex digits.

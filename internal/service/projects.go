@@ -266,7 +266,7 @@ func (s *Service) UpdateProject(ctx context.Context, id string, c ProjectChanges
 	if c.BackupDestination != nil {
 		s.publish(Change{What: ChangeAttention})
 		if err := s.repointBackups(ctx); err != nil {
-			return p, fmt.Errorf("saved, but the backup jobs still point at the old destination: %w", err)
+			return p, repointError(err)
 		}
 	}
 	return p, nil

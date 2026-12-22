@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.93.3
+  version: 0.93.4
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -19,10 +19,8 @@ info:
     words. A write answered "didn't answer in time" may have been applied in part: read the
     resource, or call again. A deploy, a stop, a start, a schedule's run, a command run in a copy and
     a delete go on a time limit of their own. Reads that stay open on purpose (following logs, a file or log download, the
-    terminal) are not cut. Some writes wait longer than 10 seconds: saving or removing credentials,
-    certificates or a backup destination, ordering a domain's certificate again, changing a project
-    or its previews' settings, pinning a backup, a server's labels and drain, deleting a volume, and
-    backups, restores and a destination's test.
+    terminal) are not cut. Some writes wait longer than 10 seconds: a server's labels and drain,
+    deleting a volume, and backups, restores and a destination's test.
 
     Durations (`health.interval`, `health.timeout`) are Go duration strings such as `"10s"` or
     `"1m30s"`, in requests and responses.
@@ -1817,6 +1815,14 @@ paths:
           $ref: "#/components/responses/PlaceInvalid"
         "500":
           $ref: "#/components/responses/Internal"
+        "502":
+          description: |
+            `nomad_unavailable` or `nomad_rejected`: the change is saved, but the backup jobs weren't
+            all pointed at the new destination (the message begins "saved, but"). Call again to finish.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     delete:
       operationId: deleteProject
       summary: Delete a project and its environments.
@@ -4658,7 +4664,8 @@ paths:
         `default` (make another the default instead). A save forgets the last test, and every backup
         that goes to this destination uses the new settings from its next run, without a deploy. A
         change that couldn't reach the backup jobs is 502 "saved, but the backup jobs still point at
-        the old destination"; the destination is saved.
+        the old destination"; the destination is saved. When Nomad didn't answer in time the message
+        is "saved, but some backup jobs may still use the old destination", and saving again finishes.
       tags: [backups]
       requestBody:
         required: true
@@ -5097,6 +5104,8 @@ paths:
           $ref: "#/components/responses/DNSZoneNotFound"
         "500":
           $ref: "#/components/responses/Internal"
+        "502":
+          $ref: "#/components/responses/NomadUnavailable"
 
   /v1/dns/zones/{zone}/test:
     parameters:

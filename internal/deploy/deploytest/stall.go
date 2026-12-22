@@ -10,6 +10,7 @@ import (
 // every other method.
 type readStall struct {
 	writes   bool
+	applied  bool // a held write has already happened (StallAppliedWrites)
 	prefixes []string
 	arrived  chan string
 	release  chan struct{}
@@ -60,6 +61,20 @@ func (n *Nomad) ReleaseReads() {
 // takes one after the caller gave up is not modelled: a held write that ends with its request changes nothing.
 func (n *Nomad) StallWrites(prefixes ...string) <-chan string {
 	s := &readStall{writes: true, prefixes: prefixes, arrived: make(chan string, 1024), release: make(chan struct{})}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.stalledWrites != nil {
+		close(n.stalledWrites.release)
+	}
+	n.stalledWrites = s
+	return s.arrived
+}
+
+// StallAppliedWrites is StallWrites for a Nomad that takes the write and doesn't answer: the change is made,
+// and the answer waits. The channel gets a path once its change is made. It replaces StallWrites' rule, and
+// ReleaseWrites undoes it.
+func (n *Nomad) StallAppliedWrites(prefixes ...string) <-chan string {
+	s := &readStall{writes: true, applied: true, prefixes: prefixes, arrived: make(chan string, 1024), release: make(chan struct{})}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.stalledWrites != nil {

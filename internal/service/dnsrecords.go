@@ -57,7 +57,8 @@ const providerName = "Cloudflare"
 
 // DNSProviderError is a deploy that needs the provider and can't have it: Err
 // is dns.ErrRefused (the token is wrong or lacks Zone › DNS › Edit, or the
-// provider has no such zone) or dns.ErrUnavailable. Its text is in Caravana's
+// provider has no such zone) or dns.ErrUnavailable; on a zone's save it may be
+// Nomad's error, when Nomad didn't give the zone's token. Its text is in Caravana's
 // words, never the provider's.
 type DNSProviderError struct {
 	// Field is the field of the first domain that needed the provider; empty
@@ -76,7 +77,7 @@ func (e *DNSProviderError) Error() string {
 	return e.Field + ": " + e.Words
 }
 
-// Unwrap makes errors.Is find dns.ErrRefused or dns.ErrUnavailable.
+// Unwrap makes errors.Is find dns.ErrRefused, dns.ErrUnavailable or Nomad's error.
 func (e *DNSProviderError) Unwrap() error { return e.Err }
 
 var (

@@ -9,6 +9,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/audit"
+	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/dns"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
@@ -175,6 +176,9 @@ func (s *Service) SaveDNSZone(ctx context.Context, in DNSZoneInput) (info DNSZon
 
 // applyProxySetting brings the rows of a zone, and their records at the
 // provider, to the zone's proxy setting. It makes no call when none differs.
+// Its calls have dnsCallsTimeout in all; what they don't reach stays, and counts
+// as left. When Nomad didn't give the zone's token, the error carries Nomad's,
+// not the provider's class.
 func (s *Service) applyProxySetting(ctx context.Context, z store.DNSZone) error {
 	rows, err := s.store.ListDNSRecordsInZone(ctx, z.Zone)
 	if err != nil {
@@ -192,16 +196,21 @@ func (s *Service) applyProxySetting(ctx context.Context, z store.DNSZone) error 
 	partial := func(cause error, n int) error {
 		e := dnsProviderError("", z.Zone, cause)
 		e.Words = fmt.Sprintf("saved, but the old setting stays on %s; the next save tries again", plural(n, "record"))
+		if errors.Is(cause, deploy.ErrNomadUnavailable) || errors.Is(cause, deploy.ErrNomadRejected) {
+			e.Err = cause
+		}
 		return e
 	}
-	zc, err := s.dnsClient(ctx, z)
+	calls, cancel := context.WithTimeout(ctx, dnsCallsTimeout)
+	defer cancel()
+	zc, err := s.dnsClient(calls, z)
 	if err != nil {
 		return partial(err, len(differ))
 	}
 	var cause error
 	failed := 0
 	for _, r := range differ {
-		if err := zc.p.Update(ctx, zc.id, dns.Record{ID: r.RecordID, Proxied: z.Proxied}); err != nil && !errors.Is(err, dns.ErrRecordNotFound) {
+		if err := zc.p.Update(calls, zc.id, dns.Record{ID: r.RecordID, Proxied: z.Proxied}); err != nil && !errors.Is(err, dns.ErrRecordNotFound) {
 			cause, failed = err, failed+1
 			continue
 		}
@@ -247,9 +256,9 @@ func (s *Service) DeleteDNSZone(ctx context.Context, zone string) error {
 	return nil
 }
 
-// dnsTestTimeout is how long a zone's test may take to ask its provider, over every call, so that the
-// answer comes before the server's write timeout.
-const dnsTestTimeout = 15 * time.Second
+// dnsCallsTimeout is how long a zone's save or test may take to ask its provider, over every call, so that
+// the answer comes before the server's write timeout.
+const dnsCallsTimeout = 15 * time.Second
 
 // TestDNSZone asks the provider for the zone and its records, stores the
 // outcome with the time and returns the records as they are now. A refusal or
@@ -274,7 +283,7 @@ func (s *Service) TestDNSZone(ctx context.Context, zone string) (DNSZoneTestResu
 
 	outcome := store.DNSZoneTest{At: time.Now().UTC()}
 	var listed []DNSZoneRecord
-	calls, cancel := context.WithTimeout(ctx, dnsTestTimeout)
+	calls, cancel := context.WithTimeout(ctx, dnsCallsTimeout)
 	defer cancel()
 	zc, err := s.dnsClient(calls, z)
 	var recs []dns.Record

@@ -109,7 +109,7 @@ func (s *Service) PinBackup(ctx context.Context, appID, backupID, label string) 
 		return store.BackupRecord{}, err
 	}
 	if err := s.publishPins(ctx, appID, b.Service); err != nil {
-		s.restorePins(ctx, b, holder)
+		s.restorePins(ownTime(ctx), b, holder) // the request may be why it failed
 		return store.BackupRecord{}, err
 	}
 	s.backupsChanged(appID)
@@ -156,7 +156,7 @@ func (s *Service) UnpinBackup(ctx context.Context, appID, backupID string) (stor
 		return store.BackupRecord{}, err
 	}
 	if err := s.publishPins(ctx, appID, b.Service); err != nil {
-		s.restorePins(ctx, b, store.BackupRecord{})
+		s.restorePins(ownTime(ctx), b, store.BackupRecord{})
 		return store.BackupRecord{}, err
 	}
 	s.backupsChanged(appID)
