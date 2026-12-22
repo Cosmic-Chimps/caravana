@@ -138,15 +138,26 @@ nothing, so a client can retry such a 502 after a short wait. Reads that stay op
 or log download, the terminal) are not cut.
 
 A write that asks Nomad answers within the same 10 seconds, with the same 502. Unlike a read, a write answered "didn't
-answer in time" may have been applied in part: read the resource to see where it stands, or call again; calling again
-finishes it. Writes that keep credentials or settings in Nomad's variables answer within the 10 seconds too:
+answer in time" may have been applied in part, and so may one whose connection to Nomad broke after the call was sent
+(its message says Nomad "is unreachable", then the connection's own error, not a dial's): read the resource to see
+where it stands, or call again; calling again finishes it. After a restore, list the restores first (`listBackups`):
+the restore may have started. Writes that keep credentials or settings in Nomad's variables answer within the 10
+seconds too:
 registries, secret providers, notification channels, certificates and the certificate issuer, DNS zones, backup
 destinations and a project's settings, Team-only and preview passwords, Git access, and pinning a backup. When such a
 write stored its change but couldn't finish what follows it, such as pointing backup jobs at a new destination or
 giving deployed apps new registry credentials, its 502 message begins "saved, but": the change is kept, and calling
-again finishes the rest. A deploy, a stop, a start, a schedule's run, a command run in a copy and a delete go on a time
-limit of their own, and a few writes wait longer than 10 seconds: a server's labels and drain, deleting a volume, and
-backups, restores and a backup destination's test.
+again finishes the rest. A deploy, a stop, a start, a schedule's run, a command run in a copy, a delete, deleting a
+volume, a restore, and a backup of a volume, a SQLite file or an OpenSearch index go on a time limit of their own. Only
+a backup destination's test and a restore that looks for its backup wait longer, because they run a job on a server
+and wait for it: they answer in up to about two and a half minutes.
+
+A server's labels are stored first: a Nomad that doesn't answer or can't be reached is no failure, and the answer is
+200 with `labelsApplied: false` while Caravana applies them later. `createBackup` and `restoreBackup` answer 409
+`app_busy` when a deploy or another run still held the app after 10 seconds (for a volume, a SQLite file or an
+OpenSearch index). `restoreBackup` answers 502 `backup_destination_unreachable` when a place the backup may be in
+couldn't be reached and nothing was restored. `undrainServer` answers 409 `server_moving` when the move it cancelled
+hadn't ended after 10 seconds: call again.
 
 Most codes are listed in the description of the `Error` schema in the OpenAPI file; each operation's
 description names the ones it adds.
