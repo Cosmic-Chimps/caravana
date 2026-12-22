@@ -55,7 +55,8 @@ type gitAccessView struct {
 	// Unread says a refused post's page couldn't read what is stored: the section says nothing about it and
 	// offers only the refused action's control, under the post's words.
 	Unread bool
-	// UnreadWhy is why, on the page's other built services: they have no post whose words would say it.
+	// UnreadWhy is why, where the post's words don't say it: on the page's other built services, and when the
+	// post was refused for what was typed.
 	UnreadWhy string
 	// Call is the refused post's action, in gitPost's words.
 	Call string
@@ -91,8 +92,9 @@ func (s *server) gitAccessViewOf(ctx context.Context, appID string, svc app.Serv
 	switch {
 	case err != nil && draft != nil && errors.Is(err, secrets.ErrUnavailable):
 		v.Unread = true
-		if draft.Service != svc.Name {
-			v.UnreadWhy = nomadSo(err.Error(), "the stored key or token can't be shown.")
+		if draft.Service != svc.Name || len(draft.Notice) == 0 {
+			const unshown = "the stored key or token can't be shown"
+			v.UnreadWhy = nomadRefusal(err, ", so "+unshown+".", "Nomad can't be reached right now, so "+unshown+".", unshown)
 		}
 	case err != nil:
 		return v, err

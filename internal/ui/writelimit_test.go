@@ -262,6 +262,54 @@ func removeAccess(t *testing.T) writePost {
 	return writePost{e: builtWithToken(t), path: "/apps/shop/services/web/git-access/remove", form: url.Values{}}
 }
 
+// twoBuilt is Make a new key for the service web, from Configure, of an app that builds worker too.
+func twoBuilt(t *testing.T) writePost {
+	t.Helper()
+	e := newConsoleEnv(t)
+	a := e.seedBuilt(t, "git@github.com:acme/shop.git", app.BuildAccessDeployKey)
+	worker := a.Services[0]
+	worker.Name, worker.Domains = "worker", nil
+	a.Services = append(a.Services, worker)
+	if _, err := e.Store.SaveApp(context.Background(), a, nil); err != nil {
+		t.Fatal(err)
+	}
+	return writePost{e: e, path: "/apps/shop/services/web/git-access/deploy-key", form: url.Values{"from": {gitFromConfigure}}}
+}
+
+// A page never gives two causes: the other service's section names the one the post's words name.
+func TestOtherServicesGitAccessSaysWhyItIsUnread(t *testing.T) {
+	const unshown = "so the stored key or token can't be shown"
+	for _, status := range []int{http.StatusForbidden, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			p := twoBuilt(t)
+			p.e.Nomad.FailVariables(status)
+			resp, body := p.post(t)
+			wantAlert(t, resp, body, http.StatusBadGateway, "Nomad answered with an error, so nothing was changed: ")
+			if got := text(body); strings.Count(got, "Nomad answered with an error, "+unshown+": ") != 1 || strings.Contains(got, "can't be reached") {
+				t.Errorf("want worker's section to say once that Nomad answered with an error, and no \"can't be reached\":\n%s", got)
+			}
+		})
+	}
+	t.Run("unreachable", func(t *testing.T) {
+		p := twoBuilt(t)
+		p.e.Nomad.Down()
+		_, body := p.post(t)
+		if got := text(body); strings.Count(got, "Nomad can't be reached right now, "+unshown+".") != 1 {
+			t.Errorf("want worker's section to say once that Nomad can't be reached:\n%s", got)
+		}
+	})
+	t.Run("a post refused for what was typed", func(t *testing.T) {
+		p := removeAccess(t)
+		p.path, p.form = "/apps/shop/services/web/git-access/token", url.Values{"token": {""}, "from": {gitFromConfigure}}
+		p.e.Nomad.StallReads("/v1/var/")
+		t.Cleanup(p.e.Nomad.ReleaseReads)
+		resp, body := p.post(t)
+		if got := text(body); resp.StatusCode != http.StatusUnprocessableEntity || strings.Count(got, "Nomad didn't answer in time, "+unshown+".") != 1 {
+			t.Errorf("status = %d, want 422 and the reason once:\n%s", resp.StatusCode, got)
+		}
+	})
+}
+
 func TestOrderPinAndGitAccessSentences(t *testing.T) {
 	order := func(t *testing.T) writePost {
 		return writePost{e: ordering(t), path: "/domains/wait.example.com/order", form: url.Values{}}
@@ -313,18 +361,7 @@ func TestOrderPinAndGitAccessSentences(t *testing.T) {
 		{name: "save a token", page: offersOnly("token"), setup: git(uiShopRepo, app.BuildAccessToken, "token", url.Values{"token": {writeSentinel}}),
 			stalled: "Nomad didn't answer in time, so the token may not have been saved. Add it again.", unreachable: unread},
 		// The other built service of the page has no post of its own to say why its section shows nothing.
-		{name: "make a new key, two built services",
-			setup: func(t *testing.T) writePost {
-				e := newConsoleEnv(t)
-				a := e.seedBuilt(t, "git@github.com:acme/shop.git", app.BuildAccessDeployKey)
-				worker := a.Services[0]
-				worker.Name, worker.Domains = "worker", nil
-				a.Services = append(a.Services, worker)
-				if _, err := e.Store.SaveApp(context.Background(), a, nil); err != nil {
-					t.Fatal(err)
-				}
-				return writePost{e: e, path: "/apps/shop/services/web/git-access/deploy-key", form: url.Values{"from": {gitFromConfigure}}}
-			},
+		{name: "make a new key, two built services", setup: twoBuilt,
 			page: func(t *testing.T, body string) {
 				offersOnly("deploy-key")(t, body)
 				const why = "Nomad didn't answer in time, so the stored key or token can't be shown."
