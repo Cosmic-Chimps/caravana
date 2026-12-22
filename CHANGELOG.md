@@ -10,6 +10,15 @@ released sections only. `tools/release.sh unreleased` shows what the next releas
 Each section has the changes that matter to a user, in this order and only as needed: Added,
 Changed, Fixed, Security, then **Upgrade** when an upgrade needs more than rerunning the installer.
 
+## 0.28.1 - 2026-12-22
+
+### Fixed
+- **The page of the server Caravana runs on works when the machine's hostname is longer than the server's name**, as on
+  Google Cloud, where a hostname is like `web-1.us-central1-c.c.project.internal`. The page used the hostname, so its
+  "SSH and open ports" link said "Server not found", and its banners about SSH logins and open ports, its history of
+  clean-ups and problems, and its roles could be missing. The page, the Operator overview and an app's Running tab now
+  use the server's name, the one the Servers list shows. The page still opens at the hostname's address.
+
 ## 0.28.0 - 2026-12-22
 
 ### Added
