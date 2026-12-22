@@ -1,5 +1,7 @@
 ### Changed
 - API 0.93.3: the description says that a write that asks Nomad answers within the limit too.
+- Saving an app that no longer builds from a repository waits at most 3 seconds for its build cache to be deleted. If a
+  build is still stopping, the save warns and the cache is deleted with the app.
 
 ### Fixed
 - **An action no longer hangs, or loses its answer, while Nomad stalls.** A button or an API write that asks Nomad
