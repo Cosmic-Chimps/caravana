@@ -567,14 +567,15 @@ func (s *server) runCommand(w http.ResponseWriter, r *http.Request, session stri
 		s.runningPage(w, r, http.StatusServiceUnavailable, id, extras)
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't run a command", "app", id, "copy", copyID, "error", err)
-		text := "Nomad couldn't be reached or refused the command."
+		words := sentence{plain("Nomad couldn't be reached or refused the command.")}
 		switch {
 		case errors.Is(err, service.ErrNothingRan) && service.NomadTimedOut(err.Error()):
-			text = service.NomadTimedOutWords + ", so nothing was run. Try again in a moment."
+			// The page can't list the copies either, so it has no form to keep the typed line in: the sentence does.
+			words = sentence{plain(service.NomadTimedOutWords + ", so "), mono(line), plain(" wasn't run. Try again in a moment.")}
 		case strings.Contains(err.Error(), "alloc-exec"):
-			text = "Nomad refused the command: Caravana's token can't run commands yet. Run the installer again on the host to update its policy."
+			words = sentence{plain("Nomad refused the command: Caravana's token can't run commands yet. Run the installer again on the host to update its policy.")}
 		}
-		s.runningPage(w, r, http.StatusBadGateway, id, runningExtras{Refusal: sentence{plain(text)}, Typed: typed})
+		s.runningPage(w, r, http.StatusBadGateway, id, runningExtras{Refusal: words, Typed: typed})
 	default:
 		s.serverError(w, r, "run a command", err)
 	}

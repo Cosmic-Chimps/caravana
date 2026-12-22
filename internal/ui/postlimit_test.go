@@ -198,9 +198,9 @@ func TestStalledNomadRestartSaysTheAppWasNotRestarted(t *testing.T) {
 func TestStalledNomadRunACommandSaysNothingWasRun(t *testing.T) {
 	e := actionsEnv(t)
 	e.stallNomad(t)
-	resp, body := e.postBounded(t, "/apps/whoami/copies/"+actCopy1+"/run", url.Values{"command": {"date"}})
+	resp, body := e.postBounded(t, "/apps/whoami/copies/"+actCopy1+"/run", url.Values{"command": {"date -u"}})
 	wantRefusal(t, resp, body, http.StatusBadGateway,
-		"Nomad didn't answer in time, so nothing was run. Try again in a moment.")
+		"Nomad didn't answer in time, so date -u wasn't run. Try again in a moment.")
 	acts, err := e.Svc.ListActions(context.Background(), "whoami", 20)
 	if err != nil || len(acts) != 0 {
 		t.Errorf("actions = %+v, %v, want none recorded", acts, err)
@@ -374,6 +374,12 @@ func TestStalledNomadBeforeADeploySaysItDidNotStart(t *testing.T) {
 		f.Values.Set("env", "MODE=other")
 		stall(t, e, "/v1/vars")
 		check(t, e, "whoami", "/apps/whoami/variables/env", f.Values)
+	})
+	t.Run("Refresh secrets, the stored secrets", func(t *testing.T) {
+		e := refsEnv(t)
+		e.duoWithRef(t)
+		stall(t, e.consoleEnv, "/v1/vars")
+		check(t, e.consoleEnv, "duo", "/apps/duo/secrets/refresh", url.Values{})
 	})
 	t.Run("Deploy, a built service's Git access", func(t *testing.T) {
 		e := newConsoleEnv(t)

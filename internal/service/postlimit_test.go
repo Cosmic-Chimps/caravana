@@ -198,3 +198,21 @@ func TestAnUnansweredConsoleRouteWriteIsUndoneByThePass(t *testing.T) {
 		t.Errorf("the route still says %q after the change failed", got)
 	}
 }
+
+// A build that is still stopping makes Nomad refuse to delete the app's build cache. The wait for it leaves the
+// deploy that follows most of the request's time.
+func TestABuildCacheInUseTakesLittleOfTheDeploysTime(t *testing.T) {
+	l := newBuildLab(t, nil)
+	rec := l.deploy(t, builtApp())
+	waitFinal(t, l.store, rec.Deployment.ID)
+	l.nomad.ClaimHostVolume("shop_caravana-build", "alloc-build")
+	ctx := l.svc.LimitNomadReads(context.Background())
+	image := whoami()
+	image.ID = "shop"
+	if warnings := l.svc.dropBuildCache(ctx, builtApp(), image); len(warnings) != 1 {
+		t.Errorf("warnings = %v, want the one about the cache that stays", warnings)
+	}
+	if used := deploy.NomadTimeUsed(ctx); used > buildCacheWait+2*time.Second {
+		t.Errorf("the wait took %s of the request's Nomad time, want about %s", used, buildCacheWait)
+	}
+}

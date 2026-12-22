@@ -179,6 +179,15 @@ func TestStalledNomadWritesAnswerNomadUnavailable(t *testing.T) {
 		stall(t, e)
 		wantStalled(t, owner(e), http.MethodPost, e.RawURL+"/v1/apps/whoami/restart", "")
 	})
+	t.Run("a promotion's preview", func(t *testing.T) {
+		e := newTestEnv(t, "")
+		shopEnvs(t, e)
+		// The preview checks the secrets the target keeps, which Nomad holds.
+		withSecret := strings.Replace(webApp("production"), `"name": "web"`, `"name": "web", "secrets": [{"name": "TOKEN", "value": "s3cret-sentinel-preview"}]`, 1)
+		waitHealthy(t, e, "shop--production--web", deployOK(t, e, "shop--production--web", withSecret).ID)
+		stall(t, e)
+		wantStalled(t, owner(e), http.MethodPost, e.RawURL+"/v1/apps/shop--staging--web/promote/preview", `{"to": "production"}`)
+	})
 	t.Run("a schedule's stop and delete", func(t *testing.T) {
 		e := scheduleEnv(t)
 		sc := createScheduleOK(t, e, `{"app": "whoami", "name": "report", "cron": "0 3 * * *", "command": ["true"]}`)

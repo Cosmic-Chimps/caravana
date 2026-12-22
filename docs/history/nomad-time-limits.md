@@ -29,7 +29,7 @@ or setting.
 - **A cut write may land later.** The console's route write forgets what was written before when it fails, so the next
   pass writes again, also when the change failed meanwhile and the route should say what it said at first.
 - **Run a command** reads the app's copies before it sends anything: `service.ErrNothingRan` marks that failure, so only
-  it says "so nothing was run". An error of the exec itself proves nothing.
+  it says the command wasn't run. An error of the exec itself proves nothing.
 - **Rare windows left:**
   - A console address start whose Nomad reads take nearly 10 s and whose DNS provider is slow as well can pass 30 s: the
     provider's calls there have only their own limits.
@@ -40,4 +40,5 @@ or setting.
   - The DNS provider calls of a deploy, made before it is recorded, share no limit: each has 10 s of its own.
   - Putting a failed deploy's secrets back is skipped when the work before it ran more than 3 s past the budget. The kept
     copy stays and the app's next deploy takes it over.
-  - The delete of an app's build cache can end at the limit: the cache stays, with a warning in the log.
+  - An app that stops building waits at most 3 s for its build cache to be deleted, since that time comes off the deploy
+    that follows. A build that takes longer to stop keeps the cache, with a warning, until the app is deleted.
