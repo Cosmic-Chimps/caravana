@@ -385,6 +385,8 @@ func (d *Deployer) tail(ctx context.Context, allocID, task string, stream LogStr
 // which for a batch job would place a replacement. A run Nomad doesn't have is
 // ErrRunGone. The service writes why the run is stopped before it calls this.
 func (d *Deployer) StopScheduleRun(ctx context.Context, jobID string) error {
+	ctx, done := limitWrite(ctx)
+	defer done()
 	if _, _, err := d.nomad.Jobs().Deregister(jobID, false, (&api.WriteOptions{}).WithContext(ctx)); err != nil {
 		if statusOf(err) == http.StatusNotFound {
 			return fmt.Errorf("%w: %s", ErrRunGone, jobID)

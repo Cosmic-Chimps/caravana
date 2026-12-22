@@ -205,7 +205,9 @@ type Service struct {
 	dnsGap     time.Duration
 
 	// serverMu serializes the servers' calls that read the rows and then change them: a join, a sync,
-	// a removal and the choice of Nomad servers (feature 031), see servers.go.
+	// a removal and the choice of Nomad servers (feature 031), see servers.go. Nomad is asked before it
+	// is taken, never while it is held: a Nomad that stalls must not hold up every server's sync. (The
+	// removal of a server that joins at that very moment is the one exception.)
 	serverMu sync.Mutex
 	// issuerInFlight holds the Nomad servers handed a new issuer and when, so they take it one at a
 	// time (issuerFor). In memory: a restart forgets it. Guarded by serverMu.
@@ -307,8 +309,8 @@ const (
 	// behind a deploy waits it out, with 2 s to spare (35 s). Only a volume backup or restore, which holds the lock
 	// for minutes, or a deploy queued behind another, still holds it after that: ErrAppBusy. That covers a
 	// deploy's usual longest hold (its budget, the look and the note when Nomad answered its register late). A
-	// deploy whose resolve or gate failed at its budget still keeps its new secrets (keepNewSecrets, 10 s) and
-	// writes its failure under the lock: a rare overrun, which then ends in ErrAppBusy.
+	// deploy whose resolve or gate failed at its budget still keeps its new secrets (keepNewSecrets, at most
+	// secretsAfterBudget more) and writes its failure under the lock, which fits too.
 	DeleteLockWait = DefaultBudget + registerLookTimeout + registerNoteTimeout + 2*time.Second
 	// DeleteBudget is the time a delete's Nomad and secret store steps get once it holds the lock, for an app
 	// without volumes; an app's copies with volumes add the time they take to stop (deploy.VolumeStopWait),

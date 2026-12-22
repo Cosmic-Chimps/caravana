@@ -307,6 +307,10 @@ func (s *Service) DeleteSecretProvider(ctx context.Context, name string) error {
 	return nil
 }
 
+// secretProbeTimeout is how long a provider's test may take to ask it, so that the answer comes before
+// the server's write timeout.
+const secretProbeTimeout = 15 * time.Second
+
 // TestSecretProvider reads the provider once and records the outcome with the
 // time. A refusal or an unreachable provider is an outcome, not an error: it
 // comes back in LastTest with OK false and the reason in Caravana's words. An
@@ -326,7 +330,7 @@ func (s *Service) TestSecretProvider(ctx context.Context, name string) (SecretPr
 	} else if src, err := s.sourceOf(p, creds); err != nil {
 		outcome.Message = err.Error() // a field error or a fixed sentence, never a credential
 	} else {
-		probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		probeCtx, cancel := context.WithTimeout(ctx, secretProbeTimeout)
 		n, err := src.Probe(probeCtx)
 		cancel()
 		switch {

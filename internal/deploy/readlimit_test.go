@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cosmic-chimps/caravana/internal/secrets"
 )
 
 // fakeClock is a clock a test moves by hand.
@@ -331,5 +333,97 @@ func TestUsageSaysItDidNotAnswerInTime(t *testing.T) {
 	u, ok := got["c1"]
 	if !ok || u.Err == nil || !timedOutWords(u.Err) {
 		t.Errorf("Usage of a stalled Nomad = %+v, want an Err that says \"didn't answer in time\"", got)
+	}
+}
+
+// Every short write ends at the limit against a Nomad that stalls it, with the same words as a read: a
+// variable, a purge, a stop, and the secret store's writes.
+func TestEveryLimitedWriteSaysItDidNotAnswerInTime(t *testing.T) {
+	sets := func(value string) secrets.Sets { return secrets.Sets{"web": {"KEY": value}} }
+	for _, tc := range []struct {
+		name string
+		call func(context.Context, *Deployer, *Variables) error
+	}{
+		{"writeVariable", func(ctx context.Context, d *Deployer, _ *Variables) error {
+			return d.writeVariable(ctx, "caravana/test", map[string]string{"a": "b"})
+		}},
+		{"deleteVariable", func(ctx context.Context, d *Deployer, _ *Variables) error {
+			return d.deleteVariable(ctx, "caravana/test")
+		}},
+		{"purgeJob", func(ctx context.Context, d *Deployer, _ *Variables) error { return d.purgeJob(ctx, "blog") }},
+		{"StopScheduleRun", func(ctx context.Context, d *Deployer, _ *Variables) error {
+			return d.StopScheduleRun(ctx, "blog_run-1")
+		}},
+		{"Variables.Replace", func(ctx context.Context, _ *Deployer, v *Variables) error {
+			return v.Replace(ctx, "blog", "d3", sets("three"))
+		}},
+		{"Variables.Commit", func(ctx context.Context, _ *Deployer, v *Variables) error {
+			return v.Commit(ctx, "blog", "d2")
+		}},
+		{"Variables.Restore", func(ctx context.Context, _ *Deployer, v *Variables) error {
+			return v.Restore(ctx, "blog", "d2")
+		}},
+		{"Variables.Delete", func(ctx context.Context, _ *Deployer, v *Variables) error { return v.Delete(ctx, "blog") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d, _, nomad := newTestDeployer(t)
+			v := NewVariables(d.nomad)
+			// Two deploys of the app's secrets, so there are sets and a kept copy that d2 owns.
+			for _, dep := range []struct{ id, value string }{{"d1", "one"}, {"d2", "two"}} {
+				if err := v.Replace(context.Background(), "blog", dep.id, sets(dep.value)); err != nil {
+					t.Fatalf("Replace %s: %v", dep.id, err)
+				}
+			}
+			nomad.StallWrites()
+			t.Cleanup(nomad.ReleaseWrites)
+			err := tc.call(WithReadLimit(context.Background(), 200*time.Millisecond), d, v)
+			if err == nil {
+				t.Fatalf("%s against a stalled Nomad succeeded", tc.name)
+			}
+			if !timedOutWords(err) {
+				t.Errorf("%s = %v, want \"didn't answer in time\"", tc.name, err)
+			}
+		})
+	}
+}
+
+// NomadTimeUsed is what a request has spent of its clock, the call going included; SpendReadLimit leaves it none.
+func TestNomadTimeUsedAndSpendReadLimit(t *testing.T) {
+	base := context.Background()
+	if got := NomadTimeUsed(base); got != 0 {
+		t.Errorf("without a clock = %v, want 0", got)
+	}
+	SpendReadLimit(base) // nothing to spend
+
+	const limit = 10 * time.Second
+	c, f := newTestReadClock(limit)
+	ctx := context.WithValue(base, readClockKey{}, c)
+	c.start()
+	f.advance(3 * time.Second)
+	if got := NomadTimeUsed(ctx); got != 3*time.Second {
+		t.Errorf("while a call goes = %v, want 3s", got)
+	}
+	c.end()
+	f.advance(5 * time.Second)
+	if got := NomadTimeUsed(ctx); got != 3*time.Second {
+		t.Errorf("after it = %v, want 3s", got)
+	}
+	if got := NomadTimeUsed(WithoutReadLimit(ctx)); got != 0 {
+		t.Errorf("with the clock hidden = %v, want 0", got)
+	}
+
+	SpendReadLimit(context.WithoutCancel(ctx))
+	if got := NomadTimeUsed(ctx); got != limit {
+		t.Errorf("spent = %v, want %v", got, limit)
+	}
+	if left := c.start(); left > 0 {
+		t.Errorf("a spent clock has %v left", left)
+	}
+	f.advance(time.Second)
+	c.end()
+	SpendReadLimit(ctx) // never gives time back
+	if got := NomadTimeUsed(ctx); got != limit+time.Second {
+		t.Errorf("after an overrun = %v, want %v", got, limit+time.Second)
 	}
 }

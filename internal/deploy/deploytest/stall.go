@@ -6,8 +6,10 @@ import (
 	"time"
 )
 
-// readStall is a rule that makes some GET requests wait, as a Nomad that stalls does.
+// readStall is a rule that makes some requests wait, as a Nomad that stalls does: the GETs, or with writes
+// every other method.
 type readStall struct {
+	writes   bool
 	prefixes []string
 	arrived  chan string
 	release  chan struct{}
@@ -15,7 +17,7 @@ type readStall struct {
 
 // holds says whether r is one of the requests the rule keeps.
 func (s *readStall) holds(r *http.Request) bool {
-	if r.Method != http.MethodGet {
+	if (r.Method == http.MethodGet) == s.writes {
 		return false
 	}
 	if len(s.prefixes) == 0 {
@@ -51,6 +53,29 @@ func (n *Nomad) ReleaseReads() {
 	if n.stalled != nil {
 		close(n.stalled.release)
 		n.stalled = nil
+	}
+}
+
+// StallWrites is StallReads for the requests that change something (every method but GET). A Nomad that
+// takes one after the caller gave up is not modelled: a held write that ends with its request changes nothing.
+func (n *Nomad) StallWrites(prefixes ...string) <-chan string {
+	s := &readStall{writes: true, prefixes: prefixes, arrived: make(chan string, 1024), release: make(chan struct{})}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.stalledWrites != nil {
+		close(n.stalledWrites.release)
+	}
+	n.stalledWrites = s
+	return s.arrived
+}
+
+// ReleaseWrites undoes StallWrites.
+func (n *Nomad) ReleaseWrites() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.stalledWrites != nil {
+		close(n.stalledWrites.release)
+		n.stalledWrites = nil
 	}
 }
 

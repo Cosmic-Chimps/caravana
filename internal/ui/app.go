@@ -1275,6 +1275,7 @@ func refuseDeploy(form *deployForm, err error) (status int, notice sentence, ok 
 	var vulnErr *service.ImageVulnerableError
 	var existsErr *service.DNSRecordExistsError
 	var dnsErr *service.DNSProviderError
+	var deployErr *service.DeployError
 	switch {
 	case buildRefused(err):
 		status, words, _, _ := buildRefusal(err)
@@ -1325,10 +1326,14 @@ func refuseDeploy(form *deployForm, err error) (status int, notice sentence, ok 
 	case errors.Is(err, deploy.ErrNomadRejected):
 		return http.StatusBadGateway, sentence{plain("Nomad rejected the job: " + strings.TrimPrefix(err.Error(), "nomad rejected the job: "))}, true
 	case errors.Is(err, deploy.ErrNomadUnavailable):
+		words := "Nomad couldn't be reached right now, so nothing was deployed."
 		if service.NomadTimedOut(err.Error()) {
-			return http.StatusBadGateway, sentence{plain(service.NomadTimedOutWords + ", so the deploy didn't start. The attempt is in the history below.")}, true
+			words = service.NomadTimedOutWords + ", so the deploy didn't start."
 		}
-		return http.StatusBadGateway, sentence{plain("Nomad couldn't be reached right now, so nothing was deployed. The attempt is in the history below.")}, true
+		if errors.As(err, &deployErr) { // a refusal before the deploy was recorded leaves no attempt
+			words += " The attempt is in the history below."
+		}
+		return http.StatusBadGateway, sentence{plain(words)}, true
 	}
 	return 0, nil, false
 }

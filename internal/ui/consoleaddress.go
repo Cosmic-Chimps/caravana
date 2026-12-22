@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/dns"
 	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
@@ -369,6 +370,9 @@ func consoleStartRefusal(form *consoleForm, err error) (status int, notice sente
 		}
 		onDomain(refusalWords(errors.New(prov.Words)))
 		return status, nil, true
+	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
+		unknown := ", so Caravana can't tell whether the address can change. Try again in a moment."
+		return http.StatusBadGateway, plainS(nomadFailure(err, unknown, "Nomad can't be reached right now"+unknown)), true
 	case errors.Is(err, service.ErrConsoleChangeOpen), errors.Is(err, service.ErrConsoleAddressUnsupported):
 		return http.StatusConflict, plainS(refusalWords(err)), true
 	}

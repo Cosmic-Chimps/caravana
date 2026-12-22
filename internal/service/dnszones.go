@@ -247,11 +247,16 @@ func (s *Service) DeleteDNSZone(ctx context.Context, zone string) error {
 	return nil
 }
 
+// dnsTestTimeout is how long a zone's test may take to ask its provider, over every call, so that the
+// answer comes before the server's write timeout.
+const dnsTestTimeout = 15 * time.Second
+
 // TestDNSZone asks the provider for the zone and its records, stores the
 // outcome with the time and returns the records as they are now. A refusal or
 // an unreachable provider is an outcome, not an error: the zone comes back with
-// LastTest.OK false and the reason in Caravana's words. An unknown zone is
-// store.ErrNotFound.
+// LastTest.OK false and the reason in Caravana's words. A token Nomad couldn't
+// give is Nomad's error, and nothing is stored: nothing was tested. An unknown
+// zone is store.ErrNotFound.
 func (s *Service) TestDNSZone(ctx context.Context, zone string) (DNSZoneTestResult, error) {
 	zone = normalizeHost(zone)
 	z, err := s.store.GetDNSZone(ctx, zone)
@@ -269,13 +274,20 @@ func (s *Service) TestDNSZone(ctx context.Context, zone string) (DNSZoneTestResu
 
 	outcome := store.DNSZoneTest{At: time.Now().UTC()}
 	var listed []DNSZoneRecord
-	zc, err := s.dnsClient(ctx, z)
+	calls, cancel := context.WithTimeout(ctx, dnsTestTimeout)
+	defer cancel()
+	zc, err := s.dnsClient(calls, z)
 	var recs []dns.Record
 	if err == nil {
-		recs, err = zc.p.Records(ctx, zc.id, "")
+		recs, err = zc.p.Records(calls, zc.id, "")
 	}
 	if err != nil {
-		outcome.Message = dnsProviderError("", zone, err).Words
+		failed := dnsError("", zone, err)
+		var provider *DNSProviderError
+		if !errors.As(failed, &provider) {
+			return DNSZoneTestResult{}, failed
+		}
+		outcome.Message = provider.Words
 	} else {
 		mine := 0
 		for _, r := range recs {

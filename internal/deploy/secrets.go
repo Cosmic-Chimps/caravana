@@ -42,6 +42,8 @@ func keptPath(appID string) string { return appPrefix(appID) + "caravana/previou
 // Read implements secrets.Provider: every variable directly under the app's
 // prefix is one service's set.
 func (v *Variables) Read(ctx context.Context, appID string) (secrets.Sets, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	metas, _, err := v.nomad.Variables().PrefixList(appPrefix(appID), (&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {
 		return nil, v.error("list the secrets of "+appID, err)
@@ -132,6 +134,8 @@ func restoredSets(current, kept secrets.Sets) secrets.Sets {
 
 // Delete implements secrets.Provider.
 func (v *Variables) Delete(ctx context.Context, appID string) error {
+	ctx, done := limitWrite(ctx)
+	defer done()
 	metas, _, err := v.nomad.Variables().PrefixList(appPrefix(appID), (&api.QueryOptions{}).WithContext(ctx))
 	if err != nil {
 		return v.error("list the secrets of "+appID, err)
@@ -193,6 +197,8 @@ func keptSets(items map[string]string) secrets.Sets {
 
 // read returns the items at path, or nil when there is no variable there.
 func (v *Variables) read(ctx context.Context, path string) (map[string]string, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
 	vr, _, err := v.nomad.Variables().Read(path, (&api.QueryOptions{}).WithContext(ctx))
 	if errors.Is(err, api.ErrVariablePathNotFound) {
 		return nil, nil
@@ -204,6 +210,8 @@ func (v *Variables) read(ctx context.Context, path string) (map[string]string, e
 }
 
 func (v *Variables) write(ctx context.Context, path string, items map[string]string) error {
+	ctx, done := limitWrite(ctx)
+	defer done()
 	_, _, err := v.nomad.Variables().Create(&api.Variable{Path: path, Items: items}, (&api.WriteOptions{}).WithContext(ctx))
 	if err != nil {
 		return v.error("write "+path, err)
@@ -212,6 +220,8 @@ func (v *Variables) write(ctx context.Context, path string, items map[string]str
 }
 
 func (v *Variables) delete(ctx context.Context, path string) error {
+	ctx, done := limitWrite(ctx)
+	defer done()
 	if _, err := v.nomad.Variables().Delete(path, (&api.WriteOptions{}).WithContext(ctx)); err != nil {
 		return v.error("delete "+path, err)
 	}

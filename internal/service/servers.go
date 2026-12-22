@@ -325,6 +325,12 @@ func (s *Service) CreateJoin(ctx context.Context, name, pool, fallbackURL string
 	if !mesh.ValidName(pool) {
 		return ServerJoin{}, app.NewFieldError("pool", "must be lowercase letters, digits and dashes, 63 characters at most")
 	}
+	// Nomad is asked before the lock, as in NodeSync. A Nomad that can't be read is not a reason to
+	// refuse: the join will meet the name again.
+	var nodes []deploy.Node
+	if name != "" {
+		nodes, _ = s.deployer.Nodes(ctx)
+	}
 	now := s.clock.Now().UTC()
 	s.serverMu.Lock()
 	defer s.serverMu.Unlock()
@@ -332,7 +338,7 @@ func (s *Service) CreateJoin(ctx context.Context, name, pool, fallbackURL string
 		return ServerJoin{}, fmt.Errorf("create join: %w", err)
 	}
 	if name != "" {
-		if err := s.nameFree(ctx, name); err != nil {
+		if err := s.nameFree(ctx, name, nodes); err != nil {
 			return ServerJoin{}, err
 		}
 	}
@@ -358,18 +364,15 @@ func (s *Service) CreateJoin(ctx context.Context, name, pool, fallbackURL string
 	return ServerJoin{Server: waitingView(row), Token: token, Command: command, CommandNote: note, ExpiresAt: expires}, nil
 }
 
-// nameFree refuses a name a server or a Nomad node has. A Nomad that can't be read is not a reason
-// to refuse: the join will meet the name again.
-func (s *Service) nameFree(ctx context.Context, name string) error {
+// nameFree refuses a name a server or one of Nomad's nodes has.
+func (s *Service) nameFree(ctx context.Context, name string, nodes []deploy.Node) error {
 	if _, err := s.store.ServerByName(ctx, name); err == nil {
 		return &RefusalError{Field: "name", Err: ErrServerExists}
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return fmt.Errorf("check the server's name: %w", err)
 	}
-	if nodes, err := s.deployer.Nodes(ctx); err == nil {
-		if slices.ContainsFunc(nodes, func(n deploy.Node) bool { return n.Name == name }) {
-			return &RefusalError{Field: "name", Err: ErrServerExists}
-		}
+	if slices.ContainsFunc(nodes, func(n deploy.Node) bool { return n.Name == name }) {
+		return &RefusalError{Field: "name", Err: ErrServerExists}
 	}
 	return nil
 }
@@ -718,6 +721,18 @@ func (s *Service) NodeSync(ctx context.Context, nodeToken string, report NodeRep
 	if clusterIssuerOf(report.Issuer) != report.Issuer {
 		report.Issuer = "" // not an issuer this console would hand out: the agent has none
 	}
+	// Nomad is never asked while serverMu is held: a Nomad that stalls would hold up every other
+	// server's sync and the owner's actions on servers. The answers are judged below, where each is
+	// needed: the gossip key only for a server's role, which the report may change.
+	nodes, nodesErr := s.deployer.Nodes(ctx)
+	key, keyErr := s.deployer.GossipKey(ctx)
+	// A write to Nomad waits for the unlock too: this is deferred first, so it runs after it.
+	routeStale := false
+	defer func() {
+		if routeStale {
+			s.reconcileConsoleRouteSoon(ctx)
+		}
+	}()
 	s.serverMu.Lock()
 	defer s.serverMu.Unlock()
 	now := s.clock.Now().UTC()
@@ -750,7 +765,6 @@ func (s *Service) NodeSync(ctx context.Context, nodeToken string, report NodeRep
 	if err != nil {
 		return NodeAnswer{}, fmt.Errorf("sync: %w", err)
 	}
-	nodes, nodesErr := s.deployer.Nodes(ctx)
 	checks := serverChecks(checkInput{Report: &report, Others: othersOf(rows, row.Index, nodes, nodesErr == nil),
 		NomadKnown: nodesErr == nil, Node: nodeOf(nodes, row.Index)})
 	state := row.State
@@ -779,17 +793,16 @@ func (s *Service) NodeSync(ctx context.Context, nodeToken string, report NodeRep
 	}
 	if cur.NomadServer || cur.First {
 		ans.Role = "server"
-		key, err := s.deployer.GossipKey(ctx)
-		if errors.Is(err, deploy.ErrNoCluster) {
+		if errors.Is(keyErr, deploy.ErrNoCluster) {
 			return NodeAnswer{}, ErrClusterNotReady
-		} else if err != nil {
-			return NodeAnswer{}, err
+		} else if keyErr != nil {
+			return NodeAnswer{}, keyErr
 		}
 		ans.GossipKey = key
 	}
 	ans.Issuer = s.noteIssuer(cur.Name, ans.Role == "server", report.Issuer, now)
 	ans.Clean = s.cleanupHandoff(ctx, cur, report, now)
-	ans.ConsoleURL, ans.ConsoleAddress = s.consoleHandoff(ctx, report, now)
+	ans.ConsoleURL, ans.ConsoleAddress, routeStale = s.consoleHandoff(ctx, report, now)
 	ans.CertificateDrop = s.certificateDropHandoff(ctx, cur, report, now)
 	return ans, nil
 }
@@ -1068,25 +1081,29 @@ func (s *Service) clusterView(ctx context.Context, rows []store.Server, views []
 // or ready server only when Nomad has no node for it or says it is down. The first server is never
 // removed.
 func (s *Service) RemoveServer(ctx context.Context, nameOrID string) error {
+	// Nomad is asked before the lock, as in NodeSync, and not at all for a join that is waiting.
+	row, err := s.removableServer(ctx, nameOrID)
+	if err != nil {
+		return err
+	}
+	var nodes []deploy.Node
+	asked := row.State != store.ServerWaiting
+	if asked {
+		if nodes, err = s.deployer.Nodes(ctx); err != nil {
+			return err // without Nomad it can't be told whether the server is running
+		}
+	}
 	s.serverMu.Lock()
 	defer s.serverMu.Unlock()
-	row, err := s.store.ServerByName(ctx, nameOrID)
-	if errors.Is(err, store.ErrNotFound) {
-		row, err = s.store.ServerByID(ctx, nameOrID)
-	}
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		return &RefusalError{Field: "name", Err: ErrServerNotFound}
-	case err != nil:
-		return fmt.Errorf("remove server: %w", err)
-	}
-	if row.First {
-		return ErrFirstServer
+	// Read again: it may have changed, or gone, while Nomad was asked.
+	if row, err = s.removableServer(ctx, row.ID); err != nil {
+		return err
 	}
 	if row.State != store.ServerWaiting {
-		nodes, err := s.deployer.Nodes(ctx)
-		if err != nil {
-			return err // without Nomad it can't be told whether the server is running
+		if !asked { // the server joined in between, which is rare: Nomad is asked under the lock
+			if nodes, err = s.deployer.Nodes(ctx); err != nil {
+				return err
+			}
 		}
 		if node := nodeOf(nodes, row.Index); node != nil && !node.Down() {
 			return &ServerRunningError{Name: row.Name}
@@ -1103,6 +1120,24 @@ func (s *Service) RemoveServer(ctx context.Context, nameOrID string) error {
 	}
 	s.publish(Change{What: ChangeServers})
 	return nil
+}
+
+// removableServer is the server RemoveServer was asked about, by name or ID; never the first one.
+func (s *Service) removableServer(ctx context.Context, nameOrID string) (store.Server, error) {
+	row, err := s.store.ServerByName(ctx, nameOrID)
+	if errors.Is(err, store.ErrNotFound) {
+		row, err = s.store.ServerByID(ctx, nameOrID)
+	}
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return store.Server{}, &RefusalError{Field: "name", Err: ErrServerNotFound}
+	case err != nil:
+		return store.Server{}, fmt.Errorf("remove server: %w", err)
+	}
+	if row.First {
+		return store.Server{}, ErrFirstServer
+	}
+	return row, nil
 }
 
 // AdoptFirst registers the server Caravana runs on as server 1 (the CLI's `caravana server

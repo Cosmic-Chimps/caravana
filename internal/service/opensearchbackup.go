@@ -83,7 +83,7 @@ func (s *Service) prepareOpenSearchRun(ctx context.Context, appID, service, acti
 // prepareOpenSearchRun's.
 func (s *Service) startOpenSearchBackup(ctx context.Context, appID, service, trigger string) (store.BackupRecord, error) {
 	// A browser that goes away must not cancel the run halfway.
-	ctx = context.WithoutCancel(ctx)
+	ctx = ownTime(ctx)
 	run, err := s.prepareOpenSearchRun(ctx, appID, service, deploy.VolumeBackup, "", "")
 	if err != nil {
 		return store.BackupRecord{}, err
@@ -164,7 +164,7 @@ func (s *Service) cleanOpenSearchFolder(base context.Context, run openSearchRun,
 // running cluster and returns the restore's record, running. trigger and label
 // are recorded on it, as for restoreBackup. The errors are prepareOpenSearchRun's.
 func (s *Service) startOpenSearchRestore(ctx context.Context, appID string, b store.BackupRecord, place restorePlace, trigger, label string) (store.RestoreRecord, error) {
-	ctx = context.WithoutCancel(ctx)
+	ctx = ownTime(ctx)
 	run, err := s.prepareOpenSearchRun(ctx, appID, b.Service, deploy.VolumeRestore, place.Object, place.Destination)
 	if err != nil {
 		return store.RestoreRecord{}, err

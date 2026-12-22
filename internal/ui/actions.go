@@ -373,12 +373,24 @@ func actionRefusal(err error, verb string) (status int, text sentence, ok bool) 
 		return http.StatusConflict, sentence{plain("Nothing is deployed yet, so there is nothing to " + verb + ". Deploy the app first.")}, true
 	case errors.Is(err, service.ErrNoRunningCopy):
 		return http.StatusConflict, sentence{plain("No copy of the app is running, so there is nothing to restart. Deploy it, or start it if it is stopped.")}, true
+	case verb == "restart" && service.NomadTimedOut(err.Error()):
+		// Restart asks Nomad only for the copies, before anything is recorded: nothing changed.
+		return http.StatusBadGateway, sentence{plain(service.NomadTimedOutWords + ", so the app wasn't restarted. Try again in a moment.")}, true
 	case service.NomadTimedOut(err.Error()):
 		return http.StatusBadGateway, sentence{plain(service.NomadTimedOutWords + ", so the app may not have changed. The attempt is in Recent actions.")}, true
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		return http.StatusBadGateway, sentence{plain("Nomad couldn't be reached or refused it, so the app may not have changed. The attempt is in Recent actions.")}, true
 	}
 	return 0, nil, false
+}
+
+// nomadFailure is the sentence for an action a call to Nomad didn't let happen: NomadTimedOutWords and then
+// stalled when Caravana's time limit cut the call short (75bk), otherwise unreachable.
+func nomadFailure(err error, stalled, unreachable string) string {
+	if service.NomadTimedOut(err.Error()) {
+		return service.NomadTimedOutWords + stalled
+	}
+	return unreachable
 }
 
 // appStoppedText is the refusal of anything that would deploy a stopped app.
@@ -555,11 +567,15 @@ func (s *server) runCommand(w http.ResponseWriter, r *http.Request, session stri
 		s.runningPage(w, r, http.StatusServiceUnavailable, id, extras)
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't run a command", "app", id, "copy", copyID, "error", err)
-		text := "Nomad couldn't be reached or refused the command."
-		if strings.Contains(err.Error(), "alloc-exec") {
-			text = "Nomad refused the command: Caravana's token can't run commands yet. Run the installer again on the host to update its policy."
+		words := sentence{plain("Nomad couldn't be reached or refused the command.")}
+		switch {
+		case errors.Is(err, service.ErrNothingRan) && service.NomadTimedOut(err.Error()):
+			// The page can't list the copies either, so it has no form to keep the typed line in: the sentence does.
+			words = sentence{plain(service.NomadTimedOutWords + ", so "), mono(line), plain(" wasn't run. Try again in a moment.")}
+		case strings.Contains(err.Error(), "alloc-exec"):
+			words = sentence{plain("Nomad refused the command: Caravana's token can't run commands yet. Run the installer again on the host to update its policy.")}
 		}
-		s.runningPage(w, r, http.StatusBadGateway, id, runningExtras{Refusal: sentence{plain(text)}, Typed: typed})
+		s.runningPage(w, r, http.StatusBadGateway, id, runningExtras{Refusal: words, Typed: typed})
 	default:
 		s.serverError(w, r, "run a command", err)
 	}

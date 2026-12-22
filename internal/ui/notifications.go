@@ -692,8 +692,10 @@ func (s *server) testNotification(w http.ResponseWriter, r *http.Request, sessio
 		http.Redirect(w, r, "/settings/notifications", http.StatusSeeOther)
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't read the notification channel's secrets", "error", err)
-		s.renderSettings(w, r, entryNotifications, settingsData{Notifications: notificationsData{
-			Alert: &fieldError{Text: "Nomad couldn't give the channel's secret, so no message was sent: " + err.Error()},
+		words := nomadFailure(err, ", so no message was sent. Send a test again in a moment.",
+			"Nomad couldn't give the channel's secret, so no message was sent: "+err.Error())
+		s.renderSettings(w, r, entryNotifications, settingsData{Status: http.StatusBadGateway, Notifications: notificationsData{
+			Alert: &fieldError{Text: words},
 		}})
 	default:
 		s.serverError(w, r, "test notification channel", err)

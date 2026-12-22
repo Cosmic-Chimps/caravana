@@ -211,6 +211,11 @@ func (s *server) testDNSZone(w http.ResponseWriter, r *http.Request, session str
 		s.renderSettings(w, r, entryDNS, settingsData{DNS: dnsData{Tested: res.Zone.Zone, Listed: listed}})
 	case errors.Is(err, store.ErrNotFound):
 		http.Redirect(w, r, "/settings/dns", http.StatusSeeOther)
+	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
+		s.log.Warn("can't read the DNS zone's token", "zone", zone, "error", err)
+		unread := ", so the zone's token couldn't be read. Test it again in a moment."
+		words := nomadFailure(err, unread, "Nomad couldn't be reached"+unread)
+		s.renderSettings(w, r, entryDNS, settingsData{DNS: dnsData{Alert: &fieldError{Text: words}}, Status: http.StatusBadGateway})
 	default:
 		s.serverError(w, r, "test DNS zone", err)
 	}

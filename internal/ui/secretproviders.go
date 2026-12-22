@@ -256,7 +256,8 @@ func (s *server) testSecretProvider(w http.ResponseWriter, r *http.Request, sess
 		http.Redirect(w, r, "/settings/secret-providers", http.StatusSeeOther)
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't read the secret provider's credentials", "provider", name, "error", err)
-		s.renderSettings(w, r, entrySecretProviders, settingsData{Providers: providersData{Alert: &fieldError{Text: err.Error()}}, Status: http.StatusBadGateway})
+		words := nomadFailure(err, ", so the provider wasn't tested. Test it again in a moment.", err.Error())
+		s.renderSettings(w, r, entrySecretProviders, settingsData{Providers: providersData{Alert: &fieldError{Text: words}}, Status: http.StatusBadGateway})
 	default:
 		s.serverError(w, r, "test secret provider", err)
 	}

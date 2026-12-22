@@ -125,8 +125,13 @@ func (s *server) showAddServer(w http.ResponseWriter, r *http.Request, session s
 	if !view.Cluster.CanAdd {
 		page.Unavailable = s.unavailableOf(r, view.Cluster, nil)
 	}
-	page.Checks = joinChecks{Intro: &joinIntro{Text: "Make the command to start."}, Lines: joinLinesOf(nil)}
+	page.Checks = idleJoinChecks()
 	s.drawAddServer(w, r, http.StatusOK, page)
+}
+
+// idleJoinChecks is the Checks panel before there is a command.
+func idleJoinChecks() joinChecks {
+	return joinChecks{Intro: &joinIntro{Text: "Make the command to start."}, Lines: joinLinesOf(nil)}
 }
 
 // createServerJoin answers POST /ops/servers: it makes the join and answers 200 with the command. The
@@ -135,7 +140,8 @@ func (s *server) showAddServer(w http.ResponseWriter, r *http.Request, session s
 func (s *server) createServerJoin(w http.ResponseWriter, r *http.Request, session string) {
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	pool := strings.TrimSpace(r.PostFormValue("pool"))
-	page := addServerPage{Name: formField{ID: "name", Value: name}, Pool: formField{ID: "pool", Value: cmp.Or(pool, "default")}}
+	page := addServerPage{Name: formField{ID: "name", Value: name}, Pool: formField{ID: "pool", Value: cmp.Or(pool, "default")},
+		Checks: idleJoinChecks()}
 
 	j, err := s.svc.CreateJoin(r.Context(), name, pool, s.origin(r))
 	var fe *app.FieldError
@@ -160,6 +166,10 @@ func (s *server) createServerJoin(w http.ResponseWriter, r *http.Request, sessio
 		}
 		field.Error, field.Alert = plainS(refusalWords(errors.New(labelOf(fe.Field)+" "+fe.Message))), true
 		s.drawAddServer(w, r, http.StatusUnprocessableEntity, page)
+	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
+		page.Refusal = plainS(nomadFailure(err, ", so the join command can't be made. Try again in a moment.",
+			"Nomad can't be reached right now, so the join command can't be made. Try again in a moment."))
+		s.drawAddServer(w, r, http.StatusBadGateway, page)
 	default:
 		s.serverError(w, r, "make a join command", err)
 	}
@@ -253,11 +263,12 @@ func (s *server) cancelServerJoin(w http.ResponseWriter, r *http.Request, sessio
 	s.drawAddServer(w, r, status, page)
 }
 
-// removeRefusalWords is the sentence for a refused removal. Nomad being out of reach is said in words that
-// tell the owner what to do; every other refusal is the service's.
+// removeRefusalWords is the sentence for a refused removal. Nomad being out of reach, or not answering,
+// is said in words that tell the owner what to do; every other refusal is the service's.
 func removeRefusalWords(err error, name string) string {
 	if errors.Is(err, deploy.ErrNomadUnavailable) {
-		return "Nomad can't be reached right now, so caravana can't tell whether " + name + " is running. Try again in a moment."
+		unknown := ", so caravana can't tell whether " + name + " is running. Try again in a moment."
+		return nomadFailure(err, unknown, "Nomad can't be reached right now"+unknown)
 	}
 	return serverRefusalWords(err)
 }

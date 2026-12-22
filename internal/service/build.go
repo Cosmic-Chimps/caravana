@@ -16,6 +16,7 @@ import (
 	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/nomadjob"
 	"github.com/cosmic-chimps/caravana/internal/registry"
+	"github.com/cosmic-chimps/caravana/internal/secrets"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
 
@@ -198,7 +199,8 @@ func (s *Service) checkBuild(ctx context.Context, a app.App) error {
 	if b.Access != app.BuildAccessPublic {
 		g, found, err := s.deployer.ReadGitAccess(ctx, a.ID, svc.Name)
 		if err != nil {
-			return gitStoreError("read", err)
+			// The chain is kept, unlike gitStoreError's: a deploy stopped by a Nomad that didn't answer says so.
+			return fmt.Errorf("read the Git access: %w: %w", secrets.ErrUnavailable, err)
 		}
 		if !found || g.Kind != b.Access {
 			return &RefusalError{Field: field + ".build.access", Err: fmt.Errorf("service %q: %w", svc.Name, ErrGitAccessMissing)}
@@ -224,9 +226,13 @@ func (s *Service) checkBuild(ctx context.Context, a app.App) error {
 	return nil
 }
 
+// buildCacheWait is how long a save waits for the build cache of an app that no longer builds to be deleted.
+const buildCacheWait = 3 * time.Second
+
 // dropBuildCache deletes the build cache of an app whose new definition has no
 // built service any more (the old one had), after cancelling the build that may
-// still use it. A failure is a warning: the cache is deleted with the app at the latest.
+// still use it. A failure is a warning: the cache is deleted with the app at the latest. Nomad refuses while the
+// build stops, so the wait has a limit of its own: it comes off the time of the deploy that follows.
 func (s *Service) dropBuildCache(ctx context.Context, old, next app.App) []app.Warning {
 	if _, was := old.BuiltService(); !was {
 		return nil
@@ -235,6 +241,8 @@ func (s *Service) dropBuildCache(ctx context.Context, old, next app.App) []app.W
 		return nil
 	}
 	s.cancelBuild(old.ID, errBuildSuperseded)
+	ctx, cancel := context.WithTimeout(ctx, buildCacheWait)
+	defer cancel()
 	if err := s.deployer.DeleteBuildCache(ctx, old.ID); err != nil {
 		s.log.Warn("delete the build cache of an app that no longer builds", "app", old.ID, "error", err)
 		return []app.Warning{{Message: "the app no longer builds from a repository, but its build cache could not be deleted; it is deleted with the app"}}

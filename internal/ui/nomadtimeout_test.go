@@ -10,6 +10,7 @@ import (
 
 	"github.com/cosmic-chimps/caravana/internal/app"
 	"github.com/cosmic-chimps/caravana/internal/deploy"
+	"github.com/cosmic-chimps/caravana/internal/service"
 )
 
 // shortError is the shape of deploy's cutShort error: its words, and the context's error under them.
@@ -36,16 +37,27 @@ func nomadDialTimedOut() error {
 
 const (
 	didntAnswerNotice  = "Nomad didn't answer in time, so the deploy didn't start."
-	unreachableDeploy  = "Nomad couldn't be reached right now, so nothing was deployed. The attempt is in the history below."
-	unreachableNewApp  = "Nomad couldn't be reached right now, so nothing was deployed."
+	unreachableDeploy  = "Nomad couldn't be reached right now, so nothing was deployed."
 	unreachableOnForms = "Nomad can't be reached, so nothing was deployed."
 )
 
 func TestRefusalsSayNomadDidntAnswerInTime(t *testing.T) {
 	t.Run("the deploy form", func(t *testing.T) {
-		status, notice, ok := refuseDeploy(&deployForm{}, nomadDidntAnswer())
-		if !ok || status != http.StatusBadGateway || notice.String() != "Nomad didn't answer in time, so the deploy didn't start. The attempt is in the history below." {
-			t.Errorf("refuseDeploy = %d, %q, %v", status, notice.String(), ok)
+		recorded := func(err error) error { return &service.DeployError{AppID: "x", DeploymentID: "d1", Err: err} }
+		for _, tc := range []struct {
+			err  error
+			want string
+		}{
+			{recorded(nomadDidntAnswer()), didntAnswerNotice + " The attempt is in the history below."},
+			{recorded(nomadDialTimedOut()), unreachableDeploy + " The attempt is in the history below."},
+			// Refused before the deploy was recorded.
+			{nomadDidntAnswer(), didntAnswerNotice},
+			{nomadDialTimedOut(), unreachableDeploy},
+		} {
+			status, notice, ok := refuseDeploy(&deployForm{}, tc.err)
+			if !ok || status != http.StatusBadGateway || notice.String() != tc.want {
+				t.Errorf("refuseDeploy = %d, %q, %v; want %q", status, notice.String(), ok, tc.want)
+			}
 		}
 	})
 	t.Run("the deploy form, a dial that timed out", func(t *testing.T) {
@@ -66,7 +78,7 @@ func TestRefusalsSayNomadDidntAnswerInTime(t *testing.T) {
 	})
 	t.Run("the new app form, a dial that timed out", func(t *testing.T) {
 		f := &newAppForm{}
-		if status, ok := refuseNewApp(f, "x", nomadDialTimedOut()); !ok || status != http.StatusBadGateway || f.Notice.String() != unreachableNewApp {
+		if status, ok := refuseNewApp(f, "x", nomadDialTimedOut()); !ok || status != http.StatusBadGateway || f.Notice.String() != unreachableDeploy {
 			t.Errorf("refuseNewApp = %d, %v, %q", status, ok, f.Notice.String())
 		}
 	})

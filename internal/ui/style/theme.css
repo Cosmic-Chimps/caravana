@@ -220,6 +220,8 @@
   .cv-notice > span:last-child, .cv-error > span:last-child { text-wrap: balance; }
   /* A field's error: below it, the failed mark first, a sentence about what is wrong. */
   .cv-error { display: flex; gap: 8px; align-items: baseline; margin-top: 6px; font-size: 13px; line-height: 1.4; color: var(--color-failed); }
+  /* The sentence may hold what was typed, such as a command with a long address. */
+  .cv-error > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 
   /* Buttons: the design's heights, corners and states. */
   .cv-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 14px; border: 1px solid transparent; border-radius: 4px; cursor: pointer; white-space: nowrap; font: 500 14px/1 var(--font-sans); transition: background-color 120ms var(--ease-cv), border-color 120ms var(--ease-cv), color 120ms var(--ease-cv); }

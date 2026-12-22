@@ -608,7 +608,10 @@ White (`cv-notice`), balanced so no word is left alone on a line. A refusal is `
 calm fact ("Your session ended. Sign in again.", "Password changed.") is `role="status"`. It never
 has a solid fill and never a colored border. A live read that Nomad doesn't answer within the console's
 limit says "Nomad didn't answer in time, so …" in the slot, mark and status of its "Nomad can't be reached
-right now, so …" sibling.
+right now, so …" sibling. An action that Nomad doesn't answer within its limit says "Nomad didn't answer in
+time, so …" in the slot, mark and status of its "Nomad couldn't …" sibling, without the raw error. When Nomad
+may have taken the call, it says what may have changed and names the action that finishes it ("Delete it again
+to finish."), never "nothing was …".
 
 ### Command block
 A command someone has to copy gets its own block (`cv-cmd`): Raised Control fill, Control Edge

@@ -282,7 +282,7 @@ func (s *Service) CreateNotificationChannel(ctx context.Context, in Notification
 	}
 	if err := s.store.SaveNotificationChannel(ctx, row); err != nil {
 		// Don't leave a secret nobody can reach.
-		_ = s.deployer.DeleteNotificationSecret(context.WithoutCancel(ctx), id)
+		_ = s.deployer.DeleteNotificationSecret(ownTime(ctx), id)
 		return CreatedNotificationChannel{}, err
 	}
 	s.noteSetting(ctx, audit.ActionCreated, channelResource(row), nil,
