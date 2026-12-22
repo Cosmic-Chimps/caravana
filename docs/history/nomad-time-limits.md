@@ -56,6 +56,9 @@ API 0.93.5; no migration, module or setting.
   pass writes again, also when the change failed meanwhile and the route should say what it said at first.
 - **Run a command** reads the app's copies before it sends anything: `service.ErrNothingRan` marks that failure, so only
   it says the command wasn't run. An error of the exec itself proves nothing.
+- **Lab (cd8x, 2026-12-22).** `TestConsoleLab` passed, and so did the `TestLab` steps `backup-restore`,
+  `volume-backup-restore`, `sqlite-backup-restore`, `backup-copies`, `mysql-backup-restore`, `mongodb-backup-restore`,
+  `opensearch-snapshot`, `self-backup`, `placement` and `space`.
 - **Rare windows left:**
   - A console address start whose Nomad reads take nearly 10 s and whose DNS provider is slow as well can pass 30 s: the
     provider's calls there have only their own limits.
@@ -76,6 +79,8 @@ API 0.93.5; no migration, module or setting.
     no secret, and nothing removes it.
   - A restore's register whose connection broke after Nomad took it is indistinguishable from one Nomad never got: the
     record stays running until the watcher settles it.
+  - A database backup whose start got no answer leaves no record at once. If it did start, the pass over the backup jobs
+    records it later, without the person who asked.
   - Moves queue behind `moveMu`: one that waits for another's stalled reads can pass 30 s.
   - Two restores of one database that start at the same moment both run, and the second takes the first one's job
     away. A restore asks whether another runs again just before its start, after the look for its backup.
