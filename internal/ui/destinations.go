@@ -204,17 +204,34 @@ func (s *server) setBackupDestination(w http.ResponseWriter, r *http.Request, se
 	case strings.HasPrefix(err.Error(), "saved, but"):
 		// The destination is saved and the jobs weren't all pointed at it: say so, a redirect would lose the sentence.
 		s.log.Warn("backup destination saved, jobs not repointed", "error", err)
-		data = destData{Notice: &providersNotice{Text: capital(err.Error()) + ".", Bad: true}}
+		finish := "Save again to finish."
+		if add && form.Default {
+			finish = newDefaultAgain
+		}
+		data = destData{Notice: &providersNotice{Text: repointWords(err, finish), Bad: true}}
 		status = http.StatusBadGateway
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't save the backup destination", "error", err)
-		data.Alert = &fieldError{Text: "Nomad couldn't keep the secret key, so nothing was saved: " + err.Error()}
+		data.Alert = &fieldError{Text: nomadFailure(err, ", so the secret key may not have been saved. Save the destination again.",
+			"Nomad couldn't keep the secret key, so nothing was saved: "+err.Error())}
 		status = http.StatusBadGateway
 	default:
 		s.serverError(w, r, "set backup destination", err)
 		return
 	}
 	s.renderSettings(w, r, entryBackupStorage, settingsData{Dest: data, Status: status})
+}
+
+// newDefaultAgain is what finishes a new default whose backup jobs weren't all pointed at it.
+const newDefaultAgain = "Save the new default again under Edit to finish."
+
+// repointWords is the sentence of a change that is saved and whose backup jobs weren't all pointed at it.
+// When Nomad didn't answer in time, finish names what does the rest.
+func repointWords(err error, finish string) string {
+	if service.NomadTimedOut(err.Error()) {
+		return "Saved, but " + service.NomadTimedOutWords + ", so some backup jobs may still use the old destination. " + finish
+	}
+	return capital(err.Error()) + "."
 }
 
 // destinationExists reports whether a destination is called name. A read that fails counts as no: the save
@@ -273,7 +290,7 @@ func (s *server) makeDefaultBackupDestination(w http.ResponseWriter, r *http.Req
 	case strings.HasPrefix(err.Error(), "saved, but"):
 		s.log.Warn("backup default changed, jobs not repointed", "error", err)
 		s.renderSettings(w, r, entryBackupStorage, settingsData{Status: http.StatusBadGateway,
-			Dest: destData{Notice: &providersNotice{Text: capital(err.Error()) + ".", Bad: true}}})
+			Dest: destData{Notice: &providersNotice{Text: repointWords(err, newDefaultAgain), Bad: true}}})
 	default:
 		s.serverError(w, r, "make the backup destination the default", err)
 	}
@@ -299,8 +316,12 @@ func (s *server) removeBackupDestination(w http.ResponseWriter, r *http.Request,
 			Dest: destData{RowErrName: name, RowErr: &fieldError{Text: capital(err.Error()) + "."}, RemoveName: name}})
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected), strings.HasPrefix(err.Error(), "removed, but"):
 		s.log.Warn("can't remove the backup destination's secret key", "destination", name, "error", err)
+		words := capital(err.Error())
+		if service.NomadTimedOut(err.Error()) {
+			words = "Removed, but " + service.NomadTimedOutWords + ", so its secret key may still be stored."
+		}
 		s.renderSettings(w, r, entryBackupStorage, settingsData{Status: http.StatusBadGateway,
-			Dest: destData{Alert: &fieldError{Text: capital(err.Error())}}})
+			Dest: destData{Alert: &fieldError{Text: words}}})
 	default:
 		s.serverError(w, r, "remove backup destination", err)
 	}

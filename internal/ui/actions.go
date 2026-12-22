@@ -373,9 +373,10 @@ func actionRefusal(err error, verb string) (status int, text sentence, ok bool) 
 		return http.StatusConflict, sentence{plain("Nothing is deployed yet, so there is nothing to " + verb + ". Deploy the app first.")}, true
 	case errors.Is(err, service.ErrNoRunningCopy):
 		return http.StatusConflict, sentence{plain("No copy of the app is running, so there is nothing to restart. Deploy it, or start it if it is stopped.")}, true
-	case verb == "restart" && service.NomadTimedOut(err.Error()):
+	case verb == "restart" && (errors.Is(err, deploy.ErrNomadUnavailable) || errors.Is(err, deploy.ErrNomadRejected)):
 		// Restart asks Nomad only for the copies, before anything is recorded: nothing changed.
-		return http.StatusBadGateway, sentence{plain(service.NomadTimedOutWords + ", so the app wasn't restarted. Try again in a moment.")}, true
+		const notRestarted = ", so the app wasn't restarted. Try again in a moment."
+		return http.StatusBadGateway, sentence{plain(nomadRefusal(err, notRestarted, "Nomad couldn't be reached"+notRestarted, "the app wasn't restarted"))}, true
 	case service.NomadTimedOut(err.Error()):
 		return http.StatusBadGateway, sentence{plain(service.NomadTimedOutWords + ", so the app may not have changed. The attempt is in Recent actions.")}, true
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
@@ -391,6 +392,17 @@ func nomadFailure(err error, stalled, unreachable string) string {
 		return service.NomadTimedOutWords + stalled
 	}
 	return unreachable
+}
+
+// nomadRefusal is nomadFailure for an action that has words of its own for a Nomad that answered with an
+// error: "Nomad answered with an error, so ", answered and the cause. unreachable is for a Nomad that wasn't
+// reached, a cancelled call included.
+func nomadRefusal(err error, stalled, unreachable, answered string) string {
+	words := err.Error()
+	if service.NomadTimedOut(words) || service.NomadNotReached(words) {
+		return nomadFailure(err, stalled, unreachable)
+	}
+	return "Nomad answered with an error, so " + answered + ": " + service.NomadCause(words)
 }
 
 // appStoppedText is the refusal of anything that would deploy a stopped app.

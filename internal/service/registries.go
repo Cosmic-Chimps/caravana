@@ -88,7 +88,8 @@ func (s *Service) SaveRegistry(ctx context.Context, entry, username string, pass
 		err = s.deployer.SyncRegistryCopies(ctx, entry, private)
 	}
 	if err != nil {
-		return rec, fmt.Errorf("saved, but apps already deployed still have the old credentials: %w", err)
+		return rec, afterStored(err, "saved, but apps already deployed may still have the old credentials",
+			"saved, but apps already deployed still have the old credentials")
 	}
 	return rec, nil
 }
@@ -120,7 +121,8 @@ func (s *Service) DeleteRegistry(ctx context.Context, entry string) error {
 		err = s.deployer.SyncRegistryCopies(ctx, entry, private)
 	}
 	if err != nil {
-		return fmt.Errorf("removed, but apps already deployed still have the old credentials: %w", err)
+		return afterStored(err, "removed, but apps already deployed may still have its credentials",
+			"removed, but apps already deployed still have the old credentials")
 	}
 	return nil
 }

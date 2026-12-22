@@ -208,7 +208,9 @@ func (s *server) rotateTeamPassword(w http.ResponseWriter, r *http.Request, sess
 		s.drawDomainPost(w, r, p, http.StatusUnprocessableEntity, sentence{plain("This app has no domain "), mono(p.host), plain(".")}, domainsQuery{})
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't write the Team-only passwords", "error", err)
-		s.drawDomainPost(w, r, p, http.StatusBadGateway, plainS("Nomad couldn't keep the new password, so the old one still works."), domainsQuery{})
+		words := nomadFailure(err, ", so the old password may no longer work. Make a new password again.",
+			"Nomad couldn't keep the new password, so the old one still works.")
+		s.drawDomainPost(w, r, p, http.StatusBadGateway, plainS(words), domainsQuery{})
 	default:
 		s.serverError(w, r, "make a new Team-only password", err)
 	}

@@ -1239,7 +1239,7 @@ func (s *server) pinBackup(w http.ResponseWriter, r *http.Request, session strin
 		return
 	}
 	if _, err := s.svc.PinBackup(r.Context(), id, backupID, strings.TrimSpace(r.PostForm.Get("label"))); err != nil {
-		s.refuseBackup(w, r, id, err, backupsTab{})
+		s.refusePin(w, r, id, err, "Pin it again.")
 		return
 	}
 	http.Redirect(w, r, "/apps/"+id+"/backups#svc-"+serviceOfBackup(backupID), http.StatusSeeOther)
@@ -1252,7 +1252,7 @@ func (s *server) unpinBackup(w http.ResponseWriter, r *http.Request, session str
 		return
 	}
 	if _, err := s.svc.UnpinBackup(r.Context(), id, backupID); err != nil {
-		s.refuseBackup(w, r, id, err, backupsTab{})
+		s.refusePin(w, r, id, err, "Unpin it again.")
 		return
 	}
 	http.Redirect(w, r, "/apps/"+id+"/backups#svc-"+serviceOfBackup(backupID), http.StatusSeeOther)
@@ -1505,6 +1505,18 @@ func (s *server) changeBackupPolicy(w http.ResponseWriter, r *http.Request, sess
 		}
 		s.backupsPage(w, r, status, id, backupsTab{Notice: notice})
 	}
+}
+
+// refusePin is refuseBackup for Pin and Unpin, which write the backup job's variable: when Nomad didn't
+// answer in time the job may have the change or not, and again names the action that settles it.
+func (s *server) refusePin(w http.ResponseWriter, r *http.Request, id string, err error, again string) {
+	if !service.NomadTimedOut(err.Error()) {
+		s.refuseBackup(w, r, id, err, backupsTab{})
+		return
+	}
+	s.log.Warn("backup from the console failed", "app", id, "error", err)
+	s.backupsPage(w, r, http.StatusBadGateway, id, backupsTab{Notice: sentence{plain(
+		service.NomadTimedOutWords + ", so the backup job may not have the change. " + again)}})
 }
 
 // refuseBackup draws the tab again with what went wrong.

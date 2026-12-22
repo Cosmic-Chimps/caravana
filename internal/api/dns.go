@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/dns"
 	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
@@ -28,6 +29,8 @@ func dnsError(err error) *Error {
 	var exists *service.DNSRecordExistsError
 	var prov *service.DNSProviderError
 	switch {
+	case errors.As(err, &prov) && (errors.Is(err, deploy.ErrNomadUnavailable) || errors.Is(err, deploy.ErrNomadRejected)):
+		return nil // Nomad didn't give the zone's token: mapError's Nomad codes, with the zone's words
 	case errors.As(err, &exists):
 		return &Error{Status: http.StatusConflict, Code: codeDNSRecordExists, Field: exists.Field, Message: err.Error()}
 	case errors.Is(err, service.ErrHostAddressUnknown):

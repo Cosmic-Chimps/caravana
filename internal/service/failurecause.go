@@ -1,6 +1,11 @@
 package service
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/cosmic-chimps/caravana/internal/deploy"
+	"github.com/cosmic-chimps/caravana/internal/secrets"
+)
 
 // FailureCause says, in words, why a deploy never reached Nomad, from the error text the service
 // stored. The texts come from the sentinel errors of deploy and registry, which every such message
@@ -50,6 +55,30 @@ const NomadTimedOutWords = "Nomad didn't answer in time"
 func NomadTimedOut(errText string) bool {
 	msg := strings.ToLower(errText)
 	return strings.Contains(msg, "nomad unavailable") && strings.Contains(msg, "didn't answer in time")
+}
+
+// NomadNotReached says whether a Nomad error that isn't a stall (NomadTimedOut) holds no answer of Nomad's:
+// Nomad is unreachable, or the call was cancelled before it answered. Any other error of a Nomad call is Nomad
+// answering with an error. Call it on err.Error().
+func NomadNotReached(errText string) bool {
+	msg := strings.ToLower(errText)
+	return strings.Contains(msg, "nomad is unreachable at") || strings.Contains(msg, "cancelled before nomad at")
+}
+
+// NomadCause is the cause an action's sentence ends with: the error's text without Caravana's own wrappers,
+// which all stand before the last of the sentinels' words. It names the Nomad call and what Nomad or the network
+// said, and no value: Nomad's answers name a variable's path, never its items.
+func NomadCause(errText string) string {
+	// gitStoreError puts Nomad's error in parentheses.
+	if _, inner, ok := strings.Cut(errText, secrets.ErrUnavailable.Error()+" ("); ok {
+		errText = strings.TrimSuffix(inner, ")")
+	}
+	for _, wrapper := range []error{deploy.ErrNomadUnavailable, deploy.ErrNomadRejected} {
+		if _, cause, ok := strings.Cut(errText, wrapper.Error()+": "); ok {
+			return cause
+		}
+	}
+	return errText
 }
 
 // RegistryRefused says whether a stored deploy error is the registry turning down the credentials

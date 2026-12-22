@@ -611,7 +611,9 @@ limit says "Nomad didn't answer in time, so …" in the slot, mark and status of
 right now, so …" sibling. An action that Nomad doesn't answer within its limit says "Nomad didn't answer in
 time, so …" in the slot, mark and status of its "Nomad couldn't …" sibling, without the raw error. When Nomad
 may have taken the call, it says what may have changed and names the action that finishes it ("Delete it again
-to finish."), never "nothing was …".
+to finish."), never "nothing was …". When Nomad answered with an error, the sentence is "Nomad answered with an
+error, so …: <cause>", without "Try again in a moment"; a "Nomad couldn't …" sentence that is true for both causes
+stays.
 
 ### Command block
 A command someone has to copy gets its own block (`cv-cmd`): Raised Control fill, Control Edge

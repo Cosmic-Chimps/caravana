@@ -715,7 +715,7 @@ func (s *Service) deployRecorded(ctx context.Context, state *appState, rec store
 	}
 
 	// The variable a static site's task reads its destination's key from (feature 064), before the job names it.
-	if err := s.writeSiteVariables(ctx, a); err != nil {
+	if err := s.writeSiteVariables(ctx, a, s.destinationNamed); err != nil {
 		s.restoreSecrets(ctx, a.ID, dep.ID)
 		s.forgetTeamPasswords(ctx, shown)
 		return asResult(s.fail(rec, err))

@@ -371,8 +371,9 @@ func consoleStartRefusal(form *consoleForm, err error) (status int, notice sente
 		onDomain(refusalWords(errors.New(prov.Words)))
 		return status, nil, true
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
-		unknown := ", so Caravana can't tell whether the address can change. Try again in a moment."
-		return http.StatusBadGateway, plainS(nomadFailure(err, unknown, "Nomad can't be reached right now"+unknown)), true
+		const cantTell = "caravana can't tell whether the address can change"
+		const unknown = ", so " + cantTell + ". Try again in a moment."
+		return http.StatusBadGateway, plainS(nomadRefusal(err, unknown, "Nomad can't be reached right now"+unknown, cantTell)), true
 	case errors.Is(err, service.ErrConsoleChangeOpen), errors.Is(err, service.ErrConsoleAddressUnsupported):
 		return http.StatusConflict, plainS(refusalWords(err)), true
 	}

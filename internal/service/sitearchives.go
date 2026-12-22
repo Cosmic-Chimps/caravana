@@ -214,12 +214,12 @@ func (s *Service) checkNamedSiteArchives(ctx context.Context, a app.App) error {
 // writeSiteVariables writes, for every service of a that serves a site, the variable its caravana-site task
 // reads: the destination's key and the archive's folder. It runs before the job is registered, on every deploy
 // (also when nothing changed), so a rotated key reaches the next start.
-func (s *Service) writeSiteVariables(ctx context.Context, a app.App) error {
+func (s *Service) writeSiteVariables(ctx context.Context, a app.App, destination destinationReader) error {
 	for _, svc := range a.Services {
 		if svc.Site == nil {
 			continue
 		}
-		dest, ok, err := s.destinationNamed(ctx, svc.Site.Destination)
+		dest, ok, err := destination(ctx, svc.Site.Destination)
 		if err != nil {
 			return err
 		}

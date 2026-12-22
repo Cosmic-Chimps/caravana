@@ -75,6 +75,20 @@ func (d *Deployer) SyncTeamPasswords(ctx context.Context, entries map[string]str
 	return d.writeVariable(ctx, TraefikVariablePath, items)
 }
 
+// TeamPasswordsHeld says whether the variable holds exactly entries, as SyncTeamPasswords would have written
+// them: a look for a caller whose write wasn't answered, so it may or may not have landed. The items that are no
+// entry (OrderItem and the marker) don't count.
+func (d *Deployer) TeamPasswordsHeld(ctx context.Context, entries map[string]string) (bool, error) {
+	items, _, err := d.readVariableIfAny(ctx, TraefikVariablePath)
+	if err != nil {
+		return false, err
+	}
+	held := maps.Clone(items)
+	delete(held, OrderItem)
+	delete(held, teamMarkerItem)
+	return maps.Equal(held, entries), nil
+}
+
 // OrderCertificates makes Traefik order again every certificate it lacks: it
 // writes a new value into OrderItem, the other items kept as they are. The
 // value is a valid htpasswd line (the template turns it into a middleware that
@@ -93,6 +107,8 @@ func (d *Deployer) OrderCertificates(ctx context.Context) error {
 	}
 	line := "order:" + string(hash)
 
+	ctx, done := limitWrite(ctx)
+	defer done()
 	for attempt := 0; ; attempt++ {
 		v, _, err := d.nomad.Variables().Peek(TraefikVariablePath, (&api.QueryOptions{}).WithContext(ctx))
 		if err != nil {

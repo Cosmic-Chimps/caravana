@@ -351,6 +351,7 @@ func TestEveryLimitedWriteSaysItDidNotAnswerInTime(t *testing.T) {
 			return d.deleteVariable(ctx, "caravana/test")
 		}},
 		{"purgeJob", func(ctx context.Context, d *Deployer, _ *Variables) error { return d.purgeJob(ctx, "blog") }},
+		{"OrderCertificates", func(ctx context.Context, d *Deployer, _ *Variables) error { return d.OrderCertificates(ctx) }},
 		{"StopScheduleRun", func(ctx context.Context, d *Deployer, _ *Variables) error {
 			return d.StopScheduleRun(ctx, "blog_run-1")
 		}},
@@ -425,5 +426,60 @@ func TestNomadTimeUsedAndSpendReadLimit(t *testing.T) {
 	SpendReadLimit(ctx) // never gives time back
 	if got := NomadTimeUsed(ctx); got != limit+time.Second {
 		t.Errorf("after an overrun = %v, want %v", got, limit+time.Second)
+	}
+}
+
+// Try again's write and the rewrite of the registry copies end at the limit whichever of their calls stalls,
+// the ones that go straight to the client too.
+func TestCertificateOrderAndRegistryCopiesAreCutAtTheLimit(t *testing.T) {
+	stalledAt := func(t *testing.T, prefix string, call func(context.Context, *Deployer) error) {
+		t.Helper()
+		ctx := context.Background()
+		d, _, nomad := newTestDeployer(t)
+		a, dep := privApp()
+		if err := d.SaveRegistrySecret(ctx, privHost, "deploy", registrySecret); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.Register(ctx, a, dep, ownsIDs(), privHosts, nil); err != nil {
+			t.Fatal(err)
+		}
+		nomad.StallReads(prefix)
+		t.Cleanup(nomad.ReleaseReads)
+		if err := call(WithReadLimit(ctx, 200*time.Millisecond), d); err == nil || !timedOutWords(err) {
+			t.Errorf("= %v, want \"didn't answer in time\"", err)
+		}
+	}
+	order := func(ctx context.Context, d *Deployer) error { return d.OrderCertificates(ctx) }
+	sync := func(ctx context.Context, d *Deployer) error { return d.SyncRegistryCopies(ctx, privHost, privHosts) }
+	t.Run("OrderCertificates, the read", func(t *testing.T) { stalledAt(t, "/v1/var/", order) })
+	t.Run("SyncRegistryCopies, the list", func(t *testing.T) { stalledAt(t, "/v1/vars", sync) })
+	t.Run("SyncRegistryCopies, a job", func(t *testing.T) { stalledAt(t, "/v1/job/", sync) })
+}
+
+// The look at Team-only's variable ignores what is no entry: Try again's item and the marker.
+func TestTeamPasswordsHeld(t *testing.T) {
+	ctx := context.Background()
+	d, _, nomad := newTestDeployer(t)
+	entries := map[string]string{"r-auth": TeamLine("hash")}
+	for _, tc := range []struct {
+		name  string
+		items map[string]string
+		want  map[string]string
+		held  bool
+	}{
+		{"no variable and no entry", nil, map[string]string{}, true},
+		{"no variable", nil, entries, false},
+		{"the entries", map[string]string{"r-auth": TeamLine("hash"), OrderItem: "order:x"}, entries, true},
+		{"the marker alone", map[string]string{teamMarkerItem: "none"}, map[string]string{}, true},
+		{"the old hash", map[string]string{"r-auth": TeamLine("old")}, entries, false},
+		{"an entry more", map[string]string{"r-auth": TeamLine("hash"), "s-auth": TeamLine("other")}, entries, false},
+	} {
+		if tc.items != nil {
+			nomad.SetVariable(TraefikVariablePath, tc.items)
+		}
+		held, err := d.TeamPasswordsHeld(ctx, tc.want)
+		if err != nil || held != tc.held {
+			t.Errorf("%s: held = %v, %v, want %v", tc.name, held, err, tc.held)
+		}
 	}
 }

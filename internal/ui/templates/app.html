@@ -254,7 +254,8 @@
 {{define "git-access"}}
 <h3 class="cv-label" id="git-access-title">Git access</h3>
 {{with .Notice}}<div role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
-{{if eq .Kind "deploy-key"}}
+{{if .Unread}}
+{{else if eq .Kind "deploy-key"}}
 <p class="text-base text-fg-1">A deploy key{{if .Made.Text}}, made {{template "time" .Made}}{{end}}.</p>
 <p class="cv-note">Add this public key to the repository's deploy keys, with read-only access. Caravana keeps the private key and never shows it.</p>
 <code class="cv-cmd" id="{{.AnchorID}}">{{.PublicKey}}</code>
@@ -273,7 +274,7 @@
   <p class="cv-prereq-reason">This service reads its repository with {{if eq .Access "deploy-key"}}a deploy key{{else}}a token{{end}}, and none is stored: a build is refused until there is one.</p>
 </div>
 {{end}}
-{{if .Offer}}
+{{if and .Offer (not .Unread)}}
 <div class="cv-actions">
   {{if eq .Kind "deploy-key"}}
   <details class="cv-confirm">

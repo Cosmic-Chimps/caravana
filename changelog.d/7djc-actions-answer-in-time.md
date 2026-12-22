@@ -10,8 +10,8 @@
   or a secret provider, a notification channel or a DNS zone wasn't tested, each with "Nomad didn't answer in time". Stop, Start, deploy
   and Run now still run to their end on their own time, with what was already spent waiting taken off. Servers'
   reports no longer queue behind each other when Nomad stalls. A secret provider's test now gives the provider 15
-  seconds (30 before), and so does a DNS zone's test. Saving credentials and certificates, a domain's **Try
-  again**, changing a server's labels or moving its work, and backups and restores still wait as long as before.
+  seconds (30 before), and so does a DNS zone's test. Changing a server's labels or moving its work, and backups and
+  restores still wait as long as before.
 - A deploy that used all its time on a stalled Nomad now answers before the server's 30 s limit: putting the old
   secrets back could add 10 seconds after it, and now ends at most 3 seconds past the deploy's time.
 - A DNS zone's Test no longer says Cloudflare could not be reached when it was Nomad that didn't give the zone's

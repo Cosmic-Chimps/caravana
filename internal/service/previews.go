@@ -354,8 +354,15 @@ func (s *Service) SetPreviewSettings(ctx context.Context, project string, in Pre
 			return PreviewSettingsResult{}, err
 		}
 		if len(undo) > 0 {
-			if err := s.syncPreviewRowsLocked(ctx); err != nil {
+			apps, err := s.storedAppsByID(ctx, nil)
+			if err == nil {
+				err = s.syncNewTeamPasswordLocked(ctx, apps)
+			}
+			if err != nil {
 				s.restoreTeamRows(ctx, undo)
+				if NomadTimedOut(err.Error()) {
+					s.putTeamPasswordsBack()
+				}
 				return PreviewSettingsResult{}, err
 			}
 		}
@@ -371,6 +378,7 @@ func (s *Service) SetPreviewSettings(ctx context.Context, project string, in Pre
 			s.restoreTeamRows(ctx, undo)
 			if syncErr := s.syncPreviewRowsLocked(ctx); syncErr != nil {
 				s.log.Warn("write the Team-only passwords for Traefik after a failed preview settings change", "error", syncErr)
+				s.putTeamPasswordsBack()
 			}
 		}
 		if errors.Is(err, store.ErrNotFound) {

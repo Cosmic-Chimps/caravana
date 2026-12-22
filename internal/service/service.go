@@ -151,6 +151,8 @@ type Service struct {
 
 	// nomadReadLimit is the Nomad time one marked request may use (readlimit.go).
 	nomadReadLimit time.Duration
+	// keepTryingTiming is how the background puts right what a stalled write may have left (keeptrying.go).
+	keepTryingTiming keepTryingTiming
 
 	// Domains (feature 023), see domains.go and domainwatch.go.
 	domainMu        sync.Mutex     // guards edgeCfg, the two gaps, domainsWatching, acmeReadErr and lastNudge
@@ -388,7 +390,8 @@ func New(st *store.Store, d *deploy.Deployer, sec secrets.Provider, log *slog.Lo
 		logSem:      make(chan struct{}, logReadsAtOnce),
 		logDeadline: logReadDeadline,
 
-		nomadReadLimit: NomadReadLimit,
+		nomadReadLimit:   NomadReadLimit,
+		keepTryingTiming: defaultKeepTrying,
 
 		metricsGap: defaultMetricsGap,
 		sampler:    samplerState{offset: defaultSamplerOffset},

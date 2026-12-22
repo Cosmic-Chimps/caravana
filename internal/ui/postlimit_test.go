@@ -286,7 +286,7 @@ func TestStalledNomadSettingsTestsSayNothingWasTested(t *testing.T) {
 }
 
 func TestStalledNomadConsoleAddressStartSaysItCannotTell(t *testing.T) {
-	const want = "Nomad didn't answer in time, so Caravana can't tell whether the address can change. Try again in a moment."
+	const want = "Nomad didn't answer in time, so caravana can't tell whether the address can change. Try again in a moment."
 	t.Run("Traefik's job", func(t *testing.T) {
 		e := newAddressEnv(t)
 		e.stallNomad(t)
@@ -316,7 +316,7 @@ func TestStalledNomadConsoleAddressStartSaysItCannotTell(t *testing.T) {
 		e.Nomad.Down()
 		resp, body := e.postBounded(t, "/ops/console-address/changes", url.Values{"domain": {"new.example.com"}})
 		wantRefusal(t, resp, body, http.StatusBadGateway,
-			"Nomad can't be reached right now, so Caravana can't tell whether the address can change. Try again in a moment.")
+			"Nomad can't be reached right now, so caravana can't tell whether the address can change. Try again in a moment.")
 	})
 }
 

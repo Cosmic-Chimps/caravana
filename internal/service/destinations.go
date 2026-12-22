@@ -233,7 +233,7 @@ func (s *Service) SaveBackupDestination(ctx context.Context, name string, in Des
 	s.noteDestinationSaved(ctx, name, existing, isNew, saved, in.SecretAccessKey != nil)
 	s.publish(Change{What: ChangeAttention}) // "no backup destination" may be resolved
 	if err := s.repointBackups(ctx); err != nil {
-		return saved, fmt.Errorf("saved, but the backup jobs still point at the old destination: %w", err)
+		return saved, repointError(err)
 	}
 	return saved, nil
 }
@@ -263,7 +263,7 @@ func (s *Service) SetDefaultBackupDestination(ctx context.Context, name string) 
 	}
 	s.publish(Change{What: ChangeAttention})
 	if err := s.repointBackups(ctx); err != nil {
-		return fmt.Errorf("saved, but the backup jobs still point at the old destination: %w", err)
+		return repointError(err)
 	}
 	return nil
 }
@@ -301,7 +301,7 @@ func (s *Service) DeleteBackupDestination(ctx context.Context, name string) erro
 	s.noteSetting(ctx, audit.ActionDeleted, namedResource(audit.KindBackupDestination, name, name), nil)
 	s.publish(Change{What: ChangeAttention})
 	if err := s.deployer.DeleteBackupSecret(ctx, d.SecretPath); err != nil {
-		return fmt.Errorf("removed, but its secret key is still stored: %w", err)
+		return afterStored(err, "removed, but its secret key may still be stored", "removed, but its secret key is still stored")
 	}
 	return nil
 }
@@ -358,6 +358,11 @@ func (s *Service) destinationNamed(ctx context.Context, name string) (deploy.Bac
 // destinationFor is the destination a service's backups go to, secret included.
 // ok is false when none resolves or the one named doesn't exist.
 func (s *Service) destinationFor(ctx context.Context, appID string, b app.Backup) (deploy.BackupDestination, bool, error) {
+	return s.destinationBy(ctx, appID, b, s.destinationNamed)
+}
+
+// destinationBy is destinationFor with the reader of the destination it resolves to.
+func (s *Service) destinationBy(ctx context.Context, appID string, b app.Backup, destination destinationReader) (deploy.BackupDestination, bool, error) {
 	primary, _, err := s.backupPlaces(ctx, appID, b)
 	if errors.Is(err, ErrNoBackupDestination) {
 		return deploy.BackupDestination{}, false, nil
@@ -365,7 +370,7 @@ func (s *Service) destinationFor(ctx context.Context, appID string, b app.Backup
 	if err != nil {
 		return deploy.BackupDestination{}, false, err
 	}
-	return s.destinationNamed(ctx, primary)
+	return destination(ctx, primary)
 }
 
 // runDestination is the destination a volume or sqlite run uses, secret included:
@@ -570,41 +575,84 @@ func (s *Service) repointService(ctx context.Context, appID, service string) {
 // backup policy at the destination its policy resolves to now, without a deploy.
 // It runs after a destination is saved, the default changes or a project's
 // default changes, and once at start. It also rewrites the task variable of every
-// static site with its destination's key (feature 064). A service whose
-// destination can't be resolved is left as it is; the other services are still
-// pointed, and the errors are joined.
+// static site with its destination's key (feature 064). Each destination's key is
+// read once. A service whose destination can't be resolved is left as it is; the
+// other services are still pointed, and the errors are joined. The first call
+// Nomad didn't answer in time ends the pass: the rest would fail one by one.
+// Running it again finishes, since only what differs is written.
 func (s *Service) repointBackups(ctx context.Context) error {
 	apps, err := s.store.ListApps(ctx)
 	if err != nil {
 		return err
 	}
+	destination := s.destinationsOnce()
 	var errs []error
+	// stalled keeps err, and says whether it ends the pass.
+	stalled := func(err error) bool {
+		if err == nil {
+			return false
+		}
+		errs = append(errs, err)
+		return NomadTimedOut(err.Error())
+	}
 	for _, rec := range apps {
 		for _, svc := range rec.App.Services {
 			if svc.Backup == nil {
 				continue
 			}
-			dest, ok, err := s.destinationFor(ctx, rec.App.ID, *svc.Backup)
-			if err != nil {
-				errs = append(errs, err)
-				continue
+			dest, ok, err := s.destinationBy(ctx, rec.App.ID, *svc.Backup, destination)
+			if err == nil && ok {
+				err = s.deployer.PointBackups(ctx, rec.App.ID, svc.Name, dest)
 			}
-			if !ok {
-				continue
-			}
-			if err := s.deployer.PointBackups(ctx, rec.App.ID, svc.Name, dest); err != nil {
-				errs = append(errs, err)
+			if stalled(err) {
+				return errors.Join(errs...)
 			}
 		}
 	}
 	// A static site's copies download it with its destination's key (feature 064): a saved key, a new
 	// default or a store restored without its task variables reaches them here, not only at the next deploy.
 	for _, rec := range apps {
-		if err := s.writeSiteVariables(ctx, rec.App); err != nil {
-			errs = append(errs, err)
+		if stalled(s.writeSiteVariables(ctx, rec.App, destination)) {
+			break
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// repointError words a repoint that failed after its change was saved.
+func repointError(err error) error {
+	return afterStored(err, "saved, but some backup jobs may still use the old destination",
+		"saved, but the backup jobs still point at the old destination")
+}
+
+// afterStored words a failure of what follows a change already stored: stalled when Nomad didn't answer in
+// time, so part of it may have been done, else other.
+func afterStored(err error, stalled, other string) error {
+	if NomadTimedOut(err.Error()) {
+		other = stalled
+	}
+	return fmt.Errorf("%s: %w", other, err)
+}
+
+// destinationReader is destinationNamed, or destinationsOnce's.
+type destinationReader func(ctx context.Context, name string) (deploy.BackupDestination, bool, error)
+
+// destinationsOnce is destinationNamed for one pass: it reads each name's row and secret key once.
+func (s *Service) destinationsOnce() destinationReader {
+	type read struct {
+		dest deploy.BackupDestination
+		ok   bool
+		err  error
+	}
+	seen := map[string]read{}
+	return func(ctx context.Context, name string) (deploy.BackupDestination, bool, error) {
+		r, done := seen[name]
+		if !done {
+			r.dest, r.ok, r.err = s.destinationNamed(ctx, name)
+			seen[name] = r
+		}
+		return r.dest, r.ok, r.err
+	}
 }
 
 // destinationView is what a diff of a destination reads: the stored row (no secret key) and, under a

@@ -51,11 +51,14 @@ type gitAccessView struct {
 	// Offer says the section offers to make a key or a token (Remove too, once one is stored): always
 	// on Configure, and under Next steps once the repository isn't read anonymously.
 	Offer bool
+	// Unread says a refused post's page couldn't read what is stored: the section says nothing about it and
+	// offers nothing, only the post's words.
+	Unread bool
 }
 
 // Needs says the build reads with a key or token that isn't made yet: the next build is refused.
 func (v gitAccessView) Needs() bool {
-	return (v.Access == app.BuildAccessDeployKey || v.Access == app.BuildAccessToken) && v.Kind != v.Access
+	return !v.Unread && (v.Access == app.BuildAccessDeployKey || v.Access == app.BuildAccessToken) && v.Kind != v.Access
 }
 
 // gitPost is what a refused Git access post typed, with its messages: the section draws from it.
@@ -69,7 +72,8 @@ type gitPost struct {
 }
 
 // gitAccessViewOf builds the section of one service. It reads the stored access (never its
-// secrets). A refused post's draft, when it is for this service, puts its messages in.
+// secrets). A refused post's draft, when it is for this service, puts its messages in; its page is
+// drawn also when Nomad can't give the access.
 func (s *server) gitAccessViewOf(ctx context.Context, appID string, svc app.Service, from string, draft *gitPost) (gitAccessView, error) {
 	base := "/apps/" + url.PathEscape(appID) + "/services/" + url.PathEscape(svc.Name) + "/git-access/"
 	v := gitAccessView{ID: appID, Service: svc.Name, From: from, Access: svc.Build.Defaults().Access, Kind: service.GitAccessNone,
@@ -77,10 +81,14 @@ func (s *server) gitAccessViewOf(ctx context.Context, appID string, svc app.Serv
 		User:  formField{ID: "git-user-" + svc.Name},
 		Token: formField{ID: "git-token-" + svc.Name}}
 	g, err := s.svc.GitAccess(ctx, appID, svc.Name)
-	if err != nil {
+	switch {
+	case err != nil && draft != nil && errors.Is(err, secrets.ErrUnavailable):
+		v.Unread = true
+	case err != nil:
 		return v, err
+	default:
+		v.Kind, v.PublicKey, v.Fingerprint, v.Username = g.Kind, g.PublicKey, g.Fingerprint, g.Username
 	}
-	v.Kind, v.PublicKey, v.Fingerprint, v.Username = g.Kind, g.PublicKey, g.Fingerprint, g.Username
 	if !g.CreatedAt.IsZero() {
 		v.Made = whenOf(s.now(), &g.CreatedAt, "")
 	}
@@ -110,9 +118,10 @@ func (s *server) gitRedraw(w http.ResponseWriter, r *http.Request, status int, i
 	s.runningPage(w, r, status, id, runningExtras{Git: &draft})
 }
 
-// gitAccessRefusal puts the error of a Git access call into the draft and says its status. ok is
-// false for an error the pages have no words for.
-func gitAccessRefusal(err error, post *gitPost) (status int, ok bool) {
+// gitAccessRefusal puts the error of a Git access call into the draft and says its status. stalled ends
+// the sentence of a Nomad that didn't answer in time: what may have happened, and the action that settles it.
+// ok is false for an error the pages have no words for.
+func gitAccessRefusal(err error, post *gitPost, stalled string) (status int, ok bool) {
 	var fieldErr *app.FieldError
 	switch {
 	case errors.As(err, &fieldErr):
@@ -127,15 +136,17 @@ func gitAccessRefusal(err error, post *gitPost) (status int, ok bool) {
 		}
 		return http.StatusUnprocessableEntity, true
 	case errors.Is(err, secrets.ErrUnavailable):
-		post.Notice = plainS("caravana couldn't reach Nomad's variables, where the key or token is kept, so nothing was changed.")
+		post.Notice = plainS(nomadRefusal(err, stalled,
+			"caravana couldn't reach Nomad's variables, where the key or token is kept, so nothing was changed.",
+			"nothing was changed"))
 		return http.StatusBadGateway, true
 	}
 	return 0, false
 }
 
 // gitAccessCall reads the form and the service and runs one Git access call. It answers for every
-// outcome but success, which it reports by true: the caller then redirects.
-func (s *server) gitAccessCall(w http.ResponseWriter, r *http.Request, call func(ctx context.Context, id, svc string, post *gitPost) error) bool {
+// outcome but success, which it reports by true: the caller then redirects. stalled is gitAccessRefusal's.
+func (s *server) gitAccessCall(w http.ResponseWriter, r *http.Request, stalled string, call func(ctx context.Context, id, svc string, post *gitPost) error) bool {
 	id, svc := r.PathValue("id"), r.PathValue("service")
 	if !s.readForm(w, r) {
 		return false
@@ -154,7 +165,7 @@ func (s *server) gitAccessCall(w http.ResponseWriter, r *http.Request, call func
 		s.message(w, r, http.StatusNotFound, "No service", "This app has no service called "+svc+".", "Open the app's Configure tab.")
 		return false
 	}
-	status, ok := gitAccessRefusal(err, &post)
+	status, ok := gitAccessRefusal(err, &post, stalled)
 	if !ok {
 		s.serverError(w, r, "change the Git access", err)
 		return false
@@ -167,7 +178,8 @@ func (s *server) gitAccessCall(w http.ResponseWriter, r *http.Request, call func
 // key replaces whatever access the service had. The answer is a redirect: the public half is not a
 // secret, and the page it goes to shows it.
 func (s *server) makeDeployKey(w http.ResponseWriter, r *http.Request, session string) {
-	if s.gitAccessCall(w, r, func(ctx context.Context, id, svc string, _ *gitPost) error {
+	const stalled = ", so the deploy key may have changed. Make a new key again."
+	if s.gitAccessCall(w, r, stalled, func(ctx context.Context, id, svc string, _ *gitPost) error {
 		_, err := s.svc.NewDeployKey(ctx, id, svc)
 		return err
 	}) {
@@ -179,7 +191,8 @@ func (s *server) makeDeployKey(w http.ResponseWriter, r *http.Request, session s
 // name, when the form has one) replaces the service's access. It is read from the post, handed to the
 // service and dropped: no page, redirect or log has it.
 func (s *server) setGitToken(w http.ResponseWriter, r *http.Request, session string) {
-	if s.gitAccessCall(w, r, func(ctx context.Context, id, svc string, post *gitPost) error {
+	const stalled = ", so the token may not have been saved. Add it again."
+	if s.gitAccessCall(w, r, stalled, func(ctx context.Context, id, svc string, post *gitPost) error {
 		token := r.PostForm.Get("token")
 		r.PostForm.Del("token")
 		_, err := s.svc.SetGitToken(ctx, id, svc, post.Username, strings.TrimSpace(token))
@@ -192,7 +205,8 @@ func (s *server) setGitToken(w http.ResponseWriter, r *http.Request, session str
 // removeGitAccess answers POST /apps/{id}/services/{service}/git-access/remove. A service with no
 // access has nothing to remove, which is the state the owner asked for.
 func (s *server) removeGitAccess(w http.ResponseWriter, r *http.Request, session string) {
-	if s.gitAccessCall(w, r, func(ctx context.Context, id, svc string, _ *gitPost) error {
+	const stalled = ", so the key or token may already be removed. Remove it again."
+	if s.gitAccessCall(w, r, stalled, func(ctx context.Context, id, svc string, _ *gitPost) error {
 		if err := s.svc.RemoveGitAccess(ctx, id, svc); err != nil && !errors.Is(err, service.ErrGitAccessNotFound) {
 			return err
 		}

@@ -672,8 +672,10 @@ func (s *server) refuseNotification(w http.ResponseWriter, r *http.Request, err 
 		s.renderSettings(w, r, entryNotifications, settingsData{Notifications: data})
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't keep the notification channel's secrets", "error", err)
-		s.renderSettings(w, r, entryNotifications, settingsData{Notifications: notificationsData{
-			Alert: &fieldError{Text: "Nomad couldn't keep the channel's secret, so nothing was saved: " + err.Error()},
+		words := nomadFailure(err, ", so the channel's secret may not have been saved. Save it again.",
+			"Nomad couldn't keep the channel's secret, so nothing was saved: "+err.Error())
+		s.renderSettings(w, r, entryNotifications, settingsData{Status: http.StatusBadGateway, Notifications: notificationsData{
+			Alert: &fieldError{Text: words},
 		}})
 	default:
 		s.serverError(w, r, what, err)
@@ -722,8 +724,10 @@ func (s *server) rotateNotification(w http.ResponseWriter, r *http.Request, sess
 		http.Redirect(w, r, "/settings/notifications", http.StatusSeeOther)
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't keep the new signing secret", "error", err)
-		s.renderSettings(w, r, entryNotifications, settingsData{Notifications: notificationsData{
-			Alert: &fieldError{Text: "Nomad couldn't keep the new secret, so the old one still works: " + err.Error()},
+		words := nomadFailure(err, ", so the old secret may no longer work. Make a new signing secret again.",
+			"Nomad couldn't keep the new secret, so the old one still works: "+err.Error())
+		s.renderSettings(w, r, entryNotifications, settingsData{Status: http.StatusBadGateway, Notifications: notificationsData{
+			Alert: &fieldError{Text: words},
 		}})
 	default:
 		s.serverError(w, r, "rotate notification secret", err)
@@ -739,7 +743,10 @@ func (s *server) removeNotification(w http.ResponseWriter, r *http.Request, sess
 		http.Redirect(w, r, "/settings/notifications", http.StatusSeeOther)
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't remove the notification channel's secrets", "error", err)
-		s.renderSettings(w, r, entryNotifications, settingsData{Notifications: notificationsData{Alert: &fieldError{Text: err.Error()}}})
+		words := nomadFailure(err, ", so the channel is still listed, and its secret may already be gone. Remove it again.",
+			"Nomad couldn't remove the channel's secret, so the channel is still listed: "+service.NomadCause(err.Error()))
+		s.renderSettings(w, r, entryNotifications, settingsData{Status: http.StatusBadGateway,
+			Notifications: notificationsData{Alert: &fieldError{Text: words}}})
 	default:
 		s.serverError(w, r, "remove notification channel", err)
 	}

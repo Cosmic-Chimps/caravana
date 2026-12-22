@@ -198,7 +198,9 @@ func (s *server) orderDomain(w http.ResponseWriter, r *http.Request, session str
 		s.drawDomainPost(w, r, p, http.StatusConflict, sentence{plain("Certificates were ordered a moment ago, and each order retries every domain still waiting. Try again after "), clockPart(clockOf(s.now(), soon.Until)), plain(".")}, domainsQuery{})
 	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
 		s.log.Warn("can't order a certificate", "domain", host, "error", err)
-		s.drawDomainPost(w, r, p, http.StatusBadGateway, plainS("Nomad couldn't be reached, so nothing was ordered. Try again in a moment."), domainsQuery{})
+		words := nomadRefusal(err, ", so the certificate may not have been ordered. Try again in a moment.",
+			"Nomad couldn't be reached, so nothing was ordered. Try again in a moment.", "nothing was ordered")
+		s.drawDomainPost(w, r, p, http.StatusBadGateway, plainS(words), domainsQuery{})
 	default:
 		s.serverError(w, r, "order a certificate", err)
 	}
