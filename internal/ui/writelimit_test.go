@@ -312,6 +312,30 @@ func TestOrderPinAndGitAccessSentences(t *testing.T) {
 			stalled: "Nomad didn't answer in time, so the deploy key may have changed. Make a new key again.", unreachable: unread},
 		{name: "save a token", page: offersOnly("token"), setup: git(uiShopRepo, app.BuildAccessToken, "token", url.Values{"token": {writeSentinel}}),
 			stalled: "Nomad didn't answer in time, so the token may not have been saved. Add it again.", unreachable: unread},
+		// The other built service of the page has no post of its own to say why its section shows nothing.
+		{name: "make a new key, two built services",
+			setup: func(t *testing.T) writePost {
+				e := newConsoleEnv(t)
+				a := e.seedBuilt(t, "git@github.com:acme/shop.git", app.BuildAccessDeployKey)
+				worker := a.Services[0]
+				worker.Name, worker.Domains = "worker", nil
+				a.Services = append(a.Services, worker)
+				if _, err := e.Store.SaveApp(context.Background(), a, nil); err != nil {
+					t.Fatal(err)
+				}
+				return writePost{e: e, path: "/apps/shop/services/web/git-access/deploy-key", form: url.Values{"from": {gitFromConfigure}}}
+			},
+			page: func(t *testing.T, body string) {
+				offersOnly("deploy-key")(t, body)
+				const why = "Nomad didn't answer in time, so the stored key or token can't be shown."
+				if n := strings.Count(text(body), why); n != 1 {
+					t.Errorf("%q is on the page %d times, want once, for worker:\n%s", why, n, text(body))
+				}
+				if strings.Contains(body, "/services/worker/git-access/") {
+					t.Error("the page offers an action for worker, whose access couldn't be read")
+				}
+			},
+			stalled: "Nomad didn't answer in time, so the deploy key may have changed. Make a new key again."},
 		// Next steps leaves the section out for a repository read anonymously with nothing stored.
 		{name: "remove access of a public repository, from Next steps", page: offersOnly("remove"),
 			setup: func(t *testing.T) writePost {
@@ -455,7 +479,7 @@ func TestDNSZoneSentences(t *testing.T) {
 		return writePost{e: e.consoleEnv, path: "/settings/dns",
 			form: url.Values{"zone": {"example.com"}, "provider": {"cloudflare"}, "proxied": {"1"}, "edit": {"1"}}}
 	}
-	const kept = "saved, but the old setting stays on 1 record; the next save tries again." // B16: today's words
+	const kept = "Saved, but the old setting stays on 1 record; the next save tries again." // B16
 	runWriteCases(t, []writeCase{
 		{name: "save", setup: save,
 			stalled:     "Nomad didn't answer in time, so the token may not have been saved. Save it again.",

@@ -293,7 +293,7 @@ func TestSettingsDNSSavedButRecordsKeepTheOldSetting(t *testing.T) {
 	if resp.StatusCode != http.StatusBadGateway {
 		t.Fatalf("POST = %d, want 502:\n%s", resp.StatusCode, text(body))
 	}
-	if got := text(body); !strings.Contains(got, "saved, but the old setting stays on 1 record; the next save tries again.") {
+	if got := text(body); !strings.Contains(got, "Saved, but the old setting stays on 1 record; the next save tries again.") {
 		t.Errorf("the notice:\n%s", got)
 	}
 	e.p.SetUnavailable(false)

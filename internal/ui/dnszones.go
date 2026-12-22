@@ -156,9 +156,9 @@ func (s *server) saveDNSZone(w http.ResponseWriter, r *http.Request, session str
 	case errors.As(err, &fieldErr):
 		data.Alert = &fieldError{Text: fieldErr.Message}
 	case errors.As(err, &provErr):
-		// "saved, but the old setting stays on N records": the zone is saved, and the
+		// "Saved, but the old setting stays on N records": the zone is saved, and the
 		// page says what is left to do. A redirect would lose the sentence.
-		data = dnsData{Notice: &providersNotice{Text: provErr.Words + ".", Bad: true}}
+		data = dnsData{Notice: &providersNotice{Text: capital(provErr.Words) + ".", Bad: true}}
 		if !errors.Is(provErr, dns.ErrRefused) { // the provider or Nomad couldn't be asked
 			status = http.StatusBadGateway
 		}

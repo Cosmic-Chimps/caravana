@@ -155,10 +155,10 @@ func (s *server) saveRegistry(w http.ResponseWriter, r *http.Request, session st
 			data.Add = form
 		}
 	case reg.Host != "":
-		// Saved, but the running apps' copies couldn't be told. The service
-		// says so in its own words.
+		// Saved, but the running apps' copies couldn't be told. The service's words say so, unless Nomad
+		// didn't answer in time.
 		s.log.Warn("registry saved, but its copies weren't updated", "registry", reg.Host, "error", err)
-		words := err.Error()
+		words := capital(err.Error())
 		if service.NomadTimedOut(err.Error()) {
 			words = "Saved, but " + service.NomadTimedOutWords + ", so apps already deployed may still have the old credentials. Save them again to finish."
 		}

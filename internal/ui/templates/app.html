@@ -255,6 +255,7 @@
 <h3 class="cv-label" id="git-access-title">Git access</h3>
 {{with .Notice}}<div role="alert" class="cv-error"><span class="cv-mark cv-mark-failed" aria-hidden="true"></span><span>{{template "sentence" .}}</span></div>{{end}}
 {{if .Unread}}
+{{with .UnreadWhy}}<p class="cv-note">{{.}}</p>{{end}}
 {{else if eq .Kind "deploy-key"}}
 <p class="text-base text-fg-1">A deploy key{{if .Made.Text}}, made {{template "time" .Made}}{{end}}.</p>
 <p class="cv-note">Add this public key to the repository's deploy keys, with read-only access. Caravana keeps the private key and never shows it.</p>
@@ -303,7 +304,7 @@
     <summary class="cv-btn cv-btn-secondary cv-btn-sm">New key…</summary>
     <form method="post" action="{{.KeyAction}}" class="cv-confirm-body">
       <input type="hidden" name="from" value="{{.From}}">
-      <p>The current key stops working at once. Add the new public key to the repository's deploy keys before the next build.</p>
+      <p>{{if .Unread}}A key or token stored now stops working at once.{{else}}The current key stops working at once.{{end}} Add the new public key to the repository's deploy keys before the next build.</p>
       <div><button type="submit" class="cv-btn cv-btn-primary cv-btn-sm">Make a new key</button></div>
     </form>
   </details>

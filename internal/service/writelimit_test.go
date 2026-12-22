@@ -370,6 +370,55 @@ func TestCreateNotificationChannelWhenNomadStalls(t *testing.T) {
 	})
 }
 
+// A Pin or Unpin whose request is cancelled while Nomad stalls leaves the store's pins as they were.
+func TestPinsWhenTheRequestIsCancelled(t *testing.T) {
+	type pins map[string]string // backup ID to label
+	for _, tc := range []struct {
+		name   string
+		before func(first, second string) pins
+		change func(ctx context.Context, e *env, first, second string) error
+	}{
+		{"pin", func(_, _ string) pins { return pins{} }, func(ctx context.Context, e *env, first, _ string) error {
+			_, err := e.svc.PinBackup(ctx, "whoami", first, "golden")
+			return err
+		}},
+		{"a label that moves", func(first, _ string) pins { return pins{first: "golden"} }, func(ctx context.Context, e *env, _, second string) error {
+			_, err := e.svc.PinBackup(ctx, "whoami", second, "golden")
+			return err
+		}},
+		{"unpin", func(first, _ string) pins { return pins{first: "golden"} }, func(ctx context.Context, e *env, first, _ string) error {
+			_, err := e.svc.UnpinBackup(ctx, "whoami", first)
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			e := newEnv(t)
+			saveDestination(t, e, "main", "s3cret-sentinel-main")
+			deployHealthy(t, e, db())
+			first, second := seedBackup(t, e, 1, false).ID, seedBackup(t, e, 2, false).ID
+			want := tc.before(first, second)
+			for id, label := range want {
+				if _, err := e.svc.PinBackup(ctx, "whoami", id, label); err != nil {
+					t.Fatal(err)
+				}
+			}
+			published := func() string { return e.nomad.Variable("nomad/jobs/whoami_web_backup")["BACKUP_PINNED"] }
+			was := published()
+			writes := e.nomad.StallAppliedWrites("/v1/var/")
+			defer e.nomad.ReleaseWrites()
+			cancelledAfter(t, writes, func() bool { return published() != was }, func(req context.Context) error {
+				return tc.change(req, e, first, second)
+			})
+			for _, id := range []string{first, second} {
+				if b, err := e.store.GetBackup(ctx, "whoami", id); err != nil || b.Pin != want[id] {
+					t.Errorf("backup %s has the label %q (%v), want %q as before", id, b.Pin, err, want[id])
+				}
+			}
+		})
+	}
+}
+
 // Saving a destination that several services use is cut within the request's limit, and saving again
 // finishes what the first one didn't reach.
 func TestRepointWithASlowNomad(t *testing.T) {

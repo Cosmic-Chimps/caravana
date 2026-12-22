@@ -60,3 +60,8 @@ API 0.93.4; no migration, module or setting.
     the third in a row can pass 30 s.
   - An upload that replaces a certificate and can't tell whether the earlier one's variable is gone takes the new one
     back. The earlier one may then be listed and not served: uploading again settles it.
+  - Caravana stopping while a put-back is still trying ends it, and the next start doesn't resume it. A new password, or
+    the next change that writes the Team-only variable, puts the hash right; an uploaded certificate's variable without a
+    row stays.
+  - An Unpin, or a Pin that moves a label, that lands after its request stalled or was cancelled: the store has the old
+    pins again and the backup job the new ones, until the action is repeated or the app is deployed.
