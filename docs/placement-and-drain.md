@@ -23,6 +23,12 @@ Caravana starts, and every five minutes. Nomad's servers see a new label a few s
 waits for that, so a deploy right after it already counts the label. A server that is down keeps its labels and gets
 them back when it returns.
 
+The labels are saved before Nomad is asked. When Nomad's servers don't show them in time, or Nomad doesn't answer or
+can't be reached, the save still succeeds: the server's page says "Nomad hasn't taken them yet. Caravana keeps
+trying, and a deploy that needs a label waits for it." (the API answers `labelsApplied: false`), and Caravana writes
+them at its next pass. When Nomad answers with an error, the page says "Saved, but Nomad answered with an error, so
+the server may not have the labels yet:" and what Nomad answered; the labels stay saved.
+
 ## Placement rules
 
 A service may carry `placement` with three rules, through the API, the Compose overlay
@@ -72,7 +78,15 @@ what will stay. Caravana then:
 
 The server page follows the move and shows what moved and what stays. Afterwards the server still takes no work until
 you choose **Accept work again** (`DELETE /v1/servers/two/drain`), which also cancels a move in progress; copies already
-moved stay where they are.
+moved stay where they are. It waits at most 10 seconds for a cancelled move to stop; if the move hasn't stopped by
+then, the page says "The move is still stopping, so `two` may still not take new work. Try again in a moment." (the
+API answers 409 `server_moving`).
+
+If Nomad doesn't answer when Caravana tells it that the server takes no new work, Caravana looks at the server once:
+if Nomad took it, the move goes on. Otherwise no work is moved, and the confirmation page says so. When Caravana can't
+tell, it says "Nomad didn't answer in time, so no work was moved, but `two` may have stopped taking new work. Try
+again, or accept work again on its page." The other sentences are in
+[When an action says it](guide/host/troubleshooting.md#when-an-action-says-it).
 
 **What never moves**, each listed with its reason:
 
@@ -96,4 +110,6 @@ order itself.
 
 Writing node metadata and eligibility needs `node:write` in Caravana's Nomad policy. The installer applies the policy
 on every run, so a host installed before this feature has it after you **rerun the installer**. Until then, saving a
-label or moving work off says that Nomad refused and to run the installer again.
+label says "Saved, but Nomad answered with an error, so the server may not have the labels yet:", and moving work off
+says "Nomad answered with an error, so no work was moved:", each followed by Nomad's refusal and the advice to run the
+installer again.

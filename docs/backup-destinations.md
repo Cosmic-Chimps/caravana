@@ -28,7 +28,10 @@ empty to keep it), Test, Make default and Remove, and the page has an Add destin
   a removed destination says so.
 - **Test** runs a small one-off job on the servers (`_backup-check-<id>`): it lists the destination's folder, writes a
   small object and deletes it. The outcome ("listed, wrote and removed a test object", or "could not write: …") is
-  kept with the destination and shown on its row. The message is rclone's line with the key blanked out.
+  kept with the destination and shown on its row. The message is rclone's line with the key blanked out. The answer
+  usually comes in seconds and can take up to about two minutes; a check that doesn't end within 90 s, or a Nomad that
+  doesn't answer, leaves the test without an outcome, and the row keeps its earlier one. The job is removed after
+  the answer.
 - Changing a destination's settings points every backup job that uses it at the new values from its **next run**.
   Nothing is deployed. The change is saved even when Nomad doesn't let every job be pointed: the page then says
   "Saved, but the backup jobs still point at the old destination:" and the cause, or, when Nomad didn't answer in
@@ -86,10 +89,13 @@ restorable while **any** place holds it.
 A restore reads the backup from one of its places:
 
 - Without a choice, Caravana tries the backup's own destination first, then each copy in `copyTo` order. With one
-  place it simply reads it. With several it asks a check job (`_backup-check-<id>`) which place still holds the
+  place it reads it from there. With several it asks a check job (`_backup-check-<id>`) which place still holds the
   object, and a place that says it's gone is marked so (the record says "deleted from main"). If none has it the
-  restore is refused (409 `backup_missing`: "the backup isn't in main or offsite any more"); if the check couldn't
-  reach a place the answer says so (502).
+  restore is refused (409 `backup_missing`: "the backup isn't in main or offsite any more"). If a place couldn't be
+  reached and none of the others has it, nothing is restored and the answer names the places (502
+  `backup_destination_unreachable`: "The backup isn't in main any more, and offsite couldn't be reached, so nothing
+  was restored. Try again in a moment."). A check that doesn't end within 90 s restores nothing either (502
+  `nomad_unavailable`). The look can take up to about two and a half minutes before the restore answers.
 - The restore confirmation has **Restore from** (Automatic: the first place that has it, then each place that holds the
   backup), and the API takes `{"from": "offsite"}` as the body of `POST /v1/apps/{id}/backups/{backupId}/restore`.
   A place the backup isn't in is refused on `from`. The restore record says which destination it read from.

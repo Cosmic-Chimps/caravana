@@ -13,7 +13,7 @@ Backups go to an S3-compatible bucket (any provider that speaks the S3 API). Not
 
 1. Open **Settings › Backup storage**.
 2. Fill in **Name**, **Endpoint**, **Region**, **Bucket**, **Prefix (optional)**, **Access key ID** and **Secret access key**, then **Save destination** (the first one is the default).
-3. Choose **Test** on its row. It writes a small object and deletes it, and the row shows the outcome.
+3. Choose **Test** on its row. It writes a small object and deletes it, and the row shows the outcome. The outcome usually comes in seconds, but can take up to about two minutes when the servers are slow to run the check. A check that doesn't end says "The check didn't end within 90 s, so the test has no outcome. Test it again in a moment.", and the row keeps its earlier outcome.
 
 The secret access key is kept in Nomad's secret store, never in Caravana's database, and no page shows it again. You can keep several destinations, choose one per project or per service, and have each backup copied to a second place: see [Backup destinations and copies](../../backup-destinations.md). A destination also holds the files of any [static site](../deploy/static-sites.md) you upload, under `_sites/`.
 
@@ -89,6 +89,8 @@ into the app's Compose settings, beside the file, which is not rewritten.
 
 Open a service on the Backups tab and choose **Back up now**. For a `volume` service it first says "The service stops for a few seconds while the backup runs." and asks you to confirm. A running backup is shown as "running now"; the page refreshes when it ends. Each backup row shows when it ran, its size, how long it took, who started it ("by you" or a name) and where it went.
 
+A backup of a volume, a SQLite file or an OpenSearch index needs the app to itself. When a deploy or another run has it, **Back up now** (and **Restore**, below) waits at most 10 seconds, then says "The app is busy: a deploy or a backup run has it. Try again when it ends." A scheduled backup or restore waits as long as it takes.
+
 The strip "Restore points · last 30 days" shows one bar per backup; failed ones are marked. If a backup failed, the row says why, in Caravana's words.
 
 ## 5. Restore
@@ -108,7 +110,13 @@ What happens, by engine:
 
 Restores are listed under **Restores** on the same tab, with who asked, how long it took and the result. A restore is refused while the app is stopped ("The app is stopped: start it first.") or while a backup of the service runs.
 
-With several destinations or copies, the form offers **Restore from**: **Automatic: the first that has it**, or a place you pick.
+With several destinations or copies, the form offers **Restore from**: **Automatic: the first that has it**, or a place you pick. Automatic runs a check on a server that asks each place in turn, so the restore can take up to about two and a half minutes to answer. When the check finds no place, nothing is restored and the tab says why:
+
+- "Caravana couldn't find the backup within 90 s, so nothing was restored. Choose a place under Restore from, or try again."
+- "The backup isn't in `main` any more, and `offsite` couldn't be reached, so nothing was restored. Try again in a moment."
+- "The backup isn't in `main` or `offsite` any more, so nothing was restored."
+
+If Nomad doesn't answer once the restore is under way, the tab says "Nomad didn't answer in time, so the restore may have started. Check the list below before you restore again." Look under **Restores** before you choose **Restore…** again. A database restore is listed there as soon as it may have started; if Nomad turns out not to have it, it is marked failed after two minutes.
 
 ## 6. Pin a backup, restore it on a schedule
 

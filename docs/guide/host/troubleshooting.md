@@ -165,24 +165,49 @@ again:
   didn't answer in time, so the provider wasn't tested. Test it again in a moment."
 - Where Nomad may have taken the change, the sentence says "may" and names the action that finishes it: "Nomad didn't
   answer in time, so the delete didn't finish. Its copies may already be gone. Delete it again to finish.", "Nomad
-  didn't answer in time, so the credentials may not have been saved. Save them again."
+  didn't answer in time, so the credentials may not have been saved. Save them again.", "Nomad didn't answer in time,
+  so the backup may not have started. Try again in a moment."
 - Where the change was saved and only what follows it was cut short, the sentence starts with "Saved, but" or
   "Removed, but": "Saved, but Nomad didn't answer in time, so apps already deployed may still have the old
   credentials. Save them again to finish."
+
+A call whose connection to Nomad broke after Caravana sent it may have arrived all the same, so the actions on a
+server, a leftover volume, a backup or a restore word it as one that Nomad didn't answer, not as "can't be reached".
+
+The actions on a server and its volumes say what state they may have left behind:
+
+- **Move work off**: "Nomad didn't answer in time, so no work was moved, but `<name>` may have stopped taking new
+  work. Try again, or accept work again on its page." When Caravana could see that the server still takes work, it
+  says "Nomad didn't answer in time, so no work was moved. Try again in a moment."
+- **Accept work again**: "Nomad didn't answer in time, so `<name>` may still not take new work. Try again in a
+  moment."
+- Deleting a leftover volume: "Nomad didn't answer in time, so the delete didn't finish. The volume's data may already
+  be gone. Delete it again to finish." Deleting it again finishes it, also when Nomad had already removed it (see
+  [Orphan volumes](../../reclaim-space.md#orphan-volumes)).
+- A server's labels are saved at once and applied when Nomad answers. Until then the server's page says "Nomad
+  hasn't taken them yet", and Caravana keeps trying: there is nothing to do again.
+
+A restore is the one action not to repeat straight away: "Nomad didn't answer in time, so the restore may have
+started. Check the list below before you restore again." Look under **Restores** on the Backups tab first (see
+[Restore](../operate/backups.md#5-restore)).
 
 When Caravana reached Nomad and Nomad answered with an error, some actions say so instead of calling Nomad
 unreachable: "Nomad answered with an error, so …:" and then what Nomad answered, without "Try again in a moment". For
 example "Nomad answered with an error, so the app wasn't restarted: …". Adding or removing a server, cancelling a
 join, changing the console's address, a DNS zone's **Test**, a domain's **Try again**, Git access and **Restart** say
-it this way. Removing a registry, a DNS zone, a secret provider or a notification channel says "Nomad couldn't remove
-…, so … is still listed:" and the cause, whether Nomad was out of reach or answered with an error; other actions keep
-their "Nomad couldn't …" sentence for both.
+it this way, and so do **Move work off**, **Accept work again**, deleting a leftover volume, a backup destination's
+**Test**, **Back up now**, **Restore**, **Pin** and **Unpin**. Saving a server's labels says "Saved, but Nomad
+answered with an error, so the server may not have the labels yet:" and the cause. Removing a registry, a DNS zone, a
+secret provider or a notification channel says "Nomad couldn't remove …, so … is still listed:" and the cause,
+whether Nomad was out of reach or answered with an error; other actions keep their "Nomad couldn't …" sentence for
+both.
 
 A deploy, Stop, Start and a schedule's **Run now** go on to their end with a time of their own, less what the button
-already waited (a deploy's is described in [When Nomad answers late](#when-nomad-answers-late)). Changing a server's
-labels or moving its work off, deleting a volume, and backups, restores and a backup destination's **Test** can wait
-longer for Nomad. If actions keep saying it, check `sudo systemctl status nomad` and the server's memory and CPU on
-**Monitoring › This host**.
+already waited (a deploy's is described in [When Nomad answers late](#when-nomad-answers-late)). Only two actions take
+longer than that, because they run a check on a server and wait for it: a backup destination's **Test**, up to about
+two minutes, and a restore with **Restore from** set to **Automatic: the first that has it** when the backup is in
+more than one place, up to about two and a half minutes. If actions keep saying it, check
+`sudo systemctl status nomad` and the server's memory and CPU on **Monitoring › This host**.
 
 ## The console doesn't answer
 

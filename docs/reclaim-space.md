@@ -93,6 +93,15 @@ deleted, through Nomad (API: `POST /v1/volumes/{name}/deletions` with `{"confirm
 
 Each deletion is recorded (the volume, its app, the server, who asked, the outcome) and listed in the feed.
 
+When Nomad doesn't answer the delete itself, it may have deleted the volume all the same. The page says "Nomad didn't
+answer in time, so the delete didn't finish. The volume's data may already be gone. Delete it again to finish.", and
+the feed says the deletion "didn't finish: Nomad didn't answer in time, and its data may already be gone." as a
+warning, not a failure. Delete it again: if Nomad still has the volume, it is deleted; if Nomad no longer has it, the
+earlier deletion is settled as done ("Deleted the volume `<volume>`."). When **Back up first** was ticked
+and the earlier deletion made no archive, that second delete says "The earlier delete finished, so there was nothing
+left to back up." When the server's volumes can't be read from Nomad, the delete page says "Nomad couldn't be read,
+so caravana can't tell whether the volume is still there. Try again in a moment."
+
 ### Back up first
 
 When the backup destination is set, the delete page offers **Back up first** (`backUpFirst: true`). Caravana runs a
