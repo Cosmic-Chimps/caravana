@@ -674,7 +674,8 @@ func (s *server) loadCopies(r *http.Request, appID string) (copiesRegion, error)
 			e.Usage = usageViewOf(u)
 		}
 		if several && c.Node != "" {
-			e.Server, e.ServerHref = c.Node, "/ops/servers/"+url.PathEscape(c.Node)
+			e.Server = s.svc.ServerNameOfNode(c.Node)
+			e.ServerHref = serverHref(e.Server)
 		}
 		region.Rows = append(region.Rows, e)
 		if c.Refused {

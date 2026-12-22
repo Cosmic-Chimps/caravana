@@ -54,6 +54,16 @@ func (d serverDirectory) byID(id string) (serverNode, bool) {
 	return serverNode{}, false
 }
 
+// nameOfNode is the name of the server whose node Nomad calls nodeName; nodeName itself when there is none.
+func (d serverDirectory) nameOfNode(nodeName string) string {
+	for _, n := range d.nodes {
+		if n.NodeName == nodeName && n.Name != "" {
+			return n.Name
+		}
+	}
+	return nodeName
+}
+
 // local is the server Caravana runs on; ok is false when the directory is empty.
 func (d serverDirectory) local() (serverNode, bool) {
 	for _, n := range d.nodes {
@@ -74,6 +84,15 @@ func (s *Service) LocalServerName() string {
 		return n.Name
 	}
 	return ""
+}
+
+// ServerNameOfNode is the name of the server whose Nomad node is called nodeName, which is what a copy carries
+// (deploy.Copy.Node), as the remembered directory knows it; nodeName itself when it doesn't.
+func (s *Service) ServerNameOfNode(nodeName string) string {
+	st := &s.sampler
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.dir.nameOfNode(nodeName)
 }
 
 // multi says the cluster has more than one server, so a name is worth saying.

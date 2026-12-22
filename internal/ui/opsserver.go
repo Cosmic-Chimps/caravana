@@ -300,6 +300,8 @@ func (s *server) drawOpsServerWith(w http.ResponseWriter, r *http.Request, name 
 		http.Redirect(w, r, data.redirect, http.StatusFound)
 		return
 	}
+	// The server's own name, which isn't name when the page was opened by its hostname.
+	name = data.head.Name
 	title := cmp.Or(name, "Server")
 	crumbs := []crumb{{Label: "Servers", Href: "/ops/servers"}, {Label: title}}
 	page, err := s.shellPage(r, title, navOpsServer, crumbs...)
@@ -351,7 +353,9 @@ type srvData struct {
 // loadOpsServer reads the server, its copies, the needs-you items about it and, for the server Caravana
 // runs on, its own history, and builds the head and the body. A name no server has is a missing page;
 // before the node of the server Caravana runs on is known, that server's page is the sentence that says
-// so. A server that is still joining is the join's page.
+// so. A server that is still joining is the join's page. The server Caravana runs on also answers to its
+// Nomad node's name: that is the machine's hostname, which may be longer than the server's name
+// ("web-1.example.internal" for web-1).
 func (s *server) loadOpsServer(r *http.Request, name string, extra srvExtras) (srvData, error) {
 	ctx := r.Context()
 	local, err := s.svc.Host(ctx, "")
@@ -360,14 +364,16 @@ func (s *server) loadOpsServer(r *http.Request, name string, extra srvExtras) (s
 	}
 	now := s.now().UTC()
 	n := local.Node
+	isLocal := n != nil && (name == n.Name || (local.Server != "" && name == local.Server))
+	if isLocal {
+		// From here on it is the server's name: every link and lookup goes by it.
+		name = cmp.Or(local.Server, n.Name)
+		n = withSampleCores(n, local)
+	}
 	view, err := s.svc.Server(ctx, name)
 	found := err == nil
 	if err != nil && !errors.Is(err, service.ErrServerNotFound) {
 		return srvData{}, err
-	}
-	isLocal := n != nil && (name == n.Name || (local.Server != "" && name == local.Server))
-	if isLocal {
-		n = withSampleCores(n, local)
 	}
 
 	d := srvData{head: srvHead{Name: name}}
@@ -430,7 +436,7 @@ func (s *server) loadOpsServer(r *http.Request, name string, extra srvExtras) (s
 	var spec []string
 	coreMHz := coreMHzOf(host.CPU)
 	if isLocal {
-		d.head = srvHead{Name: n.Name, State: serverState(n.State), Reboot: host.Reboot != nil && host.Reboot.Required}
+		d.head = srvHead{Name: name, State: serverState(n.State), Reboot: host.Reboot != nil && host.Reboot.Required}
 		if managed && moving(view) {
 			d.head.State = &statusView{Kind: "rolling", Word: "moving work off"}
 		}
