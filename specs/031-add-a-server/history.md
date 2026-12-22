@@ -71,3 +71,18 @@ installer), `api.md` and `page-servers.md`; `research.md` holds what three Lima 
 - Not in 031: moving work off a live server, a proxy on every server, shared certificates, updating joined
   servers from the console, reading their OS updates, SSH as a way to add a server, Caravana's own high
   availability (its data is one SQLite file on the first server).
+
+## Follow-up: a hostname longer than the server's name (task vfp4, 2026-12-22, released as 0.28.1)
+
+- **Cause.** The first server's `nomad.hcl` sets no `name` (only a joined server's does), so Nomad calls its node by the machine's whole
+  hostname, while Caravana's stored name is the hostname's first label (`mesh.NameOfHost`). On a GCP host these differ
+  (`web-1.us-central1-c.c.project.internal` and `web-1`). The server page took its head, links and lookups from the node's name, and
+  `Service.Server`, `ServerSecurity`, the items and the activity rows know only the stored one.
+- **Fix.** `loadOpsServer` turns either name of the server Caravana runs on into the stored name before it reads anything. The Operator
+  overview's panel uses `HostView.Server`, and the Running tab's server link `Service.ServerNameOfNode` (a copy carries the node's name).
+  Nomad's node keeps its name: renaming it would touch every install for no gain. The API's `node` fields still say Nomad's name.
+- **Title** (designer R1-R7): the h1, the browser title and the breadcrumb are the stored name at both addresses, with no notice; the
+  hostname isn't shown anywhere; Nomad's name stands in while no stored name is known.
+- **Rare window, left.** For about a minute after Caravana starts, before the sampler's first reading, the hostname's address answers
+  "Server not found" and a Running tab may show the hostname. No page links to that address any more, except such a Running tab.
+- Tests: `TestServerPageWhenTheHostnameIsLonger`, `TestPagesNameTheServerWhenTheHostnameIsLonger`. No lab run (the maintainer needed the VM's ports).

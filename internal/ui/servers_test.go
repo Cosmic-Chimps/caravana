@@ -34,18 +34,20 @@ var joinTokenPattern = regexp.MustCompile(`cvjn_[A-Za-z0-9_-]{43}`)
 // serversEnv is a console on a cluster the installer left: the first server (hel-1, node-1, the one
 // Caravana runs on) is adopted, the CA and the gossip key are in Nomad's variables, and nothing else has
 // joined. The sampler's first tick is an hour away, so the numbers are the ones a test writes.
-func serversEnv(t *testing.T) *consoleEnv { return clusterEnv(t, false) }
+func serversEnv(t *testing.T) *consoleEnv { return clusterEnv(t, false, "hel-1") }
 
 // sampledServersEnv is serversEnv with the sampler running: it has read the first server's node (x86, Ubuntu,
 // a reboot pending from the host's files), so that server's page is the whole page. The first server's numbers
 // are the sampler's then, not a test's.
-func sampledServersEnv(t *testing.T) *consoleEnv { return clusterEnv(t, true) }
+func sampledServersEnv(t *testing.T) *consoleEnv { return clusterEnv(t, true, "hel-1") }
 
-func clusterEnv(t *testing.T, sampled bool) *consoleEnv {
+// clusterEnv makes both. nodeName is what Nomad calls the first server's node: the machine's hostname, which
+// can be longer than the server's name.
+func clusterEnv(t *testing.T, sampled bool, nodeName string) *consoleEnv {
 	t.Helper()
 	e := newConsoleEnvWith(t, func(svc *service.Service, n *deploytest.Nomad) {
 		svc.SetMetricsSampleGap(time.Hour)
-		n.SetNode("node-1", "hel-1", "ready", deploytest.LabNodeResources(), nil)
+		n.SetNode("node-1", nodeName, "ready", deploytest.LabNodeResources(), nil)
 		n.SetNodeNetworks(deploytest.Caravana0Networks("10.99.0.1"))
 		// A real node is in the pool "default" (the room is counted over the servers of that pool).
 		n.SetNodeFacts(deploytest.LabNodeAttributes(), "default", nil)
@@ -910,6 +912,75 @@ func TestServerPageOfTheFirstServer(t *testing.T) {
 	// The first server's page has only its own items: the reboot, not another server's.
 	if !strings.Contains(words, "needs a reboot") {
 		t.Errorf("the reboot's banner is missing:\n%s", words)
+	}
+}
+
+// longHostname is a cloud machine's full hostname: Nomad calls the first server's node by it, and the server
+// is hel-1.
+const longHostname = "hel-1.europe-north1-c.c.prod-6e1d9.internal"
+
+// The server Caravana runs on is called by its server name on its page, whatever Nomad calls its node: the links
+// resolve, and the banners and the history about the server are there. Its hostname's address draws the same page.
+func TestServerPageWhenTheHostnameIsLonger(t *testing.T) {
+	e := clusterEnv(t, true, longHostname)
+	sec := sshBlock()
+	sec.SSH.PasswordAuthentication = "yes"
+	e.syncSecurity(t, e.firstToken(t), sec)
+	at := time.Now().UTC()
+	// One item about this server and one about another, which its history leaves out.
+	for _, name := range []string{"hel-1", "fsn-9"} {
+		if err := e.Store.ApplyProblemCheck(t.Context(), store.ProblemCheck{SeenAt: at, Opened: []store.SentProblem{{
+			Key: "server_certificate_expiring|||" + name, Kind: "server_certificate_expiring", OpenedAt: at, LastSeenAt: at,
+			Summary: "The certificate of " + name + " is ending."}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const sshLink = "/ops/servers/hel-1/ssh-and-ports"
+	for _, path := range []string{"/ops/servers/hel-1", "/ops/servers/" + longHostname,
+		"/parts/ops/servers/hel-1", "/parts/ops/servers/" + longHostname} {
+		resp, body := e.get(t, path)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s = %d:\n%s", path, resp.StatusCode, text(body))
+		}
+		mustContain(t, path, body, `<h1 class="cv-srvname">hel-1</h1>`, `<a href="`+sshLink+`">SSH and open ports</a>`,
+			`href="`+sshLink+`#ssh"`, `href="/ops/servers/hel-1/move"`)
+		mustContain(t, path, text(body), "SSH on hel-1 accepts password logins.", "This server needs a reboot",
+			"The certificate of hel-1 is ending.", "runs the console", "runs the scheduler")
+		mustNotContain(t, path, body, longHostname, "fsn-9")
+		if !strings.HasPrefix(path, "/parts/") {
+			mustContain(t, path, body, "<title>hel-1 · caravana</title>", `<span class="cv-crumb cv-crumb-current" aria-current="page">hel-1</span>`)
+		}
+	}
+	resp, body := e.get(t, sshLink)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(text(body), "What on hel-1 is open to the internet") {
+		t.Errorf("GET %s = %d:\n%s", sshLink, resp.StatusCode, text(body))
+	}
+}
+
+// Every other page that names the server Caravana runs on, or links to it, uses its server name too.
+func TestPagesNameTheServerWhenTheHostnameIsLonger(t *testing.T) {
+	e := clusterEnv(t, true, longHostname)
+	e.seedStandard(t)
+	_, list := e.get(t, "/ops/servers")
+	row := rowOfServer(t, list, "hel-1")
+	mustContain(t, "the list's row", row, `href="/ops/servers/hel-1"`)
+	mustContain(t, "the list's row", text(row), "amd64") // known for the server Caravana runs on only
+	mustNotContain(t, "the list", list, longHostname)
+	for _, path := range []string{"/ops", "/parts/ops/server"} {
+		_, body := e.get(t, path)
+		mustContain(t, path, body, `href="/ops/servers/hel-1"`)
+		mustNotContain(t, path, body, longHostname)
+	}
+
+	// With a second server each copy names its own.
+	e.readyServer(t, "fsn-1")
+	e.Nomad.SetCopies("whoami",
+		api.AllocationListStub{ID: "w1aaaaaa-0000", TaskGroup: "web", JobVersion: 7, ClientStatus: "running", NodeID: "node-1", NodeName: longHostname},
+		api.AllocationListStub{ID: "w2bbbbbb-0000", TaskGroup: "web", JobVersion: 7, ClientStatus: "running", NodeID: "node-2", NodeName: "fsn-1"})
+	for _, path := range []string{"/ops", "/apps/whoami", "/parts/apps/whoami/copies"} {
+		_, body := e.get(t, path)
+		mustContain(t, path, body, `<a href="/ops/servers/hel-1"`, `<a href="/ops/servers/fsn-1"`)
+		mustNotContain(t, path, body, longHostname)
 	}
 }
 

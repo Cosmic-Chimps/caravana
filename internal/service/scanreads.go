@@ -515,12 +515,7 @@ func (l *serverLookup) of(appID, service string) []string {
 		if c.Service != service || c.Terminal || c.Node == "" {
 			continue
 		}
-		name := c.Node
-		for _, n := range l.dir.nodes {
-			if n.NodeName == c.Node && n.Name != "" {
-				name = n.Name
-			}
-		}
+		name := l.dir.nameOfNode(c.Node)
 		if !slices.Contains(names, name) {
 			names = append(names, name)
 		}

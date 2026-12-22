@@ -665,7 +665,8 @@ func (s *server) opsNode(h service.HostView, rows []opsAppRow, copies map[string
 		return opsNode{Mark: "idle", Message: "Waiting for the first reading of the server."}
 	}
 	n = withSampleCores(n, h)
-	node := opsNode{Name: n.Name, Href: "/ops/servers/" + url.PathEscape(n.Name), Pool: n.Pool, Mark: nodeMark(n.State)}
+	name := cmp.Or(h.Server, n.Name) // the node's own name is the machine's hostname
+	node := opsNode{Name: name, Href: serverHref(name), Pool: n.Pool, Mark: nodeMark(n.State)}
 	node.Copies = copyCount(runningCopies(copies))
 	if n.State != "ready" {
 		node.State = &statusView{Kind: nodeMark(n.State), Word: n.State}
