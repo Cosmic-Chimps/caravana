@@ -274,9 +274,31 @@
   <p class="cv-prereq-reason">This service reads its repository with {{if eq .Access "deploy-key"}}a deploy key{{else}}a token{{end}}, and none is stored: a build is refused until there is one.</p>
 </div>
 {{end}}
-{{if and .Offer (not .Unread)}}
+{{if .Unread}}
+{{if and .Offer .Call}}
+{{/* What is stored isn't known: only the refused action's control, to do it again as the words above say. */}}
+<div class="cv-actions">
+  {{if eq .Call "deploy-key"}}{{template "git-new-key" .}}{{else if eq .Call "token"}}{{template "git-token" .}}{{else}}{{template "git-remove" .}}{{end}}
+</div>
+{{end}}
+{{else if .Offer}}
 <div class="cv-actions">
   {{if eq .Kind "deploy-key"}}
+  {{template "git-new-key" .}}
+  {{else}}
+  <form method="post" action="{{.KeyAction}}"><input type="hidden" name="from" value="{{.From}}"><button type="submit" class="cv-btn cv-btn-secondary cv-btn-sm">Make a deploy key</button></form>
+  {{end}}
+  {{template "git-token" .}}
+  {{if ne .Kind "none"}}
+  {{template "git-remove" .}}
+  {{end}}
+</div>
+{{end}}
+{{end}}
+
+{{/* git-new-key, git-token, git-remove: the controls of git-access that are also drawn alone, when what is stored
+     couldn't be read. They take a gitAccessView. */}}
+{{define "git-new-key"}}
   <details class="cv-confirm">
     <summary class="cv-btn cv-btn-secondary cv-btn-sm">New key…</summary>
     <form method="post" action="{{.KeyAction}}" class="cv-confirm-body">
@@ -285,9 +307,9 @@
       <div><button type="submit" class="cv-btn cv-btn-primary cv-btn-sm">Make a new key</button></div>
     </form>
   </details>
-  {{else}}
-  <form method="post" action="{{.KeyAction}}"><input type="hidden" name="from" value="{{.From}}"><button type="submit" class="cv-btn cv-btn-secondary cv-btn-sm">Make a deploy key</button></form>
-  {{end}}
+{{end}}
+
+{{define "git-token"}}
   <details class="cv-confirm"{{if or .Token.Error .User.Error}} open{{end}}>
     <summary class="cv-btn cv-btn-secondary cv-btn-sm">{{if eq .Kind "token"}}Replace token…{{else}}Add a token…{{end}}</summary>
     <form method="post" action="{{.TokenAction}}" class="cv-confirm-body" autocomplete="off">
@@ -307,18 +329,17 @@
       <div><button type="submit" class="cv-btn cv-btn-primary cv-btn-sm">Save token</button></div>
     </form>
   </details>
-  {{if ne .Kind "none"}}
+{{end}}
+
+{{define "git-remove"}}
   <details class="cv-confirm">
     <summary class="cv-btn cv-btn-secondary cv-btn-sm">Remove access…</summary>
     <form method="post" action="{{.RemoveAction}}" class="cv-confirm-body">
       <input type="hidden" name="from" value="{{.From}}">
-      <p>The stored {{if eq .Kind "deploy-key"}}key{{else}}token{{end}} is deleted. A build that needs it is refused until you make another.</p>
+      <p>The stored {{if .Unread}}key or token{{else if eq .Kind "deploy-key"}}key{{else}}token{{end}} is deleted. A build that needs it is refused until you make another.</p>
       <div><button type="submit" class="cv-btn cv-btn-danger cv-btn-sm">Remove access</button></div>
     </form>
   </details>
-  {{end}}
-</div>
-{{end}}
 {{end}}
 
 {{/* next-steps: what an app that builds from Git needs before its first build (feature 050): access, the push

@@ -273,7 +273,7 @@ func (s *Service) CreateNotificationChannel(ctx context.Context, in Notification
 	}
 	// The secret first: a channel listed in the console always has one.
 	if err := s.deployer.SaveNotificationSecret(ctx, id, secrets); err != nil {
-		if NomadTimedOut(err.Error()) {
+		if mayHaveLanded(err) {
 			s.forgetNotificationSecret(id) // it may have landed
 		}
 		return CreatedNotificationChannel{}, err

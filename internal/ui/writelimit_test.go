@@ -84,6 +84,8 @@ type writeCase struct {
 	stalled, unreachable string
 	// down makes Nomad fail the way unreachable is about; by default it can't be reached at all.
 	down func(e *consoleEnv)
+	// page checks what else the page of a stalled post draws.
+	page func(t *testing.T, body string)
 }
 
 func stallWrites(prefixes ...string) func(e *consoleEnv) {
@@ -109,6 +111,9 @@ func runWriteCases(t *testing.T, cases []writeCase) {
 			wantAlert(t, resp, body, http.StatusBadGateway, tc.stalled)
 			if strings.Contains(text(body), "nomad unavailable") {
 				t.Errorf("the answer holds Nomad's raw error:\n%s", text(body))
+			}
+			if tc.page != nil {
+				tc.page(t, body)
 			}
 		})
 		if tc.unreachable != "" {
@@ -280,6 +285,22 @@ func TestOrderPinAndGitAccessSentences(t *testing.T) {
 			return writePost{e: e, path: "/apps/shop/services/web/git-access/" + call, form: form}
 		}
 	}
+	// offersOnly wants the refused action's form, to do it again as the sentence says, and neither of the others.
+	offersOnly := func(call string) func(t *testing.T, body string) {
+		return func(t *testing.T, body string) {
+			t.Helper()
+			for _, other := range []string{"deploy-key", "token", "remove"} {
+				has := strings.Contains(body, `action="/apps/shop/services/web/git-access/`+other+`"`)
+				if has != (other == call) {
+					t.Errorf("the %s form is on the page: %t, want %t:\n%s", other, has, other == call, text(body))
+				}
+			}
+			const removes = "The stored key or token is deleted. A build that needs it is refused until you make another."
+			if call == "remove" && !strings.Contains(text(body), removes) {
+				t.Errorf("the page doesn't say %q:\n%s", removes, text(body))
+			}
+		}
+	}
 	const unread = "caravana couldn't reach Nomad's variables, where the key or token is kept, so nothing was changed."
 	runWriteCases(t, []writeCase{
 		{name: "try again", setup: order,
@@ -287,11 +308,22 @@ func TestOrderPinAndGitAccessSentences(t *testing.T) {
 			unreachable: "Nomad couldn't be reached, so nothing was ordered. Try again in a moment."},
 		{name: "pin", setup: pin("pin"), stalled: "Nomad didn't answer in time, so the backup job may not have the change. Pin it again."},
 		{name: "unpin", setup: pin("unpin"), stalled: "Nomad didn't answer in time, so the backup job may not have the change. Unpin it again."},
-		{name: "make a new key", setup: git("git@github.com:acme/shop.git", app.BuildAccessDeployKey, "deploy-key", url.Values{}),
+		{name: "make a new key", page: offersOnly("deploy-key"), setup: git("git@github.com:acme/shop.git", app.BuildAccessDeployKey, "deploy-key", url.Values{}),
 			stalled: "Nomad didn't answer in time, so the deploy key may have changed. Make a new key again.", unreachable: unread},
-		{name: "save a token", setup: git(uiShopRepo, app.BuildAccessToken, "token", url.Values{"token": {writeSentinel}}),
+		{name: "save a token", page: offersOnly("token"), setup: git(uiShopRepo, app.BuildAccessToken, "token", url.Values{"token": {writeSentinel}}),
 			stalled: "Nomad didn't answer in time, so the token may not have been saved. Add it again.", unreachable: unread},
-		{name: "remove access", setup: removeAccess,
+		// Next steps leaves the section out for a repository read anonymously with nothing stored.
+		{name: "remove access of a public repository, from Next steps", page: offersOnly("remove"),
+			setup: func(t *testing.T) writePost {
+				e := newConsoleEnv(t)
+				e.seedBuilt(t, uiShopRepo, app.BuildAccessPublic)
+				if _, err := e.Svc.SetGitToken(context.Background(), "shop", "web", "", writeSentinel); err != nil {
+					t.Fatal(err)
+				}
+				return writePost{e: e, path: "/apps/shop/services/web/git-access/remove", form: url.Values{"from": {gitFromNext}}}
+			},
+			stalled: "Nomad didn't answer in time, so the key or token may already be removed. Remove it again."},
+		{name: "remove access", setup: removeAccess, page: offersOnly("remove"),
 			stalled:     "Nomad didn't answer in time, so the key or token may already be removed. Remove it again.",
 			unreachable: unread},
 	})

@@ -41,6 +41,33 @@ func wantWithin(t *testing.T, start time.Time, most time.Duration) {
 	}
 }
 
+// cancelledAfter runs write with a request that is cancelled once Nomad has taken its write and not answered
+// (writes is StallAppliedWrites' channel), as when the owner closes the page. landed says the write is there.
+func cancelledAfter(t *testing.T, writes <-chan string, landed func() bool, write func(context.Context) error) {
+	t.Helper()
+	// A limit no test reaches, so that only the cancel ends the write.
+	req, cancel := context.WithCancel(deploy.WithReadLimit(context.Background(), time.Minute))
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- write(req) }()
+	select {
+	case <-writes:
+	case err := <-done:
+		t.Fatalf("ended before its write: %v", err)
+	}
+	if !landed() {
+		t.Fatal("the write didn't land, so this isn't the case under test")
+	}
+	cancel()
+	err := <-done
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want the request's cancel", err)
+	}
+	if msg := err.Error(); strings.Contains(msg, "s3cret-sentinel") || strings.Contains(msg, "PRIVATE KEY") {
+		t.Errorf("the error holds a secret: %v", err)
+	}
+}
+
 // teamPasswordCase is one way of giving a Team-only domain a new password.
 type teamPasswordCase struct {
 	name string
@@ -81,7 +108,8 @@ var teamPasswordCases = []teamPasswordCase{
 }
 
 // D5: a new password whose write Nomad didn't answer is looked at. Landed, it is shown. Not landed or not
-// told, the old row comes back and the background writes the table's hash into the variable.
+// told, the old row comes back and the background writes the table's hash into the variable, as it does for a
+// request that is cancelled while it waits.
 func TestNewTeamPasswordWhenNomadStalls(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range teamPasswordCases {
@@ -167,6 +195,22 @@ func TestNewTeamPasswordWhenNomadStalls(t *testing.T) {
 				waitFor(t, "the old hash to be back in the variable", func() bool { return line() == deploy.TeamLine(old.Hash) })
 			})
 
+			t.Run("cancelled", func(t *testing.T) {
+				e, host, line, old, change := setup(t)
+				writes := e.nomad.StallAppliedWrites("/v1/var/")
+				defer e.nomad.ReleaseWrites()
+				cancelledAfter(t, writes, func() bool { return line() != deploy.TeamLine(old.Hash) }, func(req context.Context) error {
+					password, err := change(req)
+					if password != "" {
+						t.Error("a password came with the error")
+					}
+					return err
+				})
+				oldRowBack(t, e, host, old)
+				e.nomad.ReleaseWrites()
+				waitFor(t, "the old hash to be back in the variable", func() bool { return line() == deploy.TeamLine(old.Hash) })
+			})
+
 			t.Run("a newer password wins", func(t *testing.T) {
 				e, host, line, old, change := setup(t)
 				writes := e.nomad.StallWrites("/v1/var/")
@@ -180,7 +224,12 @@ func TestNewTeamPasswordWhenNomadStalls(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := e.store.SetTeamPassword(ctx, host, old.AppID, newer, time.Now().UTC()); err != nil {
+				// Under the lock, as RotateTeamPassword writes the row: a try reads the table before or after, never
+				// before and writes after.
+				e.svc.teamMu.Lock()
+				err = e.store.SetTeamPassword(ctx, host, old.AppID, newer, time.Now().UTC())
+				e.svc.teamMu.Unlock()
+				if err != nil {
 					t.Fatal(err)
 				}
 				e.nomad.FailVariables(0)
@@ -225,34 +274,54 @@ func TestCertificateOrderWithoutAClockIsCut(t *testing.T) {
 	wantWithin(t, start, 5*time.Second)
 }
 
-// An uploaded certificate whose variable Nomad didn't answer is taken back: no row, and no key in Nomad.
+// An uploaded certificate whose variable Nomad didn't answer, in time or before the request was cancelled, is
+// taken back: no row, and no key in Nomad.
 func TestUploadCertificateWhenNomadStalls(t *testing.T) {
-	e := certEnv(t)
-	e.svc.SetKeepTryingForTests(time.Second, 10*time.Millisecond, 30*time.Second)
-	c := newBYOCert(t, []string{"a.example.com"}, 30*24*time.Hour)
-	writes := e.nomad.StallAppliedWrites("/v1/var/" + deploy.CertificatesVariablePrefix)
-	_, err := e.svc.UploadCertificate(limited(), c.chainPEM, c.keyPEM)
-	wantTimedOut(t, err)
-	if strings.Contains(err.Error(), "PRIVATE KEY") {
-		t.Error("the error holds the key")
+	setup := func(t *testing.T) (*teamEnv, byoCert, <-chan string) {
+		e := certEnv(t)
+		e.svc.SetKeepTryingForTests(time.Second, 10*time.Millisecond, 30*time.Second)
+		c := newBYOCert(t, []string{"a.example.com"}, 30*24*time.Hour)
+		return e, c, e.nomad.StallAppliedWrites("/v1/var/" + deploy.CertificatesVariablePrefix)
 	}
-	<-writes
-	if len(certVariablePaths(e)) == 0 {
-		t.Fatal("the write didn't land, so this isn't the case under test")
+	takenBack := func(t *testing.T, e *teamEnv) {
+		t.Helper()
+		e.nomad.ReleaseWrites()
+		waitFor(t, "the variable to be taken back", func() bool { return len(certVariablePaths(e)) == 0 })
+		if list, err := e.svc.UploadedCertificates(context.Background()); err != nil || len(list) != 0 {
+			t.Errorf("certificates = %d, %v; want none", len(list), err)
+		}
 	}
-	e.nomad.ReleaseWrites()
-	waitFor(t, "the variable to be taken back", func() bool { return len(certVariablePaths(e)) == 0 })
-	if list, err := e.svc.UploadedCertificates(context.Background()); err != nil || len(list) != 0 {
-		t.Errorf("certificates = %d, %v; want none", len(list), err)
-	}
+
+	t.Run("no answer", func(t *testing.T) {
+		e, c, writes := setup(t)
+		_, err := e.svc.UploadCertificate(limited(), c.chainPEM, c.keyPEM)
+		wantTimedOut(t, err)
+		if strings.Contains(err.Error(), "PRIVATE KEY") {
+			t.Error("the error holds the key")
+		}
+		<-writes
+		if len(certVariablePaths(e)) == 0 {
+			t.Fatal("the write didn't land, so this isn't the case under test")
+		}
+		takenBack(t, e)
+	})
+
+	t.Run("cancelled", func(t *testing.T) {
+		e, c, writes := setup(t)
+		defer e.nomad.ReleaseWrites()
+		cancelledAfter(t, writes, func() bool { return len(certVariablePaths(e)) != 0 }, func(req context.Context) error {
+			_, err := e.svc.UploadCertificate(req, c.chainPEM, c.keyPEM)
+			return err
+		})
+		takenBack(t, e)
+	})
 }
 
-// A new channel whose secret Nomad didn't answer isn't saved, and its secret is taken back.
+// A new channel whose secret Nomad didn't answer, in time or before the request was cancelled, isn't saved,
+// and its secret is taken back.
 func TestCreateNotificationChannelWhenNomadStalls(t *testing.T) {
-	e := newTeamEnv(t)
-	e.svc.SetKeepTryingForTests(time.Second, 10*time.Millisecond, 30*time.Second)
 	const prefix = "caravana/notifications/"
-	held := func() int {
+	held := func(e *teamEnv) int {
 		n := 0
 		for _, p := range e.nomad.VariablePaths() {
 			if strings.HasPrefix(p, prefix) {
@@ -261,22 +330,44 @@ func TestCreateNotificationChannelWhenNomadStalls(t *testing.T) {
 		}
 		return n
 	}
-	writes := e.nomad.StallAppliedWrites("/v1/var/" + prefix)
 	in := channelInput(notify.KindWebhook, "https://hooks.example.test/s3cret-sentinel-hook")
-	_, err := e.svc.CreateNotificationChannel(limited(), in)
-	wantTimedOut(t, err)
-	if strings.Contains(err.Error(), "s3cret-sentinel") {
-		t.Errorf("the error holds the address: %v", err)
+	setup := func(t *testing.T) (*teamEnv, <-chan string) {
+		e := newTeamEnv(t)
+		e.svc.SetKeepTryingForTests(time.Second, 10*time.Millisecond, 30*time.Second)
+		return e, e.nomad.StallAppliedWrites("/v1/var/" + prefix)
 	}
-	<-writes
-	if held() != 1 {
-		t.Fatalf("secrets = %d, want the one the write left", held())
+	takenBack := func(t *testing.T, e *teamEnv) {
+		t.Helper()
+		e.nomad.ReleaseWrites()
+		waitFor(t, "the secret to be removed", func() bool { return held(e) == 0 })
+		if list, err := e.svc.NotificationChannels(context.Background()); err != nil || len(list) != 0 {
+			t.Errorf("channels = %d, %v; want none", len(list), err)
+		}
 	}
-	e.nomad.ReleaseWrites()
-	waitFor(t, "the secret to be removed", func() bool { return held() == 0 })
-	if list, err := e.svc.NotificationChannels(context.Background()); err != nil || len(list) != 0 {
-		t.Errorf("channels = %d, %v; want none", len(list), err)
-	}
+
+	t.Run("no answer", func(t *testing.T) {
+		e, writes := setup(t)
+		_, err := e.svc.CreateNotificationChannel(limited(), in)
+		wantTimedOut(t, err)
+		if strings.Contains(err.Error(), "s3cret-sentinel") {
+			t.Errorf("the error holds the address: %v", err)
+		}
+		<-writes
+		if held(e) != 1 {
+			t.Fatalf("secrets = %d, want the one the write left", held(e))
+		}
+		takenBack(t, e)
+	})
+
+	t.Run("cancelled", func(t *testing.T) {
+		e, writes := setup(t)
+		defer e.nomad.ReleaseWrites()
+		cancelledAfter(t, writes, func() bool { return held(e) == 1 }, func(req context.Context) error {
+			_, err := e.svc.CreateNotificationChannel(req, in)
+			return err
+		})
+		takenBack(t, e)
+	})
 }
 
 // Saving a destination that several services use is cut within the request's limit, and saving again

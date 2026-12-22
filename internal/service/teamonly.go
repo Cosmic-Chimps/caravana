@@ -142,12 +142,14 @@ func (s *Service) syncTeamPasswordsLocked(ctx context.Context, apps map[string]a
 }
 
 // teamLookTimeout is how long the look at the variable may take after its write wasn't answered: time of its
-// own, the request's being spent. Each try to put the variable back in the background takes at most as long.
+// own, the request's being spent. Each try to put the variable back, in the background or after a change that
+// couldn't be stored, takes at most as long.
 const teamLookTimeout = 3 * time.Second
 
 // syncNewTeamPasswordLocked is syncTeamPasswordsLocked for a password the owner has just been given or typed.
 // When Nomad didn't answer the write in time, it looks once: a variable that holds what was being written took
-// it, and that is no error. A caller that then gets NomadTimedOut's error puts the table back and calls
+// it, and that is no error. A cancelled request gets no look: nobody is there to be shown the password. A
+// caller that gets an error puts the table back and, when the write may have landed (mayHaveLanded), calls
 // putTeamPasswordsBack. The caller holds teamMu.
 func (s *Service) syncNewTeamPasswordLocked(ctx context.Context, apps map[string]app.App) error {
 	rows, err := s.store.TeamPasswords(ctx)
@@ -346,8 +348,9 @@ func (s *Service) pruneTeamPasswords(ctx context.Context, a *app.App) error {
 // one, ErrDomainNotFound when the app has no such domain, ErrNotTeamOnly when
 // the domain isn't Team only, ErrPreviewPassword when the app is in a preview
 // of a project with a preview password (the domain uses that one). When the variable can't be written, the old
-// password stays. A write Nomad didn't answer in time is looked at (syncNewTeamPasswordLocked): the old one may
-// work again only once the background has put it back.
+// password stays. A write Nomad didn't answer in time is looked at (syncNewTeamPasswordLocked). After one that
+// may have landed all the same (mayHaveLanded), the old password may work again only once the background has put
+// it back.
 func (s *Service) RotateTeamPassword(ctx context.Context, appID, host string) (string, error) {
 	host = normalizeHost(host)
 	rec, err := s.store.GetApp(ctx, appID)
@@ -395,17 +398,18 @@ func (s *Service) RotateTeamPassword(ctx context.Context, appID, host string) (s
 		err = s.syncNewTeamPasswordLocked(ctx, apps)
 	}
 	if err != nil {
-		// Traefik has the old hash, or is about to get it back: keep the table saying so.
+		// Traefik has the old hash, or is about to get it back: keep the table saying so, also when the request
+		// is why it failed.
 		var undo error
 		if oldErr == nil {
-			undo = s.store.SetTeamPassword(ctx, host, old.AppID, old.Hash, old.CreatedAt)
+			undo = s.store.SetTeamPassword(ownTime(ctx), host, old.AppID, old.Hash, old.CreatedAt)
 		} else {
-			undo = s.store.DeleteTeamPassword(ctx, host)
+			undo = s.store.DeleteTeamPassword(ownTime(ctx), host)
 		}
 		if undo != nil {
 			s.log.Warn("put back a Team-only password after a failed rotation", "domain", host, "error", undo)
 		}
-		if NomadTimedOut(err.Error()) {
+		if mayHaveLanded(err) {
 			s.putTeamPasswordsBack()
 		}
 		return "", err

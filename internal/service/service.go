@@ -151,7 +151,7 @@ type Service struct {
 
 	// nomadReadLimit is the Nomad time one marked request may use (readlimit.go).
 	nomadReadLimit time.Duration
-	// keepTryingTiming is how the background puts right what a stalled write may have left (keeptrying.go).
+	// keepTryingTiming is how the background puts right what an unanswered write may have left (keeptrying.go).
 	keepTryingTiming keepTryingTiming
 
 	// Domains (feature 023), see domains.go and domainwatch.go.

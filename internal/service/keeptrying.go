@@ -12,8 +12,8 @@ type keepTryingTiming struct{ try, pause, total time.Duration }
 // defaultKeepTrying rides out a Nomad that stalls for a moment or restarts.
 var defaultKeepTrying = keepTryingTiming{try: 10 * time.Second, pause: 5 * time.Second, total: 2 * time.Minute}
 
-// keepTrying runs fn in the background until it succeeds: what puts right a write that a stalled Nomad may or
-// may not have taken. It stops with Start's context, and logs one warning when it gives up: what, attrs and the
+// keepTrying runs fn in the background until it succeeds: what puts right a write that may or may not have landed
+// (mayHaveLanded). It stops with Start's context, and logs one warning when it gives up: what, attrs and the
 // last error, none of which may hold a secret.
 func (s *Service) keepTrying(what string, fn func(context.Context) error, attrs ...any) {
 	t := s.keepTryingTiming

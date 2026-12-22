@@ -20,6 +20,8 @@ API 0.93.4; no migration, module or setting.
   - Putting a failed deploy's secrets back ends at most 3 s after the budget (10 s on top of it before).
 - **A new team or preview password** that Nomad didn't answer for is looked at once, on 3 s of its own. A variable that
   holds it took it, so it is shown. Otherwise, or when the look gets no answer, the old row comes back.
+- **A request cancelled while it waits** (the owner closed the page) may have written all the same (`mayHaveLanded`): what
+  it undoes runs on `ownTime`, and the put-back and take-back below follow. It gets no look: nobody would see the password.
 - **Put back in the background** (`keepTrying`: 10 s a try, 5 s apart, 2 minutes in all, one warning when it gives up,
   ended with Caravana): the Team-only variable, rebuilt from the table so that a newer password wins (3 s a try, since a
   try holds the Team-only lock); the variable of an uploaded certificate that wasn't saved; and the secret of a

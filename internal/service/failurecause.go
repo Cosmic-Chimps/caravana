@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"strings"
 
 	"github.com/cosmic-chimps/caravana/internal/deploy"
@@ -55,6 +57,12 @@ const NomadTimedOutWords = "Nomad didn't answer in time"
 func NomadTimedOut(errText string) bool {
 	msg := strings.ToLower(errText)
 	return strings.Contains(msg, "nomad unavailable") && strings.Contains(msg, "didn't answer in time")
+}
+
+// mayHaveLanded says whether a failed write may have been applied all the same, so that it is put right:
+// Nomad didn't answer it in time, or the request was cancelled (the owner closed the page) while it waited.
+func mayHaveLanded(err error) bool {
+	return NomadTimedOut(err.Error()) || errors.Is(err, context.Canceled)
 }
 
 // NomadNotReached says whether a Nomad error that isn't a stall (NomadTimedOut) holds no answer of Nomad's:

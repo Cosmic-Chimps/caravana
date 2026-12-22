@@ -174,7 +174,7 @@ func (s *Service) UploadCertificate(ctx context.Context, certificatePEM, keyPEM 
 		NotBefore: p.NotBefore, NotAfter: p.NotAfter, Fingerprint: p.Fingerprint, KeyType: p.KeyType,
 		Trusted: p.Trusted, UploadedAt: s.clock.Now().UTC()}
 	if err := s.deployer.SaveCertificate(ctx, id, string(p.ChainPEM), string(p.KeyPEM), p.Names); err != nil {
-		if NomadTimedOut(err.Error()) {
+		if mayHaveLanded(err) {
 			s.forgetCertificate(id, false) // it may have landed, and Traefik would serve it with no row
 		}
 		return UploadedCertificateView{}, err

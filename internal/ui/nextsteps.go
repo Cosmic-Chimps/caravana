@@ -52,7 +52,7 @@ func (s *server) nextStepsOf(r *http.Request, sum service.AppSummary, git *gitPo
 	if err != nil {
 		return nil, err
 	}
-	g.Offer = g.Access != app.BuildAccessPublic || g.Kind != service.GitAccessNone
+	g.Offer = g.Access != app.BuildAccessPublic || g.Kind != service.GitAccessNone || g.Unread
 	id := url.PathEscape(sum.App.ID)
 	return &nextSteps{
 		ID: sum.App.ID, Summary: buildSummary(*svc.Build), Branch: svc.Build.Defaults().Branch, Git: g,

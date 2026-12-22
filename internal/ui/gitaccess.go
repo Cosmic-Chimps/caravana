@@ -49,11 +49,14 @@ type gitAccessView struct {
 	// Notice is about the section as a whole.
 	Notice sentence
 	// Offer says the section offers to make a key or a token (Remove too, once one is stored): always
-	// on Configure, and under Next steps once the repository isn't read anonymously.
+	// on Configure, and under Next steps once the repository isn't read anonymously or a refused post's page
+	// couldn't read what is stored.
 	Offer bool
 	// Unread says a refused post's page couldn't read what is stored: the section says nothing about it and
-	// offers nothing, only the post's words.
+	// offers only the refused action's control, under the post's words.
 	Unread bool
+	// Call is the refused post's action, in gitPost's words.
+	Call string
 }
 
 // Needs says the build reads with a key or token that isn't made yet: the next build is refused.
@@ -64,7 +67,9 @@ func (v gitAccessView) Needs() bool {
 // gitPost is what a refused Git access post typed, with its messages: the section draws from it.
 // The token itself is never in it.
 type gitPost struct {
-	Service  string
+	Service string
+	// Call is the action that was asked for: "deploy-key", "token" or "remove".
+	Call     string
 	Username string
 	UserErr  sentence
 	TokenErr sentence
@@ -93,7 +98,7 @@ func (s *server) gitAccessViewOf(ctx context.Context, appID string, svc app.Serv
 		v.Made = whenOf(s.now(), &g.CreatedAt, "")
 	}
 	if draft != nil && draft.Service == svc.Name {
-		v.User.Value = draft.Username
+		v.Call, v.User.Value = draft.Call, draft.Username
 		v.User.Error, v.Token.Error, v.Notice = draft.UserErr, draft.TokenErr, draft.Notice
 		v.Token.Alert = len(v.Token.Error) > 0
 		v.User.Alert = len(v.User.Error) > 0 && !v.Token.Alert
@@ -179,7 +184,8 @@ func (s *server) gitAccessCall(w http.ResponseWriter, r *http.Request, stalled s
 // secret, and the page it goes to shows it.
 func (s *server) makeDeployKey(w http.ResponseWriter, r *http.Request, session string) {
 	const stalled = ", so the deploy key may have changed. Make a new key again."
-	if s.gitAccessCall(w, r, stalled, func(ctx context.Context, id, svc string, _ *gitPost) error {
+	if s.gitAccessCall(w, r, stalled, func(ctx context.Context, id, svc string, post *gitPost) error {
+		post.Call = "deploy-key"
 		_, err := s.svc.NewDeployKey(ctx, id, svc)
 		return err
 	}) {
@@ -193,6 +199,7 @@ func (s *server) makeDeployKey(w http.ResponseWriter, r *http.Request, session s
 func (s *server) setGitToken(w http.ResponseWriter, r *http.Request, session string) {
 	const stalled = ", so the token may not have been saved. Add it again."
 	if s.gitAccessCall(w, r, stalled, func(ctx context.Context, id, svc string, post *gitPost) error {
+		post.Call = "token"
 		token := r.PostForm.Get("token")
 		r.PostForm.Del("token")
 		_, err := s.svc.SetGitToken(ctx, id, svc, post.Username, strings.TrimSpace(token))
@@ -206,7 +213,8 @@ func (s *server) setGitToken(w http.ResponseWriter, r *http.Request, session str
 // access has nothing to remove, which is the state the owner asked for.
 func (s *server) removeGitAccess(w http.ResponseWriter, r *http.Request, session string) {
 	const stalled = ", so the key or token may already be removed. Remove it again."
-	if s.gitAccessCall(w, r, stalled, func(ctx context.Context, id, svc string, _ *gitPost) error {
+	if s.gitAccessCall(w, r, stalled, func(ctx context.Context, id, svc string, post *gitPost) error {
+		post.Call = "remove"
 		if err := s.svc.RemoveGitAccess(ctx, id, svc); err != nil && !errors.Is(err, service.ErrGitAccessNotFound) {
 			return err
 		}

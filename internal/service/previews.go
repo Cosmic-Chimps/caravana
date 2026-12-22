@@ -359,8 +359,8 @@ func (s *Service) SetPreviewSettings(ctx context.Context, project string, in Pre
 				err = s.syncNewTeamPasswordLocked(ctx, apps)
 			}
 			if err != nil {
-				s.restoreTeamRows(ctx, undo)
-				if NomadTimedOut(err.Error()) {
+				s.restoreTeamRows(ownTime(ctx), undo)
+				if mayHaveLanded(err) {
 					s.putTeamPasswordsBack()
 				}
 				return PreviewSettingsResult{}, err
@@ -375,8 +375,11 @@ func (s *Service) SetPreviewSettings(ctx context.Context, project string, in Pre
 	rec, err = s.store.SetPreviewSettings(ctx, project, set)
 	if err != nil {
 		if len(undo) > 0 {
-			s.restoreTeamRows(ctx, undo)
-			if syncErr := s.syncPreviewRowsLocked(ctx); syncErr != nil {
+			// Off the request, which may be why the change wasn't stored, with a limit of its own: teamMu is held.
+			own, cancel := context.WithTimeout(ownTime(ctx), teamLookTimeout)
+			defer cancel()
+			s.restoreTeamRows(own, undo)
+			if syncErr := s.syncPreviewRowsLocked(own); syncErr != nil {
 				s.log.Warn("write the Team-only passwords for Traefik after a failed preview settings change", "error", syncErr)
 				s.putTeamPasswordsBack()
 			}
