@@ -5047,7 +5047,9 @@ paths:
         A save with a new token or proxy setting forgets the last test. A save also brings the
         records Caravana made to the proxy setting; when the provider can't take some, the zone
         is saved and the answer is `dns_provider_unavailable` or `dns_provider_refused`, whose
-        message says "saved, but N records keep the old setting; the next save tries again".
+        message says "saved, but the old setting stays on N records; the next save tries again".
+        When Nomad doesn't give the zone's stored token, the answer is 502 `nomad_unavailable`
+        or `nomad_rejected` instead, and the zone's records are left as they were.
 
         Nothing is deployed. 201 when the zone is new, 200 when replaced.
       tags: [dns]
