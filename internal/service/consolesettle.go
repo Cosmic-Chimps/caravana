@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -305,10 +306,16 @@ func consoleURLOf(public string) string {
 const consoleSyncWait = 2 * time.Second
 
 // lockConsoleWithin takes the console mutex, and says false when it couldn't within wait or before ctx
-// ended. (Go's Mutex has no lock with a limit, so it is tried again and again.)
+// ended.
 func (s *Service) lockConsoleWithin(ctx context.Context, wait time.Duration) bool {
+	return lockWithin(ctx, &s.consoleAddr.mu, wait)
+}
+
+// lockWithin takes mu, and says false when it couldn't within wait or before ctx ended. (Go's Mutex has no
+// lock with a limit, so it is tried again and again.)
+func lockWithin(ctx context.Context, mu *sync.Mutex, wait time.Duration) bool {
 	timeout := time.After(wait)
-	for !s.consoleAddr.mu.TryLock() {
+	for !mu.TryLock() {
 		select {
 		case <-ctx.Done():
 			return false

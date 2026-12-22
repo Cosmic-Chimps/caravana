@@ -429,6 +429,8 @@ func (d *Deployer) HostVolumeDetail(ctx context.Context, id string) (VolumeDetai
 // volume a copy still claims is ErrVolumeInUse and nothing is deleted; one that is already gone counts as
 // deleted.
 func (d *Deployer) DeleteHostVolume(ctx context.Context, id string) error {
+	ctx, done := limitWrite(ctx)
+	defer done()
 	_, _, err := d.nomad.HostVolumes().Delete(&api.HostVolumeDeleteRequest{ID: id}, (&api.WriteOptions{}).WithContext(ctx))
 	switch {
 	case err == nil || statusOf(err) == http.StatusNotFound:
@@ -436,5 +438,5 @@ func (d *Deployer) DeleteHostVolume(ctx context.Context, id string) error {
 	case inUse(err):
 		return fmt.Errorf("volume %s: %w", id, ErrVolumeInUse)
 	}
-	return d.volumeError("delete volume "+id, err)
+	return sent(d.volumeError("delete volume "+id, err), err)
 }

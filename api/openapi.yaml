@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caravana API
-  version: 0.93.4
+  version: 0.93.5
   summary: Self-hosted PaaS on HashiCorp Nomad.
   description: |
     Every endpoint lives under `/v1`, except the two discovery documents of the cluster's issuer
@@ -17,10 +17,12 @@ info:
     asks. A Nomad that doesn't answer in that time is a 502 `nomad_unavailable` whose message says
     "didn't answer in time"; one that can't be reached at all is the same status and code with other
     words. A write answered "didn't answer in time" may have been applied in part: read the
-    resource, or call again. A deploy, a stop, a start, a schedule's run, a command run in a copy and
-    a delete go on a time limit of their own. Reads that stay open on purpose (following logs, a file or log download, the
-    terminal) are not cut. Some writes wait longer than 10 seconds: a server's labels and drain,
-    deleting a volume, and backups, restores and a destination's test.
+    resource, or call again; after a restore, list the restores first (`listBackups`). A deploy, a
+    stop, a start, a schedule's run, a command run in a copy, a delete, deleting a volume, a restore,
+    and a backup of a volume, a SQLite file or an OpenSearch index go on a time limit of their own.
+    A destination's test and a restore that looks for its backup run a job and wait for it: they
+    answer in up to about two and a half minutes. Reads that stay open on purpose (following logs, a
+    file or log download, the terminal) are not cut.
 
     Durations (`health.interval`, `health.timeout`) are Go duration strings such as `"10s"` or
     `"1m30s"`, in requests and responses.
@@ -757,9 +759,9 @@ paths:
         server's name, which `placement.avoid` reads). The labels are stored first; then the call waits
         until Nomad's servers show them on the node (at most 15 seconds, since the scheduler only sees
         them then), so a deploy that follows plans against the new labels. A write the servers haven't
-        shown after that is no failure: the answer is 200 with `labelsApplied: false`, and Caravana
-        writes them again at its next pass. A server whose node is down keeps its labels for when it
-        comes back.
+        shown after that, one Nomad didn't answer and one that couldn't reach Nomad are no failure: the
+        answer is 200 with `labelsApplied: false`, and Caravana writes them again at its next pass. A
+        server whose node is down keeps its labels for when it comes back.
 
         Writing node metadata needs the `node:write` capability in Caravana's Nomad policy: rerun the
         installer after upgrading. Without it the call is a 502 `nomad_unavailable` that says so, and
@@ -820,7 +822,7 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
         "502":
-          description: "`nomad_unavailable`: Nomad refused the write (the token's policy needs `node:write`: run the installer again) or couldn't be reached. The labels are stored."
+          description: "`nomad_unavailable` or `nomad_rejected`: Nomad answered the write with an error (the token's policy needs `node:write`: run the installer again). The labels are stored."
           content:
             application/json:
               schema:
@@ -911,7 +913,11 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
         "502":
-          description: "`nomad_unavailable`: Nomad refused to make the node ineligible (run the installer again for `node:write`) or couldn't be reached. Nothing was changed."
+          description: |
+            `nomad_unavailable` or `nomad_rejected`: Nomad refused to make the node ineligible (run the
+            installer again for `node:write`), didn't answer in time or couldn't be reached. No work was
+            moved. When `message` also says the server may have stopped taking new work, Nomad couldn't
+            be asked whether it had: call again, or `undrainServer`.
           content:
             application/json:
               schema:
@@ -946,7 +952,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: "`server_not_ready`: the server hasn't joined, or Nomad doesn't list its node or says it is down."
+          description: |
+            `server_not_ready`: the server hasn't joined, or Nomad doesn't list its node or says it is
+            down. `server_moving`: the cancelled move hadn't ended after 10 seconds; call again.
           content:
             application/json:
               schema:
@@ -1235,8 +1243,11 @@ paths:
         written: the answer is then 202 with the record `archiving` and a `Location` to poll
         (`getVolumeDeletion`), and a failed archive leaves the volume untouched. Without it the volume
         is deleted before the answer: 200 with the record `done`. A deletion Nomad refuses is a 502 with
-        Nomad's reason; the record, kept for the activity feed, says `failed`. Answers are
-        `Cache-Control: no-store`.
+        Nomad's reason; the record, kept for the activity feed, says `failed`. After a 502 "didn't
+        answer in time" from the delete itself the volume's data may already be gone: delete it again.
+        When Nomad no longer lists it, that second call settles the earlier record as `done` and answers
+        200 with it (404 `volume_not_found` when it asked to back up first and the earlier deletion had
+        made no archive: there is nothing left to back up). Answers are `Cache-Control: no-store`.
       tags: [servers]
       requestBody:
         required: true
@@ -4740,7 +4751,8 @@ paths:
         deletes it. The answer is the outcome, whichever it is: a bucket that said no is 200 with
         `ok: false` and rclone's words in `message` (never the key). The outcome is kept on the
         destination (`lastTest`). 404 `destination_not_found` for an unknown name; 502 when Nomad
-        couldn't run the check or it didn't end in 90 seconds.
+        couldn't run the check, didn't answer in time, or the job didn't end in 90 seconds. The answer
+        can take up to about two minutes; the job is removed after it.
       tags: [backups]
       responses:
         "200":
@@ -7229,7 +7241,9 @@ paths:
         backups to follow it. 409 `backup_running` while a backup or restore of that service
         runs (for a `volume`, `sqlite` or `opensearch` backup, also while one runs for another service of
         the app); 409 `no_backup_destination` when none is set; 409 `no_running_copy` when a
-        `volume`, `sqlite` or `opensearch` backup finds no running copy. A `volume` backup stops the service
+        `volume`, `sqlite` or `opensearch` backup finds no running copy, or the copy goes away while the
+        backup is starting; 409 `app_busy` when a deploy or another run still held the app after 10
+        seconds (a `volume`, `sqlite` or `opensearch` backup waits for it). A `volume` backup stops the service
         for the time it takes and starts it again; a `sqlite` or `opensearch` backup runs beside the service,
         which keeps running; the job and its version don't change. If the copy
         never picked up the request, the answer is 202 with a record already `failed`, and
@@ -7297,9 +7311,17 @@ paths:
         in one place is read from there, and one in several (its own destination and its copies) is
         looked for first: a one-off job asks each place, in order, whether it still has the object, and
         the restore reads the first that does. A place that says no is marked `expired` on the backup.
-        409 `backup_missing` when no place has it any more; 502 `nomad_unavailable` when the check
-        couldn't run, or the places that could be asked don't have it and another couldn't be reached.
-        The restore's `destination` says where it read.
+        409 `backup_missing` when no place has it any more; 502 `backup_destination_unreachable` when
+        the places that could be asked don't have it and another couldn't be reached, or none could; 502
+        `nomad_unavailable` when the check couldn't run or didn't end in 90 seconds. The restore's
+        `destination` says where it read. The answer can take up to about two and a half minutes when
+        the backup has to be looked for.
+
+        A restore of a `volume`, `sqlite` or `opensearch` backup waits at most 10 seconds for a deploy or
+        another run that holds the app, then answers 409 `app_busy`. After a 502 "didn't answer in
+        time" the restore may have started: list the restores before calling again. A database restore
+        that Nomad may have taken is on that list as `running`, and becomes `failed` after two minutes
+        if Nomad turns out not to have the job.
       tags: [backups]
       requestBody:
         required: false
@@ -17893,7 +17915,7 @@ components:
                 `dns_zone_not_found`, `preview_limit`, `previews_open`, `not_a_preview`, `preview_password`,
                 `git_access_missing`, `git_host_key_unknown`, `build_registry_missing`, `build_not_found`,
                 `git_access_not_found`, `destination_not_found`, `destination_is_default`,
-                `destination_in_use`, `backup_missing`, `file_not_found`, `site_refused`, `site_too_large`,
+                `destination_in_use`, `backup_missing`, `backup_destination_unreachable`, `file_not_found`, `site_refused`, `site_too_large`,
                 `site_store_unavailable`, `site_archive_missing`, `not_a_site`, `stopping`.
               examples: [invalid_field]
             message:
@@ -18520,8 +18542,9 @@ components:
         ends. `no_backup_destination`: no backup destination is set. `no_running_copy`: a
         backup or restore of a service with a `volume`, `sqlite` or `opensearch` backup, and the service has
         no running copy (it was never deployed, is still starting, or has stopped).
-        `app_stopped`: the app is stopped (`stopApp`); start it first. `app_busy` (`pinBackup`,
-        `unpinBackup`): a deploy or a volume run holds the app; try again when it ends.
+        `app_stopped`: the app is stopped (`stopApp`); start it first. `app_busy` (`createBackup`,
+        `restoreBackup`, `pinBackup`, `unpinBackup`): a deploy or a volume run holds the app; try again
+        when it ends.
         `backup_missing` (`restoreBackup`): the backup is in none of its places any more.
         `destination_is_default` and `destination_in_use` (`deleteBackupDestination`): the default
         can't be removed, and neither can a destination a policy or a project still uses; the message

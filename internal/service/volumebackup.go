@@ -78,6 +78,9 @@ func volumeJobID(appID, service, ts string) string {
 	return fmt.Sprintf("%s_%s_volumes/%s", appID, service, ts)
 }
 
+// runLockWait is how long the owner's backup or restore waits for a deploy that has the app.
+const runLockWait = 10 * time.Second
+
 // claimVolumeRun claims the app for a volume run and takes its deploy lock;
 // release gives both back, and may be called more than once.
 //
@@ -85,9 +88,10 @@ func volumeJobID(appID, service, ts string) string {
 // the whole run, so a second run that simply waited for it would hang for as
 // long as the first lasts. It is refused with ErrBackupRunning instead (the
 // scheduler tries again on its next pass). Taking the lock then waits for a
-// deploy in progress, the same as any deploy does. An app deleted while we
-// waited is store.ErrNotFound.
-func (s *Service) claimVolumeRun(appID string) (release func(), err error) {
+// deploy in progress: for at most wait, then ErrAppBusy, and with a wait of 0
+// for as long as it takes, as any deploy does. An app deleted while we waited
+// is store.ErrNotFound.
+func (s *Service) claimVolumeRun(ctx context.Context, appID string, wait time.Duration) (release func(), err error) {
 	state := s.stateOf(appID)
 	s.mu.Lock()
 	if state.volumeRun {
@@ -96,23 +100,76 @@ func (s *Service) claimVolumeRun(appID string) (release func(), err error) {
 	}
 	state.volumeRun = true
 	s.mu.Unlock()
+	unclaim := func() {
+		s.mu.Lock()
+		state.volumeRun = false
+		s.mu.Unlock()
+	}
 
-	state.mu.Lock()
+	locked := state
+	if wait > 0 {
+		if locked, err = s.lockAppWithin(ctx, appID, wait); err != nil {
+			unclaim()
+			return nil, err
+		}
+	} else {
+		state.mu.Lock()
+	}
 	var once sync.Once
 	release = func() {
 		once.Do(func() {
-			s.mu.Lock()
-			state.volumeRun = false
-			s.mu.Unlock()
-			state.mu.Unlock() // a sync.Mutex may be unlocked by another goroutine than the one that locked it
+			unclaim()
+			locked.mu.Unlock() // a sync.Mutex may be unlocked by another goroutine than the one that locked it
 		})
 	}
-	if state.deleted {
+	if locked.deleted {
 		release()
 		return nil, fmt.Errorf("app %q was deleted: %w", appID, store.ErrNotFound)
 	}
 	return release, nil
 }
+
+// claimBackupRun claims the app for a backup or a restore that ctx's caller asked for, and answers the context its
+// start runs on: not cancelled with the caller (a browser that goes away must not stop it halfway), off its
+// Nomad clock, and with a budget of its own, what the request has left of the deploy budget. finish takes the
+// start's error and ends that context; release gives the app back.
+//
+// wait is claimVolumeRun's. The owner's wait for a deploy comes off the budget; with a wait of 0, the
+// schedulers', the budget begins once the app is theirs.
+func (s *Service) claimBackupRun(ctx context.Context, appID string, wait time.Duration) (own context.Context, finish func(error), release func(), err error) {
+	own = ownTime(ctx)
+	budget, cancel := s.budgetAfter(ctx), context.CancelFunc(func() {})
+	if wait > 0 {
+		own, cancel = context.WithTimeout(own, budget)
+	}
+	if release, err = s.claimVolumeRun(own, appID, wait); err != nil {
+		cancel()
+		return nil, nil, nil, err
+	}
+	if wait <= 0 {
+		own, cancel = context.WithTimeout(own, budget)
+	}
+	finish = func(err error) {
+		spendIfStalled(ctx, own, err)
+		cancel()
+	}
+	return own, finish, release, nil
+}
+
+// abandonVolumeRun gives up a run whose start failed after its request may have been written. The request is
+// taken out of the variable in the background and the app is given back only once it is out, so a later run's
+// request is never cleared by this one.
+func (s *Service) abandonVolumeRun(appID, service string, release func()) {
+	s.watchers.Add(1)
+	go func() {
+		defer s.watchers.Done()
+		defer release()
+		s.clearVolumeRequest(appID, service)
+	}()
+}
+
+// ErrCopyGone is ErrNoRunningCopy for a copy that went away while a backup or a restore was starting in it.
+var ErrCopyGone = fmt.Errorf("the service's copy went away while it was starting: %w", ErrNoRunningCopy)
 
 // volumeRun is a run (a backup or a restore) whose request is out: what the
 // goroutine that carries it to its end needs.
@@ -130,27 +187,24 @@ type volumeRun struct {
 }
 
 // prepareVolumeRun is the first half of a backup or a restore of one service's
-// volumes, the part the two share: it claims the app, checks what may have
-// changed since the caller looked, finds the running copy, writes the request
-// into the service's variable and waits until the copy has rendered it.
-// action is deploy.VolumeBackup or deploy.VolumeRestore, and object (a restore
-// only) the backup to load. The caller then saves its own running record and
-// hands the run to startVolumeRun.
+// volumes, the part the two share: for an app the caller has claimed (claimBackupRun),
+// it checks what may have changed since the caller looked, finds the running
+// copy, writes the request into the service's variable and waits until the copy
+// has rendered it. action is deploy.VolumeBackup or deploy.VolumeRestore, and
+// object (a restore only) the backup to load. The caller then saves its own
+// running record and hands the run to startVolumeRun.
 //
-// It holds the app's deploy lock from before it writes the request until the
+// The app's deploy lock is held from before the request is written until the
 // run is settled, which is what keeps a deploy from registering a new job
 // while the service is stopped, and DeleteApp from deleting the volumes under
-// the archive. On an error it has released the lock and cleared the request;
-// on success the caller owns both, and run.release gives the lock back.
+// the archive. On an error release is taken care of (abandonVolumeRun once the
+// request may be written); on success the caller owns it, as run.release.
 //
-// The errors are ErrBackupRunning (a volume run of the app has the lock, or the
-// service's records say running), ErrNoBackupDestination, ErrNoRunningCopy and
-// Nomad's. A copy that never shows the request is restarted all the same.
-func (s *Service) prepareVolumeRun(ctx context.Context, appID, service, action, object, from string) (volumeRun, error) {
-	release, err := s.claimVolumeRun(appID)
-	if err != nil {
-		return volumeRun{}, err
-	}
+// The errors are ErrBackupRunning (the service's records say running),
+// ErrNoBackupDestination, ErrNoRunningCopy (ErrCopyGone when the copy went away
+// after it was found) and Nomad's. A copy that never shows the request is
+// restarted all the same, and so is one the start's budget ran out on.
+func (s *Service) prepareVolumeRun(ctx context.Context, release func(), appID, service, action, object, from string) (volumeRun, error) {
 	handedOver := false
 	defer func() {
 		if !handedOver {
@@ -203,14 +257,19 @@ func (s *Service) prepareVolumeRun(ctx context.Context, appID, service, action, 
 		}
 	}
 	if err := s.deployer.WriteVolumeVariable(ctx, a, svc, &dest, svc.Backup.KeepOrDefault(), nomadReq); err != nil {
-		s.clearVolumeRequest(appID, service) // a write that failed may still have gone through
+		handedOver = true
+		s.abandonVolumeRun(appID, service, release) // a write that failed may still have gone through
 		return volumeRun{}, err
 	}
 	run := volumeRun{appID: appID, service: service, copyID: copyID, req: req, destination: dest.Name, started: s.clock.Now().UTC(), release: release}
 
 	if err := s.deployer.WaitRequestRendered(ctx, copyID, req.ID); err != nil {
-		if !errors.Is(err, deploy.ErrRequestNotRendered) {
-			s.clearVolumeRequest(appID, service)
+		if !errors.Is(err, deploy.ErrRequestNotRendered) && !budgetEnded(ctx, err) {
+			handedOver = true
+			s.abandonVolumeRun(appID, service, release)
+			if errors.Is(err, deploy.ErrCopyNotFound) {
+				err = fmt.Errorf("%w: %w", ErrCopyGone, err)
+			}
 			return volumeRun{}, err
 		}
 		// Nomad stops rendering a finished prestart task's template once its
@@ -224,6 +283,12 @@ func (s *Service) prepareVolumeRun(ctx context.Context, appID, service, action, 
 	}
 	handedOver = true
 	return run, nil
+}
+
+// budgetEnded says err is own's budget running out while Nomad was answering, as against a Nomad that didn't.
+func budgetEnded(own context.Context, err error) bool {
+	return own.Err() != nil && errors.Is(err, context.DeadlineExceeded) &&
+		!NomadTimedOut(err.Error()) && !NomadNotReached(err.Error())
 }
 
 // startVolumeRun hands a prepared run, whose running record is saved and whose
@@ -240,23 +305,24 @@ func (s *Service) startVolumeRun(run volumeRun) {
 
 // startVolumeBackup starts a backup of one service's volumes now, and returns
 // its record, running. trigger (store.BackupTriggerOwner or Timer) is recorded
-// on the run. See
-// prepareVolumeRun for what it checks and holds; a copy that never shows the
-// request is restarted all the same.
+// on the run. See claimBackupRun and prepareVolumeRun for what it checks and holds.
 func (s *Service) startVolumeBackup(ctx context.Context, appID, service, trigger string) (store.BackupRecord, error) {
-	// Once the request is written the run is under way: a browser that goes
-	// away while it waits for the copy must not cancel it halfway.
-	ctx = ownTime(ctx)
-	run, err := s.prepareVolumeRun(ctx, appID, service, deploy.VolumeBackup, "", "")
+	own, finish, release, err := s.claimBackupRun(ctx, appID, s.backupLockWait(trigger))
+	if err != nil {
+		return store.BackupRecord{}, err
+	}
+	run, err := s.prepareVolumeRun(own, release, appID, service, deploy.VolumeBackup, "", "")
+	finish(err)
 	if err != nil {
 		return store.BackupRecord{}, err
 	}
 	rec := store.BackupRecord{AppID: appID, ID: run.req.ID, Service: service, JobID: volumeJobID(appID, service, run.req.TS),
 		Engine: app.BackupVolume, Status: store.BackupRunning, StartedAt: run.started, Trigger: trigger, Destination: run.destination, Actor: callerEmail(ctx)}
 
-	if err := s.store.SaveBackup(ctx, rec); err != nil {
-		s.clearVolumeRequest(appID, service)
-		run.release()
+	rctx, done := recordContext(ctx)
+	defer done()
+	if err := s.store.SaveBackup(rctx, rec); err != nil {
+		s.abandonVolumeRun(appID, service, run.release)
 		return store.BackupRecord{}, err
 	}
 	s.backupsChanged(appID)
@@ -267,26 +333,40 @@ func (s *Service) startVolumeBackup(ctx context.Context, appID, service, trigger
 	return rec, nil
 }
 
+// backupLockWait is claimVolumeRun's wait for a backup of this trigger: the owner waits a while for a deploy,
+// the schedule as long as it takes.
+func (s *Service) backupLockWait(trigger string) time.Duration {
+	if trigger == store.BackupTriggerOwner {
+		return s.runLockWait
+	}
+	return 0
+}
+
 // startVolumeRestore starts the restore of the volume backup b, whose service
 // and volumes it loads back into the running service: the copy restarts, its
 // task replaces the volumes' files with the archives', and the service starts
 // again. It returns the restore's record, running, with the same errors and
-// holds as startVolumeBackup (see prepareVolumeRun).
+// holds as startVolumeBackup (see prepareVolumeRun). wait is claimVolumeRun's.
 //
 // The restore's record ID is the request's ID with the app's: request IDs
 // are only unique within an app, restore IDs across all of them.
-func (s *Service) startVolumeRestore(ctx context.Context, appID string, b store.BackupRecord, place restorePlace, trigger, label string) (store.RestoreRecord, error) {
-	ctx = ownTime(ctx) // as for a backup: the client going away doesn't stop it
-	run, err := s.prepareVolumeRun(ctx, appID, b.Service, deploy.VolumeRestore, place.Object, place.Destination)
+func (s *Service) startVolumeRestore(ctx context.Context, appID string, b store.BackupRecord, place restorePlace, trigger, label string, wait time.Duration) (store.RestoreRecord, error) {
+	own, finish, release, err := s.claimBackupRun(ctx, appID, wait)
+	if err != nil {
+		return store.RestoreRecord{}, err
+	}
+	run, err := s.prepareVolumeRun(own, release, appID, b.Service, deploy.VolumeRestore, place.Object, place.Destination)
+	finish(err)
 	if err != nil {
 		return store.RestoreRecord{}, err
 	}
 	rec := store.RestoreRecord{ID: restoreRecordID(appID, run.req.ID), AppID: appID, Service: b.Service, BackupID: b.ID,
 		Engine: app.BackupVolume, Status: store.BackupRunning, CreatedAt: run.started, Trigger: trigger, Pin: label, Destination: run.destination, Actor: callerEmail(ctx)}
 
-	if err := s.store.SaveRestore(ctx, rec); err != nil {
-		s.clearVolumeRequest(appID, b.Service)
-		run.release()
+	rctx, done := recordContext(ctx)
+	defer done()
+	if err := s.store.SaveRestore(rctx, rec); err != nil {
+		s.abandonVolumeRun(appID, b.Service, run.release)
 		return store.RestoreRecord{}, err
 	}
 	s.backupsChanged(appID)

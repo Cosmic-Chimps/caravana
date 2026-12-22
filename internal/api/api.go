@@ -332,9 +332,7 @@ func (s *server) handler(routes []route) http.Handler {
 			h = s.authenticate(rt)
 		}
 		handle := s.handle(h)
-		if writesNotLimited[rt.method+" "+rt.path] == "" {
-			handle = s.limitNomadReads(handle)
-		}
+		handle = s.limitNomadReads(handle)
 		if sub, ok := serverSubRoutes[rt.method+" "+rt.path]; ok {
 			dispatched[sub] = handle
 			continue

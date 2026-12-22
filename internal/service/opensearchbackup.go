@@ -65,8 +65,8 @@ func (s *Service) openSearchLogin(ctx context.Context, a app.App, svc app.Servic
 
 // prepareOpenSearchRun is prepareSidecarRun for an opensearch service, with the
 // login read under the claim.
-func (s *Service) prepareOpenSearchRun(ctx context.Context, appID, service, action, object, from string) (openSearchRun, error) {
-	run, err := s.prepareSidecarRun(ctx, app.BackupOpenSearch, appID, service, action, object, from)
+func (s *Service) prepareOpenSearchRun(ctx context.Context, release func(), appID, service, action, object, from string) (openSearchRun, error) {
+	run, err := s.prepareSidecarRun(ctx, release, app.BackupOpenSearch, appID, service, action, object, from)
 	if err != nil {
 		return openSearchRun{}, err
 	}
@@ -82,15 +82,20 @@ func (s *Service) prepareOpenSearchRun(ctx context.Context, appID, service, acti
 // its record, running. trigger is recorded on the run. The errors are
 // prepareOpenSearchRun's.
 func (s *Service) startOpenSearchBackup(ctx context.Context, appID, service, trigger string) (store.BackupRecord, error) {
-	// A browser that goes away must not cancel the run halfway.
-	ctx = ownTime(ctx)
-	run, err := s.prepareOpenSearchRun(ctx, appID, service, deploy.VolumeBackup, "", "")
+	own, finish, release, err := s.claimBackupRun(ctx, appID, s.backupLockWait(trigger))
+	if err != nil {
+		return store.BackupRecord{}, err
+	}
+	run, err := s.prepareOpenSearchRun(own, release, appID, service, deploy.VolumeBackup, "", "")
+	finish(err)
 	if err != nil {
 		return store.BackupRecord{}, err
 	}
 	rec := store.BackupRecord{AppID: appID, ID: run.req.ID, Service: service, JobID: openSearchJobID(appID, service, run.req.TS),
 		Engine: app.BackupOpenSearch, Status: store.BackupRunning, StartedAt: run.started, Trigger: trigger, Destination: run.dest.Name, Actor: callerEmail(ctx)}
-	if err := s.store.SaveBackup(ctx, rec); err != nil {
+	rctx, done := recordContext(ctx)
+	defer done()
+	if err := s.store.SaveBackup(rctx, rec); err != nil {
 		run.release()
 		return store.BackupRecord{}, err
 	}
@@ -162,16 +167,22 @@ func (s *Service) cleanOpenSearchFolder(base context.Context, run openSearchRun,
 
 // startOpenSearchRestore starts the restore of the opensearch backup b into the
 // running cluster and returns the restore's record, running. trigger and label
-// are recorded on it, as for restoreBackup. The errors are prepareOpenSearchRun's.
-func (s *Service) startOpenSearchRestore(ctx context.Context, appID string, b store.BackupRecord, place restorePlace, trigger, label string) (store.RestoreRecord, error) {
-	ctx = ownTime(ctx)
-	run, err := s.prepareOpenSearchRun(ctx, appID, b.Service, deploy.VolumeRestore, place.Object, place.Destination)
+// are recorded on it, and wait is claimVolumeRun's, as for restoreBackup. The errors are prepareOpenSearchRun's.
+func (s *Service) startOpenSearchRestore(ctx context.Context, appID string, b store.BackupRecord, place restorePlace, trigger, label string, wait time.Duration) (store.RestoreRecord, error) {
+	own, finish, release, err := s.claimBackupRun(ctx, appID, wait)
+	if err != nil {
+		return store.RestoreRecord{}, err
+	}
+	run, err := s.prepareOpenSearchRun(own, release, appID, b.Service, deploy.VolumeRestore, place.Object, place.Destination)
+	finish(err)
 	if err != nil {
 		return store.RestoreRecord{}, err
 	}
 	rec := store.RestoreRecord{ID: restoreRecordID(appID, run.req.ID), AppID: appID, Service: b.Service, BackupID: b.ID,
 		Engine: app.BackupOpenSearch, Status: store.BackupRunning, CreatedAt: run.started, Trigger: trigger, Pin: label, Destination: run.dest.Name, Actor: callerEmail(ctx)}
-	if err := s.store.SaveRestore(ctx, rec); err != nil {
+	rctx, done := recordContext(ctx)
+	defer done()
+	if err := s.store.SaveRestore(rctx, rec); err != nil {
 		run.release()
 		return store.RestoreRecord{}, err
 	}

@@ -23,17 +23,14 @@ import (
 
 var pathParam = regexp.MustCompile(`\{[^}]*\}`)
 
-// Every route that isn't a stream has the request's Nomad clock, but the posts postlimit.go names, and every
-// name there is a route.
-func TestEveryRouteTakesTheNomadClockUnlessNamed(t *testing.T) {
+// Every route that isn't a stream has the request's Nomad clock.
+func TestEveryRouteTakesTheNomadClock(t *testing.T) {
 	e := newConsoleEnv(t)
 	var ran string
 	var clocked bool
 	var table []route
-	keys := map[string]bool{}
 	for _, rt := range e.Server.routeTable() {
 		key := rt.method + " " + rt.path
-		keys[key] = true
 		rt.handler = func(_ http.ResponseWriter, r *http.Request) {
 			deploy.SpendReadLimit(r.Context()) // only a clock can be spent
 			ran, clocked = key, deploy.NomadTimeUsed(r.Context()) > 0
@@ -50,14 +47,8 @@ func TestEveryRouteTakesTheNomadClockUnlessNamed(t *testing.T) {
 			t.Errorf("%s %s reached %q, want %q", rt.method, path, ran, key)
 			continue
 		}
-		want := !streamRoutes[rt.path] && postsNotLimited[key] == ""
-		if clocked != want {
+		if want := !streamRoutes[rt.path]; clocked != want {
 			t.Errorf("%s: clock = %v, want %v", key, clocked, want)
-		}
-	}
-	for key := range postsNotLimited {
-		if !keys[key] {
-			t.Errorf("postsNotLimited names %q, which is no route: remove the entry", key)
 		}
 	}
 }

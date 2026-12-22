@@ -174,7 +174,7 @@ func (s *server) createBackup(w http.ResponseWriter, r *http.Request) error {
 	}
 	b, err := s.svc.BackUpNow(r.Context(), r.PathValue("id"), in.Service)
 	if err != nil {
-		return err
+		return copyGone(err, "the backup didn't start")
 	}
 	writeJSON(w, http.StatusAccepted, toBackupJSON(b))
 	return nil
@@ -189,9 +189,14 @@ func (s *server) restoreBackup(w http.ResponseWriter, r *http.Request) error {
 	if _, err := decodeOptionalJSON(r, &in); err != nil {
 		return err
 	}
+	// A restore that has to look for its backup runs a job and waits for it, which outlasts the server's 30 s
+	// write timeout.
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.svc.RestoreAnswerWithin())); err != nil {
+		s.log.Warn("can't extend the write deadline of a restore", "app", r.PathValue("id"), "error", err)
+	}
 	x, err := s.svc.Restore(r.Context(), r.PathValue("id"), r.PathValue("backupId"), in.From)
 	if err != nil {
-		return err
+		return copyGone(err, "nothing was restored")
 	}
 	writeJSON(w, http.StatusAccepted, toRestoreJSON(x))
 	return nil
@@ -223,6 +228,16 @@ func (s *server) unpinBackup(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// copyGone is err, worded for a copy that went away while a backup or a restore was starting in it:
+// "deploy it first", which a service with no copy is told, would be wrong. did says what didn't happen.
+func copyGone(err error, did string) error {
+	if !errors.Is(err, service.ErrCopyGone) {
+		return err
+	}
+	return &Error{Status: http.StatusConflict, Code: codeNoRunningCopy,
+		Message: "The service's copy went away, so " + did + ". Try again when a copy is running."}
+}
+
 // backupError maps the backup errors to their codes; mapError calls it.
 func backupError(err error) *Error {
 	switch {
@@ -238,6 +253,10 @@ func backupError(err error) *Error {
 		return &Error{Status: http.StatusNotFound, Code: codeDestinationNotFound, Message: err.Error()}
 	case errors.Is(err, service.ErrDestinationIsDefault):
 		return &Error{Status: http.StatusConflict, Code: codeDestinationIsDefault, Message: err.Error()}
+	}
+	var unreachable *service.BackupUnreachableError
+	if errors.As(err, &unreachable) {
+		return &Error{Status: http.StatusBadGateway, Code: codeBackupDestinationUnreachable, Message: err.Error()}
 	}
 	var inUse *service.DestinationInUseError
 	if errors.As(err, &inUse) {

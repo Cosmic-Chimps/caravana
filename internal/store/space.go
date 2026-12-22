@@ -388,6 +388,27 @@ func (s *Store) SettleVolumeDeletion(ctx context.Context, id, status string, at 
 	return oneDeletion(res, err, "settle volume deletion", id)
 }
 
+// NewestVolumeDeletion returns the deletion of the volume that was asked for last, or ErrNotFound.
+func (s *Store) NewestVolumeDeletion(ctx context.Context, volume string) (VolumeDeletion, error) {
+	d, err := scanVolumeDeletion(s.db.QueryRowContext(ctx, `SELECT `+volumeDeletionColumns+
+		` FROM volume_deletions WHERE volume = ? ORDER BY requested_at DESC, id DESC LIMIT 1`, volume))
+	if errors.Is(err, sql.ErrNoRows) {
+		return VolumeDeletion{}, fmt.Errorf("deletions of volume %q: %w", volume, ErrNotFound)
+	}
+	if err != nil {
+		return VolumeDeletion{}, fmt.Errorf("read the newest deletion of volume %q: %w", volume, err)
+	}
+	return d, nil
+}
+
+// FinishVolumeDeletion turns a failed deletion into a done one: its volume turned out to be gone. One that
+// isn't failed is ErrNotFound.
+func (s *Store) FinishVolumeDeletion(ctx context.Context, id string, at time.Time) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE volume_deletions SET status = ?, finished_at = ?, error = ''
+		WHERE id = ? AND status = ?`, DeletionDone, formatTime(at), id, DeletionFailed)
+	return oneDeletion(res, err, "finish volume deletion", id)
+}
+
 func oneDeletion(res sql.Result, err error, what, id string) error {
 	if err != nil {
 		return fmt.Errorf("%s %q: %w", what, id, err)

@@ -12,7 +12,9 @@ import (
 	"unicode"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
+	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/registry"
+	"github.com/cosmic-chimps/caravana/internal/secrets"
 	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
@@ -1130,7 +1132,7 @@ func (s *server) backUpNow(w http.ResponseWriter, r *http.Request, session strin
 		http.Redirect(w, r, "/apps/"+id+"/backups", http.StatusSeeOther)
 		return
 	}
-	s.refuseBackup(w, r, id, err, backupsTab{})
+	s.refuseBackup(w, r, id, err, backUpWords)
 }
 
 // setBackupPolicy answers POST /apps/{id}/backups/policy: "Back up daily" on a
@@ -1214,12 +1216,17 @@ func (s *server) restoreBackup(w http.ResponseWriter, r *http.Request, session s
 		s.backupsPage(w, r, http.StatusUnprocessableEntity, id, backupsTab{ConfirmErr: backupID})
 		return
 	}
+	// A restore that has to look for its backup runs a job and waits for it, which outlasts the server's
+	// 30 s write timeout.
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.svc.RestoreAnswerWithin())); err != nil {
+		s.log.Warn("can't extend the write deadline of a restore", "app", id, "error", err)
+	}
 	_, err := s.svc.Restore(r.Context(), id, backupID, strings.TrimSpace(r.PostForm.Get("from")))
 	if err == nil {
 		http.Redirect(w, r, "/apps/"+id+"/backups", http.StatusSeeOther)
 		return
 	}
-	s.refuseBackup(w, r, id, err, backupsTab{})
+	s.refuseBackup(w, r, id, err, restoreWords(err))
 }
 
 // serviceOfBackup is the service a backup ID belongs to: the ID is "<service>-<unix seconds>", and a
@@ -1239,7 +1246,7 @@ func (s *server) pinBackup(w http.ResponseWriter, r *http.Request, session strin
 		return
 	}
 	if _, err := s.svc.PinBackup(r.Context(), id, backupID, strings.TrimSpace(r.PostForm.Get("label"))); err != nil {
-		s.refusePin(w, r, id, err, "Pin it again.")
+		s.refuseBackup(w, r, id, err, pinWords("Pin it again."))
 		return
 	}
 	http.Redirect(w, r, "/apps/"+id+"/backups#svc-"+serviceOfBackup(backupID), http.StatusSeeOther)
@@ -1252,7 +1259,7 @@ func (s *server) unpinBackup(w http.ResponseWriter, r *http.Request, session str
 		return
 	}
 	if _, err := s.svc.UnpinBackup(r.Context(), id, backupID); err != nil {
-		s.refusePin(w, r, id, err, "Unpin it again.")
+		s.refuseBackup(w, r, id, err, pinWords("Unpin it again."))
 		return
 	}
 	http.Redirect(w, r, "/apps/"+id+"/backups#svc-"+serviceOfBackup(backupID), http.StatusSeeOther)
@@ -1507,49 +1514,94 @@ func (s *server) changeBackupPolicy(w http.ResponseWriter, r *http.Request, sess
 	}
 }
 
-// refusePin is refuseBackup for Pin and Unpin, which write the backup job's variable: when Nomad didn't
-// answer in time the job may have the change or not, and again names the action that settles it.
-func (s *server) refusePin(w http.ResponseWriter, r *http.Request, id string, err error, again string) {
-	if !service.NomadTimedOut(err.Error()) {
-		s.refuseBackup(w, r, id, err, backupsTab{})
-		return
-	}
-	s.log.Warn("backup from the console failed", "app", id, "error", err)
-	s.backupsPage(w, r, http.StatusBadGateway, id, backupsTab{Notice: sentence{plain(
-		service.NomadTimedOutWords + ", so the backup job may not have the change. " + again)}})
+// backupWords are what one of the actions on a backup says when it didn't end because of Nomad, or
+// because the service's copy went away while it was starting.
+type backupWords struct {
+	stalled     string // follows "Nomad didn't answer in time", also when the connection broke after a write left
+	unreachable string // a whole sentence
+	answered    string // follows "Nomad answered with an error, so ", before the cause
+	copyGone    string // a whole sentence
 }
 
-// refuseBackup draws the tab again with what went wrong.
-func (s *server) refuseBackup(w http.ResponseWriter, r *http.Request, id string, err error, tab backupsTab) {
-	status := http.StatusConflict
+var backUpWords = backupWords{
+	stalled:     ", so the backup may not have started. Try again in a moment.",
+	unreachable: "Nomad can't be reached right now, so the backup didn't start. Try again in a moment.",
+	answered:    "the backup didn't start",
+	copyGone:    "The service's copy went away, so the backup didn't start. Try again when a copy is running.",
+}
+
+// restoreWords are Restore's. A stall before the place to read from was known leaves nothing restored;
+// after that the restore may have started, and the list says whether it did.
+func restoreWords(err error) backupWords {
+	words := backupWords{
+		stalled:     ", so the restore may have started. Check the list below before you restore again.",
+		unreachable: "Nomad can't be reached right now, so nothing was restored. Try again in a moment.",
+		answered:    "nothing was restored",
+		copyGone:    "The service's copy went away, so nothing was restored. Try again when a copy is running.",
+	}
+	if errors.Is(err, service.ErrNothingRestored) {
+		words.stalled = ", so nothing was restored. Try again in a moment."
+	}
+	return words
+}
+
+// pinWords are Pin's and Unpin's, which write the backup job's variable; again names the action that
+// settles a stall.
+func pinWords(again string) backupWords {
+	return backupWords{
+		stalled:     ", so the backup job may not have the change. " + again,
+		unreachable: "Nomad can't be reached right now, so the pin wasn't changed. Try again in a moment.",
+		answered:    "the pin wasn't changed",
+	}
+}
+
+// refuseBackup draws the tab again with why an action on a backup didn't happen, in that action's words.
+// An error that is neither Nomad's nor one of the service's is the error page.
+func (s *server) refuseBackup(w http.ResponseWriter, r *http.Request, id string, err error, words backupWords) {
+	status, notice := http.StatusConflict, ""
+	var fe *app.FieldError
+	var unreachable *service.BackupUnreachableError
 	switch {
 	case errors.Is(err, service.ErrAppStopped):
-		tab.Notice = sentence{plain(appStoppedText)}
+		notice = appStoppedText
 	case errors.Is(err, service.ErrBackupRunning):
-		tab.Notice = sentence{plain("A backup or restore of this service is running. Try again when it ends.")}
+		notice = "A backup or restore of this service is running. Try again when it ends."
 	case errors.Is(err, service.ErrAppBusy):
-		tab.Notice = sentence{plain("The app is busy: a deploy or a backup run has it. Try again when it ends.")}
+		notice = "The app is busy: a deploy or a backup run has it. Try again when it ends."
+	case errors.Is(err, service.ErrCopyGone):
+		notice = words.copyGone
 	case errors.Is(err, service.ErrNoRunningCopy):
-		tab.Notice = sentence{plain("The service has no running copy. Start it with a deploy first.")}
+		notice = "The service has no running copy. Start it with a deploy first."
 	case errors.Is(err, service.ErrNoBackupDestination):
-		tab.Notice = sentence{plain("No backup destination is set. Set one in Settings first.")}
+		notice = "No backup destination is set. Set one in Settings first."
+	case errors.Is(err, service.ErrBackupMissing):
+		notice = capital(err.Error()) + "."
+	case errors.As(err, &unreachable):
+		s.log.Warn("restore: a place of the backup couldn't be reached", "app", id, "error", err)
+		words := unreachable.Words(func(string) string { return nameSlot })
+		s.backupsPage(w, r, http.StatusBadGateway, id, backupsTab{Notice: withName(words, slices.Concat(unreachable.Missing, unreachable.Unreachable)...)})
+		return
 	case errors.Is(err, store.ErrNotFound):
 		if _, appErr := s.svc.GetApp(r.Context(), id); errors.Is(appErr, store.ErrNotFound) {
 			s.appNotFound(w, r, id)
 			return
 		}
-		status = http.StatusNotFound
-		tab.Notice = sentence{plain(err.Error())}
-	default:
-		var fe *app.FieldError
-		if errors.As(err, &fe) {
-			status, tab.Notice = http.StatusUnprocessableEntity, sentence{plain(fe.Message)}
-			break
-		}
+		status, notice = http.StatusNotFound, err.Error()
+	case errors.As(err, &fe):
+		status, notice = http.StatusUnprocessableEntity, fe.Message
+	case errors.Is(err, deploy.ErrCheckUnfinished):
+		// Only a restore that has to look for its backup runs a check. "90 s" is the check job's own wait
+		// (deploy.Timing.CheckWait).
+		s.log.Warn("restore: the backup wasn't looked for in time", "app", id, "error", err)
+		status, notice = http.StatusBadGateway, "Caravana couldn't find the backup within 90 s, so nothing was restored. Choose a place under Restore from, or try again."
+	case fromNomad(err) || errors.Is(err, secrets.ErrUnavailable):
 		s.log.Warn("backup from the console failed", "app", id, "error", err)
-		status, tab.Notice = http.StatusBadGateway, sentence{plain("Nomad couldn't be reached or refused it: " + err.Error())}
+		status, notice = http.StatusBadGateway, sentRefusal(err, words.stalled, words.unreachable, words.answered)
+	default:
+		s.serverError(w, r, "change a backup", err)
+		return
 	}
-	s.backupsPage(w, r, status, id, tab)
+	s.backupsPage(w, r, status, id, backupsTab{Notice: sentence{plain(notice)}})
 }
 
 // otherActor is the actor of a record when it is not the person looking: "" for them, or for a record

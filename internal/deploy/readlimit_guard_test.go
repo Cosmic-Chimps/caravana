@@ -16,7 +16,7 @@ import (
 // named here with a reason that is true. The reasons are the constants below, so a method that moves from one
 // kind to another is a visible edit.
 const (
-	unlimitedWrite      = "writes to Nomad under a limit of its own, from a background pass, or for a post the route tables leave off the clock (postlimit.go in ui and api)"
+	unlimitedWrite      = "writes to Nomad under a limit of its own, or from a background pass"
 	unlimitedStep       = "runs a step in a copy or a one-off job and follows its marker on its own deadline"
 	unlimitedBackground = "reads Nomad under a limit of its own or for a background pass, never on a request's clock"
 	unlimitedPure       = "makes no Nomad call: it builds or checks a value in memory"
@@ -24,14 +24,10 @@ const (
 )
 
 var notLimited = map[string]string{
-	"DeleteHostVolume":    unlimitedWrite,
-	"ForceBackup":         unlimitedWrite,
 	"MoveCopy":            unlimitedWrite,
 	"Purge":               unlimitedWrite,
 	"RestartCopy":         unlimitedWrite,
 	"Scale":               unlimitedWrite,
-	"SetNodeEligible":     unlimitedWrite,
-	"SetNodeLabels":       unlimitedWrite,
 	"StartApp":            unlimitedWrite,
 	"StopApp":             unlimitedWrite,
 	"OpenSearchClean":     unlimitedStep,
@@ -52,6 +48,7 @@ var notLimited = map[string]string{
 	"VolumeResult":        unlimitedBackground,
 	"WaitRequestRendered": unlimitedBackground,
 	"BuildImages":         unlimitedPure,
+	"CheckAnswerWithin":   unlimitedPure,
 	"BuildJob":            unlimitedPure,
 	"Export":              unlimitedPure,
 	"HelperImages":        unlimitedPure,

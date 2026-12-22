@@ -188,6 +188,16 @@ func TestBackupCopyOutcome(t *testing.T) {
 	})
 }
 
+// The console says "90 s" of a check that didn't end (cd8x), and an answer that runs a check is given 110 s.
+func TestCheckTimingDefaults(t *testing.T) {
+	if got := (Timing{}).withDefaults(); got.CheckWait != 90*time.Second || got.CheckCall != 10*time.Second {
+		t.Errorf("CheckWait = %s, CheckCall = %s; want 90s and 10s, the console's words", got.CheckWait, got.CheckCall)
+	}
+	if got := (&Deployer{}).CheckAnswerWithin(); got != 110*time.Second {
+		t.Errorf("CheckAnswerWithin = %s, want 1m50s", got)
+	}
+}
+
 func TestCheckBackupPlaces(t *testing.T) {
 	ctx := context.Background()
 	testPlace := []CheckPlace{{Dest: copyTarget, Path: "offsite"}}
@@ -207,8 +217,15 @@ func TestCheckBackupPlaces(t *testing.T) {
 		})
 		return got
 	}
-	gone := func(t *testing.T, nomad *deploytest.Nomad) {
+	// gone removes the check the way the service does, and wants nothing of it left.
+	gone := func(t *testing.T, d *Deployer, nomad *deploytest.Nomad, res CheckResult) {
 		t.Helper()
+		if res.ID == "" {
+			t.Fatal("the result doesn't name the check to remove")
+		}
+		if err := d.RemoveCheck(ctx, res.ID); err != nil {
+			t.Fatalf("RemoveCheck: %v", err)
+		}
 		if ids := nomad.JobIDs("_backup-check-"); len(ids) != 0 {
 			t.Errorf("check jobs left: %v", ids)
 		}
@@ -231,7 +248,7 @@ func TestCheckBackupPlaces(t *testing.T) {
 		if strings.Contains(got.job, destKey) || strings.Contains(got.job, "AK2") {
 			t.Errorf("the job holds the key: %s", got.job)
 		}
-		gone(t, nomad)
+		gone(t, d, nomad, res)
 	})
 	t.Run("a test that fails names the step, with rclone's words and no key", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
@@ -243,7 +260,7 @@ func TestCheckBackupPlaces(t *testing.T) {
 		if strings.Contains(res.Message, destKey) {
 			t.Errorf("the message holds the key: %q", res.Message)
 		}
-		gone(t, nomad)
+		gone(t, d, nomad, res)
 	})
 	t.Run("a job that couldn't start says what Nomad said", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
@@ -252,7 +269,7 @@ func TestCheckBackupPlaces(t *testing.T) {
 		if err != nil || res.OK || res.Failed != "" || res.Message == "" {
 			t.Errorf("result = %+v, %v; want a failure with Nomad's words", res, err)
 		}
-		gone(t, nomad)
+		gone(t, d, nomad, res)
 	})
 	t.Run("locate found in the second place", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
@@ -270,7 +287,7 @@ func TestCheckBackupPlaces(t *testing.T) {
 		if strings.Contains(got.job, srcKey) || strings.Contains(got.job, destKey) {
 			t.Errorf("the job holds a key: %s", got.job)
 		}
-		gone(t, nomad)
+		gone(t, d, nomad, res)
 	})
 	t.Run("locate: missing and unreachable, and a failed job leaves every place unreachable", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
@@ -280,7 +297,7 @@ func TestCheckBackupPlaces(t *testing.T) {
 		if err != nil || res.Found != 0 || len(res.Unreachable) != 1 || res.Unreachable[0] != 1 || len(res.Missing) != 1 || res.Missing[0] != 2 {
 			t.Errorf("result = %+v, %v", res, err)
 		}
-		gone(t, nomad)
+		gone(t, d, nomad, res)
 
 		d, _, nomad = newTestDeployer(t)
 		hook(nomad, false, "check", "", "docker: pull access denied\n")
@@ -288,33 +305,36 @@ func TestCheckBackupPlaces(t *testing.T) {
 		if err != nil || res.Found != 0 || len(res.Unreachable) != 2 || res.Message == "" {
 			t.Errorf("result = %+v, %v; want both places unreachable and a message", res, err)
 		}
-		gone(t, nomad)
+		gone(t, d, nomad, res)
 	})
-	t.Run("a check that never ends is Nomad's problem, and still cleans up", func(t *testing.T) {
+	t.Run("a check that never ends says so", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		d.Timing.CheckWait = 150 * time.Millisecond
-		_, err := d.CheckBackupPlaces(ctx, nomadjob.CheckModeTest, testPlace)
-		if !errors.Is(err, ErrNomadUnavailable) || strings.Contains(err.Error(), destKey) {
-			t.Errorf("error = %v, want ErrNomadUnavailable", err)
+		res, err := d.CheckBackupPlaces(ctx, nomadjob.CheckModeTest, testPlace)
+		if !errors.Is(err, ErrCheckUnfinished) || !errors.Is(err, ErrNomadUnavailable) || strings.Contains(err.Error(), destKey) ||
+			strings.Contains(err.Error(), "didn't answer in time") {
+			t.Errorf("error = %v, want ErrCheckUnfinished, which isn't a Nomad that didn't answer", err)
 		}
-		gone(t, nomad)
+		gone(t, d, nomad, res)
 	})
-	t.Run("a cancelled caller still gets its clean-up", func(t *testing.T) {
+	t.Run("a cancelled caller is told which check to remove", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		cctx, cancel := context.WithCancel(ctx)
 		go func() { time.Sleep(100 * time.Millisecond); cancel() }()
-		if _, err := d.CheckBackupPlaces(cctx, nomadjob.CheckModeTest, testPlace); err == nil {
+		res, err := d.CheckBackupPlaces(cctx, nomadjob.CheckModeTest, testPlace)
+		if err == nil {
 			t.Error("want the caller's cancellation")
 		}
-		gone(t, nomad)
+		gone(t, d, nomad, res)
 	})
 	t.Run("a Nomad that refuses the job leaves no keys", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)
 		nomad.RejectNext(400, "no")
-		if _, err := d.CheckBackupPlaces(ctx, nomadjob.CheckModeTest, testPlace); err == nil {
+		res, err := d.CheckBackupPlaces(ctx, nomadjob.CheckModeTest, testPlace)
+		if err == nil {
 			t.Error("want Nomad's refusal")
 		}
-		gone(t, nomad)
+		gone(t, d, nomad, res)
 	})
 	t.Run("arguments are checked first", func(t *testing.T) {
 		d, _, nomad := newTestDeployer(t)

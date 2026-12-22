@@ -98,6 +98,10 @@ type Timing struct {
 	// second, and one it doesn't (after an agent restart) never will, while
 	// "Back up now" waits for this inside a request the server cuts at 30 s.
 	RenderGap, RenderWait time.Duration
+	// RenderPatience is how long one of those reads must have waited, when the
+	// caller's deadline cuts it, to count as Nomad not answering rather than the
+	// caller's time running out. Default 3 s: a healthy read takes milliseconds.
+	RenderPatience time.Duration
 	// LabelWait is how long SetNodeLabels waits for Nomad's servers to show a
 	// node's new metadata (feature 042). Default 15 s: they showed it after 8
 	// to 10 s in the lab.
@@ -110,14 +114,19 @@ type Timing struct {
 	// work. ArchiveWait bounds the whole archive. Defaults 5 and 30 minutes.
 	ArchivePlaceWait, ArchiveWait time.Duration
 	// CheckWait is how long CheckBackupPlaces (feature 052) waits for its job to
-	// end, copy or not. Default 90 s.
-	CheckWait time.Duration
+	// end, copy or not. Default 90 s. CheckCall bounds each step around that wait:
+	// the start of the job (its variable and its register), one look at its copy,
+	// and the reading of its output. Default 10 s.
+	CheckWait, CheckCall time.Duration
 }
 
 // DefaultStopWait is Timing.StopWait's default: the longest the stop of a command that ran
 // past its limit takes (RunCommand). The service adds it to a command's limit for the time
 // its answer may take.
 const DefaultStopWait = 45 * time.Second
+
+// LabelWaitOrDefault is LabelWait with its default, for a caller that bounds a call of SetNodeLabels.
+func (t Timing) LabelWaitOrDefault() time.Duration { return t.withDefaults().LabelWait }
 
 func (t Timing) withDefaults() Timing {
 	if t.ImageTimeout == 0 {
@@ -138,6 +147,9 @@ func (t Timing) withDefaults() Timing {
 	if t.RenderWait == 0 {
 		t.RenderWait = 10 * time.Second
 	}
+	if t.RenderPatience == 0 {
+		t.RenderPatience = 3 * time.Second
+	}
 	if t.LabelWait == 0 {
 		t.LabelWait = 15 * time.Second
 	}
@@ -152,6 +164,9 @@ func (t Timing) withDefaults() Timing {
 	}
 	if t.CheckWait == 0 {
 		t.CheckWait = 90 * time.Second
+	}
+	if t.CheckCall == 0 {
+		t.CheckCall = 10 * time.Second
 	}
 	if t.StopGrace == 0 {
 		t.StopGrace = 5 * time.Second

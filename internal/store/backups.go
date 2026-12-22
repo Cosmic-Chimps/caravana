@@ -334,6 +334,15 @@ func (s *Store) ListRestores(ctx context.Context, appID string, limit int) ([]Re
 	return out, nil
 }
 
+// DeleteRestore removes the record of a restore that never started: only one still running. One that isn't
+// there is done.
+func (s *Store) DeleteRestore(ctx context.Context, appID, id string) error {
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM restores WHERE app_id = ? AND id = ? AND status = 'running'", appID, id); err != nil {
+		return fmt.Errorf("delete restore %s of %q: %w", id, appID, err)
+	}
+	return nil
+}
+
 // scanRestores reads restore rows in the order of restoreColumns.
 func scanRestores(rows *sql.Rows) ([]RestoreRecord, error) {
 	var out []RestoreRecord

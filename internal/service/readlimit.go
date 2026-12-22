@@ -26,8 +26,7 @@ import (
 const NomadReadLimit = 10 * time.Second
 
 // LimitNomadReads puts a request's Nomad clock in its context. The console's and the API's route tables
-// do it for every route that is not a stream, but for the posts that wait longer (each package's
-// postlimit.go). A background pass has no clock.
+// do it for every route that is not a stream. A background pass has no clock.
 func (s *Service) LimitNomadReads(ctx context.Context) context.Context {
 	return deploy.WithReadLimit(ctx, s.nomadReadLimit)
 }
@@ -45,6 +44,15 @@ func (s *Service) budgetAfter(req context.Context) time.Duration {
 	return s.budget - deploy.NomadTimeUsed(req)
 }
 
+// recordTimeout bounds a write of the record of something that has happened.
+const recordTimeout = 5 * time.Second
+
+// recordContext is the context such a record is written on: one of its own, since the request may be gone and
+// the budget of the work may just have run out.
+func recordContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+}
+
 // spendIfStalled leaves the request's clock nothing when the work done for it on own, a budget of its
 // own, waited out a Nomad that doesn't answer: the budget ran out, or err says so. The request has waited
 // long enough, so the page it draws next asks Nomad nothing more and says it can't be read. Call it before
@@ -59,6 +67,23 @@ func spendIfStalled(req, own context.Context, err error) {
 // no ten seconds.
 func (s *Service) SetNomadReadLimitForTests(d time.Duration) {
 	s.nomadReadLimit = d
+}
+
+// SetBudgetForTests sets the budget of a deploy and of the actions that take what the request has left of it
+// (25 s).
+func (s *Service) SetBudgetForTests(d time.Duration) {
+	s.budget = d
+}
+
+// SetRunLockWaitForTests sets how long the owner's backup or restore waits for a deploy (10 s).
+func (s *Service) SetRunLockWaitForTests(d time.Duration) {
+	s.runLockWait = d
+}
+
+// SetCheckTimingForTests sets how long a check job may take to end (90 s) and each call around it (10 s).
+// Call it before Start.
+func (s *Service) SetCheckTimingForTests(wait, call time.Duration) {
+	s.deployer.Timing.CheckWait, s.deployer.Timing.CheckCall = wait, call
 }
 
 // HoldLogTurnsForTests takes every turn at the log readers (logSem), so that a Logs or Requests read waits for

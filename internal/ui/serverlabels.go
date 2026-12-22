@@ -124,8 +124,12 @@ func (s *server) saveServerLabels(w http.ResponseWriter, r *http.Request, sessio
 		s.drawOpsServerWith(w, r, name, http.StatusNotFound, srvExtras{})
 	case errors.Is(err, service.ErrServerNotReady):
 		refuse(http.StatusConflict, plainS(serverRefusalWords(err)))
-	case errors.Is(err, deploy.ErrNomadUnavailable):
-		refuse(http.StatusBadGateway, plainS(refusalWords(err)))
+	case errors.Is(err, deploy.ErrNomadUnavailable), errors.Is(err, deploy.ErrNomadRejected):
+		// The labels are saved: the service answers a Nomad that didn't answer as pending, so this is one
+		// that answered with an error. The note that says Caravana keeps trying is left out beside it.
+		s.drawOpsServerWith(w, r, name, http.StatusBadGateway, srvExtras{LabelsText: &text, LabelsNoNote: true,
+			LabelsError: plainS("Saved, but Nomad answered with an error, so the server may not have the labels yet: " +
+				service.NomadCause(err.Error()))})
 	default:
 		s.serverError(w, r, "set server labels", err)
 	}

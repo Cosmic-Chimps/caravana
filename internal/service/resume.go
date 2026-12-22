@@ -158,7 +158,7 @@ func (s *Service) resumeVolumeRuns(ctx context.Context) error {
 // copy still has it, within what is left of the run's time; otherwise the run
 // failed with Caravana's restart. Either way its request is cleared.
 func (s *Service) settleVolumeRuns(ctx context.Context, appID string, runs []unsettledRun) {
-	release, err := s.claimVolumeRun(appID)
+	release, err := s.claimVolumeRun(ctx, appID, 0)
 	if err != nil {
 		s.log.Warn("resume volume runs: can't take the app", "app", appID, "error", err)
 		return

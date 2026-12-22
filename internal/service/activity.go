@@ -504,6 +504,15 @@ func deletionWords(r store.ActivityRow, appParts []TextPart) (string, []TextPart
 	if r.AppID != "" {
 		of = []any{" of ", appParts}
 	}
+	if r.Status == store.DeletionFailed && NomadTimedOut(r.Error) {
+		// Nomad may have deleted it all the same, so this is no failure yet.
+		pieces := append([]any{"Deleting the volume ", mono(r.Label)}, of...)
+		pieces = append(pieces, " didn't finish: "+NomadTimedOutWords+", and its data may already be gone.")
+		if r.Detail != "" {
+			pieces = append(pieces, " It was archived to ", mono(r.Detail), ".")
+		}
+		return ActivityWarning, parts(pieces...)
+	}
 	if r.Status == store.DeletionFailed {
 		reason := "."
 		if x := strings.TrimRight(strings.TrimSpace(r.Error), "."); x != "" {

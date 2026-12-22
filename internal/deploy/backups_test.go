@@ -257,7 +257,7 @@ func TestRestoreFromAnotherDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 	offsite := BackupDestination{Name: "offsite", Endpoint: "https://s3.example.com", Region: "eu", Bucket: "second", AccessKeyID: "AK2", SecretAccessKey: "SK2"}
-	if err := d.Restore(ctx, "shop", a.Services[0], "postgres@sha256:"+whoamiDigest[7:], "second/shop/db/1.dump", nil, offsite); err != nil {
+	if err := d.Restore(ctx, "shop", a.Services[0], "postgres@sha256:"+whoamiDigest[7:], "second/shop/db/1.dump", nil, offsite, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	v := nomad.Variable("nomad/jobs/shop_db_restore")
@@ -281,7 +281,7 @@ func TestRestoreJob(t *testing.T) {
 		map[string]BackupCredentials{"db": {User: "postgres", Password: "pw", Database: "postgres"}}, destsOf(a, testDest), nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Restore(ctx, "shop", a.Services[0], "postgres@sha256:"+whoamiDigest[7:], "backups/caravana/shop/db/1.dump", nil, testDest); err != nil {
+	if err := d.Restore(ctx, "shop", a.Services[0], "postgres@sha256:"+whoamiDigest[7:], "backups/caravana/shop/db/1.dump", nil, testDest, func() error { return nil }); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
 	if v := nomad.Variable("nomad/jobs/shop_db_restore"); v["PGPASSWORD"] != "pw" {
@@ -379,7 +379,7 @@ func TestDumpEngineBackupsAndRestore(t *testing.T) {
 			}
 
 			// A restore gets its own copy of the variable, and a job of its engine.
-			if err := d.Restore(ctx, "shop", a.Services[0], tc.image, tc.object, nil, testDest); err != nil {
+			if err := d.Restore(ctx, "shop", a.Services[0], tc.image, tc.object, nil, testDest, func() error { return nil }); err != nil {
 				t.Fatalf("Restore: %v", err)
 			}
 			if v := nomad.Variable("nomad/jobs/shop_db_restore"); v["DB_PASSWORD"] != "pw-marker" || v["DB_USER"] != "root" {

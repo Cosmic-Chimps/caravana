@@ -21,6 +21,10 @@ import (
 // defaultLabelReconcileGap is how often every server's node metadata is read and made to match its row.
 const defaultLabelReconcileGap = 5 * time.Minute
 
+// labelReconcileMargin is what the reconcile gives one server beyond the wait for Nomad to show its new
+// metadata, for the reads and the write: a stalled Nomad mustn't keep labelMu for ever.
+const labelReconcileMargin = 15 * time.Second
+
 // SetLabelReconcileGap sets how often the node metadata is compared with the stored labels (5 minutes
 // by default). Call it before Start; a value that isn't positive keeps the default.
 func (s *Service) SetLabelReconcileGap(d time.Duration) {
@@ -29,12 +33,16 @@ func (s *Service) SetLabelReconcileGap(d time.Duration) {
 	}
 }
 
+// labelLockWait is how long a save waits for labelMu before it leaves the write to the reconcile: the
+// reconcile holds it while it asks Nomad.
+const labelLockWait = 2 * time.Second
+
 // SetServerLabels replaces a managed server's labels with these and writes them to its Nomad node. The
 // names and values are checked first (a field error on labels or labels.<name>). The labels are stored
-// before Nomad is asked, so a Nomad that refuses (a token without node:write) or can't be reached
-// leaves them stored for the reconcile to apply, and the view says LabelsApplied is false. A write
-// Nomad's servers haven't shown yet after 15 seconds is no failure either (deploy.ErrLabelsPending): the
-// view says so the same way.
+// before Nomad is asked, so whatever Nomad does they stay, for the reconcile to apply. A write Nomad's
+// servers haven't shown yet after 15 seconds is no failure (deploy.ErrLabelsPending), and neither is a
+// Nomad that doesn't answer or can't be reached, or one the reconcile is busy asking: the view says
+// LabelsApplied is false. A Nomad that answers with an error (a token without node:write) is the error.
 //
 // An unknown name, or a Nomad node Caravana doesn't manage, is ErrServerNotFound; a server that hasn't
 // joined is ErrServerNotReady.
@@ -42,23 +50,16 @@ func (s *Service) SetServerLabels(ctx context.Context, name string, labels map[s
 	if err := app.CheckLabels(labels, "labels"); err != nil {
 		return ServerView{}, err
 	}
-	// One writer at a time: the reconcile reads the row and then writes Nomad, and must not write the
-	// labels this call replaces after it.
-	s.labelMu.Lock()
 	row, err := s.store.ServerByName(ctx, name)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		s.labelMu.Unlock()
 		return ServerView{}, &RefusalError{Field: "name", Err: ErrServerNotFound}
 	case err != nil:
-		s.labelMu.Unlock()
 		return ServerView{}, fmt.Errorf("set server labels: %w", err)
 	case row.State == store.ServerWaiting:
-		s.labelMu.Unlock()
 		return ServerView{}, ErrServerNotReady
 	}
 	if err := s.store.SetServerLabels(ctx, row.Index, labels); err != nil {
-		s.labelMu.Unlock()
 		return ServerView{}, fmt.Errorf("set server labels: %w", err)
 	}
 	changes := audit.Diff(map[string]any{"labels": row.Labels}, map[string]any{"labels": labels})
@@ -67,15 +68,36 @@ func (s *Service) SetServerLabels(ctx context.Context, name string, labels map[s
 	} else {
 		s.noChange(ctx)
 	}
-	row.Labels = labels
-	applyErr := s.applyLabels(ctx, row)
-	s.labelMu.Unlock()
+	applyErr := s.applySavedLabels(ctx, row.Index)
 
 	s.publish(Change{What: ChangeServers})
-	if applyErr != nil && !errors.Is(applyErr, deploy.ErrLabelsPending) && !errors.Is(applyErr, errNoNode) {
+	if applyErr != nil && !labelsPending(applyErr) {
 		return ServerView{}, applyErr
 	}
 	return s.Server(ctx, name)
+}
+
+// applySavedLabels writes a server's stored labels to its node after a save. The row is read again under
+// labelMu, so of two saves the later row wins and the reconcile never writes over it with an older one.
+// When the lock isn't free in time, a reconcile is asked for and the labels are pending.
+func (s *Service) applySavedLabels(ctx context.Context, index int) error {
+	if !lockWithin(ctx, &s.labelMu, labelLockWait) {
+		s.reconcileLabelsSoon()
+		return deploy.ErrLabelsPending
+	}
+	defer s.labelMu.Unlock()
+	row, err := s.store.ServerByIndex(ctx, index)
+	if err != nil {
+		return fmt.Errorf("set server labels: %w", err)
+	}
+	return s.applyLabels(ctx, row)
+}
+
+// labelsPending says a failed write of saved labels leaves them for the reconcile without a word to the
+// owner: Nomad hasn't shown them yet, has no node up to take them, didn't answer or wasn't reached.
+func labelsPending(err error) bool {
+	return errors.Is(err, deploy.ErrLabelsPending) || errors.Is(err, errNoNode) ||
+		mayHaveLanded(err) || NomadNotReached(err.Error())
 }
 
 // errNoNode says the server has no Nomad node that is up: nothing to write now; the reconcile writes the
@@ -109,7 +131,10 @@ func (s *Service) reconcileNodeLabels(ctx context.Context) {
 		if r.State != store.ServerReady || r.Name == "" {
 			continue
 		}
-		if err := s.reconcileServerLabels(ctx, r.Index); err != nil && ctx.Err() == nil {
+		one, cancel := context.WithTimeout(ctx, s.deployer.Timing.LabelWaitOrDefault()+labelReconcileMargin)
+		err := s.reconcileServerLabels(one, r.Index)
+		cancel()
+		if err != nil && ctx.Err() == nil {
 			s.log.Warn("reconcile server labels", "server", r.Name, "error", err)
 		}
 	}

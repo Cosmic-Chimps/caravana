@@ -85,7 +85,14 @@ func (d *Deployer) FreshNodeLabels(ctx context.Context, nodeID string) (server s
 // Timing.LabelWait, and returns ErrLabelsPending when it doesn't: the write was accepted. A 403 is
 // the capability error that says to run the installer again (the policy needs node:write).
 func (d *Deployer) SetNodeLabels(ctx context.Context, nodeID, server string, labels map[string]string) error {
-	node, err := d.freshNode(ctx, nodeID)
+	// Each call takes the request's clock by itself, so the sleeps of the wait below don't count.
+	read := func(ctx context.Context) (node *api.Node, spent bool, err error) {
+		ctx, done := limitRead(ctx)
+		defer done()
+		node, err = d.freshNode(ctx, nodeID)
+		return node, errors.Is(context.Cause(ctx), errReadLimit), err
+	}
+	node, _, err := read(ctx)
 	if err != nil {
 		return err
 	}
@@ -103,8 +110,10 @@ func (d *Deployer) SetNodeLabels(ctx context.Context, nodeID, server string, lab
 	if metaMatches(node.Meta, want) {
 		return nil
 	}
+	applyCtx, done := limitWrite(ctx)
 	_, err = d.nomad.Nodes().Meta().Apply(&api.NodeMetaApplyRequest{NodeID: nodeID, Meta: want},
-		(&api.QueryOptions{}).WithContext(ctx))
+		(&api.QueryOptions{}).WithContext(applyCtx))
+	done()
 	if err != nil {
 		switch statusOf(err) {
 		case http.StatusNotFound:
@@ -118,10 +127,13 @@ func (d *Deployer) SetNodeLabels(ctx context.Context, nodeID, server string, lab
 	defer cancel()
 	defer d.forgetNodeInfo(nodeID) // the cached record is older than the write
 	for {
-		node, err := d.freshNode(waitCtx, nodeID)
+		node, spent, err := read(waitCtx)
 		switch {
 		case err == nil && metaMatches(node.Meta, want):
 			return nil
+		case spent:
+			// Every later read would fail at once: polling on would only wait out LabelWait.
+			return fmt.Errorf("%w: %s: the request's time for Nomad ran out", ErrLabelsPending, nodeID)
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case waitCtx.Err() != nil:
@@ -161,14 +173,27 @@ func metaMatches(meta map[string]string, want map[string]*string) bool {
 // SetNodeEligible tells Nomad whether the scheduler may place new work on the node. A 403 is the
 // capability error (node:write).
 func (d *Deployer) SetNodeEligible(ctx context.Context, nodeID string, eligible bool) error {
+	ctx, done := limitWrite(ctx)
+	defer done()
 	_, err := d.nomad.Nodes().ToggleEligibility(nodeID, eligible, (&api.WriteOptions{}).WithContext(ctx))
 	if err != nil {
 		if statusOf(err) == http.StatusNotFound {
 			return fmt.Errorf("%w: %s", ErrNodeNotFound, nodeID)
 		}
-		return d.capabilityError("change a node's eligibility", "node:write", err)
+		return sent(d.capabilityError("change a node's eligibility", "node:write", err), err)
 	}
 	return nil
+}
+
+// NodeEligible reads from Nomad whether the scheduler may place new work on the node.
+func (d *Deployer) NodeEligible(ctx context.Context, nodeID string) (bool, error) {
+	ctx, done := limitRead(ctx)
+	defer done()
+	node, err := d.freshNode(ctx, nodeID)
+	if err != nil {
+		return false, err
+	}
+	return node.SchedulingEligibility == api.NodeSchedulingEligible, nil
 }
 
 // checkPlacement plans the job when some service of the app has placement rules, and refuses the

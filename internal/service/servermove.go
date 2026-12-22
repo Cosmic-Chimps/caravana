@@ -50,10 +50,23 @@ type moveTiming struct {
 	minDeadline time.Duration // the shortest deadline asked for
 	copyWait    time.Duration // how long one copy's replacement may take to run and pass its checks
 	pollGap     time.Duration // between two rounds when nothing could be moved
+	endWait     time.Duration // how long AcceptWork waits for a cancelled move to settle
 }
 
+const (
+	// moveEndWait is how long AcceptWork waits for a cancelled move's goroutine to settle its row.
+	moveEndWait = 10 * time.Second
+	// nodeLookTimeout is what the look at a node gets after Nomad didn't answer the write that took it out
+	// of scheduling, and what each write that puts it back gets.
+	nodeLookTimeout = 3 * time.Second
+)
+
+// ErrMayNotAcceptWork marks a move that didn't start after Nomad may have stopped the server taking new
+// work and couldn't be asked whether it had.
+var ErrMayNotAcceptWork = errors.New("the server may have stopped taking new work")
+
 func defaultMoveTiming() moveTiming {
-	return moveTiming{minDeadline: minMoveDeadline, copyWait: 5 * time.Minute, pollGap: 5 * time.Second}
+	return moveTiming{minDeadline: minMoveDeadline, copyWait: 5 * time.Minute, pollGap: 5 * time.Second, endWait: moveEndWait}
 }
 
 // SetMoveTimingForTests shortens the waits of a move: the shortest deadline MoveWorkOff accepts, how
@@ -238,7 +251,9 @@ func moveOthers(rows []store.Server, nodes []deploy.Node, self string) []moveTar
 //
 // Refusals: an unknown or unmanaged server (ErrServerNotFound), one that isn't ready or that Nomad
 // doesn't list or says is down (ErrServerNotReady), one with a move going (ErrServerMoving) and a
-// cluster with no other server that accepts work (ErrNoOtherServer).
+// cluster with no other server that accepts work (ErrNoOtherServer). When Nomad doesn't answer the write
+// that stops the server taking new work, the node is looked at once: taken, the move goes on; not taken,
+// that is the error; no answer, the error is ErrMayNotAcceptWork too.
 func (s *Service) MoveWorkOff(ctx context.Context, name string, deadline time.Duration) (ServerView, error) {
 	if deadline == 0 {
 		deadline = DefaultMoveDeadline
@@ -267,17 +282,22 @@ func (s *Service) MoveWorkOff(ctx context.Context, name string, deadline time.Du
 		return ServerView{}, err
 	}
 
-	if err := s.deployer.SetNodeEligible(ctx, node.ID, false); err != nil {
+	if err := s.stopTakingWork(ctx, node.ID); err != nil {
 		return ServerView{}, err
 	}
+	// The server takes no new work from here on: the rest doesn't end with the request.
 	now := s.clock.Now().UTC()
-	mv, err := s.store.InsertServerMove(ctx, store.ServerMove{
+	rctx, done := recordContext(ctx)
+	defer done()
+	mv, err := s.store.InsertServerMove(rctx, store.ServerMove{
 		ID: "mv_" + newTokenID(), ServerIdx: row.Index, State: store.MoveMoving,
 		StartedAt: now, DeadlineAt: now.Add(deadline), Left: len(movables), Stays: stays,
 	})
 	if err != nil {
 		// Without the row nobody would move anything: let the server take work again.
-		if undoErr := s.deployer.SetNodeEligible(ctx, node.ID, true); undoErr != nil {
+		own, cancel := context.WithTimeout(ownTime(ctx), nodeLookTimeout)
+		defer cancel()
+		if undoErr := s.deployer.SetNodeEligible(own, node.ID, true); undoErr != nil {
 			s.log.Warn("couldn't make a server accept work again after a move that didn't start", "server", name, "error", undoErr)
 		}
 		return ServerView{}, fmt.Errorf("move work off %s: %w", name, err)
@@ -287,6 +307,25 @@ func (s *Service) MoveWorkOff(ctx context.Context, name string, deadline time.Du
 	s.startMove(mv)
 	s.publish(Change{What: ChangeServers})
 	return s.Server(ctx, name)
+}
+
+// stopTakingWork makes the node ineligible for new work. A write Nomad may have taken without answering is
+// settled by a look at the node, on a few seconds of its own: MoveWorkOff records what Nomad holds.
+func (s *Service) stopTakingWork(ctx context.Context, nodeID string) error {
+	err := s.deployer.SetNodeEligible(ctx, nodeID, false)
+	if err == nil || !mayHaveLanded(err) {
+		return err
+	}
+	own, cancel := context.WithTimeout(ownTime(ctx), nodeLookTimeout)
+	defer cancel()
+	eligible, lookErr := s.deployer.NodeEligible(own, nodeID)
+	switch {
+	case lookErr != nil:
+		return fmt.Errorf("%w; %w", err, ErrMayNotAcceptWork)
+	case eligible:
+		return err
+	}
+	return nil
 }
 
 // moveSubject reads the server a move or an accept is about: its row, its Nomad node (up) and what it
@@ -517,8 +556,9 @@ func (s *Service) resumeMoves(ctx context.Context) error {
 // AcceptWork makes a server take work again: a move that is going is cancelled (the copies already
 // moved stay where they are) and the node is made eligible. For a server with no move going it only
 // makes the node eligible, as after a move that ended or for a server somebody made ineligible
-// outside Caravana. Refusals: an unknown or unmanaged server (ErrServerNotFound) and one that isn't
-// ready or that Nomad can't see (ErrServerNotReady).
+// outside Caravana. Refusals: an unknown or unmanaged server (ErrServerNotFound), one that isn't
+// ready or that Nomad can't see (ErrServerNotReady), and one whose cancelled move hasn't settled within
+// moveEndWait (ErrServerMoving).
 func (s *Service) AcceptWork(ctx context.Context, name string) (ServerView, error) {
 	row, node, _, _, err := s.moveSubject(ctx, name)
 	if err != nil {
@@ -550,11 +590,17 @@ func (s *Service) AcceptWork(ctx context.Context, name string) (ServerView, erro
 		}
 	}
 	s.moveRunsMu.Unlock()
-	for _, run := range runs {
-		select {
-		case <-run.done:
-		case <-ctx.Done():
-			return ServerView{}, ctx.Err()
+	if len(runs) > 0 {
+		wait := time.NewTimer(s.move.endWait)
+		defer wait.Stop()
+		for _, run := range runs {
+			select {
+			case <-run.done:
+			case <-wait.C:
+				return ServerView{}, ErrServerMoving
+			case <-ctx.Done():
+				return ServerView{}, ctx.Err()
+			}
 		}
 	}
 	if err := s.deployer.SetNodeEligible(ctx, node.ID, true); err != nil {

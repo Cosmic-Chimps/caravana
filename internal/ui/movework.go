@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/cosmic-chimps/caravana/internal/app"
-	"github.com/cosmic-chimps/caravana/internal/deploy"
 	"github.com/cosmic-chimps/caravana/internal/service"
 	"github.com/cosmic-chimps/caravana/internal/store"
 )
@@ -223,13 +222,36 @@ func (s *server) acceptWork(w http.ResponseWriter, r *http.Request, session stri
 		http.Redirect(w, r, serverHref(name), http.StatusSeeOther)
 	case errors.Is(err, service.ErrServerNotFound):
 		s.drawOpsServerWith(w, r, name, http.StatusNotFound, srvExtras{})
-	case errors.Is(err, service.ErrServerNotReady):
+	case errors.Is(err, service.ErrServerNotReady), errors.Is(err, service.ErrServerMoving):
 		s.drawOpsServerWith(w, r, name, http.StatusConflict, srvExtras{Notice: plainS(serverRefusalWords(err))})
-	case errors.Is(err, deploy.ErrNomadUnavailable):
-		s.drawOpsServerWith(w, r, name, http.StatusBadGateway, srvExtras{Notice: plainS(refusalWords(err))})
+	case fromNomad(err):
+		s.drawOpsServerWith(w, r, name, http.StatusBadGateway, srvExtras{Notice: acceptSentence(err, name)})
 	default:
 		s.serverError(w, r, "accept work again", err)
 	}
+}
+
+// acceptSentence is what Accept work says when Nomad didn't let it happen.
+func acceptSentence(err error, name string) sentence {
+	const may = nameSlot + " may still not take new work"
+	const again = may + ". Try again in a moment."
+	return withName(sentRefusal(err, ", so "+again, "Nomad can't be reached right now, so "+again, may), name)
+}
+
+// moveSentence is what a move that didn't start says when the reason is Nomad's. posted says the post was
+// made; without it the page only asked what would move.
+func moveSentence(err error, name string, posted bool) sentence {
+	const again = ". Try again in a moment."
+	if !posted {
+		cantTell := "caravana can't tell what would move"
+		return plainS(nomadRefusal(err, ", so "+cantTell+again, "Nomad can't be reached right now, so "+cantTell+again, cantTell))
+	}
+	if errors.Is(err, service.ErrMayNotAcceptWork) {
+		return withName(service.NomadTimedOutWords+", so no work was moved, but "+nameSlot+
+			" may have stopped taking new work. Try again, or accept work again on its page.", name)
+	}
+	const none = "no work was moved"
+	return plainS(sentRefusal(err, ", so "+none+again, "Nomad can't be reached right now, so "+none+again, none))
 }
 
 // drawMoveServer draws the confirmation. refused is why a post was turned down; with none, the page asks
@@ -253,6 +275,7 @@ func (s *server) drawMoveServer(w http.ResponseWriter, r *http.Request, name str
 	page := moveServerPage{Name: v.Name, Back: serverHref(v.Name), Headline: sentence{plain("Move work off "), mono(v.Name), plain("?")}}
 	var preview service.MovePreview
 	status := http.StatusOK
+	posted := refused != nil && refused != errBadDeadline
 	if refused == nil || refused == errBadDeadline {
 		var perr error
 		if preview, perr = s.svc.PreviewMoveOff(ctx, name); perr != nil {
@@ -266,9 +289,12 @@ func (s *server) drawMoveServer(w http.ResponseWriter, r *http.Request, name str
 	}
 	if refused != nil {
 		var fieldErr *app.FieldError
-		if errors.As(refused, &fieldErr) {
+		switch {
+		case errors.As(refused, &fieldErr):
 			page.Refusal = plainS(refusalWords(errors.New(fieldErr.Message)))
-		} else {
+		case fromNomad(refused):
+			page.Refusal = moveSentence(refused, v.Name, posted)
+		default:
 			page.Refusal = plainS(serverRefusalWords(refused))
 		}
 		if status == http.StatusInternalServerError {
@@ -306,7 +332,7 @@ func moveRefusalStatus(err error) int {
 		return http.StatusNotFound
 	case errors.Is(err, service.ErrServerNotReady), errors.Is(err, service.ErrServerMoving), errors.Is(err, service.ErrNoOtherServer):
 		return http.StatusConflict
-	case errors.Is(err, deploy.ErrNomadUnavailable):
+	case fromNomad(err):
 		return http.StatusBadGateway
 	}
 	return http.StatusInternalServerError
